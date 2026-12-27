@@ -14,6 +14,9 @@ import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
 import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
+import { type RunAsk, GpError, finishRun, rehearse, signIn, startRun } from "../gp/api";
+import { GrandPrixBanner, StartConfirm } from "./GrandPrixPanel";
+import { isLive, playsLeft, refresh, useGrandPrix } from "./grandPrix";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -37,7 +40,9 @@ export function App() {
   const firstError = useRef<unknown>(null);
   const [at, setAt] = useState(read);
   const [groups, setGroups] = useState<StageGroup[] | null>(null);
-  const [live, setLive] = useState<{ set: StageSet; cast: StageCast; result: PlayOptions["result"] } | null>(null);
+  const [live, setLive] = useState<Opened | null>(null);
+  /** what the Grand Prix service said of the run just played, if it went wrong */
+  const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
     setError(false);
@@ -74,7 +79,12 @@ export function App() {
   const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
   const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
 
-  if (live) return <LiveView lib={data!.lib} set={live.set} cast={live.cast} result={live.result} onLeave={() => history.back()} />;
+  if (live) return (
+    <>
+      <LiveView lib={data!.lib} set={live.set} cast={live.cast} result={live.result} seed={live.seed} counted={live.counted} onLeave={() => (setNote(null), history.back())} />
+      {note && <p role="alert" className="fixed inset-x-0 top-0 z-[70] mx-auto max-w-md bg-[#5a1f1f] px-4 py-2 text-center text-sm text-white">{note}</p>}
+    </>
+  );
   return (
     <div className="min-h-dvh bg-ink text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
@@ -93,7 +103,7 @@ export function App() {
           </div>
         ) : !data || !groups ? <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
           : stage && group ? (
-            <Setup key={`${stage.id}`} {...data} mode={at.mode} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })}
+            <Setup key={`${stage.id}`} {...data} mode={at.mode} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })} onNote={setNote}
               onPlay={(l) => {
                 history.pushState({ live: 1 }, "", location.href);
                 setLive(l);
@@ -105,6 +115,9 @@ export function App() {
   );
 }
 
+/** a live as it's opened: a counted Live Grand Prix run's with the service's seed */
+interface Opened { set: StageSet; cast: StageCast; result: PlayOptions["result"]; seed?: number; counted?: boolean }
+
 const terms: Record<number, string> = { 103: "103rd", 104: "104th", 105: "105th" };
 /** a Live Grand Prix's days, as the game counted them: masterdata's times are UTC and a day runs from 04:00 JST (docs/grand-prix.md,
  *  R8), so an end at 03:59 belongs to the day before */
@@ -113,10 +126,12 @@ const gpDays = ([from, to]: [string, string]) => {
   const f = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", day: "numeric", month: "short", year: "numeric" });
   return f.formatRange(at(from), at(to));
 };
-/** GrandPrixReleaseCondition: a Grand Prix stage opens once the one before it is cleared (its first target, in this browser) */
-const opener = (group: StageGroup, s: StageRef) => {
+/** GrandPrixReleaseCondition: a Grand Prix stage opens once the one before it is cleared: in this browser, or for a signed-in player of
+ *  the Grand Prix on now, by the runs the service saw (`clears`) */
+const opener = (group: StageGroup, s: StageRef, clears?: number[]) => {
   const before = s.after ? group.stages.find((x) => x.id === s.after) : undefined;
-  return before && bestLove(before.id) < BigInt(before.scores[0]) ? before : null;
+  if (!before) return null;
+  return (clears ? !clears.includes(before.id) : bestLove(before.id) < BigInt(before.scores[0])) ? before : null;
 };
 /** virtual_love_live_select_difficulty_locl_text_live_grandprix, the client's words */
 const LOCKED = "ライブグランプリのステージ\n「{0}」を\nクリアすると解放されます";
@@ -139,6 +154,9 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
 }) {
   const [q, setQ] = useState("");
   const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
+  const gp = useGrandPrix();
+  // (the service's clears where it said them; this browser's bests if it didn't answer)
+  const clears = group && isLive(gp, group.grandPrix?.id) && gp.player ? gp.mine?.clears : undefined;
   const words = q.trim().toLowerCase();
   const list = groups.filter((g) => !words || matches(g.name, words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
   const byTerm = (ts: number[]) => ts.map((t): [string, StageGroup[]] => [terms[t] ? `${terms[t]} term` : "After the 105th term", list.filter((g) => g.term === t)]);
@@ -149,6 +167,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
       <div role="group" aria-label="Mode" className="flex flex-wrap gap-1.5">
         {MODES.map((m) => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => onMode(m.id)} className={chip(mode === m.id)}>{m.label}</button>)}
       </div>
+      {mode === "grandprix" && <div className={group ? "hidden md:block" : ""}><GrandPrixBanner g={gp} onOpen={onGroup} /></div>}
       <div className="mt-4 grid gap-x-8 md:grid-cols-2">
         <div className={group ? "hidden md:block" : ""}>
           {mode === "learning" && (
@@ -171,7 +190,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                         <span className="min-w-0 flex-1">
                           <Words ja={g.name} className="block truncate text-sm" />
                           <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
-                            : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages` : `${g.stages.length} stages`}</span>
+                            : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages${gp.season?.id === g.id ? (gp.status === "open" ? " · on now" : " · next") : ""}` : `${g.stages.length} stages`}</span>
                         </span>
                       </button>
                     </li>
@@ -191,7 +210,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                 {group.stages.map((s, i) => {
                   const song = s.songs[0] === 2 ? songs.get(s.songs[1]) : undefined;
                   const best = bestLove(s.id);
-                  const shut = opener(group, s);
+                  const shut = opener(group, s, clears);
                   return (
                     <li key={s.id}>
                       <button type="button" onClick={() => onStage(group.id, s.id)} disabled={!!shut} title={shut ? lockedText(shut) : undefined}
@@ -235,9 +254,9 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  *  stages have QuestRank 1..8 in id order (MusicLearningQuestStages, 2026-12-25), which is their order here */
 const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III.", "EX IV."];
 
-function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
+function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onNote }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
-  onPlay: (l: { set: StageSet; cast: StageCast; result: PlayOptions["result"] }) => void;
+  onPlay: (l: Opened) => void; onNote: (note: string | null) => void;
 }) {
   const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s, group.grandPrix?.times[0])), [lib, stage, group]);
   const song = allowed.find((s) => s.id === asked) ?? allowed[0];
@@ -248,8 +267,15 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
   const decks = useMemo(() => decksFor(lib, lent, saved, song.term), [lib, lent, saved, song.term]);
   const deck = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
   const support = supportCard();
+  // the Grand Prix the service runs now: counted runs for the rankings, and rehearsals it sees for the stages they open
+  const gp = useGrandPrix();
+  const ranked = isLive(gp, group.grandPrix?.id);
+  const series = ranked ? gp.season!.series.find((x) => group.grandPrix!.series.find((y) => y.id === x.id)?.stages.some((y) => y.id === stage.id)) : undefined;
+  const left = series ? playsLeft(gp, series) : null;
+  const [confirming, setConfirming] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   // a Live Grand Prix: no DR card, and a stage opens once the one before it is cleared (a link can lead past the list's lock)
-  const shut = group.grandPrix ? opener(group, stage) : null;
+  const shut = group.grandPrix ? opener(group, stage, ranked && gp.player ? gp.mine?.clears : undefined) : null;
   const wrong = deckProblem(lib, deck) ?? (group.grandPrix && hasDrCard(lib, deck, support) ? "dr" : null) ?? (shut ? "locked" : null);
   const live = lib.sections.lives[stage.live];
   const best = bestLove(stage.id);
@@ -266,9 +292,10 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
     here.current = {};
     return () => void (here.current = null);
   }, [stage.id, song.id]);
-  const play = async () => {
+  const play = async (counted = false) => {
     const from = here.current;
     setStarting("busy");
+    setRefused(null);
     runOpened({
       mode, stage: stage.id, song: song.id, deck: deck.slots.flatMap((s) => s.slice(1)), ace: deck.ace, support, lent: deck.lent,
       songS: Math.round(song.playTime / 1000),
@@ -295,9 +322,33 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
       const rank = mode === "learning" ? LEARNING_RANKS[group.stages.indexOf(stage)] : undefined;
       // which of LiveResultView's setups: Initialize for the standard and daily stages, each other mode its own
       const kind = mode === "daily" ? "standard" : mode;
-      // a Grand Prix stage plays as a rehearsal until the Grand Prix service runs counted ones (docs/grand-prix.md)
-      const grandPrix = group.grandPrix && stage.clear ? { bonuses: group.grandPrix, clear: stage.clear, rehearsal: true } : undefined;
-      onPlay({ set, cast: { music: song.id, background: live.bg, models }, result: {
+      // a Grand Prix stage: a rehearsal, or a counted run of the one on now, whose record the service replays (docs/grand-prix.md)
+      const ask: RunAsk | null = ranked && gp.player ? { season: gp.season!.key, stage: stage.id, song: song.id, deck: { term: deck.term, ace: deck.ace, slots: deck.slots }, support } : null;
+      let run: { run: string; seed: number } | undefined;
+      if (counted && ask) {
+        try {
+          run = await startRun(ask);
+        } catch (e) {
+          if (!from || here.current !== from) return runClosed(), setStarting("");
+          setRefused(e instanceof GpError ? e.message : "The Grand Prix didn’t answer. Try again.");
+          return runClosed(), setStarting("");
+        }
+        // (its play is used now: the live opens, though the page was left meanwhile)
+        void refresh();
+      }
+      const submit = ask ? async (log: Parameters<typeof rehearse>[1], love: bigint) => {
+        try {
+          const r = run ? await finishRun(ask.season, run.run, log, love) : await rehearse(ask, log);
+          void refresh();
+          return { rows: r.rows, pt: BigInt(r.pt), best: BigInt(r.best) };
+        } catch (e) {
+          onNote(`${run ? "This run wasn’t ranked" : "This rehearsal wasn’t seen"}: ${e instanceof Error ? e.message : String(e)}`);
+          return null;
+        }
+      } : undefined;
+      const grandPrix = group.grandPrix && stage.clear ? { bonuses: group.grandPrix, clear: stage.clear, rehearsal: !run, submit } : undefined;
+      onNote(null);
+      onPlay({ set, cast: { music: song.id, background: live.bg, models }, seed: run?.seed, counted: !!run, result: {
         stage: rank ? `${en(stage.name)} ${rank}` : en(stage.name), kind, season: mode === "challenge" ? group.stages.map((s) => s.id) : undefined, grandPrix,
       } });
       setStarting("");
@@ -353,13 +404,23 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
       </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
         <div className="mx-auto flex max-w-5xl items-center gap-3">
-          <p role="status" className="min-w-0 flex-1 whitespace-pre-line text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR) : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card." : ""}</p>
-          <button type="button" disabled={!!wrong || starting === "busy"} onClick={() => void play()}
-            className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
-            <PlayIcon size={16} aria-hidden /> Play
-          </button>
+          <p role="status" className="min-w-0 flex-1 whitespace-pre-line text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR) : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
+            : refused ? `It didn’t start: ${refused}.` : ranked && left === 0 ? "No plays left on this stage today: rehearsals still work." : ranked && !gp.player ? "Sign in to play for the rankings." : ""}</p>
+          {ranked && (
+            <button type="button" disabled={!!wrong || starting === "busy"} onClick={() => void play(false)}
+              className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
+          )}
+          {ranked && !gp.player ? (
+            <button type="button" onClick={signIn} className={`flex h-12 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
+          ) : (
+            <button type="button" disabled={!!wrong || starting === "busy" || (ranked && left === 0)} onClick={() => (ranked ? setConfirming(true) : void play())}
+              className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
+              <PlayIcon size={16} aria-hidden /> Play
+            </button>
+          )}
         </div>
       </div>
+      {confirming && series && <StartConfirm stage={stage.name} left={left} plays={series.plays} onClose={() => setConfirming(false)} onYes={() => (setConfirming(false), void play(true))} />}
       {picking && <SongSheet songs={allowed} song={song} onClose={() => setPicking(false)} onPick={(s) => (onSong(s.id), setPicking(false))} />}
     </div>
   );

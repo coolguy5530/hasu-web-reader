@@ -77,7 +77,10 @@ function LineSubtitles({ play, set, show }: { play: RefObject<Play | null>; set:
 const big = `h-12 min-w-48 rounded-md px-5 text-sm font-medium ${FOCUS}`;
 
 /** The live itself: the game's own screen on a canvas, with the page's few buttons over it (loading, start, pause) */
-export function LiveView({ lib, set, cast, result, onLeave }: { lib: Library; set: StageSet; cast: StageCast; result: PlayOptions["result"]; onLeave: () => void }) {
+/** `seed` and `counted`: a counted Live Grand Prix run's, from the service; it can't start over (docs/grand-prix.md) */
+export function LiveView({ lib, set, cast, result, seed, counted = false, onLeave }: {
+  lib: Library; set: StageSet; cast: StageCast; result: PlayOptions["result"]; seed?: number; counted?: boolean; onLeave: () => void;
+}) {
   const [subtitles] = useState(subtitlesOn);
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -108,7 +111,7 @@ export function LiveView({ lib, set, cast, result, onLeave }: { lib: Library; se
     setPhase("loading");
     runLoading();
     const held = new URLSearchParams(location.search).get("t");
-    Play.open(root.current!, canvas.current!, { set, cast, result, onPhase: setPhase, onLeave: () => leave.current(), onAsk: setSheet, onHint: () => setSheet("hint"), onCard: setSheet }, stop.signal, held !== null)
+    Play.open(root.current!, canvas.current!, { set, cast, result, seed, onPhase: setPhase, onLeave: () => leave.current(), onAsk: (w) => setSheet(counted && w === "retry" ? "retire" : w), onHint: () => setSheet("hint"), onCard: setSheet }, stop.signal, held !== null)
       .then((p) => {
         play.current = p;
         runLoaded();
@@ -127,7 +130,7 @@ export function LiveView({ lib, set, cast, result, onLeave }: { lib: Library; se
       play.current?.close();
       play.current = null;
     };
-  }, [set, cast, result, tries]);
+  }, [set, cast, result, seed, counted, tries]);
 
   const over = phase === "loading" || phase === "ready";
   const close = () => setSheet(null);
@@ -152,7 +155,7 @@ export function LiveView({ lib, set, cast, result, onLeave }: { lib: Library; se
           <div className="sr-only">
             <p role="status">Paused</p>
             <button type="button" onClick={() => play.current?.closeMenu()}>Resume</button>
-            <button type="button" onClick={() => setSheet("retry")}>Start over</button>
+            {!counted && <button type="button" onClick={() => setSheet("retry")}>Start over</button>}
             <button type="button" onClick={() => setSheet("retire")}>Quit</button>
           </div>
         )}
@@ -161,7 +164,7 @@ export function LiveView({ lib, set, cast, result, onLeave }: { lib: Library; se
             className="absolute inset-0 flex items-center justify-center bg-black/60 px-6">
             <div className="w-full max-w-sm rounded-lg bg-ink p-5 text-center text-white">
               <p className="text-base font-medium">{sheet === "retry" ? "Start over?" : "Quit this live?"}</p>
-              <p className="mt-1 text-sm text-white/70">{sheet === "retry" ? "The live begins again from the top." : "This play won’t be kept."}</p>
+              <p className="mt-1 text-sm text-white/70">{sheet === "retry" ? "The live begins again from the top." : counted ? "This counted run won’t be ranked, and its play is used." : "This play won’t be kept."}</p>
               <div className="mt-5 flex gap-2">
                 <button type="button" autoFocus onClick={close} className={`h-12 flex-1 rounded-md bg-white/15 text-sm font-medium ${FOCUS}`}>Keep playing</button>
                 <button type="button" onClick={() => (close(), sheet === "retry" ? void play.current?.start() : (runRetired(), onLeave()))} className={`h-12 flex-1 rounded-md bg-action-gradient text-sm font-medium ${FOCUS}`}>{sheet === "retry" ? "Start over" : "Quit"}</button>

@@ -1,0 +1,63 @@
+/**
+ * The Live Grand Prix as the page knows it (gp/api.ts): the season the service runs, who's signed in, and their plays and clears in it.
+ * One store for the list and a stage's screen, read with useGrandPrix().
+ */
+import { useSyncExternalStore } from "react";
+import { type Player, type PlayerSeason, type SeasonInfo, type SeasonStatus, finishSignIn, me, season, signedIn } from "../gp/api";
+
+export interface GpState {
+  loaded: boolean;
+  /** the service didn't answer */
+  down: boolean;
+  status: SeasonStatus | null;
+  season: SeasonInfo | null;
+  player: Player | null;
+  mine: PlayerSeason | null;
+  /** what went wrong signing in, said once */
+  signInError: string | null;
+}
+
+let state: GpState = { loaded: false, down: false, status: null, season: null, player: signedIn(), mine: null, signInError: null };
+const listeners = new Set<() => void>();
+const set = (s: Partial<GpState>) => {
+  state = { ...state, ...s };
+  for (const f of listeners) f();
+};
+
+let started = false;
+/** The season, and the player's part in it; again after a run */
+export async function refresh(): Promise<void> {
+  try {
+    const [s, m] = await Promise.all([season(), signedIn() ? me().catch(() => null) : Promise.resolve(null)]);
+    set({ loaded: true, down: false, status: s.status, season: s.season, player: m?.user ?? signedIn(), mine: m && m.season === s.season?.key ? m.player : null });
+  } catch {
+    set({ loaded: true, down: true });
+  }
+}
+async function begin() {
+  if (started) return;
+  started = true;
+  try {
+    const p = await finishSignIn();
+    if (p) set({ player: p });
+  } catch (e) {
+    set({ signInError: e instanceof Error ? e.message : String(e) });
+  }
+  await refresh();
+}
+export const signedOut = () => set({ player: null, mine: null });
+export const clearSignInError = () => set({ signInError: null });
+
+export function useGrandPrix(): GpState {
+  void begin();
+  return useSyncExternalStore((f) => (listeners.add(f), () => listeners.delete(f)), () => state);
+}
+
+/** the plays a player has left today on a series (null: no limit) */
+export function playsLeft(s: GpState, series: { id: number; plays: number }): number | null {
+  if (!series.plays) return null;
+  const used = (s.season?.today && s.mine?.plays[s.season.today]?.[series.id]) || 0;
+  return Math.max(0, series.plays - used);
+}
+/** whether runs on this Grand Prix go to the service: it's the season's, and it's on */
+export const isLive = (s: GpState, gpId: number | undefined) => !!gpId && s.status === "open" && s.season?.id === gpId;

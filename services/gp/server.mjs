@@ -1,0 +1,453 @@
+// hasu-gp: the Live Grand Prix service (docs/grand-prix.md; Cloud Run, project hasu-archive). Players sign in with Discord: the page gets
+// an access token from Discord (the implicit grant, scope identify), and this checks it belongs to our application and hands back its own
+// signed token, which the page sends as a bearer. A counted run starts here (its seed, a play used) and is finished by sending its record
+// (src/stage/replay.ts): this builds the live's set itself from the stage, song and deck, replays the record on the page's engine, and
+// ranks the LOVE that comes out, never the page's. A rehearsal is sent once it's over, on the page's own seed, for the stages it clears. Rankings follow R5, the days R8, the schedule the anniversaries (src/stage/gp/season.ts).
+//
+//   GP_LOCAL_DIR=<folder> GP_DEV_SIGNIN=1 node --experimental-strip-types services/gp/server.mjs   (a local run, docs/grand-prix.md)
+import http from "node:http";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createMetadataAuth } from "../shared/gcp.mjs";
+import { isLocal, log, readJsonBody, send } from "../shared/http.mjs";
+import { createDirStore, createGcsStore } from "./store.mjs";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const E = await import(existsSync(join(HERE, "engine.mjs")) ? "./engine.mjs" : "./engine.ts");
+
+export const TOKEN_SECONDS = 30 * 24 * 3600;
+/** how long after its start a run may be finished: its song, and time for loading on a slow phone, pauses, a locked phone, the wait
+ *  switch holding the song */
+const FINISH_GRACE_MS = 3 * 3600_000;
+/** a record's most: the longest song (145 s) at the most frames replay.ts allows is 105 KB, and replays in 89 ms (2026-12-27) */
+const RUN_MAX_BODY = 512_000;
+const STARTS_PER_HOUR = 60;
+const SIGNINS_PER_10_MIN = 20;
+const RANKING_TOP = 100;
+const CACHE_MS = 15_000;
+/** what every live is played with (play.ts): no LOVE bonus, the fan levels the Pt. counts instead */
+const BONUS = { love: 0, fanLevels: {} };
+
+/** The page's data, as the site serves it (public/data/idol-stage/): the cards, songs, sections, Grand Prix, and charts as asked for */
+export function loadData(dir) {
+  const json = (name) => JSON.parse(readFileSync(join(dir, `${name}.json`), "utf8"));
+  const sections = json("sections");
+  const gp = json("grandprix");
+  // the Grand Prix's own sections and live stages joined to the library's, as the page does (page/load.ts loadGrandPrix)
+  const at = sections.sections.length;
+  sections.sections.push(...gp.sections);
+  Object.assign(sections.lives, gp.lives);
+  for (const g of gp.grandPrix) for (const s of g.series) for (const st of s.stages) st.sections = st.sections.map((i) => i + at);
+  const lib = { cards: json("cards"), songs: json("songs"), sections };
+  const charts = new Map();
+  return {
+    lib,
+    grandPrix: gp.grandPrix,
+    dailyPoints: gp.dailyPoints,
+    songs: new Map(lib.songs.map((s) => [s.id, s])),
+    cards: new Map(lib.cards.cards.map((c) => [c.id, c])),
+    chart(id) {
+      if (!charts.has(id)) charts.set(id, readFile(join(dir, "chart", `${id}.json`), "utf8").then(JSON.parse));
+      return charts.get(id);
+    },
+  };
+}
+
+const b64 = (s) => Buffer.from(s).toString("base64url");
+export function signToken(uid, secret, now) {
+  const body = b64(JSON.stringify({ uid, exp: Math.floor(now / 1000) + TOKEN_SECONDS }));
+  return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
+}
+export function readToken(token, secret, now) {
+  const [body, mac] = String(token || "").split(".");
+  if (!body || !mac || !secret) return null;
+  const want = createHmac("sha256", secret).update(body).digest();
+  const got = Buffer.from(mac, "base64url");
+  if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+  try {
+    const t = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    return t.exp > now / 1000 && typeof t.uid === "string" ? t.uid : null;
+  } catch {
+    return null;
+  }
+}
+
+const err = (status, message) => Object.assign(new Error(message), { status, expose: true });
+const isInt = (v) => Number.isInteger(v);
+/** A deck as the page sends it (library.ts Deck), checked for shape; what's in it is buildSet's and hasDrCard's to judge */
+function cleanDeck(d) {
+  if (!d || !isInt(d.term) || !isInt(d.ace) || !Array.isArray(d.slots) || d.slots.length > 16) throw err(400, "bad deck");
+  const slots = d.slots.map((s) => (Array.isArray(s) && s.length === 4 && s.every(isInt) ? s : null));
+  if (slots.includes(null)) throw err(400, "bad deck");
+  return { term: d.term, ace: d.ace, slots };
+}
+
+/** A limit of `n` a `ms` per key, counted in memory (one instance: deploy.sh); keys with nothing recent are dropped as it grows */
+function limiter(n, ms, clock) {
+  const hits = new Map();
+  return (key) => {
+    const now = clock();
+    const recent = (hits.get(key) ?? []).filter((t) => now - t < ms);
+    if (recent.length >= n) return false;
+    recent.push(now);
+    hits.set(key, recent);
+    if (hits.size > 10_000) for (const [k, ts] of hits) if (now - ts[ts.length - 1] >= ms) hits.delete(k);
+    return true;
+  };
+}
+
+/** The caller's address: the last one in X-Forwarded-For that isn't Google's or private (Cloud Run adds the real one at the end; what
+ *  comes before it is the caller's to write). A copy of services/asset-signer/karaokeFix.mjs's clientIp, which isn't in this image. */
+export function clientIp(headers, socketAddr = "") {
+  const list = String(headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const internal = (ip) => /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|35\.191\.|130\.211\.[0-3]\.|::1$|f[cd]|fe80:)/i.test(ip);
+  for (let i = list.length - 1; i >= 0; i--) if (!internal(list[i])) return list[i];
+  return list.at(-1) || socketAddr;
+}
+
+/** one thing at a time for each key (a player's runs and records): the service is one instance */
+function serial() {
+  const tails = new Map();
+  return (key, f) => {
+    const run = (tails.get(key) ?? Promise.resolve()).then(f, f);
+    const tail = run.catch(() => {});
+    tails.set(key, tail);
+    tail.then(() => tails.get(key) === tail && tails.delete(key));
+    return run;
+  };
+}
+
+export function createApp({ store, data, secret, clientId, origins = new Set(), preview, devSignin = false, clock = () => Date.now(), fetchImpl = globalThis.fetch }) {
+  const startLimit = limiter(STARTS_PER_HOUR, 3600_000, clock);
+  const signinLimit = limiter(SIGNINS_PER_10_MIN, 600_000, clock);
+  const byUser = serial();
+  const byDay = serial();
+  const cache = new Map();
+  const cached = async (key, f) => {
+    const hit = cache.get(key);
+    if (hit && clock() - hit.at < CACHE_MS) return hit.value;
+    const value = await f();
+    cache.set(key, { at: clock(), value });
+    return value;
+  };
+  const forget = (prefix) => {
+    for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
+  };
+
+  const userFile = (uid) => `users/${uid}.json`;
+  const playerFile = (key, uid) => `seasons/${key}/players/${uid}.json`;
+  const dayFile = (key, day) => `seasons/${key}/days/${day}.json`;
+  const runFile = (key, uid, run) => `seasons/${key}/runs/${uid}/${run}.json`;
+  const getJson = async (name, empty) => (await store.getJson(name))?.data ?? empty;
+  const putJson = (name, value, opts) => store.put(name, JSON.stringify(value), "application/json", opts);
+  const hidden = () => cached("moderation", async () => new Set((await getJson("moderation.json", {})).hidden ?? []));
+
+  function season(key) {
+    const s = E.seasonByKey(String(key ?? ""), data.grandPrix, preview);
+    if (!s) throw err(404, "no such Grand Prix");
+    return s;
+  }
+  const seasonInfo = (s, now) => ({
+    key: s.key, id: s.gp.id, name: s.gp.name, term: s.gp.term, preview: s.preview, info: s.info, times: s.times, days: s.days,
+    today: now >= s.times[0] && now < s.times[1] ? E.gameDay(now) : null,
+    series: s.gp.series.map((x) => ({ id: x.id, name: x.name, plays: x.plays })),
+  });
+  function user(req) {
+    const m = /^Bearer (.+)$/.exec(String(req.headers.authorization || ""));
+    return m ? readToken(m[1], secret, clock()) : null;
+  }
+  /** the signed-in player, whose data still exists (a token outlives "delete my data", the player doesn't) */
+  async function needUser(req) {
+    const uid = user(req);
+    if (!uid || !(await getJson(userFile(uid), null))) throw err(401, "sign in");
+    return uid;
+  }
+  /** the seasons a player has data in, for "delete my data" */
+  async function played(uid, key) {
+    const u = await getJson(userFile(uid), null);
+    if (u && !u.seasons?.includes(key)) await putJson(userFile(uid), { ...u, seasons: [...(u.seasons ?? []), key] });
+  }
+
+  async function signIn(profile) {
+    const prev = await getJson(userFile(profile.id), null);
+    const u = { ...prev, id: profile.id, name: profile.name, joined: prev?.joined ?? clock(), seen: clock(), seasons: prev?.seasons ?? [] };
+    await putJson(userFile(u.id), u);
+    return { token: signToken(u.id, secret, clock()), user: { id: u.id, name: u.name } };
+  }
+  /** Discord's word for whose token it is, if it's one our application was given with `identify` (GET /oauth2/@me) */
+  async function discordUser(accessToken) {
+    const res = await fetchImpl("https://discord.com/api/v10/oauth2/@me", { headers: { Authorization: `Bearer ${accessToken}` } });
+    if (!res.ok) throw err(401, "Discord didn't accept that sign-in");
+    const me = await res.json();
+    if (me.application?.id !== clientId) throw err(401, "a sign-in for another application");
+    if (!me.scopes?.includes("identify") || !me.user?.id) throw err(401, "no identity in that sign-in");
+    const name = String(me.user.global_name || me.user.username || "").slice(0, 32) || "Player";
+    return { id: `d${me.user.id}`, name };
+  }
+
+  /** A day's board, changed by `f` and written back if nobody wrote in between (else read again and retried) */
+  function changeDay(key, day, f) {
+    return byDay(`${key}/${day}`, async () => {
+      for (let tries = 0; ; tries++) {
+        const got = await store.getJson(dayFile(key, day));
+        const board = got?.data ?? {};
+        if (!f(board)) return;
+        try {
+          await putJson(dayFile(key, day), board, { ifGenerationMatch: got?.generation ?? "0" });
+          forget(`rank/${key}/`);
+          return;
+        } catch (e) {
+          if (e.status !== 412 || tries >= 4) throw e;
+        }
+      }
+    });
+  }
+
+  /** What a run asks to play, checked: the Grand Prix on now, its stage, a song the stage takes, a deck of the song's term without DR cards */
+  function asked(uid, body) {
+    const now = clock();
+    const s = season(body.season);
+    if (now < s.times[0] || now >= s.times[1]) throw err(409, "this Grand Prix isn't on");
+    const series = s.gp.series.find((x) => x.stages.some((st) => st.id === body.stage));
+    if (!series) throw err(400, "no such stage in this Grand Prix");
+    const stage = series.stages.find((st) => st.id === body.stage);
+    const song = data.songs.get(body.song);
+    if (!song || !E.canPlay(stage, song, s.gp.times[0])) throw err(400, "that song isn't one this stage takes");
+    const deck = cleanDeck(body.deck);
+    const support = isInt(body.support) && data.cards.has(body.support) ? body.support : 0;
+    if (E.hasDrCard(data.lib, deck, support)) throw err(400, "no DR cards in the Live Grand Prix");
+    try {
+      E.buildSet(data.lib, song, stage, [], deck, undefined, support);
+    } catch (e) {
+      throw err(400, `the deck: ${e.message}`);
+    }
+    if (!startLimit(uid)) throw err(429, "too many runs: try again later");
+    return { now, s, series, stage, song, deck, support };
+  }
+  const locked = (player, stage) => stage.after && !player.clears.includes(stage.after);
+  /** a record replayed on the set the service builds itself: the live, its LOVE, the stars and the Pt. */
+  async function judge(s, stage, song, deck, support, record) {
+    const set = E.buildSet(data.lib, song, stage, await data.chart(song.id), deck, undefined, support);
+    let live;
+    try {
+      live = E.replay(set, BONUS, record);
+    } catch (e) {
+      throw err(400, e.message);
+    }
+    if (live.state !== "finished") throw err(400, "the record stops before the song ends");
+    const love = live.score.total;
+    const stars = stage.scores.filter((x) => love >= BigInt(x)).length;
+    const rows = E.bonusRows(s.gp, set.deck, [song.center, ...song.singers], stage.clear, stars);
+    return { love, stars, rows, pt: E.grandPrixPoints(love, rows) };
+  }
+  /** a cleared stage opens the one after it (GrandPrixReleaseCondition), whether the run was counted or a rehearsal */
+  const cleared = (player, stage) => !player.clears.includes(stage.id) && player.clears.push(stage.id) > 0;
+
+  /**
+   * A rehearsal (リハーサル): any number, never ranked, played on the page's own seed and sent when it's over, so the service can see the
+   * stages it clears (they open the next, as counted runs' do)
+   */
+  async function rehearsal(uid, body) {
+    const { s, stage, song, deck, support } = asked(uid, body);
+    return byUser(uid, async () => {
+      const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
+      if (locked(player, stage)) throw err(403, "clear the stage before it first");
+      const j = await judge(s, stage, song, deck, support, body.log);
+      if (j.stars > 0 && cleared(player, stage)) {
+        await played(uid, s.key);
+        await putJson(playerFile(s.key, uid), player);
+      }
+      log("INFO", "gp_rehearsal", { user: uid, season: s.key, stage: stage.id, love: String(j.love), stars: j.stars });
+      return { love: String(j.love), pt: String(j.pt), stars: j.stars, rows: j.rows, best: "0", isBest: false, counted: false };
+    });
+  }
+
+  async function start(uid, body) {
+    const { now, s, series, stage, song, deck, support } = asked(uid, body);
+    return byUser(uid, async () => {
+      const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
+      if (locked(player, stage)) throw err(403, "clear the stage before it first");
+      const day = E.gameDay(now);
+      const used = player.plays[day]?.[series.id] ?? 0;
+      if (series.plays > 0 && used >= series.plays) throw err(409, "no plays left on this stage today");
+      const run = randomBytes(12).toString("base64url");
+      const seed = randomBytes(4).readUInt32LE(0);
+      await putJson(runFile(s.key, uid, run), {
+        run, user: uid, season: s.key, series: series.id, stage: stage.id, song: song.id, deck, support, seed, day, started: now,
+      }, { ifGenerationMatch: "0" });
+      await played(uid, s.key);
+      player.plays[day] = { ...player.plays[day], [series.id]: used + 1 };
+      await putJson(playerFile(s.key, uid), player);
+      log("INFO", "gp_run_started", { user: uid, season: s.key, stage: stage.id, song: song.id });
+      return { run, seed };
+    });
+  }
+
+  async function finish(uid, body) {
+    const now = clock();
+    const s = season(body.season);
+    if (typeof body.run !== "string" || !/^[\w-]{16}$/.test(body.run)) throw err(400, "bad run");
+    return byUser(uid, async () => {
+      const got = await store.getJson(runFile(s.key, uid, body.run));
+      if (!got) throw err(404, "no such run");
+      const r = got.data;
+      if (r.finished) throw err(409, "that run is already in");
+      const song = data.songs.get(r.song);
+      if (now > r.started + song.playTime + FINISH_GRACE_MS) throw err(409, "that run took too long to come in");
+      const series = s.gp.series.find((x) => x.id === r.series);
+      const stage = series.stages.find((st) => st.id === r.stage);
+      const log0 = body.log;
+      if (log0?.seed !== r.seed) throw err(400, "that record isn't this run's");
+      const { love, stars, rows, pt } = await judge(s, stage, song, r.deck, r.support, log0);
+      const claimed = typeof body.love === "string" ? body.love : null;
+      if (claimed !== null && claimed !== String(love)) log("WARNING", "gp_run_differs", { user: uid, season: s.key, run: r.run, claimed, love: String(love) });
+      // the player's file and the board first, the run marked in last: each write only ever raises a best, so a finish that failed
+      // part way can be sent again
+
+      const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
+      let changed = stars > 0 && cleared(player, stage);
+      const had = player.best[r.day]?.[r.series];
+      // (sent again after a failure part way: the best it was over is the one kept with it)
+      const before = BigInt(had?.run === r.run ? had.before ?? 0 : had?.pt ?? 0);
+      const isBest = pt > before;
+      const entry = { pt: String(pt), love: String(love), stage: stage.id, song: song.id, at: had?.run === r.run ? had.at : now, run: r.run };
+      if (isBest && had?.run !== r.run) {
+        player.best[r.day] = { ...player.best[r.day], [r.series]: { ...entry, before: String(before) } };
+        changed = true;
+      }
+      if (changed) await putJson(playerFile(s.key, uid), player);
+      if (isBest) {
+        const name = (await getJson(userFile(uid), null))?.name ?? "Player";
+        await changeDay(s.key, r.day, (board) => {
+          const e = (board[uid] ??= { name, series: {} });
+          if (BigInt(e.series[r.series]?.pt ?? 0) >= pt) return false;
+          e.name = name;
+          e.series[r.series] = entry;
+          return true;
+        });
+      }
+      await putJson(runFile(s.key, uid, r.run), { ...r, finished: now, log: log0, love: String(love), pt: String(pt), stars, claimed }, { ifGenerationMatch: got.generation });
+      log("INFO", "gp_run_finished", { user: uid, season: s.key, stage: stage.id, love: String(love), pt: String(pt), best: isBest });
+      // (best: the day's best on the series before this run, which the result's "what it added" is counted from)
+      return { love: String(love), pt: String(pt), stars, rows, best: String(before), isBest, counted: true };
+    });
+  }
+
+  const board = (key, day) => cached(`rank/${key}/day/${day}`, () => getJson(dayFile(key, day), {}));
+  async function ranking(s, which, day, uid) {
+    const hide = await hidden();
+    const series = s.gp.series.map((x) => String(x.id));
+    let ranked;
+    if (which === "event") {
+      const days = s.days.filter((d) => d <= E.gameDay(clock()));
+      ranked = E.scoreRanking(await Promise.all(days.map(async (d) => E.dayScores(await board(s.key, d), series, data.dailyPoints, hide))));
+    } else {
+      if (!s.days.includes(day)) throw err(400, "not one of its days");
+      const b = await board(s.key, day);
+      ranked = which === "solo" ? E.scoreRanking([E.dayScores(b, series, data.dailyPoints, hide)]) : series.includes(which) ? E.stageRanking(b, which, hide) : null;
+      if (!ranked) throw err(400, "no such ranking");
+    }
+    return { board: which, day: which === "event" ? null : day, players: ranked.length, top: ranked.slice(0, RANKING_TOP), me: uid ? ranked.find((r) => r.user === uid) ?? null : null };
+  }
+
+  async function me(uid) {
+    const u = await getJson(userFile(uid), null);
+    if (!u) throw err(401, "sign in");
+    const cur = E.currentSeason(data.grandPrix, clock(), preview);
+    const player = cur ? await getJson(playerFile(cur.season.key, uid), { clears: [], plays: {}, best: {} }) : null;
+    return { user: { id: u.id, name: u.name }, season: cur?.season.key ?? null, player };
+  }
+
+  /** "Delete my data": the player, their runs and their places on every board */
+  async function forgetMe(uid) {
+    return byUser(uid, async () => {
+      const u = await getJson(userFile(uid), null);
+      for (const key of u?.seasons ?? []) {
+        for (const o of await store.list(`seasons/${key}/runs/${uid}/`)) await store.delete(o.name);
+        await store.delete(playerFile(key, uid));
+        for (const o of await store.list(`seasons/${key}/days/`)) {
+          const day = o.name.split("/").pop().replace(".json", "");
+          await changeDay(key, day, (b) => (b[uid] ? (delete b[uid], true) : false));
+        }
+      }
+      await store.delete(userFile(uid));
+      log("INFO", "gp_user_deleted", { user: uid });
+    });
+  }
+
+  function cors(req, res) {
+    const origin = req.headers.origin;
+    if (!origin || !origins.has(origin)) return false;
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+    return true;
+  }
+
+  return async function handle(req, res) {
+    const url = new URL(req.url, "http://x");
+    const path = url.pathname;
+    const allowed = cors(req, res);
+    try {
+      if (req.method === "OPTIONS") {
+        if (!allowed) return send(res, 403, "not allowed");
+        res.writeHead(204, { "Access-Control-Allow-Methods": "GET, POST, DELETE", "Access-Control-Allow-Headers": "Authorization, Content-Type", "Access-Control-Max-Age": "600" });
+        return res.end();
+      }
+      if (req.method === "GET" && path === "/health") return send(res, 200, "ok");
+      // a write is JSON with a bearer token: no form can send one, and no cookie is ever read
+      if (req.method === "POST" && !String(req.headers["content-type"] || "").startsWith("application/json")) throw err(415, "JSON only");
+      if (req.method === "GET" && path === "/season") {
+        const now = clock();
+        const cur = E.currentSeason(data.grandPrix, now, preview);
+        return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now) : null });
+      }
+      if (req.method === "POST" && path === "/auth/discord") {
+        const ip = clientIp(req.headers, req.socket.remoteAddress);
+        if (!signinLimit(ip)) throw err(429, "too many sign-ins: try again later");
+        const { accessToken } = await readJsonBody(req);
+        if (typeof accessToken !== "string" || accessToken.length > 200) throw err(400, "no token");
+        const out = await signIn(await discordUser(accessToken));
+        log("INFO", "gp_signed_in", { user: out.user.id });
+        return send(res, 200, out);
+      }
+      // a local run's own sign-in, for trying the service without Discord (GP_DEV_SIGNIN=1, and only from this machine)
+      if (req.method === "POST" && path === "/auth/dev" && devSignin && isLocal(req)) {
+        const { name } = await readJsonBody(req);
+        const n = String(name || "dev").replace(/[^\w ]/g, "").slice(0, 20) || "dev";
+        return send(res, 200, await signIn({ id: `dev-${n}`, name: n }));
+      }
+      if (req.method === "GET" && path === "/me") return send(res, 200, await me(await needUser(req)));
+      if (req.method === "DELETE" && path === "/me") return await forgetMe(await needUser(req)), send(res, 200, { deleted: true });
+      if (req.method === "POST" && path === "/run/start") return send(res, 200, await start(await needUser(req), await readJsonBody(req)));
+      if (req.method === "POST" && path === "/run/rehearsal") return send(res, 200, await rehearsal(await needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
+      if (req.method === "POST" && path === "/run/finish") return send(res, 200, await finish(await needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
+      if (req.method === "GET" && path === "/ranking") {
+        const s = season(url.searchParams.get("season"));
+        return send(res, 200, await ranking(s, url.searchParams.get("board") ?? "solo", url.searchParams.get("day") ?? "", user(req)));
+      }
+      return send(res, 404, "not found");
+    } catch (e) {
+      const status = e.status ?? 500;
+      if (status >= 500) log("ERROR", "gp_error", { path, error: String(e?.stack || e) });
+      return send(res, status, { error: e.expose || status < 500 ? e.message : "something went wrong" });
+    }
+  };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const env = process.env;
+  const project = env.PROJECT_ID || "hasu-archive";
+  const store = env.GP_LOCAL_DIR ? createDirStore(env.GP_LOCAL_DIR) : createGcsStore({ bucket: env.GP_BUCKET, getAccessToken: createMetadataAuth() });
+  const data = loadData(env.GP_DATA_DIR || (existsSync(join(HERE, "data")) ? join(HERE, "data") : join(HERE, "../../public/data/idol-stage")));
+  const secret = env.SESSION_SECRET || (env.GP_LOCAL_DIR ? "local" : "");
+  if (!secret) throw new Error("SESSION_SECRET is unset");
+  const handle = createApp({
+    store, data, secret, clientId: env.DISCORD_CLIENT_ID || "", preview: env.GP_PREVIEW || undefined, devSignin: env.GP_DEV_SIGNIN === "1",
+    origins: new Set(String(env.GP_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)),
+  });
+  const port = Number(env.PORT || 8080);
+  http.createServer(handle).listen(port, () => log("INFO", "gp_listening", { port, project, preview: env.GP_PREVIEW || null }));
+}

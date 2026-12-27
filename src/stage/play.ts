@@ -12,7 +12,7 @@ import { RESULT_MUSIC, StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
 import type { ResultKind } from "./view/ui/result";
-import { type GrandPrixBonuses, bonusRows, grandPrixPoints } from "./gp/points";
+import { type GrandPrixBonuses, type PointBonus, bonusRows, grandPrixPoints } from "./gp/points";
 import { runContextLost, runFinished, runFrame, runSkipped, runStarted } from "./telemetry";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
@@ -40,9 +40,15 @@ export interface PlayOptions {
   /** what the result names it (QuestLiveResultSceneController's stageName) and which mode's setup it follows: see page/App.tsx */
   result: {
     stage: string; kind: ResultKind; /** a Grade Challenge's: its season's stages, for their total best */ season?: number[];
-    /** a Live Grand Prix stage's: its Grand Prix's bonus ladders and the stage's clear-status bonus, and whether the run is a rehearsal */
-    grandPrix?: { bonuses: GrandPrixBonuses; clear: number[]; rehearsal: boolean };
+    /** a Live Grand Prix stage's: its Grand Prix's bonus ladders and the stage's clear-status bonus, and whether the run is a rehearsal;
+     *  `submit` sends the run's record to the Grand Prix service (gp/api.ts), whose Pt. the result shows (null: it didn't answer) */
+    grandPrix?: {
+      bonuses: GrandPrixBonuses; clear: number[]; rehearsal: boolean;
+      submit?: (log: RunLog, love: bigint) => Promise<{ rows: PointBonus[]; pt: bigint; best: bigint } | null>;
+    };
   };
+  /** the live's seed (a counted Grand Prix run's, from the service); a new one each time it starts otherwise */
+  seed?: number;
   onPhase(p: Phase): void;
   /** back to the page, from the result's own button */
   onLeave(): void;
@@ -148,8 +154,11 @@ export class Play {
 
   /** the run's record (replay.ts): its seed and what was done, frame by frame */
   log!: RunLog;
+  /** the Grand Prix service's answer to the run's record, asked for as the live ends */
+  private sent: ReturnType<NonNullable<NonNullable<PlayOptions["result"]["grandPrix"]>["submit"]>> | null = null;
   private begin(): void {
-    const seed = newSeed();
+    // (begin runs as the live opens and again at its start: a counted run, which can't start over, keeps its seed throughout)
+    const seed = this.o.seed ?? newSeed();
     this.live = new Live(this.o.set, { love: 0, fanLevels: {} }, seededRng(seed));
     this.log = record(this.live, seed);
     this.wait = new Wait(this.live, false, (on) => {
@@ -249,6 +258,7 @@ export class Play {
     this.resultLine = this.lineForResult();
     if (this.resultLine) void this.sound?.line(this.resultLine);
     void this.sound?.line(RESULT_MUSIC);
+    this.sent = this.o.result.grandPrix?.submit?.(this.log, love).catch(() => null) ?? null;
     this.view.screen.overlays.finish(() => void this.result());
   }
   private resultLine: string | null = null;
@@ -272,7 +282,10 @@ export class Play {
     const { kind, season } = this.o.result;
     const total = season?.reduce((sum, id) => sum + bestLove(id), 0n);
     void this.view.popups.prepareReport(this.live);
-    const grandPrix = this.grandPrixResult(love);
+    let grandPrix = this.grandPrixResult(love);
+    const sent = this.sent && (await this.sent);
+    if (this.closed) return;
+    if (sent && grandPrix) grandPrix = { ...grandPrix, rows: sent.rows, pt: sent.pt, best: sent.best };
     screen.show({ stage: this.o.result.stage, kind, season: total === undefined ? undefined : { total, add: love > before ? love - before : 0n }, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]), grandPrix });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
