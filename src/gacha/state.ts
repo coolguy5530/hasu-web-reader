@@ -2,6 +2,7 @@ import type { GiftItem } from "./rng";
 import type { GachaBanner, GachaDetail, GachaIndex, GachaPrize } from "./catalog";
 import type { Drawn } from "./rng";
 import { costOf, roomFor, type Rates } from "./petal.ts";
+import { lastBreak, needFor, spentOn } from "./limitBreak.ts";
 
 /**
  * What the simulator keeps on this device (#156, docs/gacha.md): the game kept it on its server. One record in
@@ -56,6 +57,8 @@ export interface GachaSave {
   lb: Record<string, number>;
   /** 解放Pt. per series bought with petal coins (the game's LimitBreakExchangeInfo.TotalNum: the next one's price tier) */
   petalLb: Record<string, number>;
+  /** limit breaks per series (解放Lv., 0–4: limitBreak.ts), each paid from its 解放Pt. */
+  lbLv: Record<string, number>;
   /** 引き換えPt. per GachaExchangePointId */
   points: Record<string, number>;
   /** exchanged cards: `${exchangeId}:${series}` → times */
@@ -73,7 +76,7 @@ export interface GachaSave {
 }
 
 export function emptySave(): GachaSave {
-  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, petalLb: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
+  return { v: 1, sisca: 0, paid: 0, tickets: {}, owned: {}, petal: 0, lb: {}, petalLb: {}, lbLv: {}, points: {}, exchanged: {}, plays: {}, prizes: {}, items: {}, prizeItems: 1, history: [] };
 }
 
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : 0);
@@ -94,6 +97,7 @@ export function loadSave(): GachaSave {
       petal: num(s.petal),
       lb: record(s.lb),
       petalLb: record(s.petalLb),
+      lbLv: record(s.lbLv),
       points: record(s.points),
       exchanged: record(s.exchanged),
       plays: record(s.plays),
@@ -130,9 +134,9 @@ export function storeSave(save: GachaSave): void {
 
 /**
  * Calls `reload` with the stored save when another page changed it: another tab (a storage event), or this tab coming
- * back from the back-forward cache (pageshow; such a page gets no storage event). The gacha page keeps the save in memory
- * and writes it whole, so one holding an old copy (a second tab) would put the other's pulls back; the collection and
- * the card pages show it. Returns the cleanup.
+ * back from the back-forward cache (pageshow; such a page gets no storage event), say from a limit break on
+ * collection.html. Every page that writes the save (gacha, collection, cards) keeps it in memory and writes it whole, so
+ * one holding an old copy would put the other page's changes back. Returns the cleanup.
  */
 export function onSaveChangedElsewhere(reload: (save: GachaSave) => void): () => void {
   const onStorage = (e: StorageEvent) => (e.key === SAVE_KEY || e.key === null) && reload(loadSave());
@@ -312,7 +316,7 @@ export function applySelectTicket(
  */
 export function applyPetalExchange(
   save: GachaSave,
-  card: { lbMax?: number },
+  card: { lbMax?: number; lbc?: number[] },
   rates: Rates,
   series: number,
   count: number,
@@ -320,7 +324,7 @@ export function applyPetalExchange(
   const key = String(series);
   if (!(key in save.owned) || count < 1) return null;
   const held = save.lb[key] ?? 0;
-  if (count > roomFor(card.lbMax, held)) return null;
+  if (count > roomFor(card.lbMax, held, spentOn(card.lbc, save.lbLv[key] ?? 0))) return null;
   const bought = save.petalLb[key] ?? 0;
   const cost = costOf(rates, bought, count);
   if (cost > save.petal) return null;
@@ -330,4 +334,18 @@ export function applyPetalExchange(
     lb: { ...save.lb, [key]: held + count },
     petalLb: { ...save.petalLb, [key]: bought + count },
   };
+}
+
+/**
+ * A card's limit breaks up to `to` (TPopupTrainingLimitBreak's 解放: the steps picked, paid from the card's held 解放Pt.).
+ * null if the card isn't yours, `to` isn't ahead of it or past its last break, or the Pt. don't cover the steps.
+ */
+export function applyLimitBreak(save: GachaSave, series: number, costs: number[] | undefined, to: number): GachaSave | null {
+  const key = String(series);
+  const from = save.lbLv[key] ?? 0;
+  if (!(key in save.owned) || to <= from || to > lastBreak(costs)) return null;
+  const need = needFor(costs, from, to);
+  const held = save.lb[key] ?? 0;
+  if (need > held) return null;
+  return { ...save, lb: { ...save.lb, [key]: held - need }, lbLv: { ...save.lbLv, [key]: to } };
 }
