@@ -2159,8 +2159,8 @@ export default function App() {
                 renderNovelPage={renderNovelPage}
               />
               </div>
-              {/* The story's fades (StageCanvas's applyFade sets its colour and opacity, or for ブラックアウトフロムレフト a
-                  gradient, --story-wipe and data-wipe): over the whole stage, so in full screen
+              {/* The story's fades (StageCanvas's applyFade sets its colour and opacity, or for ブラックアウト, ブラックアウトフロムレフト
+                  and 円 a gradient, --story-wipe and data-wipe): over the whole stage, so in full screen
                   they cover the letterbox bars too, and never the page (a fixed layer inside StageCanvas covered the
                   whole window until 2026-12-16: container-type doesn't make the stage its containing block). Right
                   after the picture, before the overlays below: over the 3D view, novel view and movie, under the

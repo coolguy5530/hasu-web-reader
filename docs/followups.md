@@ -12,11 +12,14 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
+- **The card pages' skill icons are drawn stretched** (#627) (2026-12-26): `export_card_icons.py` (`gacha/icon/skill/`, 140 × 144) and
+  `export_gacha_art.py`'s card corner keep only the packed part of `icon_skill_*` (rect 320 × 320); #626 fixed the stage's copy. A re-export
+  and re-upload of both folders is the user's call.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
-- **School Idol Stage background's own prewarm** (#616) (2026-12-26, from #505): main's `SystemSim` now prewarms a whole
-  lifetime, so `background.ts`'s `prewarm()` doubles it; drop it once the slice has main's particles.ts.
+- **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
+  turned about z only, while its world-placed ones tumble since #505 / #615.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -24,12 +27,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Venue particles: stages 02 and 21 lack the inactive systems #35's exporter adds** (#614) (2026-12-26, from #505): a fresh
-  `--venue` export adds 02's `StarShine/StarPinpoint` and six of 21's cloud systems (moon, tsubasa, costume change), stored
-  inactive for a timeline to switch on; #505 uploaded only its own fields. Re-export, check the moments they're switched on
-  against the archive, upload **(ask)**.
-- **Separate-axis Rotation over Lifetime without a 3D start rotation** (#615) (2026-12-26, from #505): fes-20251031's
-  `DownKamifubuki` spins on x and y but is drawn spinning about z only. Check in the Unity particle oracle first.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -423,10 +420,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   shows 148 grey, the reader 22 (story props' URP Lit drawn unlit), and URP Lit with level9's light, ambient and skybox
   reflection gives 55 (a local experiment through the lit port: `agents/story-133-urp-lit-props`, not shipped: it
   relights 64 props). Next: a Unity oracle render of the set lit as level9 is; the issue has the numbers.
-- **`ブラックアウト_…` darkens from the right** (#603) (2026-12-26, found porting #123): 781 uses in 162 parts are the
-  game's `BlackOutX` from the right (alpha A·(1 + u)), drawn as the flat fade; mark them `wipe: "right"`, give
-  `blackOutXGradient` the direction, rebuild and check against the recordings (docs/story-reader.md "Screen fades").
-- **`円_…` is `DoubleDarkling`** (#604) (2026-12-26): 2 uses in 104-ep13-part12 drawn as the flat fade; port its material.
 - **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
   keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
   per character.
@@ -464,9 +457,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Front page (`src/Home.tsx`)
 
-- **Gacha animation particles: size limits by height, 3D start rotation dropped** (#613) (2026-12-26, from #505): `scene.ts`
-  `basisIn()` passes no aspect, and `particles.json` predates `rotationX` / `rotationY` (its mesh confetti turn about z only).
-  Check against the game, then pass the aspect and re-export.
 - **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
   r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
   src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an

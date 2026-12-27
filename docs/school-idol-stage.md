@@ -100,10 +100,10 @@ rounded to a whole number) and gives each a playable of animation clips.
 **Background.** `quest_bg_<BackGroundId>`, a picture and particle systems on `StageCanvas`: a plane 100 from the camera, scaled so
 864 × 864 always fits. The picture is opaque and writes depth (URP Unlit), so particles behind its plane are hidden. The
 classroom's light shafts, glow and flare never show in the game: their meshes aren't readable and the stock additive shader
-can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
-- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size;
-- size limits are a fraction of the view's width at the particle's distance, not its height;
-- prewarm goes on until the longest-lived particle would have died.
+can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles, as Unity does since #505 (2026-12-26; docs/live-viewer.md, "Size limits, 3D
+rotation and prewarm, measured"): mesh particles turn on all three axes, size limits are a fraction of the view's width at the
+particle's depth, and Play's prewarm goes on until the longest-lived particle would have died (the background and the UI
+systems no longer add cycles of their own, #616; a UI system warms up once it's set up as carried, trailed and carrying).
 
 **Hearts.** `QuestLiveHeartObject` (0x433578C..0x4337448) moves them with DOTween; `src/stage/view/hearts.ts` does the same sums,
 `tween.ts` has the eases as the client's DOTween has them (default OutQuad; the swelling is InOutFlash, a second there and back).
@@ -164,7 +164,10 @@ one's open.
   (`CardView.Initialize`: art, plain small frame, skill icon and cost) and their uses, the center or singer tag, and the lent card's
   own layout (FRIEND, `friendFrameColor`, the card bigger). The popup grows with the rows, to 1920 − 30 at the most. Pictures:
   `export_stage_cards.py frame chara` (`cards/frame/`, 59; `cards/chara/`, 544, 22.7 MB), a play fetching its members' as the result
-  comes up.
+  comes up. Those sprites are tightly packed (a cut-out's rect 240 × 320, its packed part about 183 × 296 at `textureRectOffset`), so
+  they're saved at the rect with the part where it sits (`whole()`, #622, 2026-12-26); the exporter skips files that exist, so delete
+  old ones before re-exporting (or pass `--force`). Skill icons are packed the same way (rect 320 × 320, part 284 × 293) and are
+  exported so too since #626 (2026-12-26); no card art or jacket is (0 of 1,955).
 - Their words are the client's own, 1,529 of them in `TextManager`'s static constructor (0x41A63A8), read by `.inspect-tmp/idol-stage/texts.py`.
 - Words with an outline or underlay come from a distance field, as TextMeshPro's do: an atlas pixel is 1 / (2 × `_GradientScale`) of it
   (measured in the client's atlas).

@@ -2099,7 +2099,11 @@ Buds' timelines have none; the beach's timelines aren't in the dump, so its `Fir
     particle as the alignment's axes × the system's scale on each axis × Euler(x, y, z) × its size, in every alignment
     (View, World, Local) and scaling mode; a view billboard turns in the camera's frame by Euler(x, y, −z) (measured
     with Shape scaling and a uniform scale). Rotation over Lifetime with separate axes adds each axis's spin to its
-    Euler angle. In the lives: the clouds of 3d_stage_04, 21 and 38 (`cloud_Side` up to ±10° on x and any heading on
+    Euler angle, and does so without a 3D start rotation too: the x and y angles start at 0 and the billboard turns
+    by Euler(x, y, −z) as above, a mesh as above with x and y from 0 (#615, 2026-12-26: View and Local, uniform and
+    non-uniform scales; off by up to a whole unit drawn about z only; with separate axes off it stays about z), which tumbles fes-20251031's `DownKamifubuki` confetti (up to ±360° a second on x and y), 3 of
+    the gacha's billboards and 146 of School Idol Stage's effects (114 meshes, 32 billboards; beta). Other billboards
+    (horizontal, vertical, not view-aligned) still turn about z only; the exporter lists them as unported. In the lives: the clouds of 3d_stage_04, 21 and 38 (`cloud_Side` up to ±10° on x and any heading on
     y, turning 0.15–0.5° a second; 21's and 38's `cloud_top` any heading) and 04's sakura petals (any angle on every
     axis, tumbling at up to 720° a second on each), which had all been turned about z only.
   - Prewarm plays as many whole cycles as the longest-lived particle needs (duration 5, lifetime 12, 4 a second

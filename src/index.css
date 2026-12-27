@@ -14,8 +14,9 @@
   line-gap-override: 8.92%;
 }
 
-/* The story's ブラックアウトフロムレフト cover (StageCanvas's applyFade / blackOutXGradient), registered so a transition
-   runs it (and pauses with the stage); a browser without @property jumps to the end. */
+/* The amount of the story's ブラックアウト / ブラックアウトフロムレフト / 円 covers (StageCanvas's applyFade /
+   transitionCover), registered so a transition runs it (and pauses with the stage); a browser without @property jumps
+   to the end. */
 @property --story-wipe {
   syntax: "<number>";
   inherits: false;

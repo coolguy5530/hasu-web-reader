@@ -477,8 +477,11 @@ def system(pf: Prefab, tp: int, ps, r, windows: list, textures: dict, meshes: di
         unported.append("renderer pivot / flip")
     # particles.ts turns view-aligned billboards and meshes by a 3D rotation, other billboards about z only (stretched
     # ones ignore rotation, as in Unity)
-    if out["rotation3D"] and rt.get("m_RenderMode") in (0, 2, 3) and not (rt.get("m_RenderMode") == 0 and rt.get("m_RenderAlignment") == 0):
-        unported.append("3D start rotation on this billboard (only view-aligned ones and meshes)")
+    spins_xy = ro["enabled"] and ro["separateAxes"] and any(
+        (c if isinstance(c, (int, float)) else (c["k"] or c["kmin"])) for c in (out["rotationOverLife"]["x"], out["rotationOverLife"]["y"]))
+    if (out["rotation3D"] or spins_xy) and rt.get("m_RenderMode") in (0, 2, 3) \
+            and not (rt.get("m_RenderMode") == 0 and rt.get("m_RenderAlignment") == 0):
+        unported.append("3D rotation on this billboard (only view-aligned ones and meshes)")
     if rt.get("m_CameraVelocityScale", 0):
         unported.append("renderer camera velocity scale")
     if unported:

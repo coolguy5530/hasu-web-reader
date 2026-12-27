@@ -1247,11 +1247,23 @@ image off at its end. The reader draws every fade on App's `.story-fade` layer (
 
 - **`暗転_…`** (4,003 uses; `TransitionBlackOutIn/OutCommand` → `BlackOut`, `Unlit/BlackOut`): the colour at alpha = the
   amount (`_ColorAmount`), a flat fade.
-- **`ブラックアウト_…`** (781 uses in 162 parts; `TransitionBlackOutXIn/OutCommand`, lambdas at 0x41461A0 / 0x41463BC):
-  the `BlackOutX` below from the right (`FromDirectionType.Right`, `_ColorPosX` 0: alpha A·(1 + u)). Still drawn as the
-  flat fade (#603).
-- **`円_…`** (2 uses, 104-ep13-part12; `TransitionDoubleDarklingIn/OutCommand` → `DoubleDarkling`): drawn as the flat
-  fade, its material not ported (#604).
+- **`ブラックアウト_…`** (#603, 2026-12-26; 781 uses in 162 parts; `TransitionBlackOutXIn/OutCommand`, lambdas at
+  0x41461A0 / 0x41463BC, calling `BlackOutX(Normal|Reverse, Right, params)`): the `BlackOutX` below from the right
+  (`_ColorPosX` 0, `FROM_RIGHT_COLOR_POS_X`, unset in the constructor): alpha A·(1 + u), the right edge covered at
+  A = 0.5, and an `_アウト` clears the left first. The build marks it `wipe: "right"`. Checked against the recording:
+  103-ep1-part2 line 52 half-way through its 2 s `_イン` lets through 0.45 / 0.30 / 0.20 / 0.12 / 0.00 of the picture at
+  5 / 30 / 50 / 70 / 95% across, the reader 0.47 / 0.32 / 0.24 / 0.14 / 0.01 (1 − 0.5·(1 + u): 0.48 / 0.35 / 0.25 / 0.15
+  / 0.03). Until then drawn as the flat fade.
+- **`円_…`** (#604, 2026-12-26; 2 uses, a camera shutter in 104-ep13-part12's opening; `TransitionDoubleDarklingIn/
+  OutCommand` → `DoubleDarkling`, 0x417A32C, `Unlit/DoubleDarkling`, shader 972, alpha blended): `_Color` the command's
+  colour (`TransitionAnimBase.SetColor`, 0x417A6F4), `_CenterSize` 0.5, `_CenterAlpha` 1 and `_ParimeterAlpha` 0.3
+  (`PlayAnim`, 0x417966C), and `_Value` (V) tweened 0 → 3 / 3 → 0 (its own `DEFAULT_TO`, 3). The program measures
+  d = |((u − 0.5)·16/9, v − 0.5)|, discards beyond V and draws the colour at alpha 1 within V·0.5 and 0.3 between: a
+  black disc with a faint rim growing from the centre, covering the corners (d 1.02) from V 2.04, then shrinking back.
+  The build marks it `wipe: "circle"`; the reader draws an elliptical `radial-gradient` V·56.25% of the width by V of
+  the height (the program's uv formula on any aspect) with hard stops at 50% and 100%. The recording (every 0.1 s around
+  12.0 s and 13.3 s of the opening) shows the disc, its rim and the shrinking; the opening can't be captured per line,
+  so the cover was checked as CSS over the recording's frames. Until then drawn as the flat fade.
 - **`ブラックアウトフロムレフト_…`** (#123, 2026-12-26; 15 uses in 7 parts; `TransitionBlackOutXFromLeftIn/OutCommand`,
   RVAs 0x41456F8 / 0x4145E00, calling `BlackOutX(Normal|Reverse, Left, params)`, 0x417A214): the `BlackOutX` material
   (`Unlit/BlackOutX`, path id 168, shader 953) with `_ColorPosX` 1 (`FromDirectionType.Left`; `Center` would be 0.5,
@@ -1260,14 +1272,22 @@ image off at its end. The reader draws every fade on App's `.story-fade` layer (
   `mix(_XStartColor, _XEndColor, clamp(A + A·|_ColorPosX − u|, 0, 1)) × _MainTex` (white: no picture), so from the left
   the alpha at u (0 at the left edge, 1 at the right) is A·(2 − u). It darkens from the left: the left edge is covered at
   A = 0.5 and the right at 1, and an `_アウト` clears the right first. Not a hard-edged wipe. The build marks the fade
-  `wipe: "left"`; the reader's layer then draws a gradient whose 21 stops are A·(2 − u) (each clamped to 1 on its own,
-  within 0.025 of the program's per-pixel clamp), with A the registered custom property `--story-wipe` (`index.css`)
-  transitioned linearly, so it pauses with the stage like the flat fade's opacity. As in the game (`PlayAnim` sets the
-  amount to `From` with the timer at 0) it starts from 0 (`_イン`) or 1 (`_アウト`) whatever the cover shows; both
-  kinds are clear at 0 and cover at 1, so after the other kind has finished (a `暗転_イン` lifted by a
-  `ブラックアウトフロムレフト_アウト`) nothing jumps. A custom property's transition repaints the gradient on the main
-  thread each frame where the flat fade's opacity runs on the compositor; it lasts 0.5–2 s, 15 times in the story.
-  Until then it was drawn as the flat black fade.
+  `wipe: "left"`. Until then it was drawn as the flat black fade.
+
+The reader draws these three covers with `transitionCover` (`StageCanvas.tsx`): the BlackOutX ones as a gradient whose
+21 stops are A·(1 + |P − u|) (each clamped to 1 on its own, within 0.025 of the program's per-pixel clamp), the circle
+as above, over the registered custom property `--story-wipe` (`index.css`; A, or V for the circle) transitioned
+linearly, so they pause with the stage like the flat fade's opacity. As in the game (`PlayAnim` sets the amount to
+`From` with the timer at 0) a fade command starts its cover from 0 (`_イン`) or its end (`_アウト`) whatever the overlay
+shows; every kind is clear at 0 and covers at its end, so after another kind has finished (a `暗転_イン` lifted by a
+`ブラックアウトフロムレフト_アウト`) nothing jumps. A line's snapshot doesn't restart one: `stateBefore` keeps the last
+fade, with its kind and seconds, on every later line, and a line reached in order applies it with those seconds (a flat
+fade then transitions to the opacity it already has). Until #624 (2026-12-26) that replayed the last
+ブラックアウトフロムレフト cover from its start on every later line read in order, and a tap during one restarted it;
+now a snapshot leaves a cover alone that is at its state or on its way there (the game's tween runs on across a
+message). A browser without `@property` (Safari before 16.4, Firefox before 128), whose transition would jump to the
+end, gets the flat fade (`COVERS_RUN`). A custom property's transition repaints the gradient on the main thread each
+frame where the flat fade's opacity runs on the compositor; each lasts 0.3–3 s.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 

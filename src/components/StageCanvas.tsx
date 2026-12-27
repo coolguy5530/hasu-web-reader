@@ -99,19 +99,39 @@ const TAP_SLOP_PX = 8;
 const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev.timestampSec}`;
 
 /**
- * ブラックアウトフロムレフト's cover (#123), as the game draws it: TransitionAnimationManager.BlackOutX (5.1.0 RVA
- * 0x417A214) puts resources.assets' `BlackOutX` material (`Unlit/BlackOutX`, alpha blended) on the transition image with
- * `_ColorPosX` 1 (FromDirectionType.Left), `_XStartColor` the command's colour at alpha 0 and `_XEndColor` at alpha 1, and
- * tweens `_ColorAmountX` (A) from 0 to 1 (_イン) or 1 to 0 (_アウト), linearly over the command's seconds
- * (TransitionAnimBase.UpdateAnim, 0x417A520). Its fragment program mixes the colours by clamp(A + A·|_ColorPosX − u|),
- * so the alpha at u (0 left, 1 right) is A·(2 − u): the left edge is covered at A = 0.5, the right at 1. A is
- * `--story-wipe` (registered in index.css, so it transitions); each stop's alpha is clamped to 1 on its own, which draws
- * the bend where the cover turns full within 0.025 of the program's.
+ * The covers of the transitions the game draws with a material of their own rather than BlackOut's flat colour (#123,
+ * #603, #604), as background images over `--story-wipe` (the material's amount; registered in index.css, so it
+ * transitions linearly, as TransitionAnimBase.UpdateAnim, 5.1.0 RVA 0x417A520, tweens it).
+ *
+ * - `left` / `right`: TransitionAnimationManager.BlackOutX (0x417A214) puts resources.assets' `BlackOutX` material
+ *   (`Unlit/BlackOutX`, alpha blended) on the transition image with `_ColorPosX` (P) 1 for FromDirectionType.Left
+ *   (ブラックアウトフロムレフト) or 0 for Right (ブラックアウト), `_XStartColor` the command's colour at alpha 0 and
+ *   `_XEndColor` at alpha 1, and tweens `_ColorAmountX` (A) 0 → 1 (_イン) or 1 → 0 (_アウト). Its fragment program mixes
+ *   the colours by clamp(A + A·|P − u|), so the alpha at u (0 left, 1 right) is A·(1 + |P − u|): the far edge from P is
+ *   covered at A = 0.5, P's at 1. Each of the 21 stops' alpha is clamped to 1 on its own, which draws the bend where
+ *   the cover turns full within 0.025 of the program's.
+ * - `circle`: TransitionAnimationManager.DoubleDarkling (0x417A32C; 円) puts `DoubleDarkling` (`Unlit/DoubleDarkling`,
+ *   alpha blended) on it with `_Color` the command's colour (TransitionAnimBase.SetColor, 0x417A6F4), `_CenterSize`
+ *   0.5, `_CenterAlpha` 1 and `_ParimeterAlpha` 0.3 (PlayAnim, 0x417966C), and tweens `_Value` (V) 0 → 3 (_イン) or
+ *   3 → 0 (_アウト; its DEFAULT_TO is 3). The program measures d = |((u − 0.5)·16/9, v − 0.5)| and discards beyond V,
+ *   draws the colour at alpha 1 within V·0.5 and at 0.3 between: a disc with a faint rim, growing from the centre (it
+ *   covers the corners, d 1.02, from V 2.04). As an ellipse V·9/16 of the width by V of the height wide, the same uv
+ *   formula on any aspect.
  */
-function blackOutXGradient(color: string): string {
+type TransitionCover = NonNullable<StageSnapshot["fade"]["wipe"]>;
+// the covers transition a registered custom property (index.css's @property --story-wipe): a browser without it
+// (Safari before 16.4, Firefox before 128) would jump to the end, so it gets the flat fade instead
+const COVERS_RUN = typeof CSS !== "undefined" && "registerProperty" in CSS;
+const TRANSITION_COVER_END: Record<TransitionCover, number> = { left: 1, right: 1, circle: 3 };
+function transitionCover(kind: TransitionCover, color: string): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1] ?? "000000"; // (the build writes #000000 or #ffffff)
   const rgb = [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
-  const stops = Array.from({ length: 21 }, (_, i) => `rgb(${rgb} / calc(var(--story-wipe) * ${2 - i / 20})) ${i * 5}%`);
+  if (kind === "circle") {
+    const size = "calc(var(--story-wipe) * 56.25%) calc(var(--story-wipe) * 100%)";
+    return `radial-gradient(${size} at 50% 50%, rgb(${rgb}) 50%, rgb(${rgb} / 0.3) 50%, rgb(${rgb} / 0.3) 100%, transparent 100%)`;
+  }
+  const p = kind === "left" ? 1 : 0;
+  const stops = Array.from({ length: 21 }, (_, i) => `rgb(${rgb} / calc(var(--story-wipe) * ${1 + Math.abs(p - i / 20)})) ${i * 5}%`);
   return `linear-gradient(to right, ${stops.join(", ")})`;
 }
 
@@ -2371,33 +2391,39 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     if (durationSec <= 0.001) storyCamFovRef.current = fov;
   };
 
-  // Show or clear the fade overlay (暗転 a flat fade as the game's; ブラックアウト, the BlackOutX from the right, #603, and
-  // 円, DoubleDarkling, #604, drawn flat too; ブラックアウトフロムレフト as the game's BlackOutX, blackOutXGradient). A BlackOutX starts from its From whatever the cover shows (PlayAnim,
-  // 0x4178E60, sets the amount to From and the timer to 0): 0 for _イン, 1 for _アウト. Leaving it for a flat fade, the
-  // flat one starts from its own From the same way.
-  const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number) => {
+  // Show or clear the fade overlay: 暗転 a flat fade, as the game's BlackOut; ブラックアウト / ブラックアウトフロムレフト / 円 the
+  // game's own covers (transitionCover; the flat fade where the browser can't run them). A fade command (`restart`)
+  // starts its cover from its From whatever the overlay shows (PlayAnim sets the amount to From with the timer at 0,
+  // BlackOutX 0x4178E60, DoubleDarkling 0x417966C): 0 for _イン, the end for _アウト. A line's snapshot (`stateBefore`
+  // keeps the last fade, with its kind and seconds, on every later line) leaves a cover alone that is already at its
+  // state or on its way there (the game's tween runs on across a message), and else carries it on from where it is.
+  // Leaving a cover for a flat fade, the flat one starts from its own From.
+  const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number, restart = false) => {
     const el = fadeRef.current;
     if (!el || !fade) return;
-    const wipe = fade.wipe === "left";
-    const from = fade.active ? "0" : "1";
-    if (wipe) {
+    const kind = fade.wipe && COVERS_RUN ? fade.wipe : undefined;
+    const end = kind ? TRANSITION_COVER_END[kind] : 1;
+    const target = String(fade.active ? end : 0);
+    if (kind && !restart && el.dataset.wipe === kind && el.dataset.wipeTarget === target) return;
+    if (kind && (restart || el.dataset.wipe !== kind)) {
       el.style.transition = "none";
       el.style.backgroundColor = "transparent";
-      el.style.backgroundImage = blackOutXGradient(fade.color || "#000000");
+      el.style.backgroundImage = transitionCover(kind, fade.color || "#000000");
       el.style.opacity = "1";
-      el.style.setProperty("--story-wipe", from);
-      el.dataset.wipe = "left";
+      el.style.setProperty("--story-wipe", String(fade.active ? 0 : end));
+      el.dataset.wipe = kind;
       void el.offsetWidth; // (the transition below starts from there)
-    } else if (el.dataset.wipe === "left") {
+    } else if (!kind && el.dataset.wipe) {
       el.style.transition = "none";
       el.style.backgroundImage = "none";
-      el.style.opacity = from;
+      el.style.opacity = fade.active ? "0" : "1";
       el.dataset.wipe = "";
       void el.offsetWidth;
     }
-    el.style.transition = durationSec > 0 ? `${wipe ? "--story-wipe" : "opacity"} ${durationSec}s linear` : "none";
-    if (wipe) {
-      el.style.setProperty("--story-wipe", fade.active ? "1" : "0");
+    el.style.transition = durationSec > 0 ? `${kind ? "--story-wipe" : "opacity"} ${durationSec}s linear` : "none";
+    if (kind) {
+      el.style.setProperty("--story-wipe", target);
+      el.dataset.wipeTarget = target;
     } else {
       el.style.backgroundColor = fade.color || "#000000";
       el.style.opacity = fade.active ? "1" : "0";
@@ -3676,7 +3702,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           if (c && ev.characterState) void syncCharacterItems(c, ev.characterState.items ?? {});
           break;
         case "fade":
-          applyFade(ev.fade ?? ev, Number(ev.duration || 0));
+          applyFade(ev.fade ?? ev, Number(ev.duration || 0), true); // (the command itself: its cover from its From)
           break;
         case "novel_begin":
           // NovelView.ShowAsync: the camera renders once and stops, the view fades in
