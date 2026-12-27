@@ -73,7 +73,7 @@ What was built (details in `docs/asset-server.md`, "Offline: the service worker"
     Chrome on Android putting its own install bar over a shared link (`src/app/pwa.ts`, on every page).
   - An iPhone or iPad gets "Tap Share, then Add to Home Screen." in Safari, Chrome, Firefox and Edge, but not in apps'
     own browsers (Discord, Instagram), which can't add to the Home Screen. Safari 17+ on a Mac gets "File › Add to Dock".
-  - Hidden when installed, in Firefox on a computer, and on the beta (Phase 1).
+  - Hidden when installed and in Firefox on a computer. On the beta since phase 1.
 - **Cross-origin isolation:** unchanged. The worker adds no headers.
 - **Storage caveats:**
   - Installed iOS apps and Safari's "Add to Dock" apps have storage of their own, so they start empty.

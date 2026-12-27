@@ -104,12 +104,24 @@ export function siteObject(path) {
  */
 export function inviteToken(value) {
   const v = (value ?? "").trim();
-  const m = /[?&]invite=([^&#\s]+)/.exec(v);
-  if (!m) return v;
+  // a token is base64url (betaStore.mjs): a pasted link's trailing "." or ">" from the chat it came from isn't one
+  const m = /[?&]invite=([A-Za-z0-9_-]+)/.exec(v);
+  return m ? m[1] : v;
+}
+
+/**
+ * The page a pasted invite link points to, as a path on this site (its host is never used): where the tester lands, as
+ * opening the link would have. null when the value isn't a link.
+ */
+export function pastedPage(value) {
+  const v = (value ?? "").trim();
+  if (!/[?&]invite=/.test(v) || !/^(https?:\/\/|\/)/i.test(v)) return null;
   try {
-    return decodeURIComponent(m[1]);
+    const u = new URL(v, "https://beta.invalid");
+    u.searchParams.delete("invite");
+    return u.pathname.replace(/^\/+/, "/") + u.search;
   } catch {
-    return m[1];
+    return null;
   }
 }
 
@@ -238,11 +250,12 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       return invitePage(req, res, MESSAGES.badInvite);
     }
     if (tester) log("NOTICE", `beta invite opened: ${tester.name}`, { event: "beta-login", outcome: "ok", tester: tester.name });
+    const pasted = pastedPage(url.searchParams.get("invite"));
     url.searchParams.delete("invite");
     // the session holds the tester's id (signSession's "email" is just the identity it signs). One leading slash:
     // a path like "/.//host" parses to "//host", which would send the browser to another site.
     res.writeHead(302, {
-      Location: url.pathname.replace(/^\/+/, "/") + url.search,
+      Location: pasted ?? url.pathname.replace(/^\/+/, "/") + url.search,
       ...(tester && {
         "Set-Cookie": sessionCookie(signSession(tester.id, sessionSecret, { clock, seconds: BETA_SESSION_SECONDS }), {
           name: BETA_COOKIE,

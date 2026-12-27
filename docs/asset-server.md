@@ -726,8 +726,8 @@ The installed app (`docs/standalone-app.md`) opens without a network. `vite-plug
 - **Registered only when the site runs installed** (`src/app/pwa.ts`, from every page's entry, after its load):
   `display-mode: standalone` or iOS's `navigator.standalone`. A browser tab registers nothing, so a shared link on a
   phone doesn't download the precache alongside its first files. Once the installed app has registered the worker, it
-  also answers that browser's tabs of the site, the same way online. Not on the beta (its build has no worker until
-  phase 1), nor on the dev server.
+  also answers that browser's tabs of the site, the same way online. The beta's build has its own (`docs/beta.md`, "The
+  installed beta"). Not on the dev server.
 - **Precached:** the pages at the site's top (`index.html`, `live.html`, `gacha.html`, `cards.html`, `characters.html`,
   and `offline.html`, a Vite input so its link gets `%BASE_URL%`), the manifests and icons, and `static/` (73 files,
   5.4 MB on 2026-12-27). Not `data/`'s folders (500 MB), not the share pages. CI checks both builds: the site's has
@@ -748,7 +748,8 @@ The installed app (`docs/standalone-app.md`) opens without a network. `vite-plug
   and the HTTP cache, except for downloaded files (below, "Downloads").
 - **The first worker takes the open page at once** (`clientsClaim`), so what the first installed session reads is kept.
   A new build's worker installs in the background and waits until the site's pages are closed, so an open page never
-  loses the code it was loaded with (no `skipWaiting`). An update prompt is phase 1. The worker adds no headers, so there
+  loses the code it was loaded with. Every page offers it ("New version · Reload", `src/app/pwa.ts`, since #656). Reload
+  makes it take over (`skip-waiting`), and every page of the site on the old build reloads onto the new one. The worker adds no headers, so there
   is no cross-origin isolation (`docs/choreo-viewer-performance.md`).
 - **Reload latest files** leaves the worker's caches alone. It empties only `assetCache.ts`'s `hasu-assets-v1`.
 - **To check it:** build with `VITE_BASE_PATH=/hasu-web-reader/`, then `npx vite preview` with the same variable. Make

@@ -146,7 +146,9 @@ function betaApp() {
       outDir = resolve(cfg.root, cfg.build.outDir);
     },
     transformIndexHtml(html: string) {
-      return html.replace(/(<meta name="apple-mobile-web-app-title" content=")[^"]*/, (_m, a: string) => `${a}Hasu Beta`);
+      // (the Home Screen fits about 12 letters)
+      return html.replace(/(<meta name="apple-mobile-web-app-title" content=")([^"]*)/, (_m, a: string, name: string) =>
+        `${a}${name === "Hasu Lives" ? "Lives Beta" : "Hasu Beta"}`);
     },
     closeBundle: {
       sequential: true,
@@ -267,6 +269,8 @@ export default defineConfig(({ command, mode }) => {
         manifest: false,
         injectManifest: {
           globPatterns: ["*.{html,webmanifest,png,ico}", "static/**/*.{js,css,wasm}", "data/*.json"],
+          // the other app's icons (betaApp): the site's manifest names icon-512.png, the beta's icon-beta-512.png
+          globIgnores: beta ? ["icon-512.png", "apple-touch-icon-beta.png"] : ["*beta*.png"],
           // the largest file is data/catalog.json, 2.4 MB (2026-12-27)
           maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
         },

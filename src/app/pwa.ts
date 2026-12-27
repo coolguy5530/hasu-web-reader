@@ -76,18 +76,32 @@ const UPDATE_CHECK_MS = 60 * 60_000;
 
 /**
  * A new build's worker waits until the site's pages are closed (sw/sw.ts), which an installed app rarely is: offer it
- * ("New version · Reload"), and on Reload let it take over and reload. An app left open looks again for one when it
- * comes back to the screen, at most hourly (the browser looks on page loads).
+ * ("New version · Reload", dismissable), always for the newest waiting build. Reload tells it to take over; every page
+ * of the site that was on the old build then reloads onto the new one (the other app's window too, which would otherwise
+ * run on with its old code's chunks gone; the reader and the viewers come back to their place). An app left open looks
+ * again for a build when it comes back to the screen, at most hourly (the browser looks on page loads).
  */
 function watchForUpdates(reg: ServiceWorkerRegistration) {
-  const offer = (worker: ServiceWorker | null) => {
-    if (worker && navigator.serviceWorker.controller) showUpdate(worker);
-  };
-  offer(reg.waiting);
-  reg.addEventListener("updatefound", () => {
-    const worker = reg.installing;
-    worker?.addEventListener("statechange", () => worker.state === "installed" && offer(worker));
+  const sw = navigator.serviceWorker;
+  // (not the first worker taking the page, which changes nothing it runs)
+  const hadController = Boolean(sw.controller);
+  let reloading = false;
+  sw.addEventListener("controllerchange", () => {
+    if (!hadController || reloading) return;
+    reloading = true;
+    location.reload();
   });
+  const watch = (worker: ServiceWorker | null) => {
+    if (!worker) return;
+    const check = () => {
+      if (worker.state === "installed" && sw.controller) showUpdate(reg);
+    };
+    check();
+    worker.addEventListener("statechange", check);
+  };
+  watch(reg.waiting);
+  watch(reg.installing);
+  reg.addEventListener("updatefound", () => watch(reg.installing));
   let checked = Date.now();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState !== "visible" || Date.now() - checked < UPDATE_CHECK_MS) return;
@@ -96,27 +110,36 @@ function watchForUpdates(reg: ServiceWorkerRegistration) {
   });
 }
 
-let updateShown = false;
-function showUpdate(worker: ServiceWorker) {
-  if (updateShown) return;
-  updateShown = true;
-  // plain DOM (every page shows it, the reader and the viewers too), in the site's tokens; over the front page's phone bar
-  const bar = document.createElement("div");
+let updateBar: HTMLElement | null = null;
+function showUpdate(reg: ServiceWorkerRegistration) {
+  if (updateBar) return;
+  // plain DOM (every page shows it, the reader and the viewers too), in the site's colour tokens (src/index.css); over
+  // the front page's phone bar
+  const bar = (updateBar = document.createElement("div"));
   bar.setAttribute("role", "status");
   bar.style.cssText =
     "position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 76px);z-index:90;display:flex;" +
-    "align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:999px;background:#151a24;color:#edf0f5;" +
-    "border:1px solid #2a3142;box-shadow:0 8px 24px rgba(0,0,0,.4);font:14px/1.2 system-ui,-apple-system,sans-serif;";
-  bar.textContent = "New version";
-  const reload = document.createElement("button");
-  reload.type = "button";
-  reload.textContent = "Reload";
-  reload.style.cssText = "border:0;border-radius:999px;padding:8px 14px;background:#9db8ff;color:#0b0e14;font:inherit;font-weight:600;";
+    "align-items:center;gap:8px;padding:6px 6px 6px 16px;border-radius:999px;background:rgb(var(--c-surface));color:rgb(var(--c-fg));" +
+    "border:1px solid rgb(var(--c-line));box-shadow:0 8px 24px rgba(0,0,0,.4);font:14px/1.2 system-ui,-apple-system,sans-serif;";
+  const label = document.createElement("span");
+  label.textContent = "New version";
+  const button = (text: string, css: string) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = text;
+    b.style.cssText = `border:0;border-radius:999px;font:inherit;${css}`;
+    return b;
+  };
+  const reload = button("Reload", "padding:8px 14px;background:rgb(var(--c-action));color:rgb(var(--c-ink));font-weight:600;");
   reload.addEventListener("click", () => {
     reload.disabled = true;
-    navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
-    worker.postMessage({ type: "skip-waiting" });
+    // the newest waiting build (another window may have switched already: then just reload)
+    if (reg.waiting) reg.waiting.postMessage({ type: "skip-waiting" });
+    else location.reload();
   });
-  bar.append(reload);
+  const close = button("×", "width:32px;height:32px;background:transparent;color:inherit;font-size:20px;line-height:1;");
+  close.setAttribute("aria-label", "Not now");
+  close.addEventListener("click", () => bar.remove());
+  bar.append(label, reload, close);
   document.body.append(bar);
 }
