@@ -73,7 +73,7 @@ try {
     if (popup) {
       const p = await popup;
       await p.waitForLoadState();
-      await p.getByText("Go back to the app").waitFor({ timeout: 30_000 });
+      await p.getByText("You can go back to the app").waitFor({ timeout: 30_000 });
       await p.screenshot({ path: join(out, "app-window.png") });
     }
     await page.getByText("Signed in as").waitFor({ timeout: 60_000 });

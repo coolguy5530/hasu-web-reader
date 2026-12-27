@@ -164,7 +164,7 @@ export function LiveView({ lib, set, cast, result, seed, counted = false, onLeav
             className="absolute inset-0 flex items-center justify-center bg-black/60 px-6">
             <div className="w-full max-w-sm rounded-lg bg-ink p-5 text-center text-white">
               <p className="text-base font-medium">{sheet === "retry" ? "Start over?" : "Quit this live?"}</p>
-              <p className="mt-1 text-sm text-white/70">{sheet === "retry" ? "The live begins again from the top." : counted ? "This counted run won’t be ranked, and its play is used." : "This play won’t be kept."}</p>
+              <p className="mt-1 text-sm text-white/70">{sheet === "retry" ? "The live begins again from the top." : counted ? "This run won’t count, and the play is used up." : "This play won’t be kept."}</p>
               <div className="mt-5 flex gap-2">
                 <button type="button" autoFocus onClick={close} className={`h-12 flex-1 rounded-md bg-white/15 text-sm font-medium ${FOCUS}`}>Keep playing</button>
                 <button type="button" onClick={() => (close(), sheet === "retry" ? void play.current?.start() : (runRetired(), onLeave()))} className={`h-12 flex-1 rounded-md bg-action-gradient text-sm font-medium ${FOCUS}`}>{sheet === "retry" ? "Start over" : "Quit"}</button>
