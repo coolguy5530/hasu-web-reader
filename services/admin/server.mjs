@@ -24,11 +24,11 @@ import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, stageStarted } from "../shared/stageReport.mjs";
 import { createGpStore } from "../shared/gpStore.mjs";
-
-/** how far the Grand Prix preview's clock may be moved, either way */
-const GP_CLOCK_MAX_MS = 60 * 86_400_000;
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
+
+/** how far the Grand Prix preview's clock may be moved, either way (services/gp/server.mjs ignores more) */
+const GP_CLOCK_MAX_MS = 60 * 86_400_000;
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 const SIGNER = "hasu-asset-signer";
@@ -753,7 +753,13 @@ export function createAdminHandler({
         if (req.method === "GET" && path === "/api/gp") return send(res, 200, await gp.overview());
         // the preview's moved clock, and what the service shows with it (its /season)
         if (req.method === "GET" && path === "/api/gp/clock") {
-          const season = gpUrl ? await fetchImpl(`${gpUrl}/season`).then((r) => (r.ok ? r.json() : null), () => null) : null;
+          let season = null;
+          try {
+            const r = gpUrl ? await fetchImpl(`${gpUrl}/season`, { signal: AbortSignal.timeout(10_000) }) : null;
+            season = r?.ok ? await r.json() : null;
+          } catch {
+            // (the service didn't answer: the tab says so)
+          }
           return send(res, 200, { clock: await gp.clock(), season });
         }
         if (req.method === "POST" && path === "/api/gp/clock") {

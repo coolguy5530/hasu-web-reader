@@ -766,72 +766,53 @@ const DAY = 24 * HOUR;
 const nextDayStart = (t) => Math.ceil((t - 19 * HOUR) / DAY) * DAY + 19 * HOUR;
 const jst = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" }) + " JST";
 
-/** The preview's clock (docs/grand-prix.md): moved to see its later days and results, for every tester at once; real seasons never move */
+/** The preview's clock (docs/grand-prix.md): moved to see its later days and results, for every tester at once; real seasons never move.
+ *  Each button reads the clock again when it's pressed, so a move counts from where the clock is then. */
+const GP_MOVES = [
+  ["−1 day", (c) => c.off - DAY],
+  ["+1 hour", (c) => c.off + HOUR],
+  ["+1 day", (c) => c.off + DAY],
+  // (already in those 2 minutes: the next day's)
+  ["2 min before the next 04:00", (c) => nextDayStart(c.now + 2 * 60_000 + 1000) - 2 * 60_000 - c.real, true],
+  ["Last day", (c) => c.season.times[1] - 12 * HOUR - c.real, true],
+  ["Its results", (c) => c.season.times[1] + 60_000 - c.real, true],
+  ["Real time", () => 0],
+];
+async function gpClock() {
+  const got = await api("/api/gp/clock");
+  const season = got.season?.season ?? null;
+  const off = got.clock.offsetMs || 0;
+  const now = got.season?.now ?? Date.now();
+  return { got, season, off, now, real: now - (season?.shifted || 0) };
+}
 async function drawGpClock(el) {
   el.innerHTML = `<p class="dim">Loading the preview's clock…</p>`;
-  let got;
+  let c;
   try {
-    got = await api("/api/gp/clock");
+    c = await gpClock();
   } catch (e) {
     el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
   }
-  const off = got.clock.offsetMs || 0;
-  const season = got.season?.season;
-  const real = got.season ? got.season.now - (season?.shifted || 0) : Date.now();
-  const shown = season ? `${esc(season.key)}: ${got.season.status}${season.today ? `, day ${season.days.indexOf(season.today) + 1} of ${season.days.length} (${esc(season.today)})` : ""}, its time ${jst(got.season.now)}` : "the service didn't answer";
-  const moves = [
-    ["−1 day", off - DAY], ["+1 hour", off + HOUR], ["+1 day", off + DAY],
-    ...(season?.preview ? [
-      ["2 min before the next 04:00", nextDayStart(got.season.now) - 2 * 60_000 - real],
-      ["Last day", season.times[1] - 12 * HOUR - real],
-      ["Its results", season.times[1] + 60_000 - real],
-    ] : []),
-    ["Real time", 0],
-  ];
+  const { got, season, off } = c;
+  const shown = season ? `${esc(season.key)}: ${got.season.status}${season.today ? `, day ${season.days.indexOf(season.today) + 1} of ${season.days.length} (${esc(season.today)})` : ""}, its time ${jst(c.now)}` : "the service didn't answer";
   el.innerHTML = `<div class="panel"><h2>Preview clock</h2>
     <p>${off ? `Moved ${off > 0 ? "ahead" : "back"} ${(Math.abs(off) / HOUR).toFixed(1)} h by ${esc(got.clock.by || "?")} (${fmtTime(got.clock.at)}).` : "On the real time."} Showing: ${shown}.</p>
-    <div class="toolbar">${moves.map(([label, to]) => `<button data-to="${Math.round(to)}">${esc(label)}</button>`).join(" ")}</div>
-    <p class="dim">Moves the preview's time for every tester at once (its scores are the preview's own), within 15 seconds; a real Grand Prix always runs on the real time. Runs already started keep the day they started on.</p></div>`;
-  for (const b of el.querySelectorAll("[data-to]")) {
+    <div class="toolbar">${GP_MOVES.map(([label, , needsPreview], i) => (needsPreview && !season?.preview ? "" : `<button data-move="${i}">${esc(label)}</button>`)).join(" ")}</div>
+    <p class="dim">Moves the preview's time for every tester at once (its scores are the preview's own), within 15 seconds; a real Grand Prix always runs on the real time and is never hidden by the preview. Runs already started keep the day they started on.</p></div>`;
+  for (const b of el.querySelectorAll("[data-move]")) {
     b.onclick = async () => {
+      for (const x of el.querySelectorAll("button")) x.disabled = true;
       try {
-        await api("/api/gp/clock", { method: "POST", body: { offsetMs: Number(b.dataset.to) } });
-        setTimeout(() => drawGpClock(el), 16_000);
+        const fresh = await gpClock();
+        const [, to, needsPreview] = GP_MOVES[Number(b.dataset.move)];
+        if (needsPreview && !fresh.season?.preview) throw new Error("The preview isn't showing now.");
+        await api("/api/gp/clock", { method: "POST", body: { offsetMs: Math.round(to(fresh)) } });
         el.querySelector("p").textContent = "Moved. The service picks it up within 15 seconds…";
+        setTimeout(() => drawGpClock(el), 16_000);
       } catch (e) {
         alert(e.message);
-      }
-    };
-  }
-}
-
-/** The boards, and the players hidden; a Hide or Show redraws from what it returns, without reading every board again */
-function drawGrandPrix(el, data) {
-  const hidden = new Set(data.hidden);
-  const names = new Map(data.seasons.flatMap((s) => s.days.flatMap((d) => d.players.map((p) => [p.user, p.name]))));
-  const pt = (v) => (v ? BigInt(v).toLocaleString("en-US") : "—");
-  const button = (user) => `<button data-user="${esc(user)}" data-hide="${hidden.has(user) ? "" : "1"}">${hidden.has(user) ? "Show" : "Hide"}</button>`;
-  // hidden players on no board (deleted their data, or not played since) can still be shown again
-  const off = data.hidden.filter((u) => !names.has(u));
-  el.innerHTML = (off.length ? `<div class="panel"><h2>Hidden, on no board</h2><table>${off.map((u) => `<tr><td class="dim">${esc(u)}</td><td class="num">${button(u)}</td></tr>`).join("")}</table></div>` : "") +
-    (data.seasons.length ? data.seasons.map((s) => {
-      const series = [...new Set(s.days.flatMap((d) => d.players.flatMap((p) => Object.keys(p.series))))].sort();
-      return `<div class="panel"><h2>${esc(s.key)}</h2>${s.days.map((d) => `<h3>${esc(d.day)} <span class="dim">${d.players.length} on the board</span></h3>
-        <table><tr><th>Player</th><th class="dim">id</th>${series.map((x) => `<th class="num">Stage ${"ABC"[Number(x) % 10 - 1] ?? x}</th>`).join("")}<th></th></tr>${d.players.map((p) => `<tr${hidden.has(p.user) ? ` class="dim"` : ""}>
-          <td>${esc(p.name)}${hidden.has(p.user) ? " (hidden)" : ""}</td><td class="dim">${esc(p.user)}</td>${series.map((x) => `<td class="num">${pt(p.series[x])}</td>`).join("")}
-          <td class="num">${button(p.user)}</td></tr>`).join("")}</table>`).join("")}</div>`;
-    }).join("") : `<p class="dim">No Grand Prix runs yet.</p>`) +
-    `<p class="dim">Each day's players, the highest Pt. first. Hiding a player leaves them off every ranking within 15 seconds; their runs stay. Players delete their own data from the stage page.</p>`;
-  for (const b of el.querySelectorAll("[data-user]")) {
-    b.onclick = async () => {
-      const who = names.get(b.dataset.user) ?? b.dataset.user;
-      if (b.dataset.hide && !confirm(`Leave ${who} (${b.dataset.user}) off the rankings?`)) return;
-      try {
-        const { hidden: list } = await api("/api/gp/hidden", { method: "POST", body: { user: b.dataset.user, hidden: !!b.dataset.hide } });
-        drawGrandPrix(el, { ...data, hidden: list });
-      } catch (e) {
-        alert(e.message);
+        drawGpClock(el);
       }
     };
   }
