@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { currentSeason, dayStart, gameDay, previewSeason, seasonByKey, seasonNow, seasonsOf, termOf } from "./season.ts";
+import { currentSeason, dayStart, gameDay, previewSeason, seasonByKey, seasonNow, seasonsOf, statusOf, termOf, testSeason } from "./season.ts";
 import { dailyPoint, dayScores, scoreRanking, stageRanking } from "./ranking.ts";
 
 const data = JSON.parse(readFileSync(new URL("../../../public/data/idol-stage/grandprix.json", import.meta.url)));
@@ -44,7 +44,7 @@ test("a preview runs a Grand Prix from the day it names, ahead of the schedule",
   assert.equal(p.days[0], "2026-12-27");
   assert.equal(p.days.length, 6);
   assert.equal(gameDay(p.times[0]), "2026-12-27");
-  const now = currentSeason(all, at("2026-12-27T17:00:00Z"), "803107@2026-12-27");
+  const now = currentSeason(all, at("2026-12-27T17:00:00Z"), [testSeason({ gp: 803107, first: "2026-12-27" }, all)]);
   assert.equal(now.status, "open");
   assert.ok(now.season.preview);
   assert.equal(previewSeason("nope", all), null);
@@ -75,19 +75,26 @@ test("a series ranks by best Pt., the first there ahead on a tie; a day adds the
   assert.deepEqual(scoreRanking([day, day]).map((r) => [r.user, r.value]), [["c", "11980000"], ["a", "11960000"], ["b", "5980000"]]);
 });
 
-test("a moved clock moves only a preview", () => {
+test("test events: each on its own moved clock, the newest that's up shown, never over a real Grand Prix", () => {
   const day = 24 * 3600_000;
-  const p = previewSeason("803107@2026-12-27", all);
+  const t1 = testSeason({ gp: 803107, first: "2026-12-27", offsetMs: day }, all);
   const real = seasonsOf(2027, all).find((s) => s.gp.id === 803107);
-  assert.equal(seasonNow(p, 1000, day), 1000 + day);
-  assert.equal(seasonNow(real, 1000, day), 1000);
-  // two days into the preview, moved past its end: its results
+  assert.equal(seasonNow(t1, 1000), 1000 + day);
+  assert.equal(seasonNow(real, 1000), 1000);
+  // two days into it, moved past its end: its results
   const t = at("2026-12-28T03:00:00Z");
-  assert.equal(currentSeason(all, t, "803107@2026-12-27", 6 * day).status, "results");
-  // the real one, on 2027-01-10, is open whatever the offset
-  const r = currentSeason(all, at("2027-01-10T02:00:00Z"), undefined, 30 * day);
-  assert.deepEqual([r.season.key, r.status, r.now], ["803107-2027", "open", at("2027-01-10T02:00:00Z")]);
-  // and a preview moved back into its own days doesn't hide it
-  const hid = currentSeason(all, at("2027-01-12T02:00:00Z"), "803107@2026-12-27", -10 * day);
-  assert.deepEqual([hid.season.key, hid.status], ["803107-2027", "open"]);
+  assert.equal(currentSeason(all, t, [testSeason({ gp: 803107, first: "2026-12-27", offsetMs: 6 * day }, all)]).status, "results");
+  // two up at once: the newest (last listed) shows; one taken off doesn't
+  const t2 = testSeason({ gp: 805112, first: "2026-12-26" }, all);
+  assert.equal(currentSeason(all, t, [t1, t2]).season.key, "805112-p2026-12-26");
+  assert.equal(currentSeason(all, t, [t1, { ...t2, off: true }]).season.key, "803107-p2026-12-27");
+  // but seasonByKey finds an event taken off (its rankings stay readable)
+  assert.equal(seasonByKey("805112-p2026-12-26", all, [{ ...t2, off: true }]).gp.id, 805112);
+  // the real one, on 2027-01-10, is open, and a test event moved back into its own days doesn't hide it
+  const r = currentSeason(all, at("2027-01-12T02:00:00Z"), [testSeason({ gp: 803107, first: "2026-12-27", offsetMs: -10 * day }, all)]);
+  assert.deepEqual([r.season.key, r.status], ["803107-2027", "open"]);
+  // a clock past ±60 days is ignored; a Grand Prix that isn't one is no event
+  assert.equal(testSeason({ gp: 803107, first: "2026-12-27", offsetMs: 1e17 }, all).offset, 0);
+  assert.equal(testSeason({ gp: 1, first: "2026-12-27" }, all), null);
+  assert.deepEqual(["2026-12-26T00:00:00Z", "2026-12-27T02:00:00Z", "2027-01-02T00:00:00Z", "2027-02-01T00:00:00Z"].map((x) => statusOf(t1, at(x) - day)), ["next", "open", "results", "over"]);
 });

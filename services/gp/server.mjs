@@ -27,8 +27,6 @@ const RUN_MAX_BODY = 512_000;
 const STARTS_PER_HOUR = 60;
 const SIGNINS_PER_10_MIN = 20;
 const RANKING_TOP = 100;
-/** the most a preview's clock is moved, either way (as the admin site allows) */
-const CLOCK_MAX_MS = 60 * 86_400_000;
 const CACHE_MS = 15_000;
 /** what every live is played with (play.ts): no LOVE bonus, the fan levels the Pt. counts instead */
 const BONUS = { love: 0, fanLevels: {} };
@@ -122,6 +120,9 @@ function serial() {
   };
 }
 
+/** test events at most, in events.json */
+export const TEST_EVENTS_MAX = 10;
+
 export function createApp({ store, data, secret, clientId, origins = new Set(), preview, devSignin = false, clock = () => Date.now(), fetchImpl = globalThis.fetch }) {
   const startLimit = limiter(STARTS_PER_HOUR, 3600_000, clock);
   const signinLimit = limiter(SIGNINS_PER_10_MIN, 600_000, clock);
@@ -147,21 +148,25 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   const getJson = async (name, empty) => (await store.getJson(name))?.data ?? empty;
   const putJson = (name, value, opts) => store.put(name, JSON.stringify(value), "application/json", opts);
   const hidden = () => cached("moderation", async () => new Set((await getJson("moderation.json", {})).hidden ?? []));
-  /** how far a preview's time is moved (clock.json, set from the admin site's Grand Prix tab), read within 15 seconds; no other season's.
-   *  Read only while there's a preview; 0 when it can't be read or is past the admin's ±60 days */
-  const offset = () => (!preview ? 0 : cached("clock", async () => {
+  /**
+   * The test events (events.json, scheduled from the admin site's Grand Prix tab; src/stage/gp/season.ts testSeason), read within 15
+   * seconds, and GP_PREVIEW's for a local run. None when the file can't be read: the real schedule goes on.
+   */
+  const tests = () => cached("events", async () => {
+    let events = [];
     try {
-      const off = Number((await getJson("clock.json", {})).offsetMs) || 0;
-      return Math.abs(off) <= CLOCK_MAX_MS ? off : 0;
+      events = (await getJson("events.json", {})).events ?? [];
     } catch (e) {
-      log("WARNING", "gp_clock_unread", { error: String(e?.message || e) });
-      return 0;
+      log("WARNING", "gp_events_unread", { error: String(e?.message || e) });
     }
-  }));
-  const timeOf = async (s) => E.seasonNow(s, clock(), await offset());
+    const m = /^(\d+)@(\d{4}-\d\d-\d\d)$/.exec(preview ?? "");
+    if (m && !events.some((e) => e.gp === Number(m[1]) && e.first === m[2])) events = [{ gp: Number(m[1]), first: m[2] }, ...events];
+    return events.slice(0, TEST_EVENTS_MAX).map((e) => E.testSeason(e, data.grandPrix)).filter(Boolean);
+  });
+  const timeOf = (s) => E.seasonNow(s, clock());
 
-  function season(key) {
-    const s = E.seasonByKey(String(key ?? ""), data.grandPrix, preview);
+  async function season(key) {
+    const s = E.seasonByKey(String(key ?? ""), data.grandPrix, await tests());
     if (!s) throw err(404, "no such Grand Prix");
     return s;
   }
@@ -223,8 +228,8 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
 
   /** What a run asks to play, checked: the Grand Prix on now, its stage, a song the stage takes, a deck of the song's term without DR cards */
   async function asked(uid, body) {
-    const s = season(body.season);
-    const now = await timeOf(s);
+    const s = await season(body.season);
+    const now = timeOf(s);
     if (now < s.times[0] || now >= s.times[1]) throw err(409, "this Grand Prix isn't on");
     const series = s.gp.series.find((x) => x.stages.some((st) => st.id === body.stage));
     if (!series) throw err(400, "no such stage in this Grand Prix");
@@ -304,7 +309,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
 
   async function finish(uid, body) {
     const now = clock();
-    const s = season(body.season);
+    const s = await season(body.season);
     if (typeof body.run !== "string" || !/^[\w-]{16}$/.test(body.run)) throw err(400, "bad run");
     return byUser(uid, async () => {
       const got = await store.getJson(runFile(s.key, uid, body.run));
@@ -358,7 +363,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
     const series = s.gp.series.map((x) => String(x.id));
     let ranked;
     if (which === "event") {
-      const today = E.gameDay(await timeOf(s));
+      const today = E.gameDay(timeOf(s));
       const days = s.days.filter((d) => d <= today);
       ranked = E.scoreRanking(await Promise.all(days.map(async (d) => E.dayScores(await board(s.key, d), series, data.dailyPoints, hide))));
     } else {
@@ -373,7 +378,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   async function me(uid) {
     const u = await getJson(userFile(uid), null);
     if (!u) throw err(401, "sign in");
-    const cur = E.currentSeason(data.grandPrix, clock(), preview, await offset());
+    const cur = E.currentSeason(data.grandPrix, clock(), await tests());
     const player = cur ? await getJson(playerFile(cur.season.key, uid), { clears: [], plays: {}, best: {} }) : null;
     return { user: { id: u.id, name: u.name }, season: cur?.season.key ?? null, player };
   }
@@ -417,9 +422,22 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       if (req.method === "POST" && !String(req.headers["content-type"] || "").startsWith("application/json")) throw err(415, "JSON only");
       if (req.method === "GET" && path === "/season") {
         const real = clock();
-        const cur = E.currentSeason(data.grandPrix, real, preview, await offset());
+        const cur = E.currentSeason(data.grandPrix, real, await tests());
         const now = cur?.now ?? real;
         return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now, now - real) : null });
+      }
+      // the schedule, for the admin site's Grand Prix tab: every personal Grand Prix, the anniversaries to come, the test events
+      if (req.method === "GET" && path === "/schedule") {
+        const now = clock();
+        const year = new Date(now).getUTCFullYear();
+        const brief = (x) => ({ key: x.key, id: x.gp.id, name: x.gp.name, times: x.times, days: x.days, status: E.statusOf(x, now), today: E.statusOf(x, now) === "open" ? E.gameDay(timeOf(x)) : null, now: timeOf(x) });
+        return send(res, 200, {
+          now,
+          shown: E.currentSeason(data.grandPrix, now, await tests())?.season.key ?? null,
+          grandPrix: data.grandPrix.map((g) => ({ id: g.id, name: g.name, term: g.term, ran: g.times })),
+          anniversaries: [year, year + 1].flatMap((y) => E.seasonsOf(y, data.grandPrix)).filter((x) => E.statusOf(x, now) !== "over").slice(0, 12).map(brief),
+          tests: (await tests()).map((x) => ({ ...brief(x), offsetMs: x.offset ?? 0, off: !!x.off })),
+        });
       }
       if (req.method === "POST" && path === "/auth/discord") {
         const ip = clientIp(req.headers, req.socket.remoteAddress);
@@ -442,7 +460,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       if (req.method === "POST" && path === "/run/rehearsal") return send(res, 200, await rehearsal(await needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
       if (req.method === "POST" && path === "/run/finish") return send(res, 200, await finish(await needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
       if (req.method === "GET" && path === "/ranking") {
-        const s = season(url.searchParams.get("season"));
+        const s = await season(url.searchParams.get("season"));
         return send(res, 200, await ranking(s, url.searchParams.get("board") ?? "solo", url.searchParams.get("day") ?? "", user(req)));
       }
       return send(res, 404, "not found");
