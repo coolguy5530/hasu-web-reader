@@ -534,8 +534,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 - **The MV section** is on the site since 2026-12-27 (the user's go): the player and its song list behind the front
   page's stamp, no tab. Left:
-  - **The daily ingest still runs `pjsk-mv-spike`** (#639) (2026-12-27): point it at `main` (**ask**: the standing job
-    writes to the bucket unattended).
   - **The site header and phone menu in the player** (#642) (2026-12-27, from #641's review): `useSiteNav` as LiveViewer
     has it; the player still has only its Home link.
   - **Load reports for `?mv=`** (#643) (2026-12-27): only `?live=` starts one, so slow MV loads don't reach the admin.

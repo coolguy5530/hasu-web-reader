@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   The daily Project SEKAI MV ingest (scripts/pjsk_mv_ingest.py, docs/pjsk-mv.md "Ingesting new MVs"), from its own
-  detached worktree (.claude/worktrees/mv-ingest), which it updates to origin/pjsk-mv-spike first. Installed with
+  detached worktree (.claude/worktrees/mv-ingest), which it updates to origin/main first (origin/pjsk-mv-spike until 2026-12-27, #639). Installed with
   scripts/launchd/install_mv_ingest.sh. At 04:30; a run the Mac slept through starts when it wakes.
 -->
 <plist version="1.0">
@@ -15,6 +15,13 @@
     <string>-lc</string>
     <string>cd "$HOME/github/hasu-web-reader/.claude/worktrees/mv-ingest" &amp;&amp; uv run --group pjsk --with pygltflib --with lz4 --with numpy python -I scripts/pjsk_mv_ingest.py --publish</string>
   </array>
+  <!-- launchd runs no shell profile: the tools' own places (__HOME__ is filled in by the installer); node is fnm's
+       default alias -->
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:__HOME__/Library/Application Support/fnm/aliases/default/bin:__HOME__/google-cloud-sdk/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>StartCalendarInterval</key>
   <dict>
     <key>Hour</key>

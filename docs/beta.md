@@ -181,8 +181,7 @@ would have nearly doubled every page's table.
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage,penlight}/…bin`, 1.26 → 0.78 GB
 in the bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
 (`upload_assets_gcs.sh`), and `uv run scripts/gzip_live_chunks.py --only pjsk/mv --dry-run` checks the store against the
-bucket. `pjsk-mv-spike`, which the daily ingest runs, has `main`'s upload scripts since f54afe46 (2026-12-21), so new MVs
-upload gzip-encoded too.
+bucket. The daily ingest runs `main`'s code since 2026-12-27 (#639), so new MVs upload gzip-encoded too.
 
 **Fixes from feedback** go through `land.sh` like any beta change, so the feature's slice has them.
 

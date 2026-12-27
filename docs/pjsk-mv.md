@@ -3,8 +3,8 @@
 **On the site since 2026-12-27** (the user's go, `agents/sekai-mv-release`): the player at `live.html?mv=<id>` and its
 song list, a view of the front page with no tab (`?tab=sekai`, `src/home/sekai.tsx`) that the footer's 「セカイにようこそ～」
 stamp opens. It was on the beta from 2026-12-19 (slice `beta-slice/pjsk-mv`, retired with the release). The MV folders'
-versions are a table of their own (`src/assetVersionsMv.ts`, registered by `src/mv/versions.ts`). The daily ingest still
-runs `pjsk-mv-spike`'s code (below). The rest of this page is the history as it happened.
+versions are a table of their own (`src/assetVersionsMv.ts`, registered by `src/mv/versions.ts`). The daily ingest runs
+`main`'s code since 2026-12-27 (#639, below). The rest of this page is the history as it happened.
 
 The plan, approved 2026-12-16, brings pjsk-hasu's MV player (Hasu members dancing Project Sekai's 3D MVs) into this
 site as a "Project Sekai MVs" tab of the live archive. Its MV data comes from the game's own bundles, exported by us,
@@ -1457,8 +1457,13 @@ every week or two. The export isn't a one-off batch. A recurring job (updated 20
 **Built** (user, 2026-12-20: a daily job on this Mac): `scripts/pjsk_mv_ingest.py`, run by the launchd agent
 `scripts/launchd/com.hasu-web-reader.mv-ingest.plist` (daily at 04:30; a run the Mac slept through starts on waking),
 installed with `scripts/launchd/install_mv_ingest.sh`. It runs from its own detached worktree
-(`.claude/worktrees/mv-ingest`), updates it to `origin/pjsk-mv-spike` and restarts on that code, `npm ci`s when the
-lockfile moved, then the steps above; one run at a time. State (earlier failures, the last 60 runs):
+(`.claude/worktrees/mv-ingest`), updates it to `origin/main` (`origin/pjsk-mv-spike` until 2026-12-27, #639) and restarts
+on that code, `npm ci`s when the lockfile moved, then the steps above; one run at a time. **Version tables**: an upload
+regenerates `src/assetVersions*.ts` in that worktree; after a run that uploaded MVs, the ingest commits them on its detached
+HEAD and opens (or force-pushes) a pull request to `main` from `ingest/mv-versions`, for a person to merge, so a re-exported
+MV isn't served from caches under its old version. Each run first puts the tables back: the 2026-12-21 publish left them
+modified, and every run from 2026-12-22 to 12-27 stopped at the checkout (12-24 and 12-25 at `git fetch`, the proxy), so
+nothing was ingested in that week. The PATH launchd gives it is set in the plist (launchd runs no shell profile). State (earlier failures, the last 60 runs):
 `~/Library/Application Support/hasu-web-reader/mv-ingest.json`; logs: `~/Library/Logs/hasu-web-reader/`; a macOS
 notification when an MV arrives or fails. The MV list lives in the bucket (`pjsk/mv/index.json`, uploaded
 `no-cache`; the signer's redirect is cached 15 min), read by the player (`src/mv/mvIndex.ts`) and the front page's
