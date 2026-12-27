@@ -216,11 +216,9 @@ namespace HasuCampus
             // Shot 7's two gaps once its lens has widened (the wall at x 40-45% and 55-65% of its
             // frame at 390), widened by the few degrees a spray's crown spreads into them.
             static bool Gaps7Late(float angle) => angle >= -19 && angle <= -3 || angle >= 3 && angle <= 20;
-            // When a piece of shot 7 switches to the wide lens's layout: the gaps open from their
-            // middles out, the left fills in from the middle out, and pieces further off take
-            // their turns in between, so no two blocks switch in the same frame.
-            float Late(float angle) => HikariCamera.Seconds(380) + (HikariCamera.Seconds(392) - HikariCamera.Seconds(380))
-                * (angle < -24 ? Repeat(-24 - angle, 18) / 18 : Repeat(Min(Abs(angle + 11), Abs(angle - 11.5f)), 12) / 12);
+            // The order in which shot 7's pieces switch to the wide lens's layout: the gaps open
+            // from their middles out while the left fills in outward (turned into times below).
+            static float Rank(float angle) => angle < -24 ? (-24 - angle) / 20 : Min(Abs(angle + 11), Abs(angle - 11.5f)) / 16;
             // Blossom over the wall's top edge, as the film's canopy hangs to 2.1-2.3 m: dense
             // bushes rooted just behind the wall's coping, tipped past level over the edge
             // toward the stage, every 2 degrees along the arc. (The game's meshes can't be read
@@ -234,7 +232,7 @@ namespace HasuCampus
                 if (height < 1.6f) continue;
                 // Late in shot 7 its gaps open through this fringe too.
                 if (Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i, 0.75f) is { } fringe && Gaps7Late(i * 2))
-                    pieces.Add((fringe.gameObject, Shots789 & ~Late7, Late(i * 2)));
+                    pieces.Add((fringe.gameObject, Shots789 & ~Late7, Rank(i * 2)));
             }
             // The straight side wings, which the arc's probe misses, take the same fringe.
             // The two wings run out sideways from the arc's ends, their tops 2.8 m up, the back
@@ -281,7 +279,7 @@ namespace HasuCampus
                 if (Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i % 2 == 0 ? i / 2 : i, 0.95f, 1.45f, drop.transform) is { } lean)
                 {
                     if (i % 2 != 0) pieces.Add((lean.gameObject, right9 ? Shot8 : Shot8 | Shot9, 0));
-                    else if (early7 || late7) pieces.Add((lean.gameObject, Shots789 & ~(early7 ? Shot7 : 0) & ~(late7 ? Late7 : 0), Late(i + 0.5f)));
+                    else if (early7 || late7) pieces.Add((lean.gameObject, Shots789 & ~(early7 ? Shot7 : 0) & ~(late7 ? Late7 : 0), Rank(i + 0.5f)));
                 }
                 // Below it, sprays hung upside down at lengths in turn (Lowest): a ragged edge.
                 // Shot 7 opens them at its gaps; shot 9 keeps its deepest ones only for its clump
@@ -293,19 +291,27 @@ namespace HasuCampus
                 if (early7) shown &= ~Shot7;
                 if (late7) shown &= ~Late7;
                 if (k == 0 && !middle || i > 4 && Lowest[k] < 1.85f || right9) shown &= ~Shot9;
-                if (shown != Shots789) pieces.Add((hang, shown, Late(i + 0.5f)));
+                if (shown != Shots789) pieces.Add((hang, shown, Rank(i + 0.5f)));
                 // Between them: shot 8's fuller upper band, two rows, and shot 9's deep clump in
                 // the middle of its frame (the wall from -6 to 4 degrees).
                 var between = Quaternion.Euler(0, i, 0);
                 // The first also fills shot 7's block between its gaps and right of gap 2, early on.
                 bool block7 = i >= -4 && i <= 2 || i >= 24 && i <= 28;
-                pieces.Add((Hang(between, i + 3, 1.8f), block7 ? Shot8 | Shot7 : Shot8, Late(i)));
+                pieces.Add((Hang(between, i + 3, 1.8f), block7 ? Shot8 | Shot7 : Shot8, Rank(i)));
                 pieces.Add((Hang(Quaternion.Euler(0, i + 0.25f, 0), i + 1, 1.65f), Shot8, 0));
                 if (middle) pieces.Add((Hang(between, i + 5, 1.3f), Shot9, 0));
                 // Shot 7's deep clump left of the middle (x 25-35% of its frame at 378 and 390).
                 if (i >= -24 && i <= -20) pieces.Add((Hang(between, i + 5, 1.22f), Shot7 | Late7, 0));
             }
-            cast = pieces.ToArray();
+            // Shot 7's switching pieces take their turns in that order, each at its own time over
+            // film frames 380-392, so no two come or go together.
+            var turns = Enumerable.Range(0, pieces.Count)
+                .Where(n => ((pieces[n].Item2 & Shot7) != 0) != ((pieces[n].Item2 & Late7) != 0))
+                .OrderBy(n => pieces[n].Item3).ThenBy(n => n).ToArray();
+            var late = new float[pieces.Count];
+            for (int turn = 0; turn < turns.Length; turn++)
+                late[turns[turn]] = Lerp(HikariCamera.Seconds(380), HikariCamera.Seconds(392), (turn + 0.5f) / turns.Length);
+            cast = pieces.Select((cue, n) => (cue.Item1, cue.Item2, late[n])).ToArray();
             drop.SetActive(false);
 
             // A spray hung upside down just in front of the wall's face, so its blossom hangs at
