@@ -2,7 +2,7 @@
 // The gacha's folders, registered by its pages only (assetPaths.ts addAssetVersions).
 export const GACHA_ASSET_VERSIONS: Record<string, string> = {
   "gacha": "5956e512",
-  "gacha/anim": "7a31de16",
+  "gacha/anim": "3169e45d",
   "gacha/anim-art": "1b9e5c43",
   "gacha/anim/sprites": "45ef4c09",
   "gacha/anim/textures": "454ab6a1",
@@ -783,7 +783,7 @@ export const GACHA_ASSET_VERSIONS: Record<string, string> = {
   "gacha/top": "480f9a7b",
   "gacha/top-movie": "d9632e3b",
   "gacha/top-movie-sm": "515c3134",
-  "gacha/ui": "57786358",
+  "gacha/ui": "0082267e",
   "gacha/ur-get": "f60750d3",
   "gacha/ur-get-sm": "a5decc48",
   "gacha/ur-home": "64c6cb9c",
