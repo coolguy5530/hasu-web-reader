@@ -316,6 +316,9 @@ const bezier = (a: number, b: number, c: number, d: number, u: number) => {
   return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
 };
 
+/** a serialized wrap mode that repeats the curve: 0 PingPong, 1 Repeat (2 Clamp; 3 Default isn't in the MVs' data) */
+const isWrap = (mode: number | undefined) => mode === 0 || mode === 1;
+
 /**
  * t mapped into the keys' span [t0, t1] by a wrap mode: Repeat (1) and PingPong (0) over the span, as Unity 2022.3's
  * particle curves do (a 0.25-long curve repeats every 0.25 of a particle's life: the particle oracle, 2026-12-26);
@@ -323,7 +326,7 @@ const bezier = (a: number, b: number, c: number, d: number, u: number) => {
  */
 function wrapTime(t: number, t0: number, t1: number, mode: number | undefined): number {
   const span = t1 - t0;
-  if ((mode !== 0 && mode !== 1) || !(span > 0)) return t;
+  if (!isWrap(mode) || !(span > 0)) return t;
   const u = t - t0;
   if (mode === 1) return t0 + (u - span * Math.floor(u / span));
   const m = u - 2 * span * Math.floor(u / (2 * span));
@@ -394,27 +397,21 @@ const startLifetime = (c: Curve, t: number, rand: number) =>
 const integralTables = new WeakMap<MinMaxCurve, Float64Array[]>();
 
 /**
- * Steps to tabulate a MinMaxCurve's integrals over 0–1 in: STEPS, or 32 to the period of its shortest wrapped curve
- * (エンヴィーベイビー's balloons repeat every 0.1 of their life, one size curve in 0521 every 0.0065), at most 8,192.
+ * Steps to tabulate a MinMaxCurve's integrals over 0–1 in: STEPS, or 32 to the period of its shortest wrapped curve, at
+ * most 4,096. The integrated curves (Velocity, Speed Modifier, Rotation, Force over Lifetime) repeat every 0.045 of a
+ * life at the shortest (Velocity; エンヴィーベイビー's balloons every 0.10), 711 steps (survey of the bundles, 2026-12-26).
+ * (The emission rate's 64-step table is enough for its wrapped curves, 0.72 of the duration at the shortest; the size,
+ * sheet and start curves are sampled, not tabulated.)
  */
 function integralSteps(c: MinMaxCurve): number {
   let period = Infinity;
   for (const k of [c.maxCurve, c.minMaxState === 2 ? c.minCurve : undefined]) {
     const keys = k?.m_Curve;
     if (!keys?.length) continue;
-    const wraps = (m: number | undefined) => m === 0 || m === 1;
     const span = keys[keys.length - 1].time - keys[0].time;
-    if (span > 0 && ((wraps(k!.m_PostInfinity) && keys[keys.length - 1].time < 1) || (wraps(k!.m_PreInfinity) && keys[0].time > 0))) period = Math.min(period, span);
+    if (span > 0 && ((isWrap(k!.m_PostInfinity) && keys[keys.length - 1].time < 1) || (isWrap(k!.m_PreInfinity) && keys[0].time > 0))) period = Math.min(period, span);
   }
-  return Number.isFinite(period) ? Math.min(8192, Math.max(STEPS, Math.ceil(32 / period))) : STEPS;
-}
-
-/** table t's value at x in 0–1 (linear between its steps) */
-function tableAt(t: Float64Array, x: number): number {
-  const steps = t.length - 1;
-  const f = clamp01(x) * steps;
-  const i = Math.min(steps - 1, Math.floor(f));
-  return t[i] + (t[i + 1] - t[i]) * (f - i);
+  return Number.isFinite(period) ? Math.min(4096, Math.max(STEPS, Math.ceil(32 / period))) : STEPS;
 }
 
 /** ∫₀ˣ of a MinMaxCurve over normalised time (its min and max curves tabulated, rand between them). */
@@ -437,8 +434,8 @@ function integral(c: Curve, x: number, rand: number, fallback = 0): number {
     });
     integralTables.set(c, tables);
   }
-  const a = tableAt(tables[0], x);
-  return a + (tableAt(tables[1], x) - a) * rand;
+  const a = tableLerp(tables[0], x, 1, 0);
+  return a + (tableLerp(tables[1], x, 1, 0) - a) * rand;
 }
 
 const integral2Tables = new WeakMap<MinMaxCurve, Float64Array[]>();
@@ -463,8 +460,8 @@ function integral2(c: Curve, x: number, rand: number): number {
     });
     integral2Tables.set(c, tables);
   }
-  const a = tableAt(tables[0], x);
-  return a + (tableAt(tables[1], x) - a) * rand;
+  const a = tableLerp(tables[0], x, 1, 0);
+  return a + (tableLerp(tables[1], x, 1, 0) - a) * rand;
 }
 
 /** a Gradient's keys (times 0–65535 → 0–1); a PerceptualBlend gradient's colour keys as Oklab */
@@ -573,10 +570,11 @@ function colorAt(g: MinMaxGradient | undefined, t: number, rand: number, out: nu
 const TABLE_STEPS = 1024;
 const curveTables = new WeakMap<object, Float32Array[]>();
 
-/** table t (stride values a step) at x's step, component k: linear between the steps */
-function tableLerp(t: Float32Array, x: number, stride: number, k: number): number {
-  const f = clamp01(x) * TABLE_STEPS;
-  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
+/** table t over 0–1 (stride values a step, as many steps as it holds) at x, component k: linear between the steps */
+function tableLerp(t: Float32Array | Float64Array, x: number, stride: number, k: number): number {
+  const steps = t.length / stride - 1;
+  const f = clamp01(x) * steps;
+  const i = Math.min(steps - 1, Math.floor(f));
   return t[i * stride + k] + (t[(i + 1) * stride + k] - t[i * stride + k]) * (f - i);
 }
 

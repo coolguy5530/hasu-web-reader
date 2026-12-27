@@ -94,6 +94,8 @@ PLAYED_MODULES = ("InitialModule", "ShapeModule", "EmissionModule", "SizeModule"
 RENDERER_FIELDS = ("m_RenderAlignment", "m_MinParticleSize", "m_MaxParticleSize", "m_Pivot", "m_Flip", "m_SortingFudge",
                    "m_SortingOrder", "m_LengthScale", "m_VelocityScale", "m_CameraVelocityScale")
 KEY_FIELDS = ("time", "value", "inSlope", "outSlope", "weightedMode", "inWeight", "outWeight")
+# an AnimationCurve's m_PreInfinity / m_PostInfinity for Clamp, the default (left out of the export)
+WRAP_CLAMP = 2
 
 
 def pruned(v):
@@ -118,10 +120,11 @@ def pruned(v):
             return {"minMaxState": st, **{k: pruned(v[k]) for k in keep if k in v}}
         if "m_Curve" in v:
             out = {"m_Curve": [{k: pruned(key[k]) for k in KEY_FIELDS if k in key} for key in v["m_Curve"]]}
-            # the wrap modes outside the keys, where not Clamp (2; 3 Default clamps too): 0 PingPong, 1 Repeat, as Unity
-            # 2022.3 serializes WrapMode and its particle curves honour (4,200 curves in 77 MVs; docs/pjsk-mv.md)
+            # the wrap modes outside the keys where they aren't Clamp (Unity 2022.3's serialized WrapMode: 0 PingPong,
+            # 1 Repeat, which its particle curves honour, MvEffects' isWrap; any other value is written too, for
+            # check_mv_coverage.py to flag; docs/pjsk-mv.md, "Curve wrap modes")
             for k in ("m_PreInfinity", "m_PostInfinity"):
-                if v.get(k) in (0, 1):
+                if k in v and v[k] != WRAP_CLAMP:
                     out[k] = v[k]
             return out
         return {k: pruned(x) for k, x in v.items()}

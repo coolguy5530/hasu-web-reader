@@ -151,7 +151,8 @@ def check_mv(d: Path, t: Tally, notes: collections.Counter, note_mvs: dict):
                     if isinstance(tex, dict) and axis in (tex.get("sampler") or {}):
                         classify("texture wrap", tex["sampler"][axis], mv, t, WRAP_HANDLED)
         if kind == "effects":
-            # particle curves' wrap modes past their keys (MvEffects' wrapTime: 0 PingPong, 1 Repeat; absent is Clamp)
+            # particle curves' wrap modes past their keys (MvEffects' isWrap: 0 PingPong, 1 Repeat; absent is Clamp, and
+            # the exporter writes any other value, so one Unity serializes that the player doesn't wrap shows as NEW)
             def wraps(x):
                 if isinstance(x, dict):
                     for k in ("m_PreInfinity", "m_PostInfinity"):
