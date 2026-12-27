@@ -210,6 +210,55 @@ calls, and for the editor's il2cpp, got it through. The editor with the module i
 If #123 can't be solved, the fallback is the three.js port (inventoried on 2026-12-27, before the spike): a
 recast-navigation navmesh, the site's `characters/performance.ts` for the shows, and `room.ts` for rooms and sets.
 
+### Three.js port or WebGL build: the comparison (2026-12-27)
+
+The user asked for this so they could pick the cheaper way onto the site. Sizes are in PRs: S about 1, M 2–3, L 4–6,
+XL more.
+
+**Recommendation: WebGL**, if one or two sessions on #123 make stage 38 and a member look like the editor. The work
+left for WebGL is a fixed list with one unknown. A three.js port rewrites the Unity version (about 23,000 lines of C#
+in 81 files on main) and then has to keep up with it: main took about 80 commits between 2026-12-22 and 2026-12-27.
+If #123 can't be fixed, port a smaller set to three.js: the walk, rooms, menu, the living campus and The Buds. Hikari
+and the minigames would stay Unity-only.
+
+| Feature | Port to three.js (hasu-web-reader) | WebGL build |
+| --- | --- | --- |
+| Walk, camera, collision | Mostly there (M1); the seamless gait loops: S | Works |
+| Faces, blink, helper bones | In the site already | Works |
+| Character menu, pair talks | The menu UI: S | Works |
+| Rooms, wardrobe | `room.ts` loads rooms and sets; the wardrobe UI and costume swap: M | Works |
+| Doors, hallways, council room | About 1,000 lines of interiors built in code: M–L | Works |
+| Places and seasons | M | Works (one place in memory at a time) |
+| Living campus (schedule, NavMesh) | A navmesh library, about 1,000 lines of schedule logic: L | The NavMesh bakes single-threaded, or ships prebaked: S–M |
+| The crowd | The live viewer's audience code: M | Works |
+| Performances, The Buds, song lighting (M17b), the 1st hall (M17d) | `performance.ts`/`liveSetting.ts` help, but the shows now play the game's own timelines: L | Works once #123 is fixed (the same shaders) |
+| Hikari (M15/M16) | About 2,500 lines of film-fitted camera, field, screens and miniature sets: XL | Works; its private media stays local-only |
+| Minigames | The rules port as is; props, motions, HUD: L | Works; the lake stays local-only |
+| HUD and menus | Rewritten in React: M | Works |
+| Every new Unity feature | Ported again | Comes with the build |
+
+Total for the three.js port: about 20–30 PRs to catch up, then every new feature again.
+
+**What WebGL needs whatever the features**, about 6–10 PRs plus #123:
+
+| Item | Size | Notes |
+| --- | --- | --- |
+| #123, the look | Unknown, S to L | The one real risk. No shader errors, so a renderer setting or runtime shader globals are the likely cause. |
+| Loading over the web | M | 105 file-system calls in 31 files. Cheapest fix: fetch the small files at start into the player's in-memory file system, so the code stays synchronous. Bundles load by URL with #119's preload. |
+| Bundle pipeline, hosting | M, plus the user's decision | The Android manifest, the target re-marked, an upload. 2.37 GB in all but fetched per place: the campus start about 111 MB, a room about 11 MB, a hall about 51 MB, a costume about 6 MB. The site has never served raw game bundles (it serves converted GLBs). That needs a bucket prefix, the signer's `ALLOWED_PREFIXES` and a hasu-web-reader session. |
+| Devices | M, or accept the limit | The textures are ASTC: fine on Apple-silicon Macs and phones, but Windows and Linux desktops unpack them at 4–8× the memory. Phones are doubtful: stage 38 and one costume take 157 MB already. |
+| Audio | S | Safari doesn't play Ogg. |
+| Speed | M | No threads: the cloth and the NavMesh run on the main thread, without Burst. |
+| Builds | Done | Santa approvals are in place; a build takes about 3 minutes from a session. |
+
+**Where three.js still wins:**
+- Phones and shared links: the site's campus already runs on phones, in a low-memory mode.
+- The first load: the site's stage 38 GLB is 22 MB, against 12.8 MB of player plus about 111 MB of bundles.
+- No raw game bundles in public, and it uses the site's asset and beta process as they are.
+
+A hybrid fits both: the site's three.js M1 campus stays the phone and shared-link version, and the WebGL build becomes
+"the full campus" on desktop, linked from it.
+
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 
 Follow-up to M7 (#6) and M16. Walk to the stage, press **Start performance** with E or the HUD and pick the show
