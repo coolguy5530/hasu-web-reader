@@ -72,10 +72,12 @@ export function Sheet({ title, onClose, children, foot, wide = false }: { title:
 
 type Sheet = Pick<ScreenJson, "sprites" | "digits" | "pages">;
 let sheetLoad: Promise<Sheet> | null = null;
+/** the sheet, once it's come */
+let sheetHere: Sheet | null = null;
 const loadSheet = () => sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).then((r) => {
   if (!r.ok) throw new Error(`no card sheet: ${r.status}`);
   return r.json() as Promise<Sheet>;
-});
+}).then((s) => (sheetHere = s));
 
 /** the cards' sheet the live screen draws hands with (frames, AP digits: scripts/export_stage_cards.py); null until it's here */
 function useCardSheet(): Sheet | null {
@@ -113,20 +115,22 @@ const faceUrls = (cards: LibraryCard[], lib: Library, sheet: Sheet | null) => ne
   ...(sheet?.pages ?? []).map(([page]) => assetUrl(`${CARDS}/${page}.webp`)),
 ]);
 
-/** whether every picture of these cards' faces is held */
-export const facesReady = (cards: LibraryCard[], lib: Library) => [...faceUrls(cards, lib, null)].every((u) => held.has(u));
+/** whether every picture of these cards' faces is held (the sheet's pages too, so it has to have come) */
+export const facesReady = (cards: LibraryCard[], lib: Library) => !!sheetHere && [...faceUrls(cards, lib, sheetHere)].every((u) => held.has(u));
 
-/** fetches and decodes every picture of these cards' faces, so they show at once, and holds them (letting the last ones go); `step` after each */
-export async function loadFaces(cards: LibraryCard[], lib: Library, step: (done: number, of: number) => void): Promise<void> {
+/**
+ * fetches and decodes every picture of these cards' faces, so they show at once; once all are in, holds them instead of the last
+ * ones. `step` after each; `wanted` false (another deck picked meanwhile, the page left) stops it, holding nothing
+ */
+export async function loadFaces(cards: LibraryCard[], lib: Library, step: (done: number, of: number) => void, wanted: () => boolean): Promise<void> {
   const urls = [...faceUrls(cards, lib, await loadSheet().catch(() => null))];
   const mine = new Map(urls.filter((u) => held.has(u)).map((u) => [u, held.get(u)!]));
-  held = mine;
   const left = urls.filter((u) => !mine.has(u));
   let done = urls.length - left.length;
   step(done, urls.length);
   // four at a time: they finish one after another on a slow connection (the bar moves, a stall shows), not all at the end
   await Promise.all(Array.from({ length: 4 }, async () => {
-    for (let u = left.shift(); u !== undefined; u = left.shift()) {
+    for (let u = left.shift(); u !== undefined && wanted(); u = left.shift()) {
       const img = new Image();
       img.src = u;
       await img.decode().catch(() => {});
@@ -134,6 +138,7 @@ export async function loadFaces(cards: LibraryCard[], lib: Library, step: (done:
       step(++done, urls.length);
     }
   }));
+  if (wanted()) held = mine;
 }
 
 /** one of the sheet's pictures over `box` (fractions of the card), its packed part where it sits in the whole (DataUtility.GetPadding) */

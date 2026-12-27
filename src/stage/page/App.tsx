@@ -266,6 +266,8 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const [, redraw] = useState(0);
   const [picking, setPicking] = useState(false);
   const [starting, setStarting] = useState<"" | "busy" | "failed">("");
+  // another deck's cards on their way: the one on show isn't the one picked
+  const [deckComing, setDeckComing] = useState(false);
   const decks = useMemo(() => decksFor(lib, lent, saved, song.term), [lib, lent, saved, song.term]);
   const deck = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
   const support = supportCard();
@@ -390,7 +392,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         <DeckPanel lib={lib} term={song.term} decks={decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
           onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
           onSave={(d) => keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id)}
-          onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} />
+          onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} onLoading={setDeckComing} />
         <label className="mt-4 flex items-center gap-3 border-t border-line pt-4 text-sm">
           <span className="min-w-0 flex-1">Auto-collect hearts at</span>
           <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
@@ -413,13 +415,13 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
           <p role="status" className="min-w-0 flex-1 whitespace-pre-line text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR) : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
             : refused ? refused : ranked && left === 0 ? "No plays left today. You can still rehearse." : ranked && !gp.player ? "Sign in to play ranked." : ""}</p>
           {ranked && (
-            <button type="button" disabled={!!wrong || starting === "busy"} onClick={() => void play(false)}
+            <button type="button" disabled={!!wrong || starting === "busy" || deckComing} onClick={() => void play(false)}
               className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
           )}
           {ranked && !gp.player ? (
             <button type="button" onClick={() => void startSignIn()} className={`flex h-12 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
           ) : (
-            <button type="button" disabled={!!wrong || starting === "busy" || (ranked && left === 0)} onClick={() => (ranked ? setConfirming(true) : void play())}
+            <button type="button" disabled={!!wrong || starting === "busy" || deckComing || (ranked && left === 0)} onClick={() => (ranked ? setConfirming(true) : void play())}
               className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
               <PlayIcon size={16} aria-hidden /> Play
             </button>
