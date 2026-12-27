@@ -72,6 +72,10 @@ export function Sheet({ title, onClose, children, foot, wide = false }: { title:
 
 type Sheet = Pick<ScreenJson, "sprites" | "digits" | "pages">;
 let sheetLoad: Promise<Sheet> | null = null;
+const loadSheet = () => sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).then((r) => {
+  if (!r.ok) throw new Error(`no card sheet: ${r.status}`);
+  return r.json() as Promise<Sheet>;
+});
 
 /** the cards' sheet the live screen draws hands with (frames, AP digits: scripts/export_stage_cards.py); null until it's here */
 function useCardSheet(): Sheet | null {
@@ -80,10 +84,7 @@ function useCardSheet(): Sheet | null {
   useEffect(() => {
     let live = true;
     let again = 0;
-    const mine = sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).then((r) => {
-      if (!r.ok) throw new Error(`no card sheet: ${r.status}`);
-      return r.json() as Promise<Sheet>;
-    });
+    const mine = loadSheet();
     // it didn't come (a dropped connection): ask again while there's a card to draw
     mine.then((s) => live && setSheet(s), () => {
       if (sheetLoad === mine) sheetLoad = null;
@@ -95,6 +96,44 @@ function useCardSheet(): Sheet | null {
     };
   }, [tries]);
   return sheet;
+}
+
+/**
+ * The pictures last loaded (or failed: CardFace copes with those), held: the page's own <img>s then find them in the document's
+ * list of available images and draw at once, where a picture let go may be asked for again (a dev server's no-cache revalidates)
+ */
+let held = new Map<string, HTMLImageElement>();
+
+/** the pictures CardFace shows for `cards`: their art, their skills' icons and the sheet's pages */
+const faceUrls = (cards: LibraryCard[], lib: Library, sheet: Sheet | null) => new Set([
+  ...cards.flatMap((c) => {
+    const icon = c.skill ? lib.cards.skills[c.skill].icon : 0;
+    return icon > 0 ? [artUrl(c.id), skillIconUrl(icon)] : [artUrl(c.id)];
+  }),
+  ...(sheet?.pages ?? []).map(([page]) => assetUrl(`${CARDS}/${page}.webp`)),
+]);
+
+/** whether every picture of these cards' faces is held */
+export const facesReady = (cards: LibraryCard[], lib: Library) => [...faceUrls(cards, lib, null)].every((u) => held.has(u));
+
+/** fetches and decodes every picture of these cards' faces, so they show at once, and holds them (letting the last ones go); `step` after each */
+export async function loadFaces(cards: LibraryCard[], lib: Library, step: (done: number, of: number) => void): Promise<void> {
+  const urls = [...faceUrls(cards, lib, await loadSheet().catch(() => null))];
+  const mine = new Map(urls.filter((u) => held.has(u)).map((u) => [u, held.get(u)!]));
+  held = mine;
+  const left = urls.filter((u) => !mine.has(u));
+  let done = urls.length - left.length;
+  step(done, urls.length);
+  // four at a time: they finish one after another on a slow connection (the bar moves, a stall shows), not all at the end
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let u = left.shift(); u !== undefined; u = left.shift()) {
+      const img = new Image();
+      img.src = u;
+      await img.decode().catch(() => {});
+      mine.set(u, img);
+      step(++done, urls.length);
+    }
+  }));
 }
 
 /** one of the sheet's pictures over `box` (fractions of the card), its packed part where it sits in the whole (DataUtility.GetPadding) */
