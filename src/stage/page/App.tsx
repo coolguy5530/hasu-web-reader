@@ -1,0 +1,450 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronLeft, Lock, Play as PlayIcon, Search, Star } from "lucide-react";
+import { HomeLink } from "../../components/HomeLink";
+import { FOCUS } from "../../components/readerFocus";
+import { CAST_NAMES_EN } from "../../live/memberColors";
+import type { StageSet } from "../engine/data";
+import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem, hasDrCard } from "../library";
+import { type PlayOptions, bestLove, collectFrom, switches } from "../play";
+import type { StageCast } from "../view/stage";
+import { DeckPanel } from "./DeckPanel";
+import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
+import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
+import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
+import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
+import { en, matches } from "../english";
+import { runClosed, runFailed, runOpened } from "../telemetry";
+import { type RunAsk, GpError, finishRun, rehearse, startRun } from "../gp/api";
+import { GrandPrixBanner, StartConfirm } from "./GrandPrixPanel";
+import { isLive, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
+
+/** what's open, kept in the address so a link or a reload comes back to it */
+interface Place { mode: Mode; group: number; stage: number; song: number }
+function read(): Place {
+  const q = new URLSearchParams(location.search);
+  const n = (k: string) => Number(q.get(k)) || 0;
+  const mode = MODES.find((m) => m.id === q.get("mode"))?.id ?? "standard";
+  return { mode, group: n("group"), stage: n("stage"), song: n("song") };
+}
+const address = (p: Place) => {
+  const url = new URL(location.href);
+  for (const [k, v] of Object.entries(p)) if (v) url.searchParams.set(k, String(v)); else url.searchParams.delete(k);
+  return url;
+};
+
+export function App() {
+  const [data, setData] = useState<{ lib: Library; lent: Lent[] } | null>(null);
+  const [failed, setFailed] = useState(0);
+  const [error, setError] = useState(false);
+  /** the first of the lists' failures, told once a try (the cards and the stages often fail together) */
+  const firstError = useRef<unknown>(null);
+  const [at, setAt] = useState(read);
+  const [groups, setGroups] = useState<StageGroup[] | null>(null);
+  const [live, setLive] = useState<Opened | null>(null);
+  /** what the Grand Prix service said of the run just played, if it went wrong */
+  const [note, setNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    setError(false);
+    loadLibrary().then(setData, (e) => (console.error(e), (firstError.current ??= e), setError(true)));
+  }, [failed]);
+  useEffect(() => {
+    let gone = false;
+    setGroups(null);
+    loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), (firstError.current ??= e), !gone && setError(true)));
+    return () => {
+      gone = true;
+    };
+  }, [at.mode, failed]);
+  useEffect(() => {
+    if (!error) return;
+    runFailed("stages", firstError.current, { mode: read().mode });
+    firstError.current = null;
+  }, [error]);
+  // Back closes the live, then the stage
+  useEffect(() => {
+    const pop = () => {
+      setLive(null);
+      setAt(read());
+    };
+    addEventListener("popstate", pop);
+    return () => removeEventListener("popstate", pop);
+  }, []);
+  const go = useCallback((p: Place, push = false) => {
+    history[push ? "pushState" : "replaceState"](push ? { stage: 1 } : history.state, "", address(p));
+    setAt(p);
+  }, []);
+
+  const group = groups?.find((g) => g.id === at.group) ?? null;
+  const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
+  const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
+
+  if (live) return (
+    <>
+      <LiveView lib={data!.lib} set={live.set} cast={live.cast} result={live.result} seed={live.seed} counted={live.counted} onLeave={() => (setNote(null), history.back())} />
+      {note && <p role="alert" className="fixed inset-x-0 top-0 z-[70] mx-auto max-w-md bg-[#5a1f1f] px-4 py-2 text-center text-sm text-white">{note}</p>}
+    </>
+  );
+  return (
+    <div className="min-h-dvh bg-ink text-fg">
+      <header className="sticky top-0 z-20 border-b border-line bg-ink">
+        <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-1">
+          {stage ? (
+            <button type="button" onClick={leaveStage} aria-label="Back to the stages" className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
+          ) : <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:text-fg ${FOCUS}`} />}
+          <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : "School Idol Stage"}</h1>
+        </div>
+      </header>
+      <main className="mx-auto max-w-5xl px-4 pb-24 pt-4">
+        {error ? (
+          <div className="py-16 text-center">
+            <p className="text-sm text-muted">The stages didn’t load.</p>
+            <button type="button" onClick={() => setFailed(failed + 1)} className={`mt-3 h-11 rounded-md bg-surface px-5 text-sm ${FOCUS}`}>Try again</button>
+          </div>
+        ) : !data || !groups ? <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
+          : stage && group ? (
+            <Setup key={`${stage.id}`} {...data} mode={at.mode} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })} onNote={setNote}
+              onPlay={(l) => {
+                history.pushState({ live: 1 }, "", location.href);
+                setLive(l);
+              }} />
+          ) : <Stages lib={data.lib} mode={at.mode} groups={groups} group={group} onMode={(mode) => go({ mode, group: 0, stage: 0, song: 0 })}
+            onGroup={(g) => go({ ...at, group: g, stage: 0, song: 0 })} onStage={(g, s) => go({ ...at, group: g, stage: s, song: 0 }, true)} />}
+      </main>
+    </div>
+  );
+}
+
+/** a live as it's opened: a counted Live Grand Prix run's with the service's seed */
+interface Opened { set: StageSet; cast: StageCast; result: PlayOptions["result"]; seed?: number; counted?: boolean }
+
+const terms: Record<number, string> = { 103: "103rd", 104: "104th", 105: "105th" };
+/** a Live Grand Prix's days, as the game counted them: masterdata's times are UTC and a day runs from 04:00 JST (docs/grand-prix.md,
+ *  R8), so an end at 03:59 belongs to the day before */
+const gpDays = ([from, to]: [string, string]) => {
+  const at = (s: string) => new Date(Date.parse(`${s.replace(" ", "T")}Z`) - 4 * 3600_000);
+  const f = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", day: "numeric", month: "short", year: "numeric" });
+  return f.formatRange(at(from), at(to));
+};
+/** GrandPrixReleaseCondition: a Grand Prix stage opens once the one before it is cleared: in this browser, or for a signed-in player of
+ *  the Grand Prix on now, by the runs the service saw (`clears`) */
+const opener = (group: StageGroup, s: StageRef, clears?: number[]) => {
+  const before = s.after ? group.stages.find((x) => x.id === s.after) : undefined;
+  if (!before) return null;
+  return (clears ? !clears.includes(before.id) : bestLove(before.id) < BigInt(before.scores[0])) ? before : null;
+};
+/** virtual_love_live_select_difficulty_locl_text_live_grandprix, the client's words */
+const LOCKED = "ライブグランプリのステージ\n「{0}」を\nクリアすると解放されます";
+/** grandprix_description_dr_card_disable, the client's words */
+const NO_DR = "レアリティがDRのカードは\n\u3000ライブグランプリでは編成できません。";
+const lockedText = (shut: StageRef) => en(LOCKED).replace("{0}", en(shut.name)).replaceAll("\n", " ");
+/** MusicsRecord.MusicType, a song's appeal type (GameDefine.eAppealType) */
+const SONG_TYPES: Record<number, string> = { 1: "Smile", 2: "Pure", 3: "Cool" };
+/** what a stage's songs are, when it names none (GameDefine.eQuestMusicsType) */
+const songRule = ([kind, value]: [number, number]) =>
+  kind === 3 ? `Any song with ${CAST_NAMES_EN[value]} in the center`
+    : kind === 4 ? `Any ${SONG_TYPES[value] ?? ""} song`
+      : kind === 6 ? `Any ${SONG_TYPES[value % 10] ?? ""} song of the ${terms[Math.floor(value / 10)] ?? ""} term` : "Any song";
+const line = `flex w-full items-center gap-3 border-b border-line py-3 text-left hover:bg-surface/60 ${FOCUS}`;
+
+/** The modes, and the stages of the open one */
+function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
+  lib: Library; mode: Mode; groups: StageGroup[]; group: StageGroup | null;
+  onMode: (m: Mode) => void; onGroup: (id: number) => void; onStage: (group: number, stage: number) => void;
+}) {
+  const [q, setQ] = useState("");
+  const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
+  const gp = useGrandPrix();
+  // (the service's clears where it said them; this browser's bests if it didn't answer)
+  const clears = group && isLive(gp, group.grandPrix?.id) && gp.player ? gp.mine?.clears : undefined;
+  const words = q.trim().toLowerCase();
+  const list = groups.filter((g) => !words || matches(g.name, words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
+  const byTerm = (ts: number[]) => ts.map((t): [string, StageGroup[]] => [terms[t] ? `${terms[t]} term` : "After the 105th term", list.filter((g) => g.term === t)]);
+  const sections: [string, StageGroup[]][] = mode === "standard" ? byTerm([105, 104, 103])
+    : mode === "grandprix" ? byTerm([...new Set(list.map((g) => g.term!))].sort((a, b) => b - a)) : [["", list]];
+  return (
+    <>
+      <div role="group" aria-label="Mode" className="flex flex-wrap gap-1.5">
+        {MODES.map((m) => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => onMode(m.id)} className={chip(mode === m.id)}>{m.label}</button>)}
+      </div>
+      {mode === "grandprix" && <div className={group ? "hidden md:block" : ""}><GrandPrixBanner g={gp} onOpen={onGroup} /></div>}
+      <div className="mt-4 grid gap-x-8 md:grid-cols-2">
+        <div className={group ? "hidden md:block" : ""}>
+          {mode === "learning" && (
+            <label className="relative mb-2 block">
+              <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song title" aria-label="Search songs"
+                className={`h-11 w-full rounded-md border border-line bg-surface pl-9 pr-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
+            </label>
+          )}
+          {sections.map(([title, gs]) => gs.length > 0 && (
+            <section key={title}>
+              {title && <h2 className="pb-1 pt-4 text-sm font-medium text-muted">{title}</h2>}
+              <ul>
+                {gs.map((g) => {
+                  const song = g.song ? songs.get(g.song) : undefined;
+                  return (
+                    <li key={g.id}>
+                      <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
+                        {song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+                        <span className="min-w-0 flex-1">
+                          <Words ja={g.name} className="block truncate text-sm" />
+                          <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
+                            : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages${gp.season?.id === g.id ? (gp.status === "open" ? " · on now" : " · next") : ""}` : `${g.stages.length} stages`}</span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+          {!list.length && <p className="py-6 text-sm text-muted">No song matches.</p>}
+        </div>
+        <div className={group ? "" : "hidden md:block"}>
+          {group ? (
+            <>
+              <button type="button" onClick={() => onGroup(0)} className={`-ml-2 mb-1 flex h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:text-fg md:hidden ${FOCUS}`}><ChevronLeft size={16} aria-hidden /> All {MODES.find((m) => m.id === mode)!.label.toLowerCase()} stages</button>
+              <h2 className="pb-1 text-base font-medium"><Words ja={group.name} /></h2>
+              <ul>
+                {group.stages.map((s, i) => {
+                  const song = s.songs[0] === 2 ? songs.get(s.songs[1]) : undefined;
+                  const best = bestLove(s.id);
+                  const shut = opener(group, s, clears);
+                  return (
+                    <li key={s.id}>
+                      <button type="button" onClick={() => onStage(group.id, s.id)} disabled={!!shut} title={shut ? lockedText(shut) : undefined}
+                        className={`${line} disabled:cursor-not-allowed disabled:opacity-50`}>
+                        {song && mode !== "learning" && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+                        <span className="min-w-0 flex-1">
+                          {mode === "learning" ? <span className="block truncate text-sm">Lv. {i + 1}</span> : <Words ja={s.name} className="block truncate text-sm" />}
+                          {mode === "learning" || song ? <Words ja={mode === "learning" ? lib.sections.lives[s.live].place : song!.title} className="block truncate text-xs text-muted" />
+                            : <span className="block truncate text-xs text-muted">{songRule(s.songs)}</span>}
+                          {s.level !== undefined && <span className="block text-xs text-muted">{shut ? lockedText(shut) : `Lv. ${s.level}`}</span>}
+                        </span>
+                        {shut ? <Lock size={14} aria-hidden className="shrink-0 text-muted" /> : <Reached scores={s.scores} love={best} />}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Reached({ scores, love }: { scores: number[]; love: bigint }) {
+  const n = scores.filter((s) => love >= BigInt(s)).length;
+  return (
+    <span className="flex shrink-0 gap-0.5" role="img" aria-label={`${n} of ${scores.length} targets reached`}>
+      {scores.map((s, i) => <Star key={s} size={14} aria-hidden className={i < n ? "fill-current text-[#f5c542]" : "text-line"} />)}
+    </span>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return <div className="flex gap-3 py-1 text-sm"><dt className="w-24 shrink-0 text-muted">{label}</dt><dd className="min-w-0 flex-1">{children}</dd></div>;
+}
+
+/** One stage: its song, what its sections do, the deck, and the button that starts it */
+/** learning_live_stage_level_1..8, the client's own words: what follows a Learning stage's name, by its QuestRank. Every song's eight
+ *  stages have QuestRank 1..8 in id order (MusicLearningQuestStages, 2026-12-25), which is their order here */
+const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III.", "EX IV."];
+
+function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onNote }: {
+  lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
+  onPlay: (l: Opened) => void; onNote: (note: string | null) => void;
+}) {
+  const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s, group.grandPrix?.times[0])), [lib, stage, group]);
+  const song = allowed.find((s) => s.id === asked) ?? allowed[0];
+  const [saved, setSaved] = useState(savedDecks);
+  const [, redraw] = useState(0);
+  const [picking, setPicking] = useState(false);
+  const [starting, setStarting] = useState<"" | "busy" | "failed">("");
+  const decks = useMemo(() => decksFor(lib, lent, saved, song.term), [lib, lent, saved, song.term]);
+  const deck = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
+  const support = supportCard();
+  // the Grand Prix the service runs now: counted runs for the rankings, and rehearsals it sees for the stages they open
+  const gp = useGrandPrix();
+  const ranked = isLive(gp, group.grandPrix?.id);
+  const series = ranked ? gp.season!.series.find((x) => group.grandPrix!.series.find((y) => y.id === x.id)?.stages.some((y) => y.id === stage.id)) : undefined;
+  const left = series ? playsLeft(gp, series) : null;
+  const [confirming, setConfirming] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  // a Live Grand Prix: no DR card, and a stage opens once the one before it is cleared (a link can lead past the list's lock)
+  const shut = group.grandPrix ? opener(group, stage, ranked && gp.player ? gp.mine?.clears : undefined) : null;
+  const wrong = deckProblem(lib, deck) ?? (group.grandPrix && hasDrCard(lib, deck, support) ? "dr" : null) ?? (shut ? "locked" : null);
+  const live = lib.sections.lives[stage.live];
+  const best = bestLove(stage.id);
+
+  const keep = (next: NamedDeck[], id: string) => {
+    chooseDeck(song.term, id);
+    saveDecks(next);
+    setSaved(next);
+    redraw((n) => n + 1);
+  };
+  // gone back, or on to another stage, before its chart came
+  const here = useRef<object | null>(null);
+  useEffect(() => {
+    here.current = {};
+    return () => void (here.current = null);
+  }, [stage.id, song.id]);
+  const play = async (counted = false) => {
+    const from = here.current;
+    setStarting("busy");
+    setRefused(null);
+    runOpened({
+      mode, stage: stage.id, song: song.id, deck: deck.slots.flatMap((s) => s.slice(1)), ace: deck.ace, support, lent: deck.lent,
+      songS: Math.round(song.playTime / 1000),
+    });
+    let chart;
+    try {
+      chart = await loadChart(song.id);
+    } catch (e) {
+      console.error(e);
+      // (gone back, or on to another song, before it failed: the run was left, not failed)
+      if (!from || here.current !== from) return runClosed(), setStarting("");
+      runFailed("chart", e);
+      return setStarting("failed");
+    }
+    if (!from || here.current !== from) return runClosed(), setStarting("");
+    try {
+      const set = buildSet(lib, song, stage, chart, deck, group, support);
+      const models = [song.center, ...song.singers].map((c) => {
+        const main = set.deck.find((d) => d.chara === c)?.main as { spine?: number } | null | undefined;
+        return main?.spine ? `${String(c).padStart(4, "0")}_${String(main.spine).padStart(3, "0")}` : null;
+      });
+      // the result names the stage alone, a Learning stage with its rank (QuestLiveResultSceneController
+      // .<PrepareChangeSceneAsync>d__31::MoveNext: stageName from the stage's record; in English a space before the rank)
+      const rank = mode === "learning" ? LEARNING_RANKS[group.stages.indexOf(stage)] : undefined;
+      // which of LiveResultView's setups: Initialize for the standard and daily stages, each other mode its own
+      const kind = mode === "daily" ? "standard" : mode;
+      // a Grand Prix stage: a rehearsal, or a counted run of the one on now, whose record the service replays (docs/grand-prix.md)
+      const ask: RunAsk | null = ranked && gp.player ? { season: gp.season!.key, stage: stage.id, song: song.id, deck: { term: deck.term, ace: deck.ace, slots: deck.slots }, support } : null;
+      let run: { run: string; seed: number } | undefined;
+      if (counted && ask) {
+        try {
+          run = await startRun(ask);
+        } catch (e) {
+          if (!from || here.current !== from) return runClosed(), setStarting("");
+          setRefused(e instanceof GpError ? e.message : "The Grand Prix didn’t answer. Try again.");
+          return runClosed(), setStarting("");
+        }
+        // (its play is used now: the live opens, though the page was left meanwhile)
+        void refresh();
+      }
+      const submit = ask ? async (log: Parameters<typeof rehearse>[1], love: bigint) => {
+        try {
+          const r = run ? await finishRun(ask.season, run.run, log, love) : await rehearse(ask, log);
+          void refresh();
+          return { rows: r.rows, pt: BigInt(r.pt), best: BigInt(r.best) };
+        } catch (e) {
+          onNote(`${run ? "This run wasn’t ranked" : "This rehearsal wasn’t seen"}: ${e instanceof Error ? e.message : String(e)}`);
+          return null;
+        }
+      } : undefined;
+      const grandPrix = group.grandPrix && stage.clear ? { bonuses: group.grandPrix, clear: stage.clear, rehearsal: !run, submit } : undefined;
+      onNote(null);
+      onPlay({ set, cast: { music: song.id, background: live.bg, models }, seed: run?.seed, counted: !!run, result: {
+        stage: rank ? `${en(stage.name)} ${rank}` : en(stage.name), kind, season: mode === "challenge" ? group.stages.map((s) => s.id) : undefined, grandPrix,
+      } });
+      setStarting("");
+    } catch (e) {
+      console.error(e);
+      runFailed("set", e);
+      setStarting("failed");
+    }
+  };
+  return (
+    <div className="grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+      <div>
+        <div className="flex items-center gap-4">
+          <img src={jacketUrl(song)} alt="" width={96} height={96} className="h-24 w-24 shrink-0 rounded-md object-cover" />
+          <div className="min-w-0">
+            <p className="text-base font-medium"><Words ja={song.title} /></p>
+            <p className="text-xs text-muted">{CAST_NAMES_EN[song.center]} center, {Math.floor(song.playTime / 60000)}:{String(Math.floor(song.playTime / 1000) % 60).padStart(2, "0")}</p>
+            {allowed.length > 1 && <button type="button" onClick={() => setPicking(true)} className={`mt-2 h-10 rounded-md bg-surface px-3 text-xs ${FOCUS}`}>Change song</button>}
+          </div>
+        </div>
+        <dl className="mt-4">
+          <Fact label="Stage"><Words ja={live.place} /></Fact>
+          <Fact label={stage.scores.length > 1 ? "Targets" : "Target"}><span className="tabular-nums">{stage.scores.map((s) => s.toLocaleString("en-US")).join(" / ")}</span></Fact>
+          {best > 0n && <Fact label="Your best"><span className="tabular-nums">{best.toLocaleString("en-US")} LOVE</span></Fact>}
+          {live.text && <Fact label="Stage skill"><Words ja={live.text} className="whitespace-pre-line" /></Fact>}
+          {group.skills && group.skills.length > 0 && <Fact label="Grade skills">{group.skills.map((id, i) => <span key={id}>{i > 0 && ", "}<Words ja={lib.sections.gradeSkills[id]?.name ?? ""} /></span>)}</Fact>}
+        </dl>
+        <h2 className="mt-4 text-sm font-medium text-muted">Sections</h2>
+        <SectionList texts={stage.sections.map((i) => lib.sections.sections[i].text)} fever={song.fever} />
+      </div>
+      <div>
+        <h2 className="mb-2 text-sm font-medium text-muted">Deck</h2>
+        <DeckPanel lib={lib} term={song.term} decks={decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
+          onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
+          onSave={(d) => keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id)}
+          onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} />
+        <label className="mt-4 flex items-center gap-3 border-t border-line pt-4 text-sm">
+          <span className="min-w-0 flex-1">Auto-collect hearts at</span>
+          <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
+            {[50, 60, 70, 80, 90, 100].map((v) => <option key={v} value={v}>{v} hearts</option>)}
+          </select>
+        </label>
+        <label className="mt-3 flex items-center gap-3 text-sm">
+          <span className="min-w-0 flex-1">Show subtitles</span>
+          <input type="checkbox" defaultChecked={subtitlesOn()} onChange={(e) => showSubtitles(e.target.checked)} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
+        </label>
+        <p className="mt-1 text-xs text-muted">
+          The cards’ lines, in the card pages’ words: Japanese from{" "}
+          <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Irodori</a> and{" "}
+          <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Link! Like! Love Live! Wiki*</a>, English from{" "}
+          <a href="https://ginkle.top/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">LLLL Voices</a> or AI.
+        </p>
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+        <div className="mx-auto flex max-w-5xl items-center gap-3">
+          <p role="status" className="min-w-0 flex-1 whitespace-pre-line text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR) : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
+            : refused ? `It didn’t start: ${refused}.` : ranked && left === 0 ? "No plays left on this stage today: rehearsals still work." : ranked && !gp.player ? "Sign in to play for the rankings." : ""}</p>
+          {ranked && (
+            <button type="button" disabled={!!wrong || starting === "busy"} onClick={() => void play(false)}
+              className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
+          )}
+          {ranked && !gp.player ? (
+            <button type="button" onClick={() => void startSignIn()} className={`flex h-12 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
+          ) : (
+            <button type="button" disabled={!!wrong || starting === "busy" || (ranked && left === 0)} onClick={() => (ranked ? setConfirming(true) : void play())}
+              className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
+              <PlayIcon size={16} aria-hidden /> Play
+            </button>
+          )}
+        </div>
+      </div>
+      {confirming && series && <StartConfirm stage={stage.name} left={left} plays={series.plays} onClose={() => setConfirming(false)} onYes={() => (setConfirming(false), void play(true))} />}
+      {picking && <SongSheet songs={allowed} song={song} onClose={() => setPicking(false)} onPick={(s) => (onSong(s.id), setPicking(false))} />}
+    </div>
+  );
+}
+
+function SongSheet({ songs, song, onPick, onClose }: { songs: Song[]; song: Song; onPick: (s: Song) => void; onClose: () => void }) {
+  const [q, setQ] = useState("");
+  const words = q.trim().toLowerCase();
+  return (
+    <Sheet title="Song" onClose={onClose}>
+      <div className="px-4 py-3">
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Song title" aria-label="Search songs"
+          className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
+        <ul className="mt-2">
+          {songs.filter((s) => !words || matches(s.title, words)).map((s) => (
+            <li key={s.id}>
+              <button type="button" onClick={() => onPick(s)} aria-current={s.id === song.id || undefined} className={`${line} ${s.id === song.id ? "text-action" : ""}`}>
+                <img src={jacketUrl(s)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />
+                <span className="min-w-0"><Words ja={s.title} className="block truncate text-sm" /><span className="block text-xs text-muted">{CAST_NAMES_EN[s.center]} center, {terms[s.term] ?? "special"} deck</span></span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </Sheet>
+  );
+}
