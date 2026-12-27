@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 using static UnityEngine.Mathf;
@@ -18,24 +19,40 @@ namespace HasuCampus
         Texture2D lighting;
         Material lens, cabinet, housing, stand;
         GameObject drop;
+        // The pieces that show in only some of shots 7-9 (bit n for shot n; shot 7 once its lens
+        // has widened is bit 10, each piece switching at its own time over film frames 380-392),
+        // and in every other shot.
+        const int Shot7 = 1 << 7, Late7 = 1 << 10, Shot8 = 1 << 8, Shot9 = 1 << 9, Shots789 = Shot7 | Late7 | Shot8 | Shot9;
+        (GameObject piece, int shots, float late)[] cast = Array.Empty<(GameObject, int, float)>();
+        int cued = -2;
         // The hung sprays' lowest points in turn, before Lift: one in seven reaches the film's
         // deepest clumps, the rest stop higher. Seven long, so it doesn't keep step with the
         // two sprays taken in turn.
         static readonly float[] Lowest = { 1.45f, 1.8f, 1.95f, 1.6f, 1.95f, 1.7f, 1.85f };
 
-        /// <summary>How far the deeper canopy is raised in a shot: higher in shot 7, where the
-        /// film's is thinner, lower in shot 8, where the film's fills the same fifth of a frame
-        /// that looks less steeply up.</summary>
-        public static float Lift(int take) => take == 7 ? 0.1f : take == 8 ? -0.15f : 0;
+        /// <summary>How far the deeper canopy is raised in a shot: higher in shots 7 and 9, where
+        /// the film's edge is higher, lower in shot 8, where the film's fills the same fifth of a
+        /// frame that looks less steeply up.</summary>
+        public static float Lift(int take) => take == 7 ? 0.12f : take == 8 ? -0.15f : take == 9 ? 0.05f : 0;
 
         /// <summary>The show's clock (a negative time once it's over): the deeper canopy of shots
-        /// 7-9 is up only during them, raised by Lift.</summary>
+        /// 7-9 is up only during them, raised by Lift. Shot 7 thins it to the film's broken
+        /// canopy, shot 8 fills its upper band, shot 9 hangs the film's deep clump mid-frame.</summary>
         public void Cue(float seconds)
         {
             if (!drop) return;
             int take = seconds < 0 ? -1 : HikariCamera.ShotAt(seconds);
+            // Shot 7 changes film frame by film frame, shots 8 and 9 once each; the rest are alike.
+            int part = take == 7 ? 100 + HikariCamera.Frame(seconds) : take is 8 or 9 ? take : -1;
+            if (part == cued) return;
+            cued = part;
             drop.SetActive(take is >= 7 and <= 9);
             drop.transform.localPosition = Vector3.up * Lift(take);
+            foreach (var (piece, shots, late) in cast)
+            {
+                bool shown = take is < 7 or > 9 || (shots & 1 << (take == 7 && seconds >= late ? 10 : take)) != 0;
+                if (piece.activeSelf != shown) piece.SetActive(shown);
+            }
         }
 
         public bool InReach(Vector3 at)
@@ -195,6 +212,15 @@ namespace HasuCampus
                     crown.localScale = Vector3.one * scale;
                     Blossom(crown);
                 }
+            var pieces = new List<(GameObject, int, float)>();
+            // Shot 7's two gaps once its lens has widened (the wall at x 40-45% and 55-65% of its
+            // frame at 390), widened by the few degrees a spray's crown spreads into them.
+            static bool Gaps7Late(float angle) => angle >= -19 && angle <= -3 || angle >= 3 && angle <= 20;
+            // When a piece of shot 7 switches to the wide lens's layout: the gaps open from their
+            // middles out, the left fills in from the middle out, and pieces further off take
+            // their turns in between, so no two blocks switch in the same frame.
+            float Late(float angle) => HikariCamera.Seconds(380) + (HikariCamera.Seconds(392) - HikariCamera.Seconds(380))
+                * (angle < -24 ? Repeat(-24 - angle, 18) / 18 : Repeat(Min(Abs(angle + 11), Abs(angle - 11.5f)), 12) / 12);
             // Blossom over the wall's top edge, as the film's canopy hangs to 2.1-2.3 m: dense
             // bushes rooted just behind the wall's coping, tipped past level over the edge
             // toward the stage, every 2 degrees along the arc. (The game's meshes can't be read
@@ -206,7 +232,9 @@ namespace HasuCampus
                 if (!Physics.Raycast(above, Vector3.down, out var top, 3)) continue;
                 float height = transform.InverseTransformPoint(top.point).y;
                 if (height < 1.6f) continue;
-                Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i, 0.75f);
+                // Late in shot 7 its gaps open through this fringe too.
+                if (Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i, 0.75f) is { } fringe && Gaps7Late(i * 2))
+                    pieces.Add((fringe.gameObject, Shots789 & ~Late7, Late(i * 2)));
             }
             // The straight side wings, which the arc's probe misses, take the same fringe.
             // The two wings run out sideways from the arc's ends, their tops 2.8 m up, the back
@@ -234,38 +262,79 @@ namespace HasuCampus
             drop.transform.SetParent(transform, false);
             for (int i = -44; i <= 44; i++)
             {
+                // Shot 7's two gaps (the wall at x 35-45% and 55-75% of its frame at 378), each
+                // widened by the few degrees a spray's crown spreads into it from either side, and
+                // its thin left edge (x 0-5%); once its lens has widened, Gaps7Late and an open
+                // patch at x 15-20%.
+                bool early7 = i >= -17 && i <= -5 || i >= 3 && i <= 23 || i <= -33;
+                bool late7 = Gaps7Late(i + 0.5f) || i >= -31 && i <= -27;
+                // Shot 9's right side (x 85-90% of its frame), as shallow as the film's.
+                bool right9 = i >= 20 && i <= 27;
                 var turn = Quaternion.Euler(0, i + 0.5f, 0);
                 var above = transform.TransformPoint(turn * new Vector3(0, 4, 6.75f));
                 if (!Physics.Raycast(above, Vector3.down, out var top, 3)) continue;
                 float height = transform.InverseTransformPoint(top.point).y;
                 if (height < 1.6f) continue;
-                // A denser fringe over the coping, as the arc's but bigger and tipped further.
-                if (i % 2 == 0) Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i / 2, 0.95f, 1.45f, drop.transform);
-                // Below it, sprays hung upside down just in front of the wall's face, so their
-                // blossom hangs at the bottom, at lengths in turn (Lowest): a ragged edge.
+                // A denser fringe over the coping, as the arc's but bigger and tipped further,
+                // every 2 degrees, every degree in shots 8 and 9. Shot 7 opens it at its gaps,
+                // where only the arc's fringe stays: the film's thin band along the top.
+                if (Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i % 2 == 0 ? i / 2 : i, 0.95f, 1.45f, drop.transform) is { } lean)
+                {
+                    if (i % 2 != 0) pieces.Add((lean.gameObject, right9 ? Shot8 : Shot8 | Shot9, 0));
+                    else if (early7 || late7) pieces.Add((lean.gameObject, Shots789 & ~(early7 ? Shot7 : 0) & ~(late7 ? Late7 : 0), Late(i + 0.5f)));
+                }
+                // Below it, sprays hung upside down at lengths in turn (Lowest): a ragged edge.
+                // Shot 7 opens them at its gaps; shot 9 keeps its deepest ones only for its clump
+                // (below), and its right side shallower, as the film's.
+                int k = ((i % Lowest.Length) + Lowest.Length) % Lowest.Length;
+                var hang = Hang(turn, i, Lowest[k]);
+                bool middle = i >= -6 && i <= 4;
+                int shown = Shots789;
+                if (early7) shown &= ~Shot7;
+                if (late7) shown &= ~Late7;
+                if (k == 0 && !middle || i > 4 && Lowest[k] < 1.85f || right9) shown &= ~Shot9;
+                if (shown != Shots789) pieces.Add((hang, shown, Late(i + 0.5f)));
+                // Between them: shot 8's fuller upper band, two rows, and shot 9's deep clump in
+                // the middle of its frame (the wall from -6 to 4 degrees).
+                var between = Quaternion.Euler(0, i, 0);
+                // The first also fills shot 7's block between its gaps and right of gap 2, early on.
+                bool block7 = i >= -4 && i <= 2 || i >= 24 && i <= 28;
+                pieces.Add((Hang(between, i + 3, 1.8f), block7 ? Shot8 | Shot7 : Shot8, Late(i)));
+                pieces.Add((Hang(Quaternion.Euler(0, i + 0.25f, 0), i + 1, 1.65f), Shot8, 0));
+                if (middle) pieces.Add((Hang(between, i + 5, 1.3f), Shot9, 0));
+                // Shot 7's deep clump left of the middle (x 25-35% of its frame at 378 and 390).
+                if (i >= -24 && i <= -20) pieces.Add((Hang(between, i + 5, 1.22f), Shot7 | Late7, 0));
+            }
+            cast = pieces.ToArray();
+            drop.SetActive(false);
+
+            // A spray hung upside down just in front of the wall's face, so its blossom hangs at
+            // the bottom, its lowest point at the given height (before Lift).
+            GameObject Hang(Quaternion turn, int i, float lowest)
+            {
                 var hang = Instantiate(i % 2 == 0 ? bushR : bushL, drop.transform, false);
                 hang.name = "Hang";
                 hang.localScale = Vector3.one * 0.95f;
                 hang.localRotation = turn * Quaternion.Euler(180, 0, 0) * Quaternion.Euler(0, i * 29, 0);
-                hang.position = transform.TransformPoint(turn * new Vector3(0, height, 6.3f));
+                hang.position = transform.TransformPoint(turn * new Vector3(0, 2, 6.3f));
                 var box = hang.GetComponent<MeshRenderer>().bounds;
                 // Keep its middle no further out than 6.3 m, clear of the wall.
                 var outward = transform.TransformDirection(turn * Vector3.forward);
-                hang.position += Vector3.up * (transform.position.y + Lowest[((i % Lowest.Length) + Lowest.Length) % Lowest.Length] - box.min.y)
+                hang.position += Vector3.up * (transform.position.y + lowest - box.min.y)
                     - outward * Max(0, Vector3.Dot(box.center - hang.position, outward));
                 Blossom(hang);
+                return hang.gameObject;
             }
-            drop.SetActive(false);
 
-            void Lean(Vector3 at, Quaternion facing, int i, float scale, float floor = 1.95f, Transform parent = null)
+            Transform Lean(Vector3 at, Quaternion facing, int i, float scale, float floor = 1.95f, Transform parent = null)
             {
                 var lean = Instantiate(i % 2 == 0 ? bushR : bushL, parent ? parent : transform, false);
                 lean.name = "Lean";
                 lean.position = transform.TransformPoint(at);
                 // Tipped past level so it hangs in over the edge, its bounds' lowest corner no
-                // lower than the floor: 1.95 m (1.45 m in shots 7-9, before Lift). The film's edge reads 2.0-2.3 m
-                // in its wide shots, and its wall stands further back than the game's, so its
-                // canopy sits lower in the frame.
+                // lower than the floor: 1.95 m (1.45 m in shots 7-9, before Lift). The film's edge
+                // reads 2.0-2.3 m in its wide shots, and its wall stands further back than the
+                // game's, so its canopy sits lower in the frame.
                 lean.localScale = Vector3.one * scale;
                 var bounds = lean.GetComponent<MeshRenderer>();
                 for (float tip = -108; tip <= -84; tip += 3)
@@ -277,9 +346,10 @@ namespace HasuCampus
                 if (bounds.bounds.min.y - transform.position.y < floor)
                 {
                     Destroy(lean.gameObject);
-                    return;
+                    return null;
                 }
                 Blossom(lean);
+                return lean;
             }
 
             // The blossom is the first slot. The rest (the planter pot and its soil) are cut

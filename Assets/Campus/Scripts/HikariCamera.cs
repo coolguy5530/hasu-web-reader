@@ -49,6 +49,9 @@ namespace HasuCampus
         // this phase reproduces the PTS of all 2,830 measured source frames.
         public static float Seconds(int frame) => (float)(System.Math.Round(frame * 1001.0 / 24 + 2.6875) / 1000);
 
+        /// <summary>The source frame on screen at a time (the inverse of Seconds).</summary>
+        public static int Frame(float seconds) => (int)System.Math.Floor((seconds * 1000 - 2.6875) * 24 / 1001 + 0.02);
+
         readonly struct Key
         {
             public readonly float time, yaw, pitch, range, lens, bank, height, slide;
