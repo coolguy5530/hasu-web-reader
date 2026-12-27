@@ -1111,6 +1111,27 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     → tail; its pivot moves it x × size across and y × size · lengthScale along; rotation doesn't turn it. The
     player takes each particle's velocity by evaluating it again 1/240 s earlier. Not played: the camera velocity
     scale (44 systems at 2: the camera's own motion would have to be known), freeform stretching (not exported).
+  - *The randoms* (2026-12-26, #607; the 2022.3.62f2 editor binary, arm64 with symbols, disassembled with
+    `llvm-objdump`, and `RngOracle.cs` in `~/.cache/hasu-web-reader/i571/ParticleOracle`; every rule below matched the
+    oracle bit for bit). The generator is `RandN`, four Xorshift128 lanes: `RandN::SetSeed` (0x1008da5c4) seeds lane i
+    like `Rand(seed + 367·i)` (x = s′, then y, z, w each the one before × 1812433253 + 1). A draw is t = x ^ (x << 11),
+    w = w ^ (w >> 19) ^ t ^ (t >> 8); a float is (w & 0x7FFFFF) / 8388607. `ParticleSystem::ResetSeeds` (0x10145b908)
+    gives the initial, shape, collision, force and lights modules their own copies, seeded alike (a fresh seed first
+    with the auto seed on), and seeds a scalar `Rand` for system-level randoms (the start delay's 58.5 % at seed 0 is
+    its first draw, 0.5841). `InitialModule::Start`: particle j takes lane j mod 4, and each group of four uses five
+    draws, in order the particle's `randomSeed`, start lifetime, size, rotation and colour (a 3D size or rotation adds
+    two each), drawn whether or not the value is random (96 of 96 seeds and values matched). Start speed is hashed per
+    particle in `ParticleSystem::StartVelocity`: the first draw of `Rand(randomSeed + 0x96AA4DE3)` (32 of 32 matched).
+    The shapes draw from the shape module's copy. `EmitterStoreData` (0x10264ac88) then lerps the direction towards a
+    random unit vector (φ = 2π r₁, z = 2r₂ − 1) by `randomDirectionAmount`, then towards the normalised position by
+    `sphericalDirectionAmount`, then adds a random unit vector × `randomPositionAmount` to the position. A cone is the
+    exception (`StartCone`, 0x102645568, passes 0 there): its random direction lerps the base offset towards a second
+    random point on the base (angle 2π r × the arc, radius √(1 − 0.999 r)), so it stays inside the cone (the oracle's
+    1° cones at amount 1 kept within 0.84° of the axis). The player now does all of it (407 cone systems in 25 MVs had flown
+    anywhere: Regulus [0423]'s shooting stars, Teo's, 0621's fireworks; the spherize lerp had come before the random
+    one in 405 systems; the position offset had reused the direction's random vector, scattered through a ball). The player's per-particle randoms are still its own hash: matching Unity's particle for
+    particle needs each shape's draw order, the over-lifetime modules' hash constants and how part-filled groups and
+    rates advance the lanes (`out/rng.json` holds the measurements).
   - *Sort mode* (174 systems; 96 youngest in front, the order the player writes them in anyway): by distance and by
     depth draw back to front, oldest in front draws the youngest first.
   - *Rate over Distance* (544 systems, 11 MVs; 414 emit only by distance): Unity counts the emitter's world distance
