@@ -92,9 +92,11 @@ export function record(live: Live, seed: number): RunLog {
   return log;
 }
 
-/** the shortest frame a record may have, in tenths of a millisecond (a 500 Hz screen's), and the most frames for a song */
-export const MIN_FRAME = 20;
-const MAX_FRAMES = (song: number) => Math.ceil((song * 10000) / MIN_FRAME) + 1;
+/** The most frames a second of song may have. Not a shortest frame: a frame is as long as the audio clock moved (play.ts, the song
+ *  as the clock, less its output latency), which a change of latency can make a fraction of a millisecond, or none, on any
+ *  screen; so frames are counted instead, at four times a 60 Hz screen's */
+export const MAX_RATE = 240;
+const MAX_FRAMES = (song: number) => Math.ceil(song * MAX_RATE) + 600;
 
 /** What's wrong with a record for this song (its length in seconds), or null: the Grand Prix service replays only well-formed
  *  ones, so nothing a record holds can make a live do what a page can't */
@@ -103,7 +105,7 @@ export function problem(log: RunLog, song: number): string | null {
   if (!Number.isInteger(log.seed) || log.seed < 0 || log.seed > 0xffffffff) return "a bad seed";
   if (!Array.isArray(log.ticks) || !Array.isArray(log.acts)) return "no frames or acts";
   if (log.ticks.length > MAX_FRAMES(song)) return `${log.ticks.length} frames, more than ${MAX_FRAMES(song)}`;
-  if (log.ticks.some((d, i) => !Number.isInteger(d) || (i > 0 && d < MIN_FRAME) || d < 0)) return "a frame too short";
+  if (log.ticks.some((d) => !Number.isInteger(d) || d < 0)) return "a frame going back";
   let last = 0;
   for (const a of log.acts) {
     if (!Array.isArray(a) || !Number.isInteger(a[0]) || a[0] < last || a[0] > log.ticks.length) return "an act out of order";

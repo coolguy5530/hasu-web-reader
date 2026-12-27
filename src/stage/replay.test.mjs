@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Live } from "./engine/live.ts";
-import { MIN_FRAME, problem, record, replay, seededRng } from "./replay.ts";
+import { MAX_RATE, problem, record, replay, seededRng } from "./replay.ts";
 
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const set = json("./engine/fixtures/recorded-set.json");
@@ -75,9 +75,10 @@ test("a record that isn't one a page makes is refused before it plays", () => {
   const song = set.music.timeline;
   assert.equal(problem(log, song), null);
   const bad = (change) => problem({ ...JSON.parse(JSON.stringify(log)), ...change(JSON.parse(JSON.stringify(log))) }, song);
-  assert.match(bad((l) => ({ ticks: [...l.ticks.slice(0, 5), MIN_FRAME - 1, ...l.ticks.slice(6)] })), /too short/);
-  assert.match(bad((l) => ({ ticks: [...l.ticks.slice(0, 5), -400, ...l.ticks.slice(6)] })), /too short/);
-  assert.match(bad(() => ({ ticks: Array(10_000_000).fill(MIN_FRAME) })), /more than/);
+  // a frame of no time is a page's too (the audio clock less a latency that grew); a frame back isn't
+  assert.equal(bad((l) => ({ ticks: [...l.ticks.slice(0, 5), 0, ...l.ticks.slice(6)] })), null);
+  assert.match(bad((l) => ({ ticks: [...l.ticks.slice(0, 5), -400, ...l.ticks.slice(6)] })), /going back/);
+  assert.match(bad(() => ({ ticks: Array(Math.ceil(song * MAX_RATE) + 601).fill(1) })), /more than/);
   assert.match(bad((l) => ({ acts: [...l.acts].reverse() })), /out of order/);
   assert.match(bad((l) => ({ acts: [...l.acts, [l.ticks.length + 1, "collect"]] })), /out of order/);
   assert.match(bad((l) => ({ acts: [...l.acts, [l.ticks.length, "x"]] })), /bad act/);
