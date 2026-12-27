@@ -7,13 +7,14 @@ import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../libra
 import { CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
-import { CardFace, Words, rarityName } from "./parts";
+import { CardFace, Words, facesReady, loadFaces, rarityName } from "./parts";
+import { PillView } from "../../components/LoadingPill";
 import { en } from "../english";
 
-const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg ${FOCUS}`;
+const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`;
 
 /** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
-export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, onDelete, onSupport }: {
+export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
   lib: Library;
   term: number;
   decks: NamedDeck[];
@@ -24,6 +25,8 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
   onSave: (d: NamedDeck) => void;
   onDelete: (id: string) => void;
   onSupport: (id: number) => void;
+  /** a deck's cards are on their way: it isn't the one on show yet, so it can't be played */
+  onLoading: (loading: boolean) => void;
 }) {
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
   const [lending, setLending] = useState(false);
@@ -39,6 +42,44 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
     backToButton.current = false;
   }, [naming]);
   const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
+  // a deck picked or filled, while its cards' pictures come: the old one stays until they're all here, so the new one shows
+  // at once; `id` is the deck the list shows meanwhile. The deck's buttons and its cards wait too, as they'd change the old one
+  const [coming, setComing] = useState<{ id: string; pct: number } | null>(null);
+  const asked = useRef<object | null>(null);
+  const stalled = useRef(0);
+  const cancel = () => {
+    asked.current = null;
+    clearTimeout(stalled.current);
+    setComing(null);
+  };
+  // (the old deck changed meanwhile, or another song's decks came, or the page went: that one's kept)
+  useEffect(() => cancel, [term, deck]);
+  useEffect(() => onLoading(coming !== null), [coming !== null]);
+  const whenShown = (slots: DeckSlot[], id: string, then: () => void) => {
+    // the cards on show already have their pictures
+    const shown = new Set(deck.slots.flatMap((s) => s.slice(1)));
+    const cards = slots.flatMap((s) => s.slice(1)).filter((c) => !shown.has(c)).map((c) => byId.get(c)).filter((c) => c !== undefined);
+    cancel();
+    if (!cards.length || facesReady(cards, lib)) return then();
+    const ticket = {};
+    asked.current = ticket;
+    setComing({ id, pct: 0 });
+    const go = () => {
+      if (asked.current !== ticket) return;
+      cancel();
+      then();
+    };
+    // a slow connection is waited for while pictures keep coming; one where none has come for 15 s doesn't keep the deck from changing
+    stalled.current = window.setTimeout(go, 15_000);
+    void loadFaces(cards, lib, (done, of) => {
+      if (asked.current !== ticket) return;
+      clearTimeout(stalled.current);
+      stalled.current = window.setTimeout(go, 15_000);
+      setComing({ id, pct: of ? Math.round((done / of) * 100) : 0 });
+    }, () => asked.current === ticket).then(go);
+  };
+  // (the one on show again: what was coming is dropped)
+  const choose = (id: string) => (id === deck.id ? cancel() : whenShown(decks.find((d) => d.id === id)?.slots ?? [], id, () => onChoose(id)));
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
   const lent = byId.get(support);
@@ -86,59 +127,65 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
           <div className="flex min-w-[14rem] flex-1 gap-2">
             <label className="min-w-0 flex-1">
               <span className="sr-only">Deck</span>
-              <select value={deck.id} onChange={(e) => onChoose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
+              <select value={coming?.id ?? deck.id} onChange={(e) => choose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
                 {decks.map((d) => <option key={d.id} value={d.id}>{en(d.name)}</option>)}
               </select>
             </label>
             {!deck.lent && (
-              <button ref={renameButton} type="button" className={button} aria-label={`Rename ${deck.name}`} title="Rename" onClick={() => ((keepName.current = false), setNaming(deck.name))}><Pencil size={14} aria-hidden /></button>
+              <button disabled={!!coming} ref={renameButton} type="button" className={button} aria-label={`Rename ${deck.name}`} title="Rename" onClick={() => ((keepName.current = false), setNaming(deck.name))}><Pencil size={14} aria-hidden /></button>
             )}
           </div>
         )}
-        <button type="button" className={button} onClick={() => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false })}>
+        <button disabled={!!coming} type="button" className={button} onClick={() => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false })}>
           <Copy size={14} aria-hidden /> Copy
         </button>
-        <button type="button" className={button} onClick={() => onSave(mine(fill(lib, deck)))}><Wand2 size={14} aria-hidden /> Fill</button>
+        <button disabled={!!coming} type="button" className={button} onClick={() => {
+          const filled = mine(fill(lib, deck));
+          whenShown(filled.slots, deck.id, () => onSave(filled));
+        }}><Wand2 size={14} aria-hidden /> Fill</button>
         {!deck.lent && (
-          <button type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && onDelete(deck.id)}><Trash2 size={14} aria-hidden /></button>
+          <button disabled={!!coming} type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && onDelete(deck.id)}><Trash2 size={14} aria-hidden /></button>
         )}
       </div>
-      <ul className="mt-3 grid grid-cols-3 gap-x-3 gap-y-4 sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5">
-        {places.map((chara) => {
-          const [, main, ...sides] = slot(chara);
-          const n = sideSlots(term, chara);
-          const stacked = !isFree(chara) && n === 2;
-          const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
-          const face = (id: number, place: 1 | 2 | 3, className: string) => {
-            const c = byId.get(id);
+      <div className="relative mt-3">
+        <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
+        <ul className={`grid grid-cols-3 gap-x-3 gap-y-4 transition-opacity sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5 ${coming ? "opacity-50" : ""}`}>
+          {places.map((chara) => {
+            const [, main, ...sides] = slot(chara);
+            const n = sideSlots(term, chara);
+            const stacked = !isFree(chara) && n === 2;
+            const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
+            const face = (id: number, place: 1 | 2 | 3, className: string) => {
+              const c = byId.get(id);
+              return (
+                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
+                  aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
+                  {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
+                    : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+                </button>
+              );
+            };
             return (
-              <button key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
-                aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
-                {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
-                  : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
-              </button>
+              <li key={chara}>
+                <p className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+                  {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
+                  <span className="truncate">{name}</span>
+                </p>
+                {/* a member's two side cards (103rd term and before) stack beside the main one; one is as big as it */}
+                <div className="flex items-end gap-1">
+                  {!isFree(chara) && face(main, 1, stacked ? "w-[62%]" : "min-w-0 flex-1")}
+                  <span className={`flex gap-1 ${isFree(chara) ? "w-full" : `min-w-0 flex-1 ${stacked ? "flex-col" : ""}`}`}>
+                    {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
+                  </span>
+                </div>
+              </li>
             );
-          };
-          return (
-            <li key={chara}>
-              <p className="mb-1 flex items-center gap-1.5 text-xs text-muted">
-                {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
-                <span className="truncate">{name}</span>
-              </p>
-              {/* a member's two side cards (103rd term and before) stack beside the main one; one is as big as it */}
-              <div className="flex items-end gap-1">
-                {!isFree(chara) && face(main, 1, stacked ? "w-[62%]" : "min-w-0 flex-1")}
-                <span className={`flex gap-1 ${isFree(chara) ? "w-full" : `min-w-0 flex-1 ${stacked ? "flex-col" : ""}`}`}>
-                  {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
-                </span>
-              </div>
-            </li>
-          );
-        })}
-      </ul>
+          })}
+        </ul>
+      </div>
       <label className="mt-4 flex items-center gap-2 text-xs text-muted">
         <Star size={14} aria-hidden /> First card drawn
-        <select value={deck.ace} onChange={(e) => onSave(mine(places.map(slot), Number(e.target.value)))} className={`h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-jp text-xs text-fg ${FOCUS}`}>
+        <select disabled={!!coming} value={deck.ace} onChange={(e) => onSave(mine(places.map(slot), Number(e.target.value)))} className={`h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-jp text-xs text-fg ${FOCUS}`}>
           <option value={0}>Any</option>
           {places.flatMap((c) => slot(c).slice(1)).map((id) => byId.get(id)).filter((c) => c !== undefined)
             .map((c) => <option key={c.id} value={c.id}>{en(c.name)} ({CAST_NAMES_EN[c.chara]})</option>)}
