@@ -457,8 +457,10 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   const dir = mkdtempSync(join(tmpdir(), "admin-gp-"));
   const storage = createDirStorage(dir);
   const pt = (v) => ({ pt: String(v), love: "1", stage: 1, song: 1, at: 1, run: "r" });
-  await storage.put("seasons/803107-p2026-12-27/days/2026-12-27.json", JSON.stringify({ d1: { name: "Kaho", series: { 8031071: pt(500) } } }));
-  await storage.put("seasons/803107-p2026-12-27/days/2026-12-28.json", JSON.stringify({ d2: { name: "Sayaka", series: { 8031072: pt(9) } } }));
+  await storage.put("days/803107-p2026-12-27/2026-12-27.json", JSON.stringify({ d1: { name: "Kaho", series: { 8031071: pt(500) } }, d3: { name: "A", series: { 8031071: pt(7) } } }));
+  await storage.put("days/803107-p2026-12-27/2026-12-28.json", JSON.stringify({ d2: { name: "Sayaka", series: { 8031072: pt(9) } } }));
+  // a run's file isn't a board
+  await storage.put("seasons/803107-p2026-12-27/runs/d1/r.json", "{}");
   const gpHandler = createAdminHandler({
     project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
     gp: createGpStore(storage),
@@ -467,7 +469,8 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   const write = { ...session, ...json, origin: "https://admin.run.app" };
   const o = (await call({ url: "/api/gp", headers: session })).json();
   assert.deepEqual(o.seasons.map((x) => [x.key, x.days.map((d) => d.day)]), [["803107-p2026-12-27", ["2026-12-28", "2026-12-27"]]]);
-  assert.deepEqual(o.seasons[0].days[1].players, [{ user: "d1", name: "Kaho", series: { 8031071: "500" } }]);
+  // the highest Pt. first
+  assert.deepEqual(o.seasons[0].days[1].players.map((p) => [p.user, p.series]), [["d1", { 8031071: "500" }], ["d3", { 8031071: "7" }]]);
   assert.deepEqual(o.hidden, []);
   assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: true } })).json(), { hidden: ["d1"] });
   assert.deepEqual(JSON.parse(readFileSync(join(dir, "moderation.json"), "utf8")), { hidden: ["d1"] });
@@ -475,6 +478,22 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: { ...write, origin: "https://evil.example.com" }, body: { user: "d1", hidden: false } })).status, 403);
   assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: false } })).json(), { hidden: [] });
   rmSync(dir, { recursive: true, force: true });
+  // a lost race with another edit (412) is read again and the edit made on what's there now
+  let stored = { data: { hidden: ["x"] }, generation: "1" };
+  let races = 1;
+  const racing = createGpStore({
+    getJson: async () => stored,
+    put: async (_name, body, _type, { ifGenerationMatch }) => {
+      if (races-- > 0) {
+        stored = { data: { hidden: ["x", "y"] }, generation: "2" };
+        throw Object.assign(new Error("precondition"), { status: 412 });
+      }
+      assert.equal(ifGenerationMatch, "2");
+      stored = { data: JSON.parse(body), generation: "3" };
+    },
+    list: async () => [],
+  });
+  assert.deepEqual(await racing.setHidden("z", true), ["x", "y", "z"]);
 }
 
 // sign-out clears the cookie

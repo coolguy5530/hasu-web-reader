@@ -127,8 +127,9 @@ another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or 
 | `GET /ranking?season=&board=solo\|<series id>\|event&day=` | the top 100 and the caller's own place: a series' Pt. that day, the day's ranking score, or the event's (R5) |
 
 - **Storage** (`gs://hasu-archive-gp`): `users/<id>.json` (name, seasons played), `seasons/<key>/players/<id>.json` (clears, plays and
-  bests by day), `seasons/<key>/runs/<id>/<run>.json` (each run with its record, kept for re-checks), `seasons/<key>/days/<day>.json`
-  (the day's board: each player's best on each series, written with generation preconditions), `moderation.json` (`hidden`: players
+  bests by day), `seasons/<key>/runs/<id>/<run>.json` (each run with its record, kept for re-checks), `days/<key>/<day>.json` (the day's
+  board: each player's best on each series, written with generation preconditions; apart from the runs, so the admin site lists the
+  boards alone), `moderation.json` (`hidden`: players
   left off the rankings).
 - **Which stages are open**: a stage opens once the one before it is cleared (its first target) in a run the service saw, counted or
   a rehearsal (data-not-from-the-dump). A counted run plays once a day per series where `PlayLimitCount` says so (103期: 1); without
@@ -136,8 +137,8 @@ another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or 
 - **Moderation**: the admin site's Grand Prix tab (`docs/monitoring.md`) shows each day's board and hides a player from the rankings
   (`moderation.json`); players delete their own data from the banner.
 - **Limits**: 60 runs an hour a player, 20 sign-ins in 10 minutes an address (its real one: the last in X-Forwarded-For that isn't
-  Google's), a record up to 512 KB (the longest song at the most frames is 105 KB and replays in 89 ms), a counted run finished within 3
-  hours of its start (loading, pauses, a locked phone). A token stops working once its player's data is deleted.
+  Google's), a record up to 512 KB (the longest song at the most frames is 105 KB and replays in 89 ms), a counted run finished within its
+  song's length plus 3 hours of its start (loading, pauses, a locked phone). A token stops working once its player's data is deleted.
 - **The page** (`src/stage/gp/api.ts`, `page/grandPrix.ts`, `page/GrandPrixPanel.tsx`; phase 5): in the Live Grand Prix mode, a
   banner with the Grand Prix's logo, days, status (Day n of N), sign-in, and each series' plays left and best Pt. today; the rankings
   (個人ランキングスコア, each stage's Pt., the whole Grand Prix; 当日 and 前日) with "Your rank"; the start confirm with the game's words

@@ -756,22 +756,33 @@ async function renderGrandPrix() {
     el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
   }
+  drawGrandPrix(el, data);
+}
+
+/** The boards, and the players hidden; a Hide or Show redraws from what it returns, without reading every board again */
+function drawGrandPrix(el, data) {
   const hidden = new Set(data.hidden);
+  const names = new Map(data.seasons.flatMap((s) => s.days.flatMap((d) => d.players.map((p) => [p.user, p.name]))));
   const pt = (v) => (v ? BigInt(v).toLocaleString("en-US") : "—");
-  el.innerHTML = (data.seasons.length ? data.seasons.map((s) => {
-    const series = [...new Set(s.days.flatMap((d) => d.players.flatMap((p) => Object.keys(p.series))))].sort();
-    return `<div class="panel"><h2>${esc(s.key)}</h2>${s.days.map((d) => `<h3>${esc(d.day)} <span class="dim">${d.players.length} on the board</span></h3>
-      <table><tr><th>Player</th><th class="dim">id</th>${series.map((x) => `<th class="num">Stage ${"ABC"[Number(x) % 10 - 1] ?? x}</th>`).join("")}<th></th></tr>${d.players.map((p) => `<tr${hidden.has(p.user) ? ` class="dim"` : ""}>
-        <td>${esc(p.name)}${hidden.has(p.user) ? " (hidden)" : ""}</td><td class="dim">${esc(p.user)}</td>${series.map((x) => `<td class="num">${pt(p.series[x])}</td>`).join("")}
-        <td class="num"><button data-user="${esc(p.user)}" data-hide="${hidden.has(p.user) ? "" : "1"}">${hidden.has(p.user) ? "Show" : "Hide"}</button></td></tr>`).join("")}</table>`).join("")}</div>`;
-  }).join("") : `<p class="dim">No Grand Prix runs yet.</p>`) +
-    `<p class="dim">Hiding a player leaves them off every ranking within 15 seconds; their runs stay. Players delete their own data from the stage page.</p>`;
+  const button = (user) => `<button data-user="${esc(user)}" data-hide="${hidden.has(user) ? "" : "1"}">${hidden.has(user) ? "Show" : "Hide"}</button>`;
+  // hidden players on no board (deleted their data, or not played since) can still be shown again
+  const off = data.hidden.filter((u) => !names.has(u));
+  el.innerHTML = (off.length ? `<div class="panel"><h2>Hidden, on no board</h2><table>${off.map((u) => `<tr><td class="dim">${esc(u)}</td><td class="num">${button(u)}</td></tr>`).join("")}</table></div>` : "") +
+    (data.seasons.length ? data.seasons.map((s) => {
+      const series = [...new Set(s.days.flatMap((d) => d.players.flatMap((p) => Object.keys(p.series))))].sort();
+      return `<div class="panel"><h2>${esc(s.key)}</h2>${s.days.map((d) => `<h3>${esc(d.day)} <span class="dim">${d.players.length} on the board</span></h3>
+        <table><tr><th>Player</th><th class="dim">id</th>${series.map((x) => `<th class="num">Stage ${"ABC"[Number(x) % 10 - 1] ?? x}</th>`).join("")}<th></th></tr>${d.players.map((p) => `<tr${hidden.has(p.user) ? ` class="dim"` : ""}>
+          <td>${esc(p.name)}${hidden.has(p.user) ? " (hidden)" : ""}</td><td class="dim">${esc(p.user)}</td>${series.map((x) => `<td class="num">${pt(p.series[x])}</td>`).join("")}
+          <td class="num">${button(p.user)}</td></tr>`).join("")}</table>`).join("")}</div>`;
+    }).join("") : `<p class="dim">No Grand Prix runs yet.</p>`) +
+    `<p class="dim">Each day's players, the highest Pt. first. Hiding a player leaves them off every ranking within 15 seconds; their runs stay. Players delete their own data from the stage page.</p>`;
   for (const b of el.querySelectorAll("[data-user]")) {
     b.onclick = async () => {
-      if (b.dataset.hide && !confirm(`Leave ${b.dataset.user} off the rankings?`)) return;
+      const who = names.get(b.dataset.user) ?? b.dataset.user;
+      if (b.dataset.hide && !confirm(`Leave ${who} (${b.dataset.user}) off the rankings?`)) return;
       try {
-        await api("/api/gp/hidden", { method: "POST", body: { user: b.dataset.user, hidden: !!b.dataset.hide } });
-        renderGrandPrix();
+        const { hidden: list } = await api("/api/gp/hidden", { method: "POST", body: { user: b.dataset.user, hidden: !!b.dataset.hide } });
+        drawGrandPrix(el, { ...data, hidden: list });
       } catch (e) {
         alert(e.message);
       }
