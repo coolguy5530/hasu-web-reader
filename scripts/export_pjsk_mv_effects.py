@@ -117,7 +117,13 @@ def pruned(v):
                     4: ("maxGradient",)}.get(st, ("maxColor",))
             return {"minMaxState": st, **{k: pruned(v[k]) for k in keep if k in v}}
         if "m_Curve" in v:
-            return {"m_Curve": [{k: pruned(key[k]) for k in KEY_FIELDS if k in key} for key in v["m_Curve"]]}
+            out = {"m_Curve": [{k: pruned(key[k]) for k in KEY_FIELDS if k in key} for key in v["m_Curve"]]}
+            # the wrap modes outside the keys, where not Clamp (2; 3 Default clamps too): 0 PingPong, 1 Repeat, as Unity
+            # 2022.3 serializes WrapMode and its particle curves honour (4,200 curves in 77 MVs; docs/pjsk-mv.md)
+            for k in ("m_PreInfinity", "m_PostInfinity"):
+                if v.get(k) in (0, 1):
+                    out[k] = v[k]
+            return out
         return {k: pruned(x) for k, x in v.items()}
     if isinstance(v, list):
         return [pruned(x) for x in v]
