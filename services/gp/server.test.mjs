@@ -1,0 +1,223 @@
+// The Grand Prix service (server.mjs), on a local folder and a stand-in Discord:
+//   node --experimental-strip-types --test services/gp/server.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Live } from "../../src/stage/engine/live.ts";
+import { buildSet, canPlay } from "../../src/stage/library.ts";
+import { record, seededRng } from "../../src/stage/replay.ts";
+import { clientIp, createApp, loadData, readToken, signToken } from "./server.mjs";
+import { createDirStore } from "./store.mjs";
+
+const DATA = new URL("../../public/data/idol-stage/", import.meta.url).pathname;
+const rental = JSON.parse(readFileSync(join(DATA, "rental.json"), "utf8"));
+const CLIENT = "1586668121438158973";
+const PREVIEW = "803107@2026-12-27";
+const SEASON = "803107-p2026-12-27";
+/** 2026-12-27 12:00 JST: the preview's first day, after its 10:00 start */
+const NOON = Date.parse("2026-12-27T03:00:00Z");
+
+/** Discord's /oauth2/@me for the tokens it knows */
+const discord = (tokens) => async (url, { headers }) => {
+  assert.equal(url, "https://discord.com/api/v10/oauth2/@me");
+  const t = tokens[headers.Authorization.replace("Bearer ", "")];
+  return t ? new Response(JSON.stringify(t)) : new Response("{}", { status: 401 });
+};
+const me = (id, name, app = CLIENT) => ({ application: { id: app }, scopes: ["identify"], user: { id, username: name.toLowerCase(), global_name: name } });
+
+async function serve(t, { clock = () => NOON } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "gp-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const data = loadData(DATA);
+  const handle = createApp({
+    store: createDirStore(dir), data, secret: "s", clientId: CLIENT, preview: PREVIEW, clock, origins: new Set(["https://beta.example"]),
+    fetchImpl: discord({ a: me("1", "Kaho"), b: me("2", "Sayaka"), other: me("3", "X", "999") }),
+  });
+  const server = http.createServer(handle);
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  t.after(() => server.close());
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (method, path, body, token) => {
+    const res = await fetch(base + path, {
+      method, headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
+  };
+  return { call, data, base, dir };
+}
+
+/** a 103期 stage of the preview's ステージA with its own song, and a 103期 rental deck */
+function pick(data, which = 0) {
+  const gp = data.grandPrix.find((g) => g.id === 803107);
+  const stage = gp.series[which].stages[0];
+  const song = data.lib.songs.find((s) => canPlay(stage, s, gp.times[0]) && rental.some((r) => r.term === s.term));
+  const d = rental.find((r) => r.term === song.term);
+  return { gp, stage, song, deck: { term: d.term, ace: d.ace, slots: d.slots } };
+}
+
+/** plays a live as a page would, its record kept (replay.test.mjs's player) */
+async function play(data, { stage, song, deck }, seed) {
+  const set = buildSet(data.lib, song, stage, await data.chart(song.id), deck);
+  const live = new Live(set, { love: 0, fanLevels: {} }, seededRng(seed));
+  const log = record(live, seed);
+  const r = seededRng(seed ^ 0x5bd1e995);
+  Object.assign(live.auto, { skills: true, collect: true });
+  live.start();
+  for (let t = 0; live.state !== "finished";) {
+    t += (8 + r(25)) / 1000;
+    if (r(100) < 5) live.use(r(Math.max(1, live.hand.cards.length)));
+    live.tick(t);
+  }
+  return { log, love: String(live.score.total) };
+}
+
+test("tokens are signed and expire", () => {
+  const t = signToken("d1", "k", NOON);
+  assert.equal(readToken(t, "k", NOON), "d1");
+  assert.equal(readToken(t, "other", NOON), null);
+  assert.equal(readToken(t, "k", NOON + 31 * 24 * 3600_000), null);
+  assert.equal(readToken(`${t}x`, "k", NOON), null);
+});
+
+test("sign-in takes only our application's Discord tokens", async (t) => {
+  const { call } = await serve(t);
+  const ok = await call("POST", "/auth/discord", { accessToken: "a" });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body.user, { id: "d1", name: "Kaho" });
+  assert.equal((await call("POST", "/auth/discord", { accessToken: "other" })).status, 401);
+  assert.equal((await call("POST", "/auth/discord", { accessToken: "nope" })).status, 401);
+  assert.equal((await call("GET", "/me", null, ok.body.token)).body.user.name, "Kaho");
+  assert.equal((await call("GET", "/me")).status, 401);
+  // a local run's own sign-in is off unless asked for
+  assert.equal((await call("POST", "/auth/dev", { name: "x" })).status, 404);
+});
+
+test("the season: the preview is on, its days and series", async (t) => {
+  const { call } = await serve(t);
+  const { body } = await call("GET", "/season");
+  assert.equal(body.status, "open");
+  assert.equal(body.season.key, SEASON);
+  assert.equal(body.season.today, "2026-12-27");
+  assert.deepEqual(body.season.series.map((s) => s.name), ["ステージA", "ステージB", "ステージC"]);
+});
+
+test("a counted run: the server replays its record, ranks the LOVE it gets, and counts the play", async (t) => {
+  const { call, data } = await serve(t);
+  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const p = pick(data);
+  const started = await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token);
+  assert.equal(started.status, 200, JSON.stringify(started.body));
+  const { log, love } = await play(data, p, started.body.seed);
+  const done = await call("POST", "/run/finish", { season: SEASON, run: started.body.run, log, love }, token);
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(done.body.love, love);
+  assert.ok(BigInt(done.body.pt) >= BigInt(love));
+  assert.equal(done.body.isBest, true);
+  assert.equal(done.body.best, "0"); // the best before it
+  // in once only
+  assert.equal((await call("POST", "/run/finish", { season: SEASON, run: started.body.run, log, love }, token)).status, 409);
+  // ステージA allows one counted run a day (PlayLimitCount 1)
+  const again = await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token);
+  assert.equal(again.status, 409);
+  // a rehearsal can go on, on the page's own seed
+  const reh = await play(data, p, 42);
+  const r2 = await call("POST", "/run/rehearsal", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck, log: reh.log }, token);
+  assert.equal(r2.status, 200);
+  assert.equal(r2.body.love, reh.love);
+
+  const stage = await call("GET", `/ranking?season=${SEASON}&board=${p.gp.series[0].id}&day=2026-12-27`, null, token);
+  assert.deepEqual(stage.body.top.map((r) => [r.name, r.rank, r.value]), [["Kaho", 1, done.body.pt]]);
+  assert.equal(stage.body.me.rank, 1);
+  const solo = await call("GET", `/ranking?season=${SEASON}&board=solo&day=2026-12-27`);
+  assert.deepEqual(solo.body.top.map((r) => [r.name, r.value]), [["Kaho", "3000000"]]);
+  assert.equal(solo.body.me, null);
+  const event = await call("GET", `/ranking?season=${SEASON}&board=event`);
+  assert.equal(event.body.top[0].value, "3000000");
+  const mine = await call("GET", "/me", null, token);
+  assert.equal(mine.body.player.plays["2026-12-27"][p.gp.series[0].id], 1);
+  assert.ok(mine.body.player.clears.includes(p.stage.id) === done.body.stars > 0);
+});
+
+test("a changed record, another run's record, a stage still locked and a DR card are refused", async (t) => {
+  const { call, data } = await serve(t);
+  const token = (await call("POST", "/auth/discord", { accessToken: "b" })).body.token;
+  const p = pick(data, 1);
+  const start = () => call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token);
+  // the stage after it opens once it's cleared
+  const locked = p.gp.series[1].stages[1];
+  const lockedSong = data.lib.songs.find((s) => canPlay(locked, s, p.gp.times[0]) && s.term === p.song.term);
+  const r = await call("POST", "/run/start", { season: SEASON, stage: locked.id, song: lockedSong.id, deck: p.deck }, token);
+  assert.equal(r.status, 403, JSON.stringify(r.body));
+  const s1 = (await start()).body;
+  const { log, love } = await play(data, p, s1.seed);
+  // the record of another seed
+  assert.equal((await call("POST", "/run/finish", { season: SEASON, run: s1.run, log: { ...log, seed: s1.seed + 1 } }, token)).status, 400);
+  // cut short
+  const short = { ...log, ticks: log.ticks.slice(0, 100), acts: log.acts.filter((a) => a[0] <= 100) };
+  assert.equal((await call("POST", "/run/finish", { season: SEASON, run: s1.run, log: short }, token)).status, 400);
+  // what the page says it got doesn't matter: the replay's LOVE is what counts
+  const ok = await call("POST", "/run/finish", { season: SEASON, run: s1.run, log, love: "999999999999" }, token);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.love, love);
+
+  // (its one play today is used: it's tried as a rehearsal)
+  const next = await play(data, { stage: locked, song: lockedSong, deck: p.deck }, 7);
+  const tried = await call("POST", "/run/rehearsal", { season: SEASON, stage: locked.id, song: lockedSong.id, deck: p.deck, log: next.log }, token);
+  assert.equal(tried.status, ok.body.stars > 0 ? 200 : 403);
+  const dr = data.lib.cards.cards.find((c) => c.rarity === 8 && c.chara === p.deck.slots[0][0]);
+  const withDr = { ...p.deck, slots: p.deck.slots.map((s, i) => (i === 0 ? [s[0], dr.id, s[2], s[3]] : s)) };
+  assert.equal((await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withDr }, token)).status, 400);
+  assert.equal((await call("POST", "/run/start", { season: "803101-2027", stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).status, 409);
+});
+
+test("CORS for the beta's origin only; writes are JSON", async (t) => {
+  const { base } = await serve(t);
+  const pre = await fetch(`${base}/run/start`, { method: "OPTIONS", headers: { Origin: "https://beta.example" } });
+  assert.equal(pre.status, 204);
+  assert.equal(pre.headers.get("access-control-allow-origin"), "https://beta.example");
+  assert.equal((await fetch(`${base}/run/start`, { method: "OPTIONS", headers: { Origin: "https://evil.example" } })).status, 403);
+  assert.equal((await fetch(`${base}/auth/discord`, { method: "POST", body: "accessToken=a" })).status, 415);
+});
+
+test("delete my data takes the player off the boards", async (t) => {
+  const { call, data, dir } = await serve(t);
+  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const p = pick(data);
+  const s = (await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).body;
+  const { log } = await play(data, p, s.seed);
+  await call("POST", "/run/finish", { season: SEASON, run: s.run, log }, token);
+  // the day's board apart from the runs (the admin site's Grand Prix tab lists days/ alone)
+  const board = join(dir, "days", SEASON, "2026-12-27.json");
+  assert.ok(JSON.parse(readFileSync(board, "utf8")).d1);
+  assert.equal((await call("DELETE", "/me", null, token)).status, 200);
+  assert.deepEqual(JSON.parse(readFileSync(board, "utf8")), {});
+  const ranked = await call("GET", `/ranking?season=${SEASON}&board=${p.gp.series[0].id}&day=2026-12-27`);
+  assert.equal(ranked.body.players, 0);
+  assert.equal((await call("GET", "/me", null, token)).status, 401);
+  // the token outlives the data, not the player: it writes nothing more
+  assert.equal((await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).status, 401);
+});
+
+test("delete my data takes a season of rehearsals only too", async (t) => {
+  const { call, data, dir } = await serve(t);
+  const token = (await call("POST", "/auth/discord", { accessToken: "b" })).body.token;
+  const p = pick(data);
+  for (let seed = 1; seed < 6; seed++) {
+    const { log } = await play(data, p, seed);
+    if ((await call("POST", "/run/rehearsal", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck, log }, token)).body.stars > 0) break;
+  }
+  const file = join(dir, "seasons", SEASON, "players", "d2.json");
+  assert.ok(existsSync(file), "a clear was kept");
+  await call("DELETE", "/me", null, token);
+  assert.ok(!existsSync(file));
+});
+
+test("the caller's address is the last one Cloud Run added, not one it was sent", () => {
+  assert.equal(clientIp({ "x-forwarded-for": "1.2.3.4, 203.0.113.9" }), "203.0.113.9");
+  assert.equal(clientIp({ "x-forwarded-for": "203.0.113.9, 169.254.1.1" }), "203.0.113.9");
+  assert.equal(clientIp({}, "::1"), "::1");
+});
