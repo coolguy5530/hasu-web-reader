@@ -716,6 +716,35 @@ To test against the bucket locally, keep `.env.local` as is and run `npm run dev
 `localhost` and `127.0.0.1` are allowed origins. To work offline from `public/assets/`, comment
 out `VITE_ASSET_BASE_URL` and restart Vite.
 
+### Offline: the service worker (`sw/sw.ts`, since #654, 2026-12-27)
+
+The installed app (`docs/standalone-app.md`) opens without a network. `vite-plugin-pwa` builds `sw/sw.ts` (Workbox,
+`injectManifest`) into `dist/sw.js`, last in the build, once the share pages and `public/`'s files are in `dist/`.
+- **Registered only when the site runs installed** (`src/app/pwa.ts`, from every page's entry, after its load):
+  `display-mode: standalone` or iOS's `navigator.standalone`. A browser tab registers nothing, so a shared link on a
+  phone doesn't download the precache alongside its first files. Once the installed app has registered the worker, it
+  also answers that browser's tabs of the site, the same way online. Not on the beta (its build has no worker until
+  phase 1), nor on the dev server.
+- **Precached:** the pages at the site's top (`index.html`, `live.html`, `gacha.html`, `cards.html`, `characters.html`,
+  `offline.html`), the manifests and icons, and `static/` (73 files, 5.4 MB on 2026-12-27). Not `data/` (500 MB), not
+  the share pages. CI checks both builds: the site's has `sw.js` with no `data/` in its list, and the beta's has none.
+- **Page loads go to the network first**, so online a deploy shows on the next load as before. Offline the precached
+  page answers: a share page (`card/<series>.html`, `gacha/<id>.html`) gets its template, whose app reads the path, and a
+  path that isn't one of ours gets `offline.html`.
+- **`data/` goes to the network first** too. What was read is kept for offline use, keyed without `dataUrl`'s `?b=<build>`:
+  - the top-level indexes in `hasu-data`;
+  - the scenarios and other subfolders in `hasu-data-parts`, the last 60, about 1.2 MB each.
+- **Google Fonts** (the gacha and card pages) are kept. Nothing else from another origin is touched: the signer, the
+  CDN and `storage.googleapis.com` stay with `assetCache.ts`'s copies and the HTTP cache. Offline, those files fail
+  until phase 0.5 (downloads, and signing that fails soft).
+- **A new build's worker** installs in the background and waits until the site's pages are closed, so an open page never
+  loses the code it was loaded with (no `skipWaiting`). An update prompt is phase 1. The worker adds no headers, so
+  there is no cross-origin isolation (`docs/choreo-viewer-performance.md`).
+- **Reload latest files** leaves the worker's caches alone. It empties only `assetCache.ts`'s `hasu-assets-v1`.
+- **To check it:** build with `VITE_BASE_PATH=/hasu-web-reader/`, then `npx vite preview` with the same variable. In
+  Chrome, emulate `display-mode: standalone` (DevTools Rendering panel, or CDP `Emulation.setEmulatedMedia`) and reload.
+  The worker registers. Then go offline in DevTools and reload.
+
 ### Protected prefixes (dev key)
 
 The signer can still require a shared secret for a prefix (`PROTECTED_PREFIXES`, none since `pjsk/` went

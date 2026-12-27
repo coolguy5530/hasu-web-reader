@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
 import type { GachaIndex } from "./src/gacha/catalog";
 import { bannerShareText, escapeAttr, shareImageSize } from "./src/gacha/share";
 import { READER_PARAMS, THEME_BAR, THEME_KEY } from "./src/frontPage";
@@ -212,6 +213,24 @@ export default defineConfig(({ command, mode }) => {
           }
         },
       },
+      // the service worker (sw/sw.ts; docs/asset-server.md, "Offline: the service worker"), registered by the pages when
+      // the site runs installed (src/app/pwa.ts). Built last (closeBundleOrder), once the share pages and public/'s files
+      // are in dist/; it precaches the pages at the top and the built code, never data/ (500 MB) or the share pages. Not
+      // in the beta's build yet (docs/standalone-app.md, phase 1: the installed beta).
+      VitePWA({
+        disable: beta,
+        strategies: "injectManifest",
+        srcDir: "sw",
+        filename: "sw.ts",
+        injectRegister: false,
+        manifest: false,
+        injectManifest: {
+          globPatterns: ["*.{html,webmanifest,png,ico}", "static/**/*.{js,css,wasm}"],
+          // the largest built file is 0.8 MB (2026-12-27)
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        },
+        integration: { closeBundleOrder: "post" },
+      }),
     ],
     build: {
       assetsDir: "static",

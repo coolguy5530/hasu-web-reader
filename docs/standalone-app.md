@@ -51,16 +51,29 @@ been downloaded, and the beta is the beta site installed as its own app.
 
 ## Phases
 
-### Phase 0: a real PWA (#654; 2–3 days; goes to main)
-- **Service worker** (hand-written or `vite-plugin-pwa`):
-  - Precache the app shell: HTML, JS, CSS and `public/data/`.
-  - Bucket files are left to Phase 0.5. The service worker never caches signed URLs.
-  - Add an offline fallback page.
-- **Manifest:** add `id`, `start_url`, `scope`, and icons for every size.
-- **iOS:** add the `apple-mobile-web-app-*` meta tags and the safe-area insets for standalone mode.
-- **An "Install app" hint** on phones and in desktop Chrome, Edge and Safari.
-- **Cross-origin isolation:** check `docs/choreo-viewer-performance.md:295`. A service worker could add cross-origin
-  isolation; this one must not change that trade-off.
+### Phase 0: a real PWA (#654; built 2026-12-27)
+What was built (details in `docs/asset-server.md`, "Offline: the service worker"):
+- **Service worker:** `sw/sw.ts`, built by `vite-plugin-pwa` (Workbox, `injectManifest`).
+  - It precaches the pages at the site's top, the manifests and icons, and `static/` (73 files, 5.4 MB), plus
+    `offline.html`.
+  - Page loads and `data/` go to the network first, and what was read is kept for offline use (`data/` keyed without
+    `?b=`).
+  - Bucket files aren't touched. They wait for Phase 0.5.
+- **Registered only when the site runs installed** (`src/app/pwa.ts`), not in a browser tab. This changes the plan,
+  which had every visit register it: precaching 5.4 MB on a shared link's first visit would compete with that page's
+  first downloads on a phone.
+- **Manifests:**
+  - `manifest.webmanifest` has `id`, `start_url`, `scope` and a description. Every page links it except `live.html`,
+    which keeps `live.webmanifest` (`id` `./live.html`, no `start_url`, so an installed live opens that live).
+  - The icon stays as it is. It's full-bleed art, and a maskable version would crop its "2" badge.
+- **iOS:** the `apple-mobile-web-app-*` tags were already there. With the status bar `black` and no `viewport-fit=cover`,
+  standalone mode keeps the page out of the notch, so no safe-area changes were needed.
+- **"Install app"** (`src/app/install.tsx`): a button beside the front page's light-mode toggle.
+  - Chrome and Edge get their install prompt. `beforeinstallprompt` is kept from the page's start, which also stops
+    Chrome on Android putting its own install bar over a shared link.
+  - An iPhone or iPad gets "Tap Share, then Add to Home Screen.", and Safari 17+ on a Mac gets "File › Add to Dock".
+  - Hidden when installed, in Firefox on a computer, and on the beta (Phase 1).
+- **Cross-origin isolation:** unchanged. The worker adds no headers.
 - **Storage caveats:**
   - Installed iOS apps and Safari's "Add to Dock" apps have storage of their own, so they start empty.
   - Every Pages site under `coolguy5530.github.io` shares one origin, and so one storage allowance.
@@ -170,7 +183,7 @@ Build:
 
 | Phase | Size | Where |
 | --- | --- | --- |
-| 0: PWA | 2–3 days | main |
+| 0: PWA | built 2026-12-27 (#654) | main |
 | 0.5: downloads and full offline use | about 1.5 weeks | main |
 | 1: beta and stable channels | about 2 days | main and the beta lane |
 | 2: game shell | 3–5 weeks | beta → main on the user's go |

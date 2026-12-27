@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import CharacterViewer from "./CharacterViewer";
 import "../index.css";
 import { installRemoteAssets } from "../remoteAssets";
+import { registerServiceWorker } from "../app/pwa";
 import { betaEarly } from "../beta/early";
 import { reportCrash } from "./viewerReport";
 
@@ -12,6 +13,7 @@ if (__BETA__) {
   void import("../beta").then((m) => m.installBeta());
 }
 installRemoteAssets();
+registerServiceWorker(); // installed only (src/app/pwa.ts)
 
 /**
  * A crash in the page shows a way back instead of a blank page (the user's report, 2026-12-20: a blank page after
