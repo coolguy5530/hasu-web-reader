@@ -144,6 +144,10 @@ turns, sizes, colours and what's on all the same):
 - a texture goes on past its edges by its own wrap mode. Without it the glow on the hand's cards (`bu01_cross02_mir`, a quarter of a
   sparkle, mirrored) was solid slabs and the halftones were missing, in 205 effects (2026-12-25). The exporters write `wrap` where a
   material takes its picture past 0..1.
+- a SpriteRenderer tiled with borders (Continuous) keeps its corners at their own size and repeats its edges and middle from the bottom
+  left, the last one cut (Unity's manual; not measured in Unity: on screen only the middle shows). Every 4★ card's special appeal has one,
+  its line `cutinline_SR_<member>_00` (97 × 56, borders 27 at each side, drawn 25 wide), 147 cut-ins. Until 2026-12-27 it threw
+  each frame, so the frame stopped part drawn: the stage, the UI and the card's picture went black while the appeal played (#673).
 
 **Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals report`): the live holds while
 one's open.

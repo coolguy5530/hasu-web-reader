@@ -67,21 +67,41 @@ export function sliced(p: Picture, r: Rect, center: boolean, multiplier: number,
   return out;
 }
 
-/** A SpriteRenderer's tiled picture: its middle again and again from the bottom left, no borders (every tiled one here has none) */
+/**
+ * One way across a tiled picture: [from, to, first pixel, last pixel] pieces. The borders at their own size (squeezed alike when the
+ * size is smaller than both), the middle again and again from the low end, the last one cut.
+ */
+function tiles(at: number, size: number, full: number, lo: number, hi: number, unit: number): [number, number, number, number][] {
+  let [a, b] = [lo * unit, hi * unit];
+  if (size < a + b && a + b > 0) [a, b] = [(a * size) / (a + b), (b * size) / (a + b)];
+  const out: [number, number, number, number][] = [];
+  if (a > 0) out.push([at, at + a, 0, lo]);
+  const mid = (full - lo - hi) * unit;
+  const end = at + size - b;
+  if (mid > 0) for (let s = at + a; s < end - 1e-6; s += mid) out.push([s, Math.min(s + mid, end), lo, lo + (Math.min(s + mid, end) - s) / unit]);
+  if (b > 0) out.push([end, at + size, full - hi, full]);
+  return out;
+}
+
+/**
+ * A SpriteRenderer's tiled picture (Continuous): its corners at their own size, its edges and middle again and again from the bottom
+ * left. The 4★ cards' special appeals' lines (`cutinline_SR_<member>_00`) have borders at the left and right.
+ */
 export function tiled(p: Picture, r: Rect): Point[][] {
-  if (p.b.some(Boolean)) throw new Error("a tiled picture with borders isn't drawn yet");
   const [x, y, w, h] = r;
-  const [tw, th] = [p.full[0] / p.ppu, p.full[1] / p.ppu];
+  const [l, b, right, t] = p.b;
   const out: Point[][] = [];
-  for (let j = 0; j * th < h - 1e-6; j++) {
-    for (let i = 0; i * tw < w - 1e-6; i++) {
-      const [cw, ch] = [Math.min(tw, w - i * tw), Math.min(th, h - j * th)];
-      const [[x0, y0, u0, v0], , [x1, y1, u1, v1]] = simple(p, [x + i * tw, y + j * th, tw, th]);
-      const [ex, ey] = [Math.min(x1, x + i * tw + cw), Math.min(y1, y + j * th + ch)];
-      if (ex <= x0 || ey <= y0) continue;
-      const u = u0 + ((u1 - u0) * (ex - x0)) / (x1 - x0);
-      const v = v0 + ((v1 - v0) * (ey - y0)) / (y1 - y0);
-      out.push([[x0, y0, u0, v0], [ex, y0, u, v0], [ex, ey, u, v], [x0, ey, u0, v]]);
+  for (const [y0, y1, t0, t1] of tiles(y, h, p.full[1], b, t, 1 / p.ppu)) {
+    for (const [x0, x1, s0, s1] of tiles(x, w, p.full[0], l, right, 1 / p.ppu)) {
+      // the packed part only: its clear edges are left out
+      const [a0, a1] = [Math.max(s0, p.off[0]), Math.min(s1, p.off[0] + p.xy[2])];
+      const [c0, c1] = [Math.max(t0, p.off[1]), Math.min(t1, p.off[1] + p.xy[3])];
+      if (a1 <= a0 || c1 <= c0) continue;
+      const px = (s: number) => x0 + ((x1 - x0) * (s - s0)) / (s1 - s0);
+      const py = (s: number) => y0 + ((y1 - y0) * (s - t0)) / (t1 - t0);
+      const [u0, v0] = uvAt(p, a0 - p.off[0], c0 - p.off[1]);
+      const [u1, v1] = uvAt(p, a1 - p.off[0], c1 - p.off[1]);
+      out.push([[px(a0), py(c0), u0, v0], [px(a1), py(c0), u1, v0], [px(a1), py(c1), u1, v1], [px(a0), py(c1), u0, v1]]);
     }
   }
   return out;
