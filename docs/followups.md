@@ -19,14 +19,16 @@ Other sessions have these. Check before starting something that overlaps.
 - **Grand Prix sign-in by PKCE, for every client** (#663) (2026-12-27): Discord documents PKCE since 2026-12-22 and discourages the
   implicit grant the beta uses. It has to work for the site, the installed PWA (iPhone home-screen apps can come back from discord.com in
   Safari) and later native apps (custom-scheme or loopback redirects); offline rehearsals could be sent later. Not a blocker for 2027-01-10.
-- **The Grand Prix result's bonus factors are clipped** (#659) (2026-12-27): ×1.35 shows as ".35" at 390×844; check the prefab first.
-- **What the Grand Prix replay can't catch** (#650) (2026-12-27, `docs/grand-prix.md`): the page knows its run's seed, automated play
-  passes, and more than 240 frames a second of song is refused. The user's call, with the service.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
 - **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
   turned about z only, while its world-placed ones tumble since #505 / #615.
+- **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
+  from the bottom left (Unity's manual), not measured in Unity; it may tile out from the centre. Shows only as the phase of the 4★
+  special appeals' line. Needs a Unity render from Terminal.app.
+- **Live Grand Prix result: the bonus multipliers are cut off on the left** (#677) (2026-12-27): ".35" for ×3.35, "5.2" for ×5.2 in the
+  Grand Prix Pt. bonus box; how the game's `_Magnificationlabel` fits longer text is to check in the prefab.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -508,9 +510,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 ## Repo and infrastructure
 
 - **The standalone app** (#653) (2026-12-27, `docs/standalone-app.md`): the site as an installed PWA on phones and desktop,
-  with the game's shell, full English, downloads on demand that play offline, and a beta app. Phase 0, a real PWA, landed
-  2026-12-27 (#654). Left: downloads and offline (#655), beta and stable channels (#656), the game shell (#657), English
-  (#658). Electron or an Android APK only later, in a separate repo.
+  with the game's shell, full English, downloads on demand that play offline, and a beta app. Landed 2026-12-27: a real
+  PWA (#654), downloads and offline (#655), beta and stable channels (#656), and the first parts of the game shell (#657:
+  the title screen and Settings, beta only) and English (#658: the UI language, English live names, the audit). Left:
+  machine translation of the song, venue, background and BGM names and of 102期 Shades of Stars (#658); the menu's
+  本日配信 badges, pictures with Japanese baked in, uncaptioned; the rest of the shell (#657).
+  Electron or an Android APK only later, in a separate repo.
 - **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
   twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the

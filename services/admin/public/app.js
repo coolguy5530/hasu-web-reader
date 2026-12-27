@@ -748,8 +748,8 @@ async function renderTesters() {
 
 async function renderGrandPrix() {
   const el = $("#grandprix");
-  el.innerHTML = `<div id="gp-clock"></div><div id="gp-boards"><p class="dim">Loading…</p></div>`;
-  drawGpClock($("#gp-clock"));
+  el.innerHTML = `<div id="gp-schedule"></div><div id="gp-boards"><p class="dim">Loading…</p></div>`;
+  drawGpSchedule($("#gp-schedule"));
   let data;
   try {
     data = await api("/api/gp");
@@ -766,53 +766,81 @@ const DAY = 24 * HOUR;
 const nextDayStart = (t) => Math.ceil((t - 19 * HOUR) / DAY) * DAY + 19 * HOUR;
 const jst = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" }) + " JST";
 
-/** The preview's clock (docs/grand-prix.md): moved to see its later days and results, for every tester at once; real seasons never move.
- *  Each button reads the clock again when it's pressed, so a move counts from where the clock is then. */
+/** A test event's clock moves (docs/grand-prix.md). Each reads the schedule again when pressed, so a move counts from where its clock is
+ *  then: `c` is { off, now: its time, real: the service's real time, times } */
 const GP_MOVES = [
   ["−1 day", (c) => c.off - DAY],
   ["+1 hour", (c) => c.off + HOUR],
   ["+1 day", (c) => c.off + DAY],
   // (already in those 2 minutes: the next day's)
-  ["2 min before the next 04:00", (c) => nextDayStart(c.now + 2 * 60_000 + 1000) - 2 * 60_000 - c.real, true],
-  ["Last day", (c) => c.season.times[1] - 12 * HOUR - c.real, true],
-  ["Its results", (c) => c.season.times[1] + 60_000 - c.real, true],
+  ["2 min before the next 04:00", (c) => nextDayStart(c.now + 2 * 60_000 + 1000) - 2 * 60_000 - c.real],
+  ["Last day", (c) => c.times[1] - 12 * HOUR - c.real],
+  ["Its results", (c) => c.times[1] + 60_000 - c.real],
   ["Real time", () => 0],
 ];
-async function gpClock() {
-  const got = await api("/api/gp/clock");
-  const season = got.season?.season ?? null;
-  const off = got.clock.offsetMs || 0;
-  const now = got.season?.now ?? Date.now();
-  return { got, season, off, now, real: now - (season?.shifted || 0) };
-}
-async function drawGpClock(el) {
-  el.innerHTML = `<p class="dim">Loading the preview's clock…</p>`;
-  let c;
+const gpDays = (days) => (days.length ? `${days[0]} – ${days.at(-1)} (${days.length} days)` : "");
+const gpStatus = (x) => (x.status === "open" ? `day ${x.days.indexOf(x.today) + 1} of ${x.days.length}` : x.status);
+
+/** The test events (schedule, clocks, on or off the banner) and the anniversaries the beta runs */
+async function drawGpSchedule(el) {
+  el.innerHTML = `<p class="dim">Loading the schedule…</p>`;
+  let got;
   try {
-    c = await gpClock();
+    got = await api("/api/gp/schedule");
   } catch (e) {
     el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
   }
-  const { got, season, off } = c;
-  const shown = season ? `${esc(season.key)}: ${got.season.status}${season.today ? `, day ${season.days.indexOf(season.today) + 1} of ${season.days.length} (${esc(season.today)})` : ""}, its time ${jst(c.now)}` : "the service didn't answer";
-  el.innerHTML = `<div class="panel"><h2>Preview clock</h2>
-    <p>${off ? `Moved ${off > 0 ? "ahead" : "back"} ${(Math.abs(off) / HOUR).toFixed(1)} h by ${esc(got.clock.by || "?")} (${fmtTime(got.clock.at)}).` : "On the real time."} Showing: ${shown}.</p>
-    <div class="toolbar">${GP_MOVES.map(([label, , needsPreview], i) => (needsPreview && !season?.preview ? "" : `<button data-move="${i}">${esc(label)}</button>`)).join(" ")}</div>
-    <p class="dim">Moves the preview's time for every tester at once (its scores are the preview's own), within 15 seconds; a real Grand Prix always runs on the real time and is never hidden by the preview. Runs already started keep the day they started on.</p></div>`;
-  for (const b of el.querySelectorAll("[data-move]")) {
+  const sch = got.schedule;
+  if (!sch) {
+    el.innerHTML = `<p class="error">The Grand Prix service didn't answer (GP_URL).</p>`;
+    return;
+  }
+  const names = new Map(sch.grandPrix.map((g) => [g.id, g]));
+  const terms = [...new Set(sch.grandPrix.map((g) => g.term))].sort((a, b) => b - a);
+  const today = new Date(Date.now() + 5 * HOUR).toISOString().slice(0, 10);
+  const row = (x) => `<tr${x.off ? ` class="dim"` : ""}><td>${esc(x.key)}${x.key === sch.shown ? " <b>(on the banner)</b>" : ""}<br><span class="dim">${esc(x.name)}</span></td>
+    <td>${esc(gpDays(x.days))}</td><td>${esc(gpStatus(x))}${x.off ? " (off)" : ""}<br><span class="dim">its time ${jst(x.now)}${x.offsetMs ? `, moved ${x.offsetMs > 0 ? "ahead" : "back"} ${(Math.abs(x.offsetMs) / HOUR).toFixed(1)} h` : ""}</span></td>
+    <td>${GP_MOVES.map(([label], i) => `<button data-key="${esc(x.key)}" data-move="${i}">${esc(label)}</button>`).join(" ")}
+      <button data-key="${esc(x.key)}" data-off="${x.off ? "" : "1"}">${x.off ? "Put back on the banner" : "Take off the banner"}</button>
+      <button data-key="${esc(x.key)}" data-delete="1">Delete</button></td></tr>`;
+  el.innerHTML = `<div class="panel"><h2>Test events</h2>
+    <form id="gp-add" class="toolbar"><select required>${terms.map((t) => `<optgroup label="${t}期">${sch.grandPrix.filter((g) => g.term === t).map((g) => `<option value="${g.id}">${esc(g.name)} (ran ${esc(g.ran[0].slice(0, 10))})</option>`).join("")}</optgroup>`).join("")}</select>
+      <input type="date" required value="${today}" title="Its first day (JST)"><button>Schedule</button></form>
+    ${sch.tests.length ? `<table><tr><th>Event</th><th>Days</th><th>Status</th><th></th></tr>${sch.tests.map(row).join("")}</table>` : `<p class="dim">No test events.</p>`}
+    <p class="dim">A test event runs a Grand Prix early, from the first day you pick, on its own clock, with its own scores (its key). The newest one that's up shows on the beta's banner; a real Grand Prix always comes first. Changes show within 15 seconds. Runs already started keep their day.</p></div>
+    <div class="panel"><h2>Anniversaries</h2><table><tr><th>Grand Prix</th><th>Days</th><th>Status</th></tr>${sch.anniversaries.map((x) => `<tr><td>${esc(x.key)}${x.key === sch.shown ? " <b>(on the banner)</b>" : ""}<br><span class="dim">${esc(x.name)}</span></td><td>${esc(gpDays(x.days))}</td><td>${esc(gpStatus(x))}</td></tr>`).join("")}</table>
+    <p class="dim">Each Grand Prix of the year's term on its own days (2027 103期, 2028 104期, 2029 105期).</p></div>`;
+  const post = async (body) => {
+    for (const x of el.querySelectorAll("button")) x.disabled = true;
+    try {
+      await api("/api/gp/events", { method: "POST", body });
+      el.querySelector("p, table")?.insertAdjacentHTML("beforebegin", `<p class="dim">Saved. The service picks it up within 15 seconds…</p>`);
+      setTimeout(() => drawGpSchedule(el), 16_000);
+    } catch (e) {
+      alert(e.message);
+      drawGpSchedule(el);
+    }
+  };
+  $("#gp-add").onsubmit = (e) => {
+    e.preventDefault();
+    const [sel, date] = e.target.querySelectorAll("select, input");
+    post({ action: "add", gp: Number(sel.value), first: date.value });
+  };
+  for (const b of el.querySelectorAll("[data-key]")) {
     b.onclick = async () => {
-      for (const x of el.querySelectorAll("button")) x.disabled = true;
+      const key = b.dataset.key;
+      if (b.dataset.delete) return confirm(`Delete ${key}? Its scores stay in the bucket under its key.`) && post({ action: "delete", key });
+      if (b.dataset.off !== undefined) return post({ action: "off", key, off: !!b.dataset.off });
+      // a clock move, from where its clock is now
       try {
-        const fresh = await gpClock();
-        const [, to, needsPreview] = GP_MOVES[Number(b.dataset.move)];
-        if (needsPreview && !fresh.season?.preview) throw new Error("The preview isn't showing now.");
-        await api("/api/gp/clock", { method: "POST", body: { offsetMs: Math.round(to(fresh)) } });
-        el.querySelector("p").textContent = "Moved. The service picks it up within 15 seconds…";
-        setTimeout(() => drawGpClock(el), 16_000);
+        const fresh = (await api("/api/gp/schedule")).schedule;
+        const x = fresh?.tests.find((t) => t.key === key);
+        if (!x) throw new Error("That test event is gone.");
+        const real = x.now - (x.offsetMs || 0);
+        post({ action: "clock", key, offsetMs: Math.round(GP_MOVES[Number(b.dataset.move)][1]({ off: x.offsetMs || 0, now: x.now, real, times: x.times })) });
       } catch (e) {
         alert(e.message);
-        drawGpClock(el);
       }
     };
   }

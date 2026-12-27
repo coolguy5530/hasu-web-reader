@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * The game's filter popup (`ArchiveFilterPopup`, the archive list's; the gacha list's filter uses it too), look and
@@ -65,6 +66,72 @@ export function RadioRow<T extends string | number>({
         })}
       </div>
     </div>
+  );
+}
+
+/**
+ * A two-button popup over the whole page in the same look: the game's confirmations (TPopupConfirmMovieDownload: its
+ * text, btnCancel and btnOk), the downloads' size (src/downloads/DownloadButton.tsx). Escape and a tap outside cancel.
+ */
+export function ConfirmPopup({
+  title,
+  children,
+  onOk,
+  onCancel,
+  labels,
+}: {
+  title: string;
+  children: ReactNode;
+  onOk: () => void;
+  onCancel: () => void;
+  labels: { cancel: string; ok: string };
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onCancel();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onCancel]);
+  // on the page's body: a parent with paint containment (the live list's cells, content-visibility) would hold a fixed
+  // popup inside itself
+  return createPortal(
+    // data-confirm-popup: the Story menu's keys stand aside while it's open (StorySelector.tsx); the backdrop's click
+    // stops here (a portal's events still bubble to its React parents: the Downloads screen's own backdrop)
+    <div
+      data-confirm-popup
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4"
+      onClick={(e) => {
+        e.stopPropagation();
+        onCancel();
+      }}
+    >
+      <div
+        ref={ref}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] text-left shadow-2xl outline-none"
+      >
+        <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
+          <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span className="relative text-sm font-medium text-white drop-shadow-sm">{title}</span>
+        </div>
+        <div className="px-5 py-4 text-sm leading-relaxed text-slate-200">{children}</div>
+        <div className="grid grid-cols-2 gap-2 border-t border-slate-800 px-4 py-3 text-sm">
+          <button type="button" onClick={onCancel} className="rounded-full border border-slate-600 py-2 text-slate-200 hover:bg-slate-800">
+            {labels.cancel}
+          </button>
+          <button type="button" onClick={onOk} className={`rounded-full py-2 font-medium text-white shadow hover:brightness-110 ${GAME_GRADIENT}`}>
+            {labels.ok}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
   );
 }
 

@@ -114,6 +114,25 @@ day). A crash with no next page in the tab (the tester closed it) goes unseen. A
 a copy of the marker: the page it names is asked over a `BroadcastChannel` first and nothing is sent if it answers.
 Limits: 50 per tester and 500 in all per UTC day, 2 KB a report.
 
+## The installed beta (since #656, 2026-12-27)
+
+Testers can install the beta as an app of its own, beside the site's (`docs/standalone-app.md`, phase 1): "Install app" on
+the beta's front page (Chrome and Edge), or Add to Home Screen (Safari).
+- **Its own app:** `vite.config.ts` `betaApp` rewrites the beta build's manifests ("Hasunosora Archive Beta", "Hasu Beta")
+  and icons. Those are `public/*-beta.png`, the site's icons with a BETA band. It also rewrites the Home Screen name
+  (`apple-mobile-web-app-title`) and the touch icon. CI checks all three.
+- **The service worker** runs there as on the site (`docs/asset-server.md`, "Offline: the service worker", "Downloads"),
+  so the installed beta opens offline and plays downloads. Its precache is fetched with the tester's cookie, and a
+  signed-out browser never installs it (the files answer 401).
+- **Invites inside the app:** an iPhone's Home Screen app keeps its own cookies, so an invite opened in Safari doesn't
+  carry over. The signed-out page has a box to paste the invite link into, a plain GET form (its CSP allows
+  `form-action 'self'`). `server.mjs` `inviteToken` reads the token out of a pasted link. Offline, the worker serves the
+  cached pages, and the 90-day cookie is checked again once the app is back online.
+- **Updates:** a new build's worker waits for the open pages, so the app shows "New version · Reload"
+  (`src/app/pwa.ts`), and Reload switches to the new build. An app left open also looks for an update when it comes
+  back to the screen, at most hourly.
+- **Feedback and crash reports** work as in a tab (the same pages).
+
 ## Working on the lane
 
 **How the beta is built** (since 2026-12-23, #456, the user's call). `beta` is rebuilt, never committed to: `main`

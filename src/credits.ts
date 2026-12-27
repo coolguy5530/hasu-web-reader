@@ -134,6 +134,11 @@ export const CREDITS: CreditGroup[] = [
         contribution: "Japanese transcripts for card voice lines missing elsewhere.",
         url: "https://wikiwiki.jp/llll_wiki/",
       },
+      {
+        name: "Machine translation",
+        by: "Claude",
+        contribution: "The lives' English names, where no person's translation exists. Not checked by a person.",
+      },
     ],
   },
   {

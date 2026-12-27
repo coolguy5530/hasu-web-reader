@@ -12,8 +12,9 @@ import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
 import { loadSave, onSaveChangedElsewhere } from "./state";
 import { EMPTY, GROUPS, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Group, type Sort } from "./cardList";
-import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
+import { storeLang, STRINGS, type Lang } from "./strings";
 import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
+import { setUiLang, useUiLang } from "../i18n/lang";
 
 /**
  * The cards (cards.html, #156, docs/card-viewer.md): every card series the game had (public/data/cards.json; the two
@@ -47,7 +48,9 @@ function toUrl(f: Filters, card: number | null): string {
 export default function CardsPage() {
   const nav = useSiteNav("cards");
   const initial = useMemo(() => fromUrl(location.pathname, location.search), []);
-  const [lang, setLang] = useState<Lang>(loadLang);
+  // the site's UI language, kept in step with Settings and the other pages (src/i18n/lang.ts)
+  const lang: Lang = useUiLang();
+  const setLang = setUiLang;
   const t = LIST_TEXT[lang];
   const s = STRINGS[lang];
   const [cards, setCards] = useState<CardsFile | null>(null);

@@ -105,6 +105,7 @@ import {
   ScenarioData,
   StageResolution,
 } from "./typesProxy";
+import { isJapanese, liveName } from "./i18n/liveNames";
 
 const SCENE_LOCATION_EN: Record<string, string> = {
   金沢駅前: "In Front of Kanazawa Station",
@@ -1551,7 +1552,7 @@ export default function App() {
 
       {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
       {showJapaneseSubtitle && (
-        <div className="font-jp">
+        <div className="font-jp" lang="ja">
           {currentTurn.speakerJp && (
             <div>
               <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
@@ -3350,7 +3351,7 @@ export default function App() {
                         </div>
 
                         {/* Right: Official Japanese Column */}
-                        <div className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
+                        <div lang="ja" className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
                               className="text-xs font-medium"
@@ -3428,7 +3429,7 @@ export default function App() {
                       {/* a live streamed in between that can't be watched: said here too (the compact Up next has no room) */}
                       {!!upNextFound?.passed.length && (
                         <div className="basis-full text-right text-[11px] text-slate-400">
-                          After {upNextFound.passed.map((l) => l.name).join(", ")} (not in the 3D viewer)
+                          After {upNextFound.passed.map((l) => liveName(l.name)).join(", ")} (not in the 3D viewer)
                         </div>
                       )}
                       {upNext?.kind === "live" && (
@@ -3439,7 +3440,7 @@ export default function App() {
                           <div className="flex items-center justify-end gap-1 text-action">
                             Fes×LIVE{liveTarget(upNext.live)?.external ? <> · YouTube<ExternalLink className="h-3 w-3" aria-hidden /></> : " →"}
                           </div>
-                          <div lang="ja" className="font-jp font-medium text-white mt-0.5">{upNext.live.name}</div>
+                          <div lang={isJapanese(liveName(upNext.live.name)) ? "ja" : undefined} className="font-jp font-medium text-white mt-0.5">{liveName(upNext.live.name)}</div>
                         </a>
                       )}
                       {footerNext && (

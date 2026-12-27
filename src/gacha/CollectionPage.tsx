@@ -18,7 +18,8 @@ import { sliced as slice9, ui } from "./TPopup";
 
 /** a sprite 9-sliced at `u` px a unit, its borders as ui.json lists them ([left, bottom, right, top]) */
 const sliced = (name: string, u: number, [l, b, r, t]: number[]): CSSProperties => slice9(u, name, l, t, r, b);
-import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
+import { storeLang, STRINGS, type Lang } from "./strings";
+import { setUiLang, useUiLang } from "../i18n/lang";
 
 /**
  * The card collection (collection.html, #156; docs/card-viewer.md "The collection"): the cards you have in the simulator
@@ -108,7 +109,9 @@ export default function CollectionPage({ embedded }: {
 } = {}) {
   const nav = useSiteNav("cards", { enabled: !embedded });
   const stageRef = useRef<HTMLDivElement>(null);
-  const [ownLang, setLang] = useState<Lang>(loadLang);
+  // the site's UI language, kept in step with Settings and the other pages (src/i18n/lang.ts)
+  const ownLang: Lang = useUiLang();
+  const setLang = setUiLang;
   const lang = embedded?.lang ?? ownLang;
   const t = TEXT[lang];
   const lt = LIST_TEXT[lang];

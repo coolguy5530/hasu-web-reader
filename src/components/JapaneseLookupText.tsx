@@ -470,7 +470,7 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
   let charBudget = maxChars;
 
   return (
-    <div className={className} role="group" aria-label="Japanese word lookup">
+    <div className={className} lang="ja" role="group" aria-label="Japanese word lookup">
       <p className="leading-relaxed whitespace-pre-wrap">
         {segs.map((tok, idx) => {
           if (charBudget <= 0) return null;

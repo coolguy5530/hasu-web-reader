@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
+import { DownloadButton } from "../downloads/DownloadButton";
+import { setUiLang, uiLang, useUiLang, type UiLang } from "../i18n/lang";
+import { isJapanese, loadLiveNames, useLiveName } from "../i18n/liveNames";
 import { useSiteNav } from "../home/HomeNav";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
@@ -82,9 +85,9 @@ interface FilterState {
 
 const STORAGE_KEY = "live-browser:list";
 
-/** UI language, flipped with the header's EN / 日本語 button (archive names stay as the game wrote them). */
-type Lang = "ja" | "en";
-const LANG_KEY = "live-browser:lang";
+/** UI language (the site's: src/i18n/lang.ts), flipped with the header's EN / 日本語 button; in English the archive names
+ * are machine translations (src/i18n/liveNames.ts), in Japanese as the game wrote them. */
+type Lang = UiLang;
 
 const STRINGS = {
   ja: {
@@ -206,13 +209,6 @@ const STRINGS = {
 };
 type Strings = (typeof STRINGS)["ja"];
 
-function loadLang(): Lang {
-  try {
-    return localStorage.getItem(LANG_KEY) === "en" ? "en" : "ja";
-  } catch {
-    return "ja";
-  }
-}
 const EMPTY_FILTER: FilterState = { liveType: 0, after: 0, characters: {}, viewer: 0, motion: 0, video: 0 };
 
 /** The list's type tabs, in the popup's order (LiveTypeFilterItem: 指定なし, With×MEETS, Fes×LIVE). */
@@ -252,10 +248,14 @@ function loadStored(): Stored {
 let indexPromise: Promise<LiveIndexFile> | null = null;
 export function loadLiveIndex(): Promise<LiveIndexFile> {
   if (!indexPromise) {
-    indexPromise = fetch(dataUrl("live_index.json")).then((r) => {
-      if (!r.ok) throw new Error(`live_index.json: HTTP ${r.status}`);
-      return r.json() as Promise<LiveIndexFile>;
-    });
+    // (in English, with the lives' English names in by the time it resolves: src/i18n/liveNames.ts)
+    indexPromise = Promise.all([
+      fetch(dataUrl("live_index.json")).then((r) => {
+        if (!r.ok) throw new Error(`live_index.json: HTTP ${r.status}`);
+        return r.json() as Promise<LiveIndexFile>;
+      }),
+      uiLang() === "en" ? loadLiveNames() : null,
+    ]).then(([index]) => index);
     indexPromise.catch(() => {
       indexPromise = null;
     });
@@ -315,7 +315,7 @@ function watchVisible(el: Element, onChange: (visible: boolean) => void): () => 
  * second copy following so the text wraps round. (The prefab may override those defaults.)
  * `textClassName` goes on the text itself (an underline set on the box doesn't reach into the flex track).
  */
-function MarqueeText({ text, className, textClassName = "" }: { text: string; className?: string; textClassName?: string }) {
+function MarqueeText({ text, className, textClassName = "", lang }: { text: string; className?: string; textClassName?: string; lang?: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -371,7 +371,7 @@ function MarqueeText({ text, className, textClassName = "" }: { text: string; cl
     return () => anim.cancel();
   }, [overflow, visible, text, fontsReady]);
   return (
-    <div ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
+    <div lang={lang} ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
       <div ref={trackRef} className="inline-flex">
         <span ref={textRef} className={textClassName}>
           {text}
@@ -453,10 +453,12 @@ function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string
 
 /** onReturn: clicking the live already on screen just closes the browser instead of reloading it. */
 function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; current: boolean; onReturn?: () => void; t: Strings }) {
+  const liveName = useLiveName();
+  const name = liveName(live.name);
   const status = liveStatus(live);
   const available = status === "viewer";
   const tip = [
-    live.name,
+    name,
     jstDate(live.liveStart),
     live.venue && t.stage(live.venue),
     live.hasAfter && t.afterBadgeTip,
@@ -486,7 +488,8 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
         {current && <span aria-hidden className="absolute inset-0 rounded-lg shadow-[inset_0_0_0_2px_theme(colors.action),inset_0_0_0_4px_theme(colors.ink)]" />}
       </div>
       <MarqueeText
-        text={live.name}
+        text={name}
+        lang={isJapanese(name) ? "ja" : undefined}
         // pb: room for the hover underline inside the clipping box
         className={`mt-2 pb-0.5 font-jp text-[13px] font-medium leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
         textClassName={available ? "underline-offset-2 group-hover:underline" : ""}
@@ -512,23 +515,27 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
     );
   }
   return (
-    <a
-      href={`?live=${encodeURIComponent(live.viewer!.id)}`}
-      title={tip}
-      aria-current={current ? "page" : undefined}
-      data-live={live.viewer!.id}
-      onClick={
-        current && onReturn
-          ? (e) => {
-              e.preventDefault();
-              onReturn();
-            }
-          : undefined
-      }
-      className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4 ${lazy}`}
-    >
-      {body}
-    </a>
+    // the installed app's download button sits on the thumbnail's corner, beside the link rather than in it
+    <div className={`relative ${lazy}`}>
+      <a
+        href={`?live=${encodeURIComponent(live.viewer!.id)}`}
+        title={tip}
+        aria-current={current ? "page" : undefined}
+        data-live={live.viewer!.id}
+        onClick={
+          current && onReturn
+            ? (e) => {
+                e.preventDefault();
+                onReturn();
+              }
+            : undefined
+        }
+        className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4`}
+      >
+        {body}
+      </a>
+      <DownloadButton compact kind="live" items={[{ key: live.viewer!.id, title: name }]} what="this live" className="absolute right-1.5 top-1.5" />
+    </div>
   );
 }
 
@@ -547,17 +554,10 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
   const [popup, setPopup] = useState<"filter" | null>(null);
   const [draftFilter, setDraftFilter] = useState<FilterState>(EMPTY_FILTER);
   const { filter, descending } = stored;
-  const [lang, setLang] = useState<Lang>(loadLang);
+  // the site's UI language (src/i18n/lang.ts), flipped here too
+  const lang: Lang = useUiLang();
   const t = STRINGS[lang];
-  const toggleLang = useCallback(() => {
-    const next: Lang = lang === "ja" ? "en" : "ja";
-    try {
-      localStorage.setItem(LANG_KEY, next);
-    } catch {
-      // storage blocked or full: the choice just lasts for this page
-    }
-    setLang(next);
-  }, [lang]);
+  const toggleLang = useCallback(() => setUiLang(lang === "ja" ? "en" : "ja"), [lang]);
 
   useEffect(() => {
     try {

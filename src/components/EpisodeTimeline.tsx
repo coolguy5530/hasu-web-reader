@@ -7,6 +7,7 @@ import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
+import { useTermLabel } from "../i18n/terms";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -24,6 +25,7 @@ export const EpisodeTimeline: React.FC<{
   onPrewarm: (ep: EpisodeSummary) => void;
   formatDuration: (sec: number) => string;
 }> = ({ series, catalog, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => {
+  const termLabel = useTermLabel();
   const byScript = new Map(catalog.map((ep) => [ep.scriptId, ep]));
   const readable = new Set(byScript.keys());
   // monthly episodes that have at least one readable part, in the game's order
@@ -68,13 +70,13 @@ export const EpisodeTimeline: React.FC<{
               <div className="absolute inset-0 bg-gradient-to-r from-slate-950/95 via-slate-950/70 to-slate-950/30" />
               <div className="relative flex items-baseline gap-3">
                 <div className="shrink-0 text-action leading-tight">
-                  <div className="text-[11px] font-medium">{s.yearText}</div>
+                  <div className="text-[11px] font-medium">{termLabel(s.yearText)}</div>
                   <div className="text-base font-medium">{s.monthText}</div>
                 </div>
                 <div className="min-w-0">
                   {/* English title and synopsis from Hasu-KO where it has them (scripts/hasuko_series_en.py) */}
                   <div className="text-sm font-medium text-white">
-                    {s.title}
+                    <span lang="ja">{s.title}</span>
                     {(s.titleEn ?? firstEp?.seriesTitleEn) && (
                       <span className="ml-2 font-medium text-slate-300">{s.titleEn ?? firstEp?.seriesTitleEn}</span>
                     )}

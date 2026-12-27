@@ -73,13 +73,17 @@ What was built (details in `docs/asset-server.md`, "Offline: the service worker"
     Chrome on Android putting its own install bar over a shared link (`src/app/pwa.ts`, on every page).
   - An iPhone or iPad gets "Tap Share, then Add to Home Screen." in Safari, Chrome, Firefox and Edge, but not in apps'
     own browsers (Discord, Instagram), which can't add to the Home Screen. Safari 17+ on a Mac gets "File › Add to Dock".
-  - Hidden when installed, in Firefox on a computer, and on the beta (Phase 1).
+  - Hidden when installed and in Firefox on a computer. On the beta since phase 1.
 - **Cross-origin isolation:** unchanged. The worker adds no headers.
 - **Storage caveats:**
   - Installed iOS apps and Safari's "Add to Dock" apps have storage of their own, so they start empty.
   - Every Pages site under `coolguy5530.github.io` shares one origin, and so one storage allowance.
 
-### Phase 0.5: download on demand, the game's way, and full offline use (#655; about 1.5 weeks; goes to main)
+### Phase 0.5: download on demand, the game's way, and full offline use (#655; built 2026-12-27)
+Built as planned (details in `docs/asset-server.md`, "Downloads"). The file lists come from the bucket's listing
+(`scripts/build_download_lists.py`) rather than the part gate, and the game's per-chapter download is the Story menu's
+Download button for an episode. The plan as written:
+
 The game downloaded each story episode and live when it was opened. Copy its flow from the code
 (`data-inspect/client-dump-5.1.0/dump.cs`), and read the method bodies before building (`docs/game-data.md`):
 - `AssetDownloaderAdapter` totals what's needed (`DownloadProgress`: TotalFiles, TotalBytes, in MB).
@@ -112,7 +116,10 @@ Build:
   - The whole archive is about 40 GB, so downloads are per part or live (a part is about 65 MB).
   - Downloads run while the app is open. Chrome-only Background Fetch is out of v1.
 
-### Phase 1: beta and stable channels (#656; about 2 days; site, beta lane)
+### Phase 1: beta and stable channels (#656; built 2026-12-27)
+Built as planned (`docs/beta.md`, "The installed beta"): the beta's own name and icons, its service worker, the invite
+box, and "New version · Reload" on every page of both apps. The plan as written:
+
 How apps usually do this (general knowledge, not looked up on 2026-12-27):
 - **Channels:** stable plus a faster beta. Chrome, VS Code Insiders, Discord PTB, Play testing tracks and TestFlight all
   work this way.
@@ -139,7 +146,19 @@ Build:
 - **Promotion rule:** unchanged. A feature reaches stable when the user says go and the Feedback tab has no open
   blocker.
 
-### Phase 2: the game shell, "app mode" (#657; 3–5 weeks; beta first on `beta-slice/app-shell`)
+### Phase 2: the game shell, "app mode" (#657; first part built 2026-12-27, beta only)
+Built so far, behind `__BETA__` on `main` (as Stage 30's screens are) rather than a slice, so it reaches everyone by
+dropping the gate:
+- **`appMode()`** (`src/app/pwa.ts`) is true for the installed beta, or the beta with `?app=1`.
+- **The title screen** (`src/app/AppTitle.tsx`) shows once a session: the game's home wallpaper, the site's name, "Tap to
+  start", and Downloads in its corner (the game's title menu held its cache clear). The game's own title art and music
+  aren't in the bucket; exporting them needs the user's OK.
+- **The menu's SubMenu tile** opens Settings (`src/app/SettingsSheet.tsx`) for everyone: the UI language, Downloads,
+  installing, and the build. The menu stays open under it (`OVER_MENU` in `HomeNav.tsx`).
+- **Left:** the rest of the plan below (screen transitions, Back through the history stack, more of the game's screens).
+
+The plan as written:
+
 - **Entry:** app mode turns on when the site runs installed (`display-mode: standalone`) or with `?app=1`. In a browser
   tab the site is unchanged, so shared links keep working.
 - **Screens**, read from the game's scenes in `data.unity3d` (layout, sprites, tweens, BGM), not eyeballed:
@@ -159,7 +178,25 @@ Build:
   - Known cost: BGM restarts between pages.
 - **Design risk:** the user rejected two game-home looks (#95). Show a mockup of the title, home and MENU before building.
 
-### Phase 3: full English (#658; 2–4 weeks; alongside Phases 0–2, then an audit)
+### Phase 3: full English (#658; first part built 2026-12-27)
+Built so far:
+- **The UI language** (`src/i18n/lang.ts`): one setting, English by default, stored under the key the live list and the
+  gacha used for their EN / 日本語 switch, so a choice made there carries over. Set in Settings or on those pages.
+- **The lives' names in English** (`src/i18n/liveNames.ts`, `public/data/live_names_en.json`): machine translation of
+  all 394, credited on the Credits page and with a row in `docs/data-not-from-the-dump.md`. `loadLiveIndex` waits for
+  them in English. Every list, the calendar, Up next and the viewer's title use them.
+- **Term labels** (`src/i18n/terms.ts`: 103期 → "103rd Term"). The menu's launcher pictures get English captions.
+- **Japanese originals beside their English are marked `lang="ja"`:** the reader's lines and lookup text, its script
+  column, the story menu's titles and descriptions, the songs' Japanese names.
+- **`scripts/english_audit.mjs`** opens nine screens in English and lists unmarked Japanese. On 2026-12-27 it was down
+  from about 1,600 strings to 47, all data still to translate:
+  - song and venue names;
+  - 102期 Shades of Stars (no English at all, 8 parts, 3,073 lines);
+  - the reader's background and BGM names.
+  Those come next, as credited machine translation.
+
+The plan as written:
+
 1. **A string table** in `src/i18n/` (`en`, `ja`), with a UI language setting that defaults to English. Fold the
    feature-specific English in. Story subtitles keep their EN / JP / both choice.
 2. **Masterdata names** (episodes, songs, cards, costumes, units, banners): one generated English table, with each
@@ -185,8 +222,8 @@ Build:
 | Phase | Size | Where |
 | --- | --- | --- |
 | 0: PWA | built 2026-12-27 (#654) | main |
-| 0.5: downloads and full offline use | about 1.5 weeks | main |
-| 1: beta and stable channels | about 2 days | main and the beta lane |
+| 0.5: downloads and full offline use | built 2026-12-27 (#655) | main |
+| 1: beta and stable channels | built 2026-12-27 (#656) | main and the beta lane |
 | 2: game shell | 3–5 weeks | beta → main on the user's go |
 | 3: English | 2–4 weeks | spread across phases, then the audit |
 | Later: wrappers | 1–2 weeks if wanted | `hasu-archive-apps` |
