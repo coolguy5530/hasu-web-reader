@@ -249,7 +249,7 @@ namespace HasuCampus
             {
                 float height = (x - 208) / 20f;
                 float pools = 0.5f + 0.5f * Cos((y - 631) * PI / 10);
-                float wash = (1 - height * 0.4f) * (0.5f + 0.28f * pools);
+                float wash = (1 - height * 0.55f) * (0.5f + 0.28f * pools);
                 float side = SmoothStep(0, 1, (Abs(y - 631) - 16) / 28f);
                 var base_ = showLighting.GetPixel(x, y);
                 // (v below 631 is the wall's right end from the audience, which the film lights more.)
@@ -604,7 +604,7 @@ namespace HasuCampus
             starDot.Apply(true);
             starMaterial = new Material(shader) { name = "Show stars" };
             starMaterial.SetTexture("_BaseMap", starDot);
-            starMaterial.SetColor("_BaseColor", new Color(0.85f, 0.9f, 1));
+            starMaterial.SetColor("_BaseColor", new Color(1, 1.05f, 1.15f));
             // Additive and transparent, after the sky, without writing depth.
             starMaterial.SetFloat("_Surface", 1);
             starMaterial.SetFloat("_Blend", 2);
@@ -616,7 +616,7 @@ namespace HasuCampus
             starMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
             var rng = new System.Random(5);
             var quads = new StageMesh();
-            for (int n = 0; n < 2600; n++)
+            for (int n = 0; n < 5200; n++)
             {
                 float azimuth = (float)rng.NextDouble() * 2 * PI;
                 float rise = Asin(Lerp(0.05f, 1, (float)rng.NextDouble()));
