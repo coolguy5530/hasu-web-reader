@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
+import { DownloadButton } from "../downloads/DownloadButton";
 import { useSiteNav } from "../home/HomeNav";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
@@ -512,23 +513,27 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
     );
   }
   return (
-    <a
-      href={`?live=${encodeURIComponent(live.viewer!.id)}`}
-      title={tip}
-      aria-current={current ? "page" : undefined}
-      data-live={live.viewer!.id}
-      onClick={
-        current && onReturn
-          ? (e) => {
-              e.preventDefault();
-              onReturn();
-            }
-          : undefined
-      }
-      className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4 ${lazy}`}
-    >
-      {body}
-    </a>
+    // the installed app's download button sits on the thumbnail's corner, beside the link rather than in it
+    <div className={`relative ${lazy}`}>
+      <a
+        href={`?live=${encodeURIComponent(live.viewer!.id)}`}
+        title={tip}
+        aria-current={current ? "page" : undefined}
+        data-live={live.viewer!.id}
+        onClick={
+          current && onReturn
+            ? (e) => {
+                e.preventDefault();
+                onReturn();
+              }
+            : undefined
+        }
+        className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4`}
+      >
+        {body}
+      </a>
+      <DownloadButton compact kind="live" items={[{ key: live.viewer!.id, title: live.name }]} what="this live" className="absolute right-1.5 top-1.5" />
+    </div>
   );
 }
 

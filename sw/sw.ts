@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+/// <reference types="vite/client" />
 /**
  * The site's service worker (docs/standalone-app.md, phase 0; docs/asset-server.md, "Offline: the service worker"):
  * the installed app opens without a network. The pages register it when the site runs installed (src/app/pwa.ts).
@@ -12,8 +13,12 @@
  *   for offline, keyed without the build's `?b=` (remoteAssets.ts dataUrl) so a later build's page finds it. The
  *   indexes at its top (4.5 MB) are fetched when the worker installs, so the front page's lists are there offline from
  *   the start.
- * - The bucket's files (the signer, the CDN, storage.googleapis.com) aren't touched: they're another origin, and
- *   assetCache.ts keeps its own copies of them. Google Fonts are kept so the text looks the same offline.
+ * - The bucket's files (the signer, the CDN) come from the downloads (src/downloads/format.ts) when they're there, by
+ *   the key the page's own copies use, <audio> and <img> as well as fetch (a media range cut from the copy); else from
+ *   the network, and offline from another export of the same file a download has. What a downloaded part or live
+ *   fetches that its download lacks (its list missed it) is added to it while it plays online. Everything else of the
+ *   bucket stays with assetCache.ts's copies and the HTTP cache. Google Fonts are kept so the text looks the same
+ *   offline.
  *
  * No timeouts on the network: online, a slow link waits for the network as it did before the worker (a kept `data/`
  * file could be older than the page's code). It adds no headers (no cross-origin isolation:
@@ -27,7 +32,18 @@ import { ExpirationPlugin } from "workbox-expiration";
 import * as navigationPreload from "workbox-navigation-preload";
 import { cleanupOutdatedCaches, matchPrecache, precacheAndRoute, type PrecacheEntry } from "workbox-precaching";
 import { registerRoute } from "workbox-routing";
+import { createPartialResponse } from "workbox-range-requests";
 import { CacheFirst, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from "workbox-strategies";
+import {
+  DOWNLOADS_CACHE,
+  downloadKey,
+  isRecordUrl,
+  recordUrl,
+  storedResponse,
+  toStored,
+  unversioned,
+  type DownloadRecord,
+} from "../src/downloads/format";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -61,6 +77,109 @@ registerRoute(
       const page = path === "" ? "index.html" : SHARE_PAGE.test(path) ? (path.startsWith("card/") ? "cards.html" : "gacha.html") : path;
       return (await matchPrecache(`${SCOPE}${page}`)) ?? (await matchPrecache(`${SCOPE}offline.html`)) ?? Response.error();
     }
+  }
+);
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Downloads (src/downloads/downloads.ts): the bucket's files from the downloads cache
+
+/** the signer (VITE_ASSET_BASE_URL, as the pages): no downloads without it */
+const SIGNER = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
+
+/** the downloads' records by id, read once and again when a page says they changed */
+let records: Promise<Map<string, DownloadRecord>> | null = null;
+/** a key without its version -> the versioned keys stored, for offline (an older export beats nothing) */
+let byPath: Promise<Map<string, string>> | null = null;
+function readRecords() {
+  records ??= caches.open(DOWNLOADS_CACHE).then(async (cache) => {
+    const map = new Map<string, DownloadRecord>();
+    for (const req of await cache.keys()) {
+      if (!isRecordUrl(req.url)) continue;
+      const rec = (await (await cache.match(req))?.json()) as DownloadRecord | undefined;
+      if (rec) map.set(rec.id, rec);
+    }
+    return map;
+  });
+  return records;
+}
+function readByPath() {
+  byPath ??= caches.open(DOWNLOADS_CACHE).then(async (cache) => {
+    const map = new Map<string, string>();
+    for (const req of await cache.keys()) if (!isRecordUrl(req.url)) map.set(unversioned(req.url), req.url);
+    return map;
+  });
+  return byPath;
+}
+self.addEventListener("message", (event) => {
+  if ((event.data as { type?: string } | null)?.type === "downloads-changed") records = byPath = null;
+});
+
+/** The download a page is of: `?story=<slug>` in the reader, `live.html?live=<id>` in the choreo viewer. */
+function downloadOfPage(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.pathname.endsWith("/live.html")) return u.searchParams.get("live") ? `live:${u.searchParams.get("live")}` : null;
+    return u.searchParams.get("story") ? `story:${u.searchParams.get("story")}` : null;
+  } catch {
+    return null;
+  }
+}
+
+/** additions to a record, one at a time (two files of one page finishing together mustn't lose one) */
+let adding: Promise<unknown> = Promise.resolve();
+/**
+ * A file a downloaded part or live fetched online that its download doesn't have (its list missed it): stored and added to
+ * it. Only whole files (a 200, or a range that's all of it).
+ */
+function addToDownload(event: FetchEvent, key: string, res: Response) {
+  const range = /^bytes 0-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
+  const whole = res.status === 200 || (res.status === 206 && range !== null && Number(range[1]) + 1 === Number(range[2]));
+  if (!whole || !res.body || !event.clientId) return;
+  const copy = res.clone();
+  event.waitUntil(
+    (adding = adding.then(async () => {
+      const client = await self.clients.get(event.clientId);
+      const id = client && downloadOfPage(client.url);
+      const rec = id ? (await readRecords()).get(id) : undefined;
+      if (!rec?.complete || rec.files.includes(key)) return void copy.body?.cancel();
+      const cache = await caches.open(DOWNLOADS_CACHE);
+      const path = new URL(key).pathname.slice(1);
+      await cache.put(key, toStored(copy, path));
+      rec.files.push(key);
+      rec.bytes += Number(copy.headers.get("content-length") ?? 0);
+      await cache.put(recordUrl(rec.id), new Response(JSON.stringify(rec), { headers: { "content-type": "application/json" } }));
+      byPath = null;
+    }).catch(() => {}))
+  );
+}
+
+registerRoute(
+  ({ url }) => Boolean(SIGNER) && downloadKey(url.href, SIGNER) !== null,
+  async ({ request, event }) => {
+    const key = downloadKey(request.url, SIGNER)!;
+    const cache = await caches.open(DOWNLOADS_CACHE);
+    let hit = await cache.match(key);
+    if (!hit) {
+      try {
+        const res = await fetch(request);
+        if (res.ok) addToDownload(event as FetchEvent, key, res);
+        return res;
+      } catch (e) {
+        // offline: another export of the same file, if a download has one
+        const other = (await readByPath()).get(unversioned(key));
+        hit = other ? await cache.match(other) : undefined;
+        if (!hit) {
+          // a downloaded part or live has every file it needs (its list is the bucket's): one it lacks isn't in the
+          // bucket either (a live without dmx.json), so it gets the 404 the bucket would give, not a network error
+          const client = event && (event as FetchEvent).clientId ? await self.clients.get((event as FetchEvent).clientId) : undefined;
+          const id = client && downloadOfPage(client.url);
+          if (id && (await readRecords()).get(id)?.complete) return new Response(null, { status: 404, statusText: "Not Found" });
+          throw e;
+        }
+      }
+    }
+    const res = storedResponse(hit);
+    return request.headers.has("range") ? createPartialResponse(request, res) : res;
   }
 );
 
@@ -101,7 +220,22 @@ const keep = (cacheName: string, maxEntries?: number) =>
     ],
   });
 registerRoute(({ url }) => inData(url) && !url.pathname.slice(DATA.length).includes("/"), keep("hasu-data"));
-registerRoute(({ url }) => inData(url) && url.pathname.startsWith(`${DATA}scenarios/`), keep("hasu-scenarios", 60));
+const scenarios = keep("hasu-scenarios", 60);
+registerRoute(
+  ({ url }) => inData(url) && url.pathname.startsWith(`${DATA}scenarios/`),
+  async (options) => {
+    try {
+      return await scenarios.handle(options);
+    } catch (e) {
+      // a downloaded part's scenario (src/downloads/downloads.ts stores it without ?b=)
+      const url = new URL(options.request.url);
+      url.searchParams.delete("b");
+      const hit = await (await caches.open(DOWNLOADS_CACHE)).match(url.href);
+      if (hit) return hit;
+      throw e;
+    }
+  }
+);
 registerRoute(({ url }) => inData(url), keep("hasu-data-parts", 400));
 
 // Google Fonts (the gacha and card pages' Poppins and Noto Sans JP): the stylesheet refreshed in the background, the

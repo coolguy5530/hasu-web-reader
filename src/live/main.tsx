@@ -6,6 +6,7 @@ import { installRemoteAssets } from "../remoteAssets";
 import { registerServiceWorker } from "../app/pwa";
 import { startLoadReport } from "../loadReport";
 import { betaEarly } from "../beta/early";
+import { touchDownload } from "../downloads/downloads";
 
 // the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
 if (__BETA__) {
@@ -23,6 +24,8 @@ const query = new URLSearchParams(window.location.search);
 const liveId = query.get("live");
 const mvId = liveId ? null : query.get("mv");
 if (liveId) startLoadReport("live", liveId);
+// a downloaded live opened: its 14 days start again (src/downloads/downloads.ts)
+if (liveId) void touchDownload("live", liveId).catch(() => {});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
+import { DownloadButton } from "../downloads/DownloadButton";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
@@ -598,6 +599,13 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                   <span className="text-[11px] text-slate-500">
                     {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
                   </span>
+                  {/* the installed app: the episode's parts for offline, as the game downloaded a chapter (src/downloads) */}
+                  <DownloadButton
+                    kind="story"
+                    items={selected.parts.filter((p) => readable.has(p.scriptId)).map((p) => ({ key: p.slug, title: `${selectedTitleEn ?? selected.title} · ${p.titleEn ?? p.label}` }))}
+                    what={readableCount(selected, readable) === 1 ? "this part" : `these ${readableCount(selected, readable)} parts`}
+                    className="ml-auto"
+                  />
                 </div>
                 <h3 className="mt-0.5 text-base sm:text-lg font-medium text-white">
                   {selected.title}

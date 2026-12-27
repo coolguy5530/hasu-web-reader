@@ -16,6 +16,7 @@ import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panel
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
 import { InstallButton } from "./app/install";
+import { DownloadsButton } from "./downloads/DownloadsPanel";
 import { MembersRow } from "./home/members";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 
@@ -378,6 +379,7 @@ export default function Home() {
           menu={
             <div className="flex shrink-0 items-stretch gap-1">
               <InstallButton className="self-center" />
+              <DownloadsButton className="self-center" />
               {themeButton}
               {menu.button}
             </div>
@@ -394,6 +396,7 @@ export default function Home() {
             <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
             <div className="flex shrink-0">
               <InstallButton className="-mt-1.5" />
+              <DownloadsButton className="-mt-1.5" />
               {themeButton}
             </div>
           </div>

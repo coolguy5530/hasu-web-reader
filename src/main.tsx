@@ -6,6 +6,7 @@ import { installRemoteAssets } from "./remoteAssets";
 import { registerServiceWorker } from "./app/pwa";
 import { startLoadReport } from "./loadReport";
 import { betaEarly } from "./beta/early";
+import { touchDownload } from "./downloads/downloads";
 import { READER_PARAMS } from "./frontPage";
 
 // the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
@@ -25,6 +26,8 @@ const reader = READER_PARAMS.some((k) => params.has(k));
 // the front page's Gacha tab became a link to the gacha page at its This day section (2026-12-22): old links go there
 if (!reader && params.get("tab") === "gacha") location.replace(`${import.meta.env.BASE_URL}gacha.html?today=1`);
 if (reader) startLoadReport("story", params.get("story") ?? params.get("script"));
+// a downloaded part opened: its 14 days start again (src/downloads/downloads.ts)
+if (reader && params.get("story")) void touchDownload("story", params.get("story")!).catch(() => {});
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

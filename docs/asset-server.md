@@ -585,7 +585,9 @@ re-uploading unchanged JSON still bumps its directory's version (gcloud's gzip h
 timestamp; Brotli GLBs don't, so an unchanged GLB keeps its MD5), and returning users then re-download that whole directory. Uploads made some other way (a direct
 `gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
 `uv run scripts/update_asset_versions.py` yourself. They don't copy into the local store either:
-copy the files you uploaded to the same path under the main checkout's `public/assets/`.
+copy the files you uploaded to the same path under the main checkout's `public/assets/`. An upload that adds files a
+story part or a live loads also needs the downloads' lists rebuilt (`uv run scripts/build_download_lists.py`, then commit
+`public/data/downloads/`; "Downloads" below).
 
 Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
 `docs/media/` to `gs://hasu-archive-docs/docs/media/` and prints the public URLs to link.
@@ -743,15 +745,52 @@ The installed app (`docs/standalone-app.md`) opens without a network. `vite-plug
   file could be older than the page's code.
 - **Google Fonts** (the gacha and card pages) are kept, up to 600 files, enough for Noto Sans JP's slices. Nothing else
   from another origin is touched: the signer, the CDN and `storage.googleapis.com` stay with `assetCache.ts`'s copies
-  and the HTTP cache. Offline, those files fail until phase 0.5 (downloads, and signing that fails soft).
+  and the HTTP cache, except for downloaded files (below, "Downloads").
 - **The first worker takes the open page at once** (`clientsClaim`), so what the first installed session reads is kept.
   A new build's worker installs in the background and waits until the site's pages are closed, so an open page never
   loses the code it was loaded with (no `skipWaiting`). An update prompt is phase 1. The worker adds no headers, so there
   is no cross-origin isolation (`docs/choreo-viewer-performance.md`).
 - **Reload latest files** leaves the worker's caches alone. It empties only `assetCache.ts`'s `hasu-assets-v1`.
-- **To check it:** build with `VITE_BASE_PATH=/hasu-web-reader/`, then `npx vite preview` with the same variable. In
-  Chrome, emulate `display-mode: standalone` (DevTools Rendering panel, or CDP `Emulation.setEmulatedMedia`) and reload.
-  The worker registers. Then go offline in DevTools and reload.
+- **To check it:** build with `VITE_BASE_PATH=/hasu-web-reader/`, then `npx vite preview` with the same variable. Make
+  the page think it's installed and reload. Chrome ignored CDP's `display-mode` emulation on 2026-12-27, so fake iOS's
+  flag instead: Playwright `addInitScript(() => Object.defineProperty(Navigator.prototype, "standalone", { get: () =>
+  true }))`. The worker registers. Then go offline in DevTools and reload.
+
+### Downloads (`src/downloads/`, since #655, 2026-12-27)
+
+In the installed app (where the worker runs), a story episode or a live can be downloaded whole and played without a
+network, the way the game downloaded each episode and live (`docs/standalone-app.md`, phase 0.5).
+- **What a download fetches** is its list in `public/data/downloads/story/<slug>.json` or `…/live/<id>.json`, built
+  from the bucket's own listing by `scripts/build_download_lists.py`. Each list holds bucket paths with their sizes, and
+  costumes, props and backgrounds as choices: plain, or ASTC (the lo GLB with its top mips). `downloads.ts` takes one
+  choice per device. **Re-run the script and commit `public/data/downloads/` after an upload that adds files a part or a
+  live loads.**
+  - A story part's list: everything its scenario names, cloth, avatars, motion sound effects, tears, reverbs, the
+    reflection cubemap and the novel font. Its scenario JSON is stored with it.
+  - A live's list: its folder, less `lighting/`, `keyposes`, `beats`, `moves` and PNGs with a WebP twin. Plus its venue,
+    venue particles and crowd, screen clips, props, items, its members' costumes and the shared UI sprites.
+  - On 2026-12-27 the median was 55 MB a part (the most 187 MB) and 88 MB a live (the most 540 MB, fes-20251031).
+- **How it runs:** the game's flow (`AssetDownloaderAdapter`).
+  1. The size of what isn't stored yet.
+  2. The size popup (`TPopupConfirmMovieDownload`; `ConfirmPopup` in `GamePopup.tsx`).
+  3. Progress, six files at a time.
+  - Files go into the `hasu-downloads-v1` cache, in the same format and under the same keys as `assetCache.ts`'s copies
+    (`src/downloads/format.ts`). A file already in `hasu-assets-v1` is copied rather than fetched again.
+  - Each part or live gets a record, and a file two downloads share is stored once. A download unopened for 14 days is
+    removed (`DeleteExpiredCachesAsync`), and the Downloads screen has Remove and Remove all (the title menu's cache
+    clear).
+- **The worker answers bucket requests from the downloads first:** `<audio>`, `<img>` and fetch, whether the page asked
+  the signer or the CDN (`downloadKey` maps both to the same key), with media ranges cut from the stored copy.
+  - Offline, a file missing at its version falls back to another export of the same path.
+  - Offline, a file a downloaded page asks for that isn't in its download gets a 404, as the bucket gives for files a
+    live lacks (`dmx.json`), not a network error.
+  - Online, a file a downloaded page fetches that its download lacks is added to it, so a list's miss fills itself in.
+- **Interplay with the rest:** `assetCache.ts` doesn't keep a second copy of what came from a download (the
+  `x-hasu-download` header). `storedCopy` counts downloaded files, so the costume loaders pick the lo GLB that was
+  downloaded even on a slow link.
+- **Checked on 2026-12-27** (Chrome, the installed app faked as above): downloaded 102期 Shades of Stars (8 parts,
+  406 MB, 60 s) and wm-20250120 (39 MB). Offline, the part opened at lines 1 and 12 with no failed request, and the live
+  played (its clock moved) with only the four files the bucket lacks for it answered 404.
 
 ### Protected prefixes (dev key)
 

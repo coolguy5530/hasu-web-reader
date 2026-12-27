@@ -79,7 +79,11 @@ What was built (details in `docs/asset-server.md`, "Offline: the service worker"
   - Installed iOS apps and Safari's "Add to Dock" apps have storage of their own, so they start empty.
   - Every Pages site under `coolguy5530.github.io` shares one origin, and so one storage allowance.
 
-### Phase 0.5: download on demand, the game's way, and full offline use (#655; about 1.5 weeks; goes to main)
+### Phase 0.5: download on demand, the game's way, and full offline use (#655; built 2026-12-27)
+Built as planned (details in `docs/asset-server.md`, "Downloads"). The file lists come from the bucket's listing
+(`scripts/build_download_lists.py`) rather than the part gate, and the game's per-chapter download is the Story menu's
+Download button for an episode. The plan as written:
+
 The game downloaded each story episode and live when it was opened. Copy its flow from the code
 (`data-inspect/client-dump-5.1.0/dump.cs`), and read the method bodies before building (`docs/game-data.md`):
 - `AssetDownloaderAdapter` totals what's needed (`DownloadProgress`: TotalFiles, TotalBytes, in MB).
@@ -185,7 +189,7 @@ Build:
 | Phase | Size | Where |
 | --- | --- | --- |
 | 0: PWA | built 2026-12-27 (#654) | main |
-| 0.5: downloads and full offline use | about 1.5 weeks | main |
+| 0.5: downloads and full offline use | built 2026-12-27 (#655) | main |
 | 1: beta and stable channels | about 2 days | main and the beta lane |
 | 2: game shell | 3–5 weeks | beta → main on the user's go |
 | 3: English | 2–4 weeks | spread across phases, then the audit |
