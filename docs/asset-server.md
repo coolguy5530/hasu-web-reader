@@ -397,7 +397,7 @@ The card pages (#156, docs/card-viewer.md) add four folders, exported and upload
 
 | Folder | What | Size |
 | --- | --- | ---: |
-| `icon/` | `skill/<SkillIcon>` (1,596, 144 px, WebP q90), `style/`, `mood/`, `member/` (lossless) — `scripts/export_card_icons.py` | 13 MB |
+| `icon/` | `skill/<SkillIcon>` (every skill icon, 1,872: each sprite's whole 320 × 320 rect as 144 px, WebP q90; the one copy the card pages, the gacha's card corner and School Idol Stage draw, 2026-12-26, versioned in the shared table), `style/`, `mood/`, `member/` (lossless) — `scripts/export_card_icons.py` | 15 MB |
 | `card-voice/` | every card voice line but the gacha's two (`<series>/<cue>.webm`, Opus 48 kb/s since 2026-12-19 evening (24 before), 538 banks: 3,377 files, the 4,225 cues less the gacha lines already in `voice/`) and `voices.json` — `scripts/export_card_voices.py` | ~475 MB |
 | `ur-training/` | the training movies, `<series>_in` / `_loop` (354 cards, H.264 CRF 30, 720 wide) — `export_gacha_movies.py --set urtraining` | 787 MB |
 | `og/` | each card's link-preview picture (`<series>.jpg`, 1200 × 630; 830 × 1280 for the 17 BR / mBR cards, 2026-12-19), the one prefix served to any origin (`PUBLIC_PREFIXES`, below) — `scripts/export_card_og.py` | 67 MB |
