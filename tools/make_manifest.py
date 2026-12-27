@@ -145,7 +145,9 @@ def main():
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.
     wanted += [(asset, asset) for asset in ("__sc_bg033_sakura.fbx", "__sc_bg033_sakura.mat",
                                            "__sc_ppadv000_ownrromrur_speaker.fbx", "__moivngspot2501_001.fbx",
-                                           "__sc_bg039_props_flower.mat")]
+                                           "__sc_bg039_props_flower.mat",
+                                           # stage 38's own model, unbatched: the show's hills (HikariStage.Treeline)
+                                           "__sc_bg038_gakuen_all_00.fbx")]
     # The Buds' left-hand LiveMic props, liveitems 1171031 .. 1171052.
     wanted += [(mic, mic) for cid in (1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052)
                for mic in [f"3d_item_00117{cid}"]]
