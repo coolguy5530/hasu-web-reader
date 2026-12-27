@@ -969,7 +969,7 @@ export function GameMenu({
         // the menu sits at the end of the page's order (a portal), so Tab out of it, either way, goes back to MENU, which
         // leads on into the page
         if (e.key !== "Tab") return;
-        const links = [...e.currentTarget.querySelectorAll<HTMLElement>("a")];
+        const links = [...e.currentTarget.querySelectorAll<HTMLElement>("a, button")];
         if (document.activeElement === (e.shiftKey ? links[0] : links[links.length - 1])) {
           e.preventDefault();
           returnFocus.current?.focus();

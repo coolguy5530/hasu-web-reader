@@ -4,7 +4,7 @@ import { Play, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { jstDate, liveLink } from "../live/format";
 import { LiveContext, MemberRow, SetlistJackets, type StageLive } from "./clips";
-import { useLiveName } from "../i18n/liveNames";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
 
 /**
  * A concert's setlist on a phone, where the list can't point the stage at it (no hover, and the stage is above the list):
@@ -56,7 +56,7 @@ export function SetlistSheet({ live, opener, onClose }: { live: StageLive; opene
         className="max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-surface px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 text-fg"
       >
         <div className="flex items-start gap-3">
-          <p lang="ja" className="min-w-0 flex-1 pt-2.5 font-jp font-medium leading-snug">
+          <p lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className="min-w-0 flex-1 pt-2.5 font-jp font-medium leading-snug">
             {liveName(live.name)}
           </p>
           <button

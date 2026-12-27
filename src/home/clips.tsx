@@ -7,7 +7,7 @@ import { REDUCED_MOTION } from "./visibility";
 import { CAROUSEL_ARROW, scrollCarouselTo, useCarouselPaging } from "../components/scrollCarousel";
 import { fmtClock, jstDate, liveLink } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
-import { useLiveName } from "../i18n/liveNames";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
 import { termLabel } from "../i18n/terms";
 
 /**
@@ -643,7 +643,7 @@ export function FeaturedStream({ live, clip, label, startLink }: { live: LiveInd
           <span className="block aspect-video w-full rounded-lg bg-surface light:bg-line" />
         )}
         <span className="mt-2 block text-xs text-muted">{label}</span>
-        <span lang="ja" className="mt-0.5 block font-jp font-medium leading-snug group-hover:underline group-hover:underline-offset-4">
+        <span lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className="mt-0.5 block font-jp font-medium leading-snug group-hover:underline group-hover:underline-offset-4">
           {liveName(live.name)}
         </span>
         <span className="mt-1 flex items-center gap-3 text-xs text-muted">

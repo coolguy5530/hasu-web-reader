@@ -21,7 +21,7 @@ const URISH_R = new Set(["UR", "BR", "LR"]);
 import { bannerFromPath, sharePath } from "./share";
 import { launchersOnThisDay, useLaunchers } from "./onThisDay";
 import { addItems, applyExchange, applyPetalExchange, applyPull, applySelectTicket, emptySave, HISTORY_MAX, loadSave, pointsOf, onSaveChangedElsewhere, receivePrize, storageWorks, storeSave, type GachaSave, type HistoryEntry, type PulledCard } from "./state";
-import { loadLang, storeLang, STRINGS, type Lang, type Strings } from "./strings";
+import { storeLang, STRINGS, type Lang, type Strings } from "./strings";
 import { GameResult } from "./GameResult";
 import { ExchangeList } from "./GameExchange";
 import { PrizeList, PrizeReceived } from "./GamePrize";
@@ -44,6 +44,7 @@ const GachaAnimation = lazy(() => import("./anim/GachaAnimation").then((m) => ({
 const CollectionPage = __BETA__ ? lazy(() => import("./CollectionPage")) : null;
 import { CardHoverLayer, CardViewer, cardHover } from "./CardViewer";
 import { HeaderPill, PointsRoot, SelectButton, SwipeButton, TimePill, TopButton, type SelectButtonProps } from "./GameTop";
+import { setUiLang, useUiLang } from "../i18n/lang";
 
 /**
  * The gacha simulator (#156, docs/gacha.md), laid out like Project SEKAI's gacha screen (ScreenLayerGachaSelect in
@@ -147,7 +148,9 @@ export default function GachaPage() {
   // section, until a banner is picked
   const pinToday = useRef(new URLSearchParams(location.search).has("today"));
   const launchers = useLaunchers();
-  const [lang, setLang] = useState<Lang>(loadLang);
+  // the site's UI language, kept in step with Settings and the other pages (src/i18n/lang.ts)
+  const lang: Lang = useUiLang();
+  const setLang = setUiLang;
   const t = STRINGS[lang];
   // arriving at This day, a wide screen's strip shows it, for this visit: the saved choice is the handle's
   const [stripOpen, setStripOpen] = useState(() => pinToday.current || loadStripOpen());

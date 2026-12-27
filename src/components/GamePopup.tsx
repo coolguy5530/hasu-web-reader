@@ -100,7 +100,7 @@ export function ConfirmPopup({
     // stops here (a portal's events still bubble to its React parents: the Downloads screen's own backdrop)
     <div
       data-confirm-popup
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4"
       onClick={(e) => {
         e.stopPropagation();
         onCancel();

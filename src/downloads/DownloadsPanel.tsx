@@ -32,7 +32,7 @@ export function DownloadsPanel({ onClose }: { onClose: () => void }) {
     ["Lives", (records ?? []).filter((r) => r.kind === "live")],
   ];
   return (
-    <div data-over-menu data-theme="dark" className="fixed inset-0 z-[65] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={onClose}>
+    <div data-over-menu data-theme="dark" className="fixed inset-0 z-[85] flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={onClose}>
       <div
         role="dialog"
         aria-modal="true"

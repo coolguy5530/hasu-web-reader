@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { DownloadButton } from "../downloads/DownloadButton";
-import { termLabel } from "../i18n/terms";
+import { useTermLabel } from "../i18n/terms";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
@@ -11,7 +11,7 @@ import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
-import { useLiveName } from "../i18n/liveNames";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
 
 /**
  * Story selector modelled on the game's 活動記録 (activity record) screen, presented as a top
@@ -97,6 +97,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   formatDuration,
   headerExtras,
 }) => {
+  // term labels in the UI language: drawn again when it changes (src/i18n/terms.ts)
+  const termLabel = useTermLabel();
   const inline = variant === "inline";
   // the drawer's column; in the front page it takes the page's width (the page sets its gutters)
   const column = inline ? "" : "mx-auto max-w-5xl";
@@ -324,7 +326,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
-      if (document.querySelector("[data-confirm-popup]")) return; // a popup over the menu (a download's size) has them
+      // a popup or sheet over the menu (a download's size, Settings) has them
+      if (document.querySelector("[data-confirm-popup], [data-over-menu]")) return;
       if (e.key === "Escape") {
         onCloseRef.current();
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -750,7 +753,7 @@ function LiveCard({ live }: { live: StoryLive }) {
           />
         )}
       </span>
-      <span lang="ja" className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
+      <span lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
         {liveName(live.name)}
       </span>
       <span className="mt-auto flex items-center gap-1 text-[10px] text-slate-400">

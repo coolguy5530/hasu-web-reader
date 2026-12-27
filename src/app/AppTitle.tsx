@@ -39,7 +39,9 @@ export function AppTitle({ onStart }: { onStart: () => void }) {
     window.setTimeout(onStart, matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 350);
   };
   useEffect(() => {
-    const key = (e: KeyboardEvent) => !panel && (e.key === "Enter" || e.key === " ") && start();
+    // (Enter or Space on its Downloads button presses that, not the title)
+    const key = (e: KeyboardEvent) =>
+      !panel && (e.key === "Enter" || e.key === " ") && !(e.target as HTMLElement | null)?.closest?.("button") && start();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   });

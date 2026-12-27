@@ -2,6 +2,7 @@ import { dataUrl } from "./remoteAssets";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
 import type { LiveIndexEntry } from "./live/LiveBrowser";
 import { jstDate, liveLink } from "./live/format";
+import { liveName } from "./i18n/liveNames";
 
 /**
  * The story and the Fes×LIVEs in the order they happened. The game released each chapter a few parts at a time and
@@ -106,10 +107,11 @@ export function liveTarget(live: StoryLive): { href: string; external: boolean }
 /** A live's link title and its short label under it (the card, the line's stop): the date, "· YouTube", or locked. */
 export function liveLabels(live: StoryLive): { title: string; note: string; external: boolean } {
   const t = liveTarget(live);
-  if (!t) return { title: `${live.name}: not in the 3D viewer`, note: "Not in the 3D viewer", external: false };
+  const name = liveName(live.name);
+  if (!t) return { title: `${name}: not in the 3D viewer`, note: "Not in the 3D viewer", external: false };
   return t.external
-    ? { title: `${live.name}: watch on YouTube`, note: `${jstDate(live.liveStart)} · YouTube`, external: true }
-    : { title: `${live.name}: watch in the 3D viewer`, note: jstDate(live.liveStart), external: false };
+    ? { title: `${name}: watch on YouTube`, note: `${jstDate(live.liveStart)} · YouTube`, external: true }
+    : { title: `${name}: watch in the 3D viewer`, note: jstDate(live.liveStart), external: false };
 }
 /** The attributes a link to `liveTarget` needs (a new tab for YouTube). */
 export const targetAttrs = (t: { href: string; external: boolean }) =>

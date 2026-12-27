@@ -7,7 +7,7 @@ import type { EpisodeSummary } from "../types/scenario";
 import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
-import { termLabel } from "../i18n/terms";
+import { useTermLabel } from "../i18n/terms";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -25,6 +25,7 @@ export const EpisodeTimeline: React.FC<{
   onPrewarm: (ep: EpisodeSummary) => void;
   formatDuration: (sec: number) => string;
 }> = ({ series, catalog, activeScriptId, library, onSelect, onPrewarm, formatDuration }) => {
+  const termLabel = useTermLabel();
   const byScript = new Map(catalog.map((ep) => [ep.scriptId, ep]));
   const readable = new Set(byScript.keys());
   // monthly episodes that have at least one readable part, in the game's order

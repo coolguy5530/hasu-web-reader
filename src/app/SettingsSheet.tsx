@@ -89,7 +89,14 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
           </p>
         </div>
       </div>
-      {downloadsOpen && createPortal(<DownloadsPanel onClose={() => setDownloadsOpen(false)} />, document.body)}
+      {downloadsOpen &&
+        createPortal(
+          // (a click on it mustn't reach the sheet's backdrop through the React tree, a portal's events still do)
+          <div onClick={(e) => e.stopPropagation()}>
+            <DownloadsPanel onClose={() => setDownloadsOpen(false)} />
+          </div>,
+          document.body
+        )}
     </div>,
     document.body
   );
