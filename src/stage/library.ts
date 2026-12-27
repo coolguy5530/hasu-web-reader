@@ -1,4 +1,5 @@
 import { FRIEND, type AppealToken, type CardDef, type EffectData, type MissionRow, type SkillData, type StageSet } from "./engine/data.ts";
+import { rulesAt } from "./engine/rules.ts";
 
 /** A card of the library: at its last training stage and highest level */
 export interface LibraryCard extends CardDef {
@@ -156,8 +157,13 @@ export function hasDrCard(lib: Library, deck: Deck, support = 0): boolean {
   return [...deck.slots.flatMap((s) => s.slice(1)), support].some((id) => byId.get(id)?.rarity === DR);
 }
 
-/** `support`: the card a friend lends, any one at all, in the deck beside your own (its id; 0 none) */
-export function buildSet(lib: Library, song: Song, stage: StageRef, chart: StageSet["chart"], deck: Deck, group?: StageGroup, support = 0): StageSet {
+/**
+ * `support`: the card a friend lends, any one at all, in the deck beside your own (its id; 0 none). A Live Grand Prix's stage is
+ * scored as the client of its time scored (rules.ts, docs/grand-prix.md): by `from`, the Grand Prix's start, or its group's.
+ */
+export function buildSet(
+  lib: Library, song: Song, stage: StageRef, chart: StageSet["chart"], deck: Deck, group?: StageGroup, support = 0, from = group?.grandPrix?.times[0],
+): StageSet {
   const wrong = deck.term === song.term ? deckProblem(lib, deck) : `a ${deck.term} deck can't play a ${song.term} song`;
   if (wrong) throw new Error(wrong);
   const { cards, sections } = lib;
@@ -187,5 +193,6 @@ export function buildSet(lib: Library, song: Song, stage: StageRef, chart: Stage
     gradeSkills: group?.skills?.flatMap((id) => sections.gradeSkills[id]?.effects ?? []),
     skills: cards.skills, effects: cards.effects,
     voltageLevels: cards.voltageLevels, voltageRanks: cards.voltageRanks, scoreCaps: cards.scoreCaps,
+    rules: from ? rulesAt(from) : undefined,
   };
 }

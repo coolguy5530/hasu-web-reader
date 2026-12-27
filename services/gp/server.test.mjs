@@ -93,8 +93,8 @@ function pick(data, which = 0) {
 }
 
 /** plays a live as a page would, its record kept (replay.test.mjs's player) */
-async function play(data, { stage, song, deck }, seed) {
-  const set = buildSet(data.lib, song, stage, await data.chart(song.id), deck);
+async function play(data, { gp, stage, song, deck }, seed) {
+  const set = buildSet(data.lib, song, stage, await data.chart(song.id), deck, undefined, 0, gp.times[0]); // its time's rules, as the page plays it
   const live = new Live(set, { love: 0, fanLevels: {} }, seededRng(seed));
   const log = record(live, seed);
   const r = seededRng(seed ^ 0x5bd1e995);
@@ -215,7 +215,7 @@ test("a changed record, another run's record, a stage still locked and a DR card
   assert.equal(ok.body.love, love);
 
   // (its one play today is used: it's tried as a rehearsal)
-  const next = await play(data, { stage: locked, song: lockedSong, deck: p.deck }, 7);
+  const next = await play(data, { gp: p.gp, stage: locked, song: lockedSong, deck: p.deck }, 7);
   const tried = await call("POST", "/run/rehearsal", { season: SEASON, stage: locked.id, song: lockedSong.id, deck: p.deck, log: next.log }, token);
   assert.equal(tried.status, ok.body.stars > 0 ? 200 : 403);
   const dr = data.lib.cards.cards.find((c) => c.rarity === 8 && c.chara === p.deck.slots[0][0]);

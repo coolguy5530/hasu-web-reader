@@ -77,6 +77,10 @@ jobs:
           if [ -f src/stage/gp/points.test.mjs ]; then
             node --experimental-strip-types --test src/stage/gp/points.test.mjs
           fi
+          # a Live Grand Prix scored as the client of its time scored (docs/grand-prix.md, "Scoring by client version")
+          if [ -f src/stage/engine/rules.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/engine/rules.test.mjs
+          fi
           # a run's record replays to the same live (the Grand Prix service's check)
           if [ -f src/stage/replay.test.mjs ]; then
             node --experimental-strip-types --test src/stage/replay.test.mjs

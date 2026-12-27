@@ -3,6 +3,7 @@ import type { SkillModel } from "./cards.ts";
 import { Buff, BuffGroup, BuffList, BuffType, BuffValue } from "./buffs.ts";
 import { Action } from "./actions.ts";
 import { ceilAtFirstDecimalPlace, ceilToInt, f, milliSecToSec, toInt } from "./num.ts";
+import { VOLTAGE_THRESHOLDS } from "./rules.ts";
 
 /**
  * QuestLiveSkillGauge (AP). A point every `ApIncrement` ms, slower for every empty side style; none while mental is down.
@@ -162,8 +163,8 @@ export class VoltageGauge {
     this.upTime = new BuffValue(f(f(music.songTime * stage.voltage) / 10000));
     this.upTime.minBase = 0;
     this.upTime.min = 0;
-    // highest first, as StageVoltageLevelThresholdsRecordsDescending
-    this.levels = [...voltageLevels].sort((a, b) => b[0] - a[0]);
+    // highest first, as StageVoltageLevelThresholdsRecordsDescending; before 4.3.0 the ten of GameDefine.VoltageThresholds
+    this.levels = [...(live.rules.voltageTables ? voltageLevels : VOLTAGE_THRESHOLDS)].sort((a, b) => b[0] - a[0]);
     this.levelValue = new BuffValue(1);
     this.levelValue.minBase = 1;
     this.levelValue.min = 1;
@@ -647,7 +648,21 @@ export class ScoreGauge {
     // (√ and × are exactly rounded; Math.pow isn't promised to be), so a run replays alike on the Grand Prix service: rounded to a
     // float and up, it equals Mathf.Pow's for every gauge from 1 to 200,000 (2.8 million tried, 2026-12-27)
     const { gauge } = this.live.genesis;
-    const factor = ((gauge >= 1 ? ceilToInt(f(gauge * Math.sqrt(gauge))) : 0) + this.bonus.value) / 100 + 1;
+    const flowers = gauge >= 1 ? ceilToInt(f(gauge * Math.sqrt(gauge))) : 0;
+    const { rules } = this.live;
+    if (rules.floatScore) {
+      // 2.4.30 (0x22B3B04): all in floats, the appeals' Average over floats; a float cast to an int stops at the int's top
+      // (fcvtps), an infinite one is int.MinValue and then 0
+      let p = f(Math.ceil(f(f(appeal) * 120000)) * HEART_RANK_LOVE[rank]);
+      p = f(p * f(count));
+      p = f(p * (bonus.love >= 1 ? love : 1));
+      p = f(p * f(f(f(this.bonus.value) / 100) + 1));
+      p = f((lapsed ? f(0.2) : 1) * p);
+      const r = Math.ceil(p);
+      return r === Infinity || r <= 0 ? 0n : BigInt(Math.min(r, 2147483647));
+    }
+    // ValueToFactor(float) until 4.10.0 (BuffValue held floats), ValueToFactor(double) after
+    const factor = (rules.floatBuffs ? f(f(f(flowers + f(this.bonus.value))) / 100) : (flowers + this.bonus.value) / 100) + 1;
     const v = Math.ceil(
       (lapsed ? f(0.2) : 1) * (Math.ceil(appeal * 120000) * HEART_RANK_LOVE[rank] * count * (bonus.love >= 1 ? love : 1) * factor),
     );
@@ -656,18 +671,27 @@ export class ScoreGauge {
     const n = BigInt(v);
     return n < cap ? n : cap;
   }
-  /** The most one collection can add: 2^31 - 1, times what the hearts, the voltage level and the LOVE bonus allow */
+  /**
+   * The most one collection can add: 2^31 - 1, times what the hearts, the voltage level and the LOVE bonus allow. Older clients
+   * (rules.ts): the hearts alone until 4.2.0 (2.4.40 0x22B6078, in a long), then fewer of the LOVE bonus's bands
+   */
   private cap(count: number): bigint {
     const r = this.live.set.scoreCaps.find((x) => x[0] <= count && count <= x[1]);
+    const { rules } = this.live;
+    if (rules.heartCapOnly) return r ? BigInt(Math.ceil(Number(BigInt(r[2] + r[3] * (count - r[0])) * 2147483647n) / 10000)) : 2147483647n;
     const hearts = r ? (r[2] + r[3] * (count - r[0])) / 10000 : 1;
     const { active, gauge } = this.live.genesis;
     const voltage = active ? (gauge >= 1 ? Math.ceil(f(Math.sqrt(f(gauge * 2)))) : 0) : (this.live.voltageSetting()?.[3] ?? 0) / 10000;
-    const b = this.bonus.value;
+    const b = rules.floatBuffs ? f(this.bonus.value) : this.bonus.value;
     let up: number;
-    if (b < 10000001) up = Math.min(Math.sqrt(b / 1000), 100);
+    // 4.3.0's one band; 4.7.0 … 4.10.0's two, split at ≤ 10,000,000
+    if (rules.attractBands === 1) up = Math.min(Math.sqrt(b / 1000), 100);
+    else if (rules.attractBands === 2) up = Math.min(b <= 10000000 ? Math.sqrt(b / 1000) : Math.sqrt((b - 10000000) / 9000) + 100, 200);
+    else if (b < 10000001) up = Math.min(Math.sqrt(b / 1000), 100);
     else if (b < 100000001) up = Math.min(Math.sqrt((b - 10000000) / 9000) + 100, 200);
     else if (b < 1000000001) up = Math.min(Math.sqrt((b - 100000000) / 90000) + 200, 300);
-    else if (b < 10000000001) up = Math.min(Math.sqrt((b - 1000000000) / 900000) + 300, 400);
+    // (4.10.2's four bands end here)
+    else if (b < 10000000001 || rules.attractBands === 4) up = Math.min(Math.sqrt((b - 1000000000) / 900000) + 300, 400);
     else if (b < 100000000001) up = Math.min(Math.sqrt((b - 10000000000) / 9000000) * 4 + 400, 800);
     else up = Math.min(Math.sqrt((b - 100000000000) / 90000000) * 8 + 800, 1600);
     return BigInt(Math.ceil((Math.ceil(up * 10) / 10 + (hearts + voltage)) * 2147483647));

@@ -1,3 +1,4 @@
+import type { Rules } from "./rules.ts";
 /** What scripts/build_stage_data.py writes: masterdata rows under the game's own names, and the song's chart */
 
 /** an effect's details: the game's detail name -> [target mood, value, the last digit of the detail row's id, which is the effect's and that] */
@@ -101,6 +102,8 @@ export interface StageSet {
   voltageLevels: [number, number][];
   voltageRanks: [number, number, number, number][];
   scoreCaps: [number, number, number, number][];
+  /** an older client's scoring, for a Live Grand Prix of its time (rules.ts); none is 5.1.0's */
+  rules?: Rules;
 }
 /** whose place the card borrowed from a friend has: nobody's (DeckCardData.CreateDeckCardDataArray 0x42E8A78) */
 export const FRIEND = 9999;
