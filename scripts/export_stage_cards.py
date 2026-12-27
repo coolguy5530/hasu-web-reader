@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """School Idol Stage's card pictures for the browser (docs/school-idol-stage.md).
 
-  uv run --group data scripts/export_stage_cards.py [--art-only] [art icon jacket frame chara]
+  uv run --group data scripts/export_stage_cards.py [--art-only] [--force] [art icon jacket frame chara]
 
---art-only leaves the sheet; kinds named after it are the only one-by-one pictures made (all of them when none is). STAGE_CARDS_OUT
-writes elsewhere.
+--art-only leaves the sheet; kinds named after it are the only one-by-one pictures made (all of them when none is); a picture already
+there is left unless --force. STAGE_CARDS_OUT writes elsewhere.
 
 Writes public/assets/live/idol-stage/cards/:
 - cards.json {"sprites", "digits", "pages"} and cards-<n>.webp: every small card frame (image_card_frame_small_*), section icon, mode icon,
   a member's in the combo's row, and the three sets of cost digits, as in export_stage_ui.py;
-- icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills;
+- icon/<SkillIcon>.webp: skill icons (icon_skill_*), of the library's skills, at their sprites' rect (whole());
 - art/<CardDatas id>.webp: the card's middle vertical picture, for the library's cards and the ones they add;
 - jacket/<JacketId>.webp: the songs';
 - frame/<name>.webp: each member's deck frame (image_deck_frame_{panel_base,main,side,icon,name}_<CharactersId>) and the free ones, and
@@ -78,18 +78,19 @@ def sheet() -> None:
 
 def single(kind: str, name: str, i: int) -> None:
     dest = OUT / kind / f"{i}.webp"
-    if dest.exists():
+    if dest.exists() and "--force" not in sys.argv:
         return
     if not INDEX.record(name):
         print("no", name)
         return
     o = sprite(name).read()
-    save_webp(whole(o) if kind in ("frame", "chara") else o.image, dest)
+    save_webp(whole(o) if kind in ("frame", "chara", "icon") else o.image, dest)
 
 
 def whole(o):
     """A tightly packed sprite at its own rect: the packed part where it sits in it (textureRectOffset, from the bottom left), the
-    rest clear, as an Image draws it (the deck frames and cut-outs are packed so)"""
+    rest clear, as an Image draws it. The skill icons, deck frames and cut-outs are packed so (an icon's rect 320 x 320, its part 284 x 293);
+    the card art and jackets aren't (none of 1,955, 2026-12-26)"""
     from PIL import Image
 
     img, rect, at = o.image, o.m_Rect, o.m_RD.textureRectOffset
