@@ -1658,10 +1658,12 @@ def compile_script(
             continue
 
         # 6. Screen Fades
-        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand.DoExecute, 5.1.0 RVAs 0x41456F8 / 0x4145E00) is
-        # TransitionAnimationManager.BlackOutX's darkening from the left (`wipe: "left"`, drawn by StageCanvas's applyFade;
-        # docs/story-reader.md, "Screen fades"); a black fade until 2026-12-26 (#123). Unhandled until 2026-12-16, its
-        # _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
+        # 暗転_* is the flat BlackOut; the others are the game's own covers (`wipe`, drawn by StageCanvas's transitionCover;
+        # docs/story-reader.md, "Screen fades"), black fades until 2026-12-26: ブラックアウトフロムレフト_*
+        # (TransitionBlackOutXFromLeftIn/OutCommand, 5.1.0 RVAs 0x41456F8 / 0x4145E00) BlackOutX from the left (#123),
+        # ブラックアウト_* (TransitionBlackOutXIn/OutCommand, lambdas 0x41461A0 / 0x41463BC) BlackOutX from the right
+        # (#603), 円_* (TransitionDoubleDarklingIn/OutCommand) DoubleDarkling's disc (#604). Unhandled until 2026-12-16,
+        # ブラックアウトフロムレフト_アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
         if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト",
                    "ブラックアウトフロムレフト_イン", "ブラックアウトフロムレフト_アウト"):
             is_in = cmd.endswith("_イン")
@@ -1672,7 +1674,8 @@ def compile_script(
                 else [0, 0, 0]
             )
             hex_color = "#ffffff" if rgb == [255, 255, 255] else "#000000"
-            wipe = {"wipe": "left"} if cmd.startswith("ブラックアウトフロムレフト") else {}
+            kind = cmd.rsplit("_", 1)[0]
+            wipe = {"ブラックアウトフロムレフト": {"wipe": "left"}, "ブラックアウト": {"wipe": "right"}, "円": {"wipe": "circle"}}.get(kind, {})
             state["fade"] = {"active": is_in, "color": hex_color, "duration": dur, **wipe}
             attach_event({"type": "fade", "command": cmd, "active": is_in, "color": hex_color, "duration": dur, **wipe})
             # `完了待ち`: the timeline waits for the fade (TransitionCommand.IsWaitPlayEnd)

@@ -242,8 +242,11 @@ export interface FadeState {
   active: boolean;
   color: string;
   duration: number;
-  /** ブラックアウトフロムレフト: the game's BlackOutX darkening from the left (StageCanvas's blackOutXGradient), not a flat fade */
-  wipe?: "left";
+  /**
+   * The game's own cover instead of a flat fade (StageCanvas's transitionCover): BlackOutX darkening from the left
+   * (ブラックアウトフロムレフト) or the right (ブラックアウト), DoubleDarkling's disc (円)
+   */
+  wipe?: "left" | "right" | "circle";
 }
 
 export interface AmbienceBed {

@@ -427,10 +427,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   shows 148 grey, the reader 22 (story props' URP Lit drawn unlit), and URP Lit with level9's light, ambient and skybox
   reflection gives 55 (a local experiment through the lit port: `agents/story-133-urp-lit-props`, not shipped: it
   relights 64 props). Next: a Unity oracle render of the set lit as level9 is; the issue has the numbers.
-- **`ブラックアウト_…` darkens from the right** (#603) (2026-12-26, found porting #123): 781 uses in 162 parts are the
-  game's `BlackOutX` from the right (alpha A·(1 + u)), drawn as the flat fade; mark them `wipe: "right"`, give
-  `blackOutXGradient` the direction, rebuild and check against the recordings (docs/story-reader.md "Screen fades").
-- **`円_…` is `DoubleDarkling`** (#604) (2026-12-26): 2 uses in 104-ep13-part12 drawn as the flat fade; port its material.
 - **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
   keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
   per character.
