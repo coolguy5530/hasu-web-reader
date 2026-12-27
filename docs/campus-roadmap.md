@@ -31,7 +31,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame and close-ups sized from the eyes (2026-12-26) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
-| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 in review: the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths; overlay 1.7% of the width, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
+| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths; overlay 1.5% of the width, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
 
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
 
@@ -87,9 +87,9 @@ PR 3, matching the film:
   written into `HanaSakebaCamera.cs` (74 takes re-keyed, 40 of them densely; takes 0, 4 and 90 from marked set
   landmarks). Where the film still cheats the members' size, they're drawn by their own camera over the set's.
 - Each member's own skeleton and ankle height, and her limbs at the film's lengths (the user, 2026-12-26).
-- Feet planted where they hold still: they slide in 0.1% of foot-frames (12% before).
+- Feet planted where they hold still: they slide in 0.2% of foot-frames (12% before).
 - A 1080p ViTPose+ pass for the landmarks.
-- In Unity, against the film's joints: 1.69% of the width over every named frame (1.49% against the joints averaged
+- In Unity, against the film's joints: 1.52% of the width over every named frame (1.32% against the joints averaged
   over five frames), from 2.2%. The film's hip and knee marks wander 10 to 17% of a torso under the skirts, and
   0.5% is about the detector's own jitter, so 0.5% isn't reached on this measure yet.
 - Also: PR 2's review fixes, which never reached main (its last commit wasn't pushed before the merge).
