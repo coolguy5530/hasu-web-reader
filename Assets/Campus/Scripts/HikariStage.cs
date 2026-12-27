@@ -29,8 +29,10 @@ namespace HasuCampus
         readonly List<Renderer> clouds = new List<Renderer>();
         // The show's own pieces: the dark hills behind the canopy, and the deeper crimson copy of
         // the blossom some low sprays wear.
-        GameObject treeline;
-        Material crimson, hills;
+        GameObject treeline, stars;
+        Material crimson, hills, starMaterial;
+        Texture2D starDot;
+        Mesh starMesh;
         readonly HashSet<Renderer> crimsonSprays = new HashSet<Renderer>();
         bool inShow;
         Material lens, cabinet, housing, stand;
@@ -58,9 +60,12 @@ namespace HasuCampus
         {
             if (!drop) return;
             int take = seconds < 0 ? -1 : HikariCamera.ShotAt(seconds);
-            // The hills stand with the outdoor set (film frames before 616), not in shots 3-5, which
-            // look out over the campus and the audience.
-            if (treeline && inShow) treeline.SetActive(seconds < HikariCamera.Seconds(616) && take is not (3 or 4 or 5));
+            // The hills and stars stand with the outdoor set (film frames before 616), not in shots
+            // 3-5, which look out over the campus and the audience.
+            bool outdoors = seconds < HikariCamera.Seconds(616) && take is not (3 or 4 or 5);
+            if (treeline && inShow) treeline.SetActive(outdoors);
+            // (The stars too: in shots 3-5 they'd sit in front of the campus beyond 150 m.)
+            if (stars && inShow) stars.SetActive(outdoors);
             // Shot 7 changes film frame by film frame, shots 8 and 9 once each; the rest are alike.
             int part = take == 7 ? 100 + HikariCamera.Frame(seconds) : take is 8 or 9 ? take : -1;
             if (part == cued) return;
@@ -92,6 +97,7 @@ namespace HasuCampus
                     if (sprays[i])
                         sprays[i].sharedMaterial = !show ? blossom : crimsonSprays.Contains(sprays[i]) ? crimson : showBlossom;
             if (treeline) treeline.SetActive(show);
+            if (stars) stars.SetActive(show);
             // The film's night over the set is clear: stage 38's drifting clouds (FX_Cloud) are
             // put away while it plays; its sky dome stays.
             if (show)
@@ -163,6 +169,8 @@ namespace HasuCampus
                 var model = campus ? campus.LoadAsset<GameObject>(Scenery) : null;
                 if (model) set.Treeline(model);
             }
+            set.stars = set.Stars();
+            if (set.stars) set.stars.SetActive(false);
             // A pre-performance manifest still gives the player the walkable M15 set.
             if (BundleStore.Has(Flower))
             {
@@ -203,14 +211,15 @@ namespace HasuCampus
 
             // Stage 38 UV1 in texels. The deck is a disc of radius 28.1. The lower
             // tread (28.1–29.6) and the apron (29.6–42.1) have separate UV islands.
-            void Pool(float u, float v, int radius, float inner, Color centre, Color edge)
+            void Pool(float u, float v, int radius, float inner, Color centre, Color edge, Texture2D target = null)
             {
+                target ??= lighting;
                 for (int y = (int)v - radius; y <= v + radius; y++)
                 for (int x = (int)u - radius; x <= u + radius; x++)
                 {
                     float r = new Vector2(x + 0.5f - u, y + 0.5f - v).magnitude;
                     if (r < inner - 2 || r > radius) continue;
-                    lighting.SetPixel(x, y, Color.Lerp(centre, edge, SmoothStep(0, 1, (r - inner) / (radius - inner))));
+                    target.SetPixel(x, y, Color.Lerp(centre, edge, SmoothStep(0, 1, (r - inner) / (radius - inner))));
                 }
             }
             Pool(709.6f, 901.7f, 30, 0, new Color(1, 0.96f, 0.79f), new Color(0.86f, 0.69f, 0.56f));
@@ -240,12 +249,12 @@ namespace HasuCampus
             {
                 float height = (x - 208) / 20f;
                 float pools = 0.5f + 0.5f * Cos((y - 631) * PI / 10);
-                float wash = (1 - height * 0.25f) * (0.55f + 0.3f * pools);
+                float wash = (1 - height * 0.4f) * (0.5f + 0.28f * pools);
                 float side = SmoothStep(0, 1, (Abs(y - 631) - 16) / 28f);
                 var base_ = showLighting.GetPixel(x, y);
                 // (v below 631 is the wall's right end from the audience, which the film lights more.)
                 var c = base_ * new Color(0.97f, 0.95f, 1.04f) + Color.Lerp(new Color(1, 0.92f, 0.8f) * wash,
-                    new Color(0.74f, 0.68f, 0.64f) * ((y < 631 ? 0.95f : 0.7f) * (1 - height * 0.25f)), side);
+                    new Color(0.74f, 0.68f, 0.64f) * ((y < 631 ? 0.95f : 0.58f) * (1 - height * 0.25f)), side);
                 if (height < 0.08f) c *= 0.55f;
                 c.a = base_.a;
                 showLighting.SetPixel(x, y, c);
@@ -256,6 +265,9 @@ namespace HasuCampus
             for (int y = 520; y < 740; y++)
             for (int x = 120; x < 144; x++)
                 showLighting.SetPixel(x, y, new Color(0.9f, 0.8f, 0.66f, showLighting.GetPixel(x, y).a));
+            // The deck's top edge (the rim of its disc, u 709.6 v 901.7, radius 28.1) catches a
+            // white highlight in the film.
+            Pool(709.6f, 901.7f, 29, 28.6f, new Color(1, 0.98f, 0.92f), new Color(1, 0.98f, 0.92f), showLighting);
             showLighting.Apply(true, true);
             this.venue = venue;
             var block = new MaterialPropertyBlock();
@@ -555,8 +567,9 @@ namespace HasuCampus
             treeline = new GameObject("Hills (show)");
             treeline.transform.SetParent(transform, false);
             const float scale = 0.12f;
-            // The model's own node turn (Z-up to Y-up).
-            var turn = source.transform.localRotation;
+            // The scene stands the Z-up model up with a tilt about x (rot (270, 0, 0) in the world);
+            // the ring takes that tilt in this set's frame, so its tallest hills stand behind the bank.
+            var turn = Quaternion.Euler(scene.transform.eulerAngles.x, 0, 0);
             var centre = turn * mesh.bounds.center;
             float bottom = Min((turn * mesh.bounds.min).y, (turn * mesh.bounds.max).y);
             treeline.transform.localRotation = turn;
@@ -568,6 +581,62 @@ namespace HasuCampus
             hills = Tinted(look, " (show)", new Color(1.9f, 2.3f, 3), 1);
             treeline.AddComponent<MeshRenderer>().sharedMaterial = hills;
             treeline.SetActive(false);
+        }
+
+        // The film's night is thick with small stars, more than stage 38's dome shows: soft round
+        // points 150 m out, above the horizon, added on top after the sky is drawn (the transparent
+        // queue), white to pale blue. (The game's dome is centred on the campus, 150 m away, so its
+        // far side is only some 240 m from the stage.)
+        GameObject Stars()
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (!shader) return null;
+            const int size = 16;
+            starDot = new Texture2D(size, size, TextureFormat.RGBA32, true) { wrapMode = TextureWrapMode.Clamp };
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float r = new Vector2(x + 0.5f - size / 2f, y + 0.5f - size / 2f).magnitude / (size / 2f);
+                float glow = Pow(Clamp01(1 - r), 2.2f);
+                starDot.SetPixel(x, y, new Color(glow, glow, glow, glow));
+            }
+            // (Mipmapped, so a star a pixel or two across holds steady as the camera moves.)
+            starDot.Apply(true);
+            starMaterial = new Material(shader) { name = "Show stars" };
+            starMaterial.SetTexture("_BaseMap", starDot);
+            starMaterial.SetColor("_BaseColor", new Color(0.85f, 0.9f, 1));
+            // Additive and transparent, after the sky, without writing depth.
+            starMaterial.SetFloat("_Surface", 1);
+            starMaterial.SetFloat("_Blend", 2);
+            starMaterial.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+            starMaterial.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.One);
+            starMaterial.SetFloat("_ZWrite", 0);
+            starMaterial.SetFloat("_Cull", 0);
+            starMaterial.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            starMaterial.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            var rng = new System.Random(5);
+            var quads = new StageMesh();
+            for (int n = 0; n < 2600; n++)
+            {
+                float azimuth = (float)rng.NextDouble() * 2 * PI;
+                float rise = Asin(Lerp(0.05f, 1, (float)rng.NextDouble()));
+                var dir = new Vector3(Cos(rise) * Sin(azimuth), Sin(rise), Cos(rise) * Cos(azimuth));
+                var right = Vector3.Cross(Vector3.up, dir).normalized;
+                var up = Vector3.Cross(dir, right);
+                float half = 0.18f + 0.32f * (float)(rng.NextDouble() * rng.NextDouble());
+                var centre = dir * 150;
+                quads.Patch(centre + (-right - up) * half, centre + (right - up) * half,
+                    centre + (right + up) * half, centre + (-right + up) * half, new Rect(0, 0, 1, 1));
+            }
+            starMesh = quads.Finish("Show stars");
+            var go = new GameObject("Stars (show)");
+            go.transform.SetParent(transform, false);
+            go.transform.rotation = Quaternion.identity;
+            go.AddComponent<MeshFilter>().sharedMesh = starMesh;
+            var renderer = go.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = starMaterial;
+            renderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return go;
         }
 
         // A copy of a material with its tint and intensity scaled.
@@ -587,6 +656,9 @@ namespace HasuCampus
             Destroy(showBlossom);
             Destroy(crimson);
             Destroy(hills);
+            Destroy(starMaterial);
+            Destroy(starDot);
+            Destroy(starMesh);
             Destroy(lens);
             Destroy(cabinet);
             Destroy(housing);

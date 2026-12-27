@@ -77,9 +77,14 @@ public class CampusHikariStageTest : CampusPlayModeTest
         var hills = stage.transform.Find("Hills (show)");
         Assert.IsNotNull(hills, "the show's hills (stage 38's model in the manifest)");
         Assert.IsTrue(hills.gameObject.activeSelf, "the show's hills behind the canopy");
+        Assert.Greater(hills.GetComponent<MeshRenderer>().bounds.size.y, 5, "the show's hills stand up");
+        var stars = stage.transform.Find("Stars (show)");
+        Assert.IsNotNull(stars, "the show's stars");
+        Assert.IsTrue(stars.gameObject.activeSelf, "the show's stars over the set");
         Assert.IsTrue(stage.GetComponentsInChildren<MeshRenderer>().Any(r => r.sharedMaterial.name.EndsWith("(show, crimson)")), "the show's crimson pockets");
         stage.Cue(HikariCamera.Seconds(290));
         Assert.IsFalse(hills.gameObject.activeSelf, "no hills in shot 5, out over the campus");
+        Assert.IsFalse(stars.gameObject.activeSelf, "no composed stars in shot 5, out over the campus");
         stage.Cue(HikariCamera.Seconds(456));
         Assert.IsTrue(clouds.All(cloud => !cloud.enabled), "no clouds over the show");
         stage.Cue(-1);
@@ -89,6 +94,7 @@ public class CampusHikariStageTest : CampusPlayModeTest
         StringAssert.DoesNotEndWith("(show)", spray.sharedMaterial.name, "the walk's blossom after the show");
         CollectionAssert.AreEqual(cloudsOn, clouds.Select(cloud => cloud.enabled).ToArray(), "the walk's clouds back after the show");
         Assert.IsFalse(hills.gameObject.activeSelf, "the show's hills go with it");
+        Assert.IsFalse(stars.gameObject.activeSelf, "the show's stars go with it");
         Assert.IsTrue(walkFringe.All(piece => piece.activeSelf), "the walk's fringe is all back after the show");
     }
 
