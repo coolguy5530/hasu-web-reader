@@ -20,7 +20,8 @@
    "src/engine/subBoneController.ts": "9e92568f8979",
    "src/engine/subBoneDefinitions.ts": "58bbd4f3c4ed",
    "src/live/avatarTwist.ts": "d0a99901c0bf",
-   "src/live/castLetters.ts": "c9a0ec0d05c3",
+   "src/live/castLetters.ts": "a6c17e34b88c",
+   "src/live/costumeCatalog.ts": "d65a54c0455b",
    "src/live/costumeKit.ts": "ed4b4baf5514",
    "src/live/eyeLookAt.ts": "57df1077379d",
    "src/live/face.ts": "4fc126d4b37a",
@@ -33,7 +34,7 @@
    "src/live/motion.ts": "da5f25b816f0",
    "src/live/subbones.ts": "b5452c123de9",
    "src/live/textureCap.ts": "4018cf2b3a82",
-   "src/live/wardrobe.ts": "5b408147f7e2",
+   "src/live/wardrobe.ts": "b8a746b7b3f8",
    "src/live/writePose.ts": "248a0db973b9",
    "three": "0.187.0"
   },

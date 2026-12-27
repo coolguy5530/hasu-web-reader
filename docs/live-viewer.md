@@ -2703,7 +2703,10 @@ work, and the traps:
   re-rendered (Kozue, Kaho, Ginko, Hime costumes) matched the bucket's, and its hash was updated. On 2026-12-25 (#464,
   character viewer re-release) `cloth.ts`, `utjSpringBone.ts`, `headGraft.ts`, `sceneGraph.ts`, `seatedDrape.ts` and
   `costumeKit.ts` gained character-viewer-only options (`seatedDrape` and `share`, both off by default and never passed
-  by `LiveStage`), so their recorded hashes were updated. A change outside the hashed files that still
+  by `LiveStage`), so their recorded hashes were updated. On 2026-12-27 (#641, the MV player's release) `castLetters.ts`
+  gained `characterOf` and the catalog loader moved from `wardrobe.ts` to `costumeCatalog.ts` (re-exported, the same
+  code); four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the three files'
+  hashes were recorded. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
