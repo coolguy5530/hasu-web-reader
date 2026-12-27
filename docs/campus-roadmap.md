@@ -104,6 +104,15 @@ PR 4, the overlay (two rounds of subagent diagnosis over the worst takes, by err
   from 1.52%; planted feet slide in 0.3% of foot-frames. The fit alone is at 0.86–0.89%: the film's hip and knee marks (14 and 12 px) are
   the bulk, and lighter priors or more iterations no longer move it.
 
+Where M18's overlay stopped (the user, 2026-12-26: accept about 1.2% for this pass), and what's left to try:
+- Free collarbones and wider muscle ranges: re-sample the eleven avatars (`CampusHanaSakebaTest.Calibration`), two
+  more channels per arm, a new track format. Likely 0.1 to 0.2% better.
+- A silhouette score: the film's character masks against Unity's, instead of hip and knee marks the skirts hide.
+- The full film render needs the Metal cache warmed from Terminal.app (`tools/warm_metal.mjs`); then a film-versus-
+  Unity overlay video, privately, for a take-by-take look.
+- Members the detector misses in big close-ups and turned away have no landmarks; they keep a carried mark.
+- The members' overlay camera draws over set pieces in front of them, only where the film still cheats (one take).
+
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
 
 Follow-up to M7 (#6) and M16. Walk to the stage, press **Start performance** with E or the HUD and pick the show
