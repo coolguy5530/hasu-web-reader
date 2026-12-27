@@ -82,7 +82,8 @@ export function currentSeason(all: GrandPrix[], now: number, preview?: string, o
     const t = seasonNow(s, now, offset);
     return s.info[0] <= t && t < Math.max(s.info[1], s.times[1]);
   };
-  const on = candidates.find(up);
+  // a real Grand Prix that's up comes first: a preview, however its clock is moved, never hides one
+  const on = candidates.find((s) => !s.preview && up(s)) ?? candidates.find(up);
   if (on) {
     const t = seasonNow(on, now, offset);
     return { season: on, status: t < on.times[0] ? "notice" : t < on.times[1] ? "open" : "results", now: t };

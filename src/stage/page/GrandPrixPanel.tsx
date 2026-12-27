@@ -52,7 +52,7 @@ export function GrandPrixBanner({ g, onOpen }: { g: GpState; onOpen: (id: number
           <p className="text-base font-medium"><Words ja={s.name} /> {s.preview && <span className="ml-1 rounded bg-action-gradient px-1.5 py-0.5 align-middle text-[11px] font-medium text-white">Preview</span>}</p>
           <p className="mt-0.5 text-xs text-muted">{daysText(s.times[0], s.times[1])} · {statusText(g, s)}</p>
           {s.preview && <p className="mt-1 text-xs text-muted">Played early for the beta. The real one runs on its anniversary, and these scores stay with the preview.</p>}
-          {s.shifted !== 0 && <p className="mt-1 text-xs text-[#f5c542]">Its clock is moved {shiftText(s.shifted)} for testing.</p>}
+          {!!s.shifted && <p className="mt-1 text-xs text-[#f5c542]">Its clock is moved {shiftText(s.shifted)} for testing.</p>}
           {g.player ? (
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
               <span>Signed in as <span className="text-fg">{g.player.name}</span></span>

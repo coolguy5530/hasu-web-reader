@@ -299,3 +299,12 @@ test("the preview's clock moves (clock.json); a real season's doesn't", async (t
   assert.ok(existsSync(join(dir, "days", SEASON, "2026-12-28.json")));
   assert.ok(!existsSync(join(dir, "days", SEASON, "2026-12-27.json")));
 });
+
+test("a clock.json past ±60 days is ignored", async (t) => {
+  const now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
+  const { call, dir } = await serve(t, { clock: () => now });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "clock.json"), JSON.stringify({ offsetMs: 1e17 }));
+  const s = (await call("GET", "/season")).body;
+  assert.deepEqual([s.season.today, s.season.shifted], ["2026-12-27", 0]);
+});

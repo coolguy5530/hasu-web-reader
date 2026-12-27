@@ -87,4 +87,7 @@ test("a moved clock moves only a preview", () => {
   // the real one, on 2027-01-10, is open whatever the offset
   const r = currentSeason(all, at("2027-01-10T02:00:00Z"), undefined, 30 * day);
   assert.deepEqual([r.season.key, r.status, r.now], ["803107-2027", "open", at("2027-01-10T02:00:00Z")]);
+  // and a preview moved back into its own days doesn't hide it
+  const hid = currentSeason(all, at("2027-01-12T02:00:00Z"), "803107@2026-12-27", -10 * day);
+  assert.deepEqual([hid.season.key, hid.status], ["803107-2027", "open"]);
 });

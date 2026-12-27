@@ -27,6 +27,8 @@ const RUN_MAX_BODY = 512_000;
 const STARTS_PER_HOUR = 60;
 const SIGNINS_PER_10_MIN = 20;
 const RANKING_TOP = 100;
+/** the most a preview's clock is moved, either way (as the admin site allows) */
+const CLOCK_MAX_MS = 60 * 86_400_000;
 const CACHE_MS = 15_000;
 /** what every live is played with (play.ts): no LOVE bonus, the fan levels the Pt. counts instead */
 const BONUS = { love: 0, fanLevels: {} };
@@ -145,8 +147,17 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   const getJson = async (name, empty) => (await store.getJson(name))?.data ?? empty;
   const putJson = (name, value, opts) => store.put(name, JSON.stringify(value), "application/json", opts);
   const hidden = () => cached("moderation", async () => new Set((await getJson("moderation.json", {})).hidden ?? []));
-  /** how far a preview's time is moved (clock.json, set from the admin site's Grand Prix tab), read within 15 seconds; no other season's */
-  const offset = () => cached("clock", async () => Number((await getJson("clock.json", {})).offsetMs) || 0);
+  /** how far a preview's time is moved (clock.json, set from the admin site's Grand Prix tab), read within 15 seconds; no other season's.
+   *  Read only while there's a preview; 0 when it can't be read or is past the admin's ±60 days */
+  const offset = () => (!preview ? 0 : cached("clock", async () => {
+    try {
+      const off = Number((await getJson("clock.json", {})).offsetMs) || 0;
+      return Math.abs(off) <= CLOCK_MAX_MS ? off : 0;
+    } catch (e) {
+      log("WARNING", "gp_clock_unread", { error: String(e?.message || e) });
+      return 0;
+    }
+  }));
   const timeOf = async (s) => E.seasonNow(s, clock(), await offset());
 
   function season(key) {
@@ -405,10 +416,10 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       // a write is JSON with a bearer token: no form can send one, and no cookie is ever read
       if (req.method === "POST" && !String(req.headers["content-type"] || "").startsWith("application/json")) throw err(415, "JSON only");
       if (req.method === "GET" && path === "/season") {
-        const off = await offset();
-        const cur = E.currentSeason(data.grandPrix, clock(), preview, off);
-        const now = cur?.now ?? clock();
-        return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now, cur.season.preview ? off : 0) : null });
+        const real = clock();
+        const cur = E.currentSeason(data.grandPrix, real, preview, await offset());
+        const now = cur?.now ?? real;
+        return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now, now - real) : null });
       }
       if (req.method === "POST" && path === "/auth/discord") {
         const ip = clientIp(req.headers, req.socket.remoteAddress);
