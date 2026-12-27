@@ -18,16 +18,24 @@ namespace HasuCampus
         Texture2D lighting;
         Material lens, cabinet, housing, stand;
         GameObject drop;
+        // The hung sprays' lowest points in turn, before Lift: one in seven reaches the film's
+        // deepest clumps, the rest stop higher. Seven long, so it doesn't keep step with the
+        // two sprays taken in turn.
+        static readonly float[] Lowest = { 1.45f, 1.8f, 1.95f, 1.6f, 1.95f, 1.7f, 1.85f };
+
+        /// <summary>How far the deeper canopy is raised in a shot: higher in shot 7, where the
+        /// film's is thinner, lower in shot 8, where the film's fills the same fifth of a frame
+        /// that looks less steeply up.</summary>
+        public static float Lift(int take) => take == 7 ? 0.1f : take == 8 ? -0.15f : 0;
 
         /// <summary>The show's clock (a negative time once it's over): the deeper canopy of shots
-        /// 7-9 is up only during them, and hangs a quarter meter lower still in shot 8, where the
-        /// film's fills the same fifth of a frame that looks less steeply up.</summary>
+        /// 7-9 is up only during them, raised by Lift.</summary>
         public void Cue(float seconds)
         {
             if (!drop) return;
             int take = seconds < 0 ? -1 : HikariCamera.ShotAt(seconds);
             drop.SetActive(take is >= 7 and <= 9);
-            drop.transform.localPosition = take == 8 ? Vector3.down * 0.25f : Vector3.zero;
+            drop.transform.localPosition = Vector3.up * Lift(take);
         }
 
         public bool InReach(Vector3 at)
@@ -219,8 +227,9 @@ namespace HasuCampus
 
             // The film hangs its canopy lower in shots 7-9 (the tracks along the canopy, film
             // frames 358-472) than its wide shots show: there, behind the middle of the arc, it
-            // reaches about 1.45 m on the wall's face (shot 8's frame top meets the wall at 2 m,
-            // and the film's canopy fills a fifth of it). It shows only during those shots (Cue).
+            // reaches about 1.3-1.55 m on the wall's face (shot 8's frame top meets the wall at 2 m,
+            // and the film's canopy fills a fifth of it). It shows only during those shots (Cue),
+            // built here at 1.45 m and raised per shot by Lift.
             drop = new GameObject("Canopy in shots 7-9");
             drop.transform.SetParent(transform, false);
             for (int i = -44; i <= 44; i++)
@@ -233,7 +242,7 @@ namespace HasuCampus
                 // A denser fringe over the coping, as the arc's but bigger and tipped further.
                 if (i % 2 == 0) Lean(turn * new Vector3(0, height - 0.15f, 7.3f), turn, i / 2, 0.95f, 1.45f, drop.transform);
                 // Below it, sprays hung upside down just in front of the wall's face, so their
-                // blossom hangs at the bottom, lowest at 1.45 or 1.65 m in turn: a ragged edge.
+                // blossom hangs at the bottom, at lengths in turn (Lowest): a ragged edge.
                 var hang = Instantiate(i % 2 == 0 ? bushR : bushL, drop.transform, false);
                 hang.name = "Hang";
                 hang.localScale = Vector3.one * 0.95f;
@@ -242,7 +251,7 @@ namespace HasuCampus
                 var box = hang.GetComponent<MeshRenderer>().bounds;
                 // Keep its middle no further out than 6.3 m, clear of the wall.
                 var outward = transform.TransformDirection(turn * Vector3.forward);
-                hang.position += Vector3.up * (transform.position.y + (i % 2 == 0 ? 1.45f : 1.65f) - box.min.y)
+                hang.position += Vector3.up * (transform.position.y + Lowest[((i % Lowest.Length) + Lowest.Length) % Lowest.Length] - box.min.y)
                     - outward * Max(0, Vector3.Dot(box.center - hang.position, outward));
                 Blossom(hang);
             }
@@ -254,7 +263,7 @@ namespace HasuCampus
                 lean.name = "Lean";
                 lean.position = transform.TransformPoint(at);
                 // Tipped past level so it hangs in over the edge, its bounds' lowest corner no
-                // lower than the floor: 1.95 m (1.45 m in shots 7-9). The film's edge reads 2.0-2.3 m
+                // lower than the floor: 1.95 m (1.45 m in shots 7-9, before Lift). The film's edge reads 2.0-2.3 m
                 // in its wide shots, and its wall stands further back than the game's, so its
                 // canopy sits lower in the frame.
                 lean.localScale = Vector3.one * scale;
