@@ -121,7 +121,8 @@ export const CREDITS: CreditGroup[] = [
       {
         name: "Machine translation",
         by: "Claude",
-        contribution: "The lives' English names, where no person's translation exists. Not checked by a person.",
+        contribution:
+          "English where no person's translation exists: 102期 Shades of Stars, the lives' names, the story's places and BGM titles, the venues. Not checked by a person.",
       },
     ],
   },

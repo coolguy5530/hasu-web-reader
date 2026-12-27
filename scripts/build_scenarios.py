@@ -2097,6 +2097,24 @@ def compile_script(
             print(f"  [WARN] {script_id}: Riimuda has {len(riimuda['rows'])} rows for {len(turns)} lines; "
                   f"{len(turns) - len(riimuda_map)} line(s) left without its translation")
 
+    # Machine translation (data_cache/mt_en/<slug>.json, #658): only for the parts no person's English covers (102期 Shades
+    # of Stars on 2026-12-27), credited as such. Rows in line order, each with the Japanese it translates: a row whose
+    # Japanese doesn't match its line (the script changed) is left out.
+    mt = None
+    if not (en_hasuko or idolst or riimuda):
+        mt_path = DATA_CACHE_DIR / "mt_en" / f"{slug_for_script_id(script_id)}.json"
+        if mt_path.exists():
+            mt = json.loads(mt_path.read_text(encoding="utf-8"))
+            rows = mt["rows"]
+            matched = 0
+            for i, t in enumerate(turns):
+                row = rows[i] if i < len(rows) else None
+                if row and row["jp"] == t["textJp"] and row["text"]:
+                    t["translations"]["en_mt"] = {"speaker": row["speaker"] or t["speakerEn"], "text": row["text"]}
+                    matched += 1
+            if matched < len(turns):
+                print(f"  [WARN] {script_id}: the machine translation matches {matched} of {len(turns)} lines")
+
     hasuko_en_url = f"https://hasu-ko.vercel.app/en/story/{hasuko_id}"
     hasuko_ko_url = f"https://hasu-ko.vercel.app/story/{hasuko_id}"
     translation_sources = []
@@ -2141,6 +2159,14 @@ def compile_script(
             "homepage": riimuda["homepage"],
             "note": riimuda["note"],
             "credits": riimuda["credits"],
+        })
+    if mt:
+        translation_sources.append({
+            "id": "en_mt",
+            "lang": "en",
+            "label": "English (machine translation)",
+            "attribution": "Machine translation (Claude)",
+            "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person.",
         })
     if ko_hasuko:
         translation_sources.append({

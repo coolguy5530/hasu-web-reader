@@ -92,8 +92,8 @@ const DEFAULT_SCRIPT_ID = "10300101";
 const BOOKMARKED_FILTER = "__bookmarked__";
 
 /** Translation shown until the reader picks one: Riimuda where it exists (103 Ep9 onward), else
- *  Idol Story, else Hasu-KO. */
-const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
+ *  Idol Story, else Hasu-KO, else (102期 Shades of Stars, no person's English) the credited machine translation. */
+const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko", "en_mt"];
 import { AudioMixer } from "./AudioMixerSingleton";
 import { noteTabPosition } from "./tabEnds";
 import {
@@ -106,46 +106,7 @@ import {
   StageResolution,
 } from "./typesProxy";
 import { isJapanese, liveName } from "./i18n/liveNames";
-
-const SCENE_LOCATION_EN: Record<string, string> = {
-  金沢駅前: "In Front of Kanazawa Station",
-  "蓮ノ空女学院（学校）校庭・体育館外観昼": "Hasunosora Schoolyard & Gym Exterior (Day)",
-  "学校 屋上": "School Rooftop",
-  "市内バス車内（朝）": "Inside City Bus (Morning)",
-  "市内バス車内（昼）": "Inside City Bus (Day)",
-  "蓮ノ空女学院 正門前": "Hasunosora Main Gate",
-  "学校(蓮ノ空女学院)正門前(パン演出用の青空込)": "Hasunosora Main Gate",
-  "学生寮 食堂": "Dormitory Dining Hall",
-  "学校 教室（朝）": "Classroom (Morning)",
-  "学校 教室（昼）": "Classroom (Day)",
-  "学校 廊下": "School Corridor",
-  "学校 中庭": "School Courtyard",
-  "学校 部室（昼）": "School Idol Clubroom (Day)",
-  "学校 部室（夕）": "School Idol Clubroom (Evening)",
-  "学校 音楽堂": "School Music Hall",
-  "学生寮 廊下（夜）": "Dormitory Corridor (Night)",
-  "学校 中庭（夜）": "School Courtyard (Night)",
-};
-
-function translateSceneComment(commentJp: string | null): string {
-  if (!commentJp) return "";
-  if (SCENE_LOCATION_EN[commentJp]) return SCENE_LOCATION_EN[commentJp];
-  return commentJp
-    .replace("蓮ノ空女学院", "Hasunosora")
-    .replace("学校", "School")
-    .replace("学生寮", "Dormitory")
-    .replace("市内バス車内", "Inside City Bus")
-    .replace("正門前", "Main Gate")
-    .replace("教室", "Classroom")
-    .replace("部室", "Clubroom")
-    .replace("屋上", "Rooftop")
-    .replace("中庭", "Courtyard")
-    .replace("廊下", "Corridor")
-    .replace("（朝）", " (Morning)")
-    .replace("（昼）", " (Day)")
-    .replace("（夕）", " (Evening)")
-    .replace("（夜）", " (Night)");
-}
+import { useStoryTerms } from "./i18n/storyTerms";
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
 const LINE_START_TIMEOUT_MS = 2000;
@@ -165,6 +126,8 @@ const SUBTITLE_LANGUAGE_OPTIONS = (
 );
 
 export default function App() {
+  // the story's backgrounds and BGM titles in English (src/i18n/storyTerms.ts)
+  const storyTerms = useStoryTerms();
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
   // Opened without a `?story=` link: go back to the part last left mid-way.
@@ -1755,7 +1718,7 @@ export default function App() {
                     <div className="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
                       <Music className="w-3 h-3 text-action shrink-0" />
                       <span className="truncate">
-                        BGM: <span className="text-slate-200">{currentTurn.stateBefore.audio.bgmTitle}</span>
+                        BGM: <span className="text-slate-200">{storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)}</span>
                       </span>
                     </div>
                   )}
@@ -3254,7 +3217,8 @@ export default function App() {
                   prevTurn.stateBefore.background.comment !==
                     t.stateBefore.background.comment;
                 const sceneCommentJp = t.stateBefore.background.comment;
-                const sceneCommentEn = translateSceneComment(sceneCommentJp);
+                // (machine translation of the game's names: src/i18n/storyTerms.ts)
+                const sceneCommentEn = sceneCommentJp ? storyTerms.background(sceneCommentJp) : "";
 
                 return (
                   <React.Fragment key={t.index}>
@@ -3273,7 +3237,7 @@ export default function App() {
                           <span>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
-                          <div className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
+                          <div lang="ja" className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
                             <span className="inline-flex items-center gap-2">
                               <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                               {sceneCommentJp}

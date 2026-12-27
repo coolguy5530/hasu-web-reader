@@ -8,6 +8,7 @@ import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { useTermLabel } from "../i18n/terms";
+import { useUiLang } from "../i18n/lang";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -131,6 +132,7 @@ export const PartTimeline: React.FC<{
   /** the Fes×LIVEs after each part, by script id */
   lives?: Map<string, StoryLive[]>;
 }> = ({ series: s, readable, catalogByScript: byScript, activeScriptId, library, onSelect, onPrewarm, hrefFor, formatDuration, lives }) => {
+  const lang = useUiLang();
   const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
   const paging = useEdgeEnds(rowEl);
   const stops: ({ part: StoryIndexPart } | { live: StoryLive })[] = s.parts.flatMap((part) => [
@@ -236,7 +238,10 @@ export const PartTimeline: React.FC<{
                       <span className="ml-0.5 text-lg leading-none">{num}</span>
                     </>
                   ) : (
-                    <span className="text-xs">{p.label}</span>
+                    // a part named in Japanese (102期's 第1話『…』) by its English title in English
+                    <span className="text-xs" lang={lang === "en" && p.titleEn ? undefined : "ja"}>
+                      {lang === "en" ? (p.titleEn ?? p.label) : p.label}
+                    </span>
                   )}
                 </span>
                 {(ep || midway) && (

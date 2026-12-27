@@ -188,12 +188,16 @@ Built so far:
 - **Term labels** (`src/i18n/terms.ts`: 103期 → "103rd Term"). The menu's launcher pictures get English captions.
 - **Japanese originals beside their English are marked `lang="ja"`:** the reader's lines and lookup text, its script
   column, the story menu's titles and descriptions, the songs' Japanese names.
-- **`scripts/english_audit.mjs`** opens nine screens in English and lists unmarked Japanese. On 2026-12-27 it was down
-  from about 1,600 strings to 47, all data still to translate:
-  - song and venue names;
-  - 102期 Shades of Stars (no English at all, 8 parts, 3,073 lines);
-  - the reader's background and BGM names.
-  Those come next, as credited machine translation.
+- **`scripts/english_audit.mjs`** opens nine screens in English and lists unmarked Japanese. On 2026-12-27 it went from
+  about 1,600 strings to 47 with the UI work, and those were then translated as credited machine translation:
+  - song names use the song database's official English (already in the setlists);
+  - venues, the reader's background names and Japanese BGM titles: `public/data/story_terms_en.json`
+    (`src/i18n/storyTerms.ts`; it replaces the reader's old word-replacement scene names);
+  - 102期 Shades of Stars, all 8 parts and 3,073 lines, as the source `en_mt` (`data_cache/mt_en/`, `docs/story-reader.md`),
+    with its series and part titles (`build_story_index.py` takes them from the same files).
+
+  After that the audit found none on all nine screens (2026-12-27). Still to do: the generated masterdata table (2) and
+  the coverage report (4).
 
 The plan as written:
 

@@ -1199,8 +1199,10 @@ first is under black), then the text and voice; Next skips it to the text. On a 
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
 subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
 slider still work). The subtitles under a novel line carry
-only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
-page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An
+only its translation (the Japanese is on the page). 102-ep501 has no person's translation (Hasu-KO has no page for it,
+404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); since 2026-12-27 it carries credited machine translation
+(source `en_mt`, from `data_cache/mt_en/<slug>.json`, the user's call, #658; the build checks each row against its line's
+Japanese and uses it only where no person's English exists). 105-ep5-part7 has Riimuda's English. An
 unvoiced novel line's reading time is the game's 0.06 s a character.
 Checked against the recording (`compare_story_youtube.py 105-ep5-part7 --lines 7,9,31,63,95,140`): all of the part's 40 s
 chunks agree on one offset, lines drift 1.6 s over its 10 minutes (the build's auto timing matches the game's), and

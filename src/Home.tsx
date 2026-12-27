@@ -661,7 +661,7 @@ export default function Home() {
         <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(5).className}`} style={rise(5).style}>
           <p className="max-w-5xl flex-1">
             A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
-            English by Hasu-KO, Idol Story and Riimuda.{" "}
+            English by Hasu-KO, Idol Story and Riimuda (machine translation where they have none).{" "}
             <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
               Credits and the projects behind this site
             </a>
