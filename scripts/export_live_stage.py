@@ -12,7 +12,8 @@ writes <out>/<stage>.glb and <out>/<stage>_report.json (textures as lossless Web
   the four-channel light-layer map (_A_Lightmap) on uv2. Static-batched renderers point at a
   combined world-space mesh; their submeshes are cut out into a root-level node
   "<name> (batched)" with extras.renderer = the renderer's scene path. Renderers in LOD 1+ of a
-  LODGroup are skipped; disabled renderers get extras.rendererEnabled = false.
+  LODGroup are skipped; disabled renderers get extras.rendererEnabled = false. --keep-inactive keeps named inactive
+  subtrees, their root node marked extras.active = false.
 - Reflection probes: scenes[0].extras.reflectionProbes (position, box, intensity, importance, the six
   cubemap faces as glTF images and "decode" (how to read them: cube_decode; since 2026-12-15), or a realtime
   probe's capture settings), reflected by the URP Lit variants; scenes[0].extras.skyboxReflection, what URP
@@ -118,7 +119,8 @@ def cube_decode(cube_r) -> list[float]:
 
 
 class StageExporter:
-    def __init__(self, stage: str, env, scene):
+    def __init__(self, stage: str, env, scene, keep_inactive: frozenset[str] = frozenset()):
+        self.keep_inactive = keep_inactive
         self.stage, self.env, self.scene = stage, env, scene
         self.out = Gltf()
         self.out.g.asset.generator = "hasu-web-reader export_live_stage.py (UnityPy)"
@@ -198,10 +200,14 @@ class StageExporter:
         # its colour pass is AlphaToMask On and its programs discard at _Base_color.a < _Threshold
         # (RS_LightBake_Add_BothCutout on the flower and leaf cards, the other RS_LightBake_Add_*,
         # RS_LightMap_UnlitCutOut). RS_LightBake_Ref (floors) and RS_CrossFade are AlphaToMask On too
-        # but never discard, and their alpha is opaque.
-        lit_clip = floats.get("_AlphaClip") == 1
-        graph_clip = False
-        if a2m and not lit_clip and sh_tt is not None:
+        # but never discard, and their alpha is opaque. The plain-named RS_LightBake_Add(_Both) (Shader Graphs saved as
+        # shader files) discard there with AlphaToMask Off (when _Base_color is assigned) and cull Back / Off by a
+        # constant, whatever _AlphaClip and _Cull the material keeps: every program of them read 2026-12-25 does, so
+        # they go by name, as in stageLighting.ts PLAIN_ADD_SHADER (until then 38's hedge exported opaque, #422).
+        plain = shader in ("RS_LightBake_Add", "RS_LightBake_Add_Both")
+        lit_clip = floats.get("_AlphaClip") == 1 and not plain
+        graph_clip = plain and "_Base_color" in slots
+        if a2m and not plain and not lit_clip and sh_tt is not None:
             sk = ref_key(sh)
             if sk not in self.discards:
                 try:
@@ -212,7 +218,7 @@ class StageExporter:
             graph_clip = self.discards[sk]
         clip = lit_clip or graph_clip
         base = colors.get("_BaseColor") or colors.get("_Color") or [1, 1, 1, 1]
-        cull = floats.get("_Cull", floats.get("_CullMode", 2.0))
+        cull = (0 if shader == "RS_LightBake_Add_Both" else 2) if plain else floats.get("_Cull", floats.get("_CullMode", 2.0))
         gm = G.Material(name=m.m_Name, doubleSided=bool(cull == 0),
                         pbrMetallicRoughness=G.PbrMetallicRoughness(baseColorFactor=[float(x) for x in base],
                                                                     metallicFactor=0.0, roughnessFactor=1.0))
@@ -223,7 +229,7 @@ class StageExporter:
         elif clip:
             gm.alphaMode = "MASK"
             # URP Lit compares against _Cutoff, the Shader Graphs against _Threshold
-            order = ("_Cutoff", "_AlphaClipThreshold") if lit_clip else ("_Threshold", "_AlphaClipThreshold", "_Cutoff")
+            order = ("_Cutoff", "_AlphaClipThreshold") if lit_clip else ("_Threshold",) if plain else ("_Threshold", "_AlphaClipThreshold", "_Cutoff")
             gm.alphaCutoff = float(next((floats[k] for k in order if k in floats), 0.5))
         gm.extras = {"unityShader": shader, "additive": bool(additive),
                      "unity": {"floats": floats, "colors": colors,
@@ -322,14 +328,19 @@ class StageExporter:
         batched: list[G.Node] = []
         trs = {o.path_id: o for o in by_type["Transform"]}
 
-        def visit(o, parent: int, path: str):
+        def visit(o, parent: int, path: str, inactive_root: str | None = None):
             t = o.read()
             go = t.m_GameObject.read()
-            if not go.m_IsActive:
+            kept = not go.m_IsActive and go.m_Name in self.keep_inactive
+            if not go.m_IsActive and not kept:
                 self.stats["inactive subtrees skipped"] += 1
                 return
             i = len(nodes)
             node = G.Node(name=go.m_Name, children=[], extras={"pid": o.path_id})
+            if kept:  # --keep-inactive: exported, marked so the viewer leaves it hidden unless a live shows it
+                node.extras["active"] = False
+                inactive_root = go.m_Name
+                self.stats["inactive subtrees kept"] = self.stats.get("inactive subtrees kept", 0) + 1
             if go.m_Layer:  # for the main light's culling mask (scenes[0].extras.mainLight)
                 node.extras["layer"] = int(go.m_Layer)
             lp, lr, ls = t.m_LocalPosition, t.m_LocalRotation, t.m_LocalScale
@@ -349,11 +360,15 @@ class StageExporter:
             comp = go_comp.get(t.m_GameObject.m_PathID, {})
             mr_o, mf_o = comp.get("MeshRenderer"), comp.get("MeshFilter")
             if mr_o is not None and mf_o is not None:
+                n_batched = len(batched)
                 self.renderer(mr_o, mf_o, node, here, lod_skip, batched)
+                for b in batched[n_batched:]:  # a root-level "(batched)" node: hidden with its kept subtree
+                    if inactive_root:
+                        b.extras.update(active=False, inactiveRoot=inactive_root)
             for c in t.m_Children:
                 co = trs.get(c.m_PathID)
                 if co is not None:
-                    visit(co, i, here)
+                    visit(co, i, here, inactive_root)
 
         roots = [o for o in by_type["Transform"] if not o.read().m_Father.m_PathID]
         roots.sort(key=lambda o: o.read().m_RootOrder if hasattr(o.read(), "m_RootOrder") else o.path_id)
@@ -624,6 +639,8 @@ def main():
     ap.add_argument("stage", help="venue id, e.g. 3d_stage_39")
     ap.add_argument("--out", type=Path, default=Path("public/assets/live/stage"))
     ap.add_argument("--compare", type=Path, help="earlier export of the same venue to compare with")
+    ap.add_argument("--keep-inactive", default="", help="comma-separated GameObject names whose inactive subtrees are "
+                    "exported anyway, with extras.active = false (3d_stage_11: Shelf_Objects, src/live/venueDressing.ts)")
     a = ap.parse_args()
     main_dir = Path(__file__).resolve().parent
     for p in [main_dir.parent, *main_dir.parents]:
@@ -635,7 +652,8 @@ def main():
     container = f"Assets/school-resources/AssetBundles/Live/3d/Scenes/{a.stage}.unity"
     env, scene, n_bundles, missing = load_closure(index, container)
     print(f"{a.stage}: {n_bundles} bundles" + (f", missing deps {missing}" if missing else ""))
-    glb, rep = StageExporter(a.stage, env, scene).run(a.out)
+    keep = frozenset(n for n in a.keep_inactive.split(",") if n)
+    glb, rep = StageExporter(a.stage, env, scene, keep).run(a.out)
     print(f"wrote {glb} ({glb.stat().st_size / 1e6:.1f} MB) and {rep}")
     print(rep.read_text())
     if a.compare:

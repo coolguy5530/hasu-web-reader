@@ -1168,6 +1168,7 @@ dependencies = [
 [package.dev-dependencies]
 data = [
     { name = "py7zr" },
+    { name = "pycryptodomex" },
     { name = "pyyaml" },
     { name = "wordfreq" },
 ]
@@ -1207,6 +1208,7 @@ requires-dist = [
 [package.metadata.requires-dev]
 data = [
     { name = "py7zr", specifier = ">=1.1" },
+    { name = "pycryptodomex", specifier = ">=3.20" },
     { name = "pyyaml", specifier = ">=6.0.4" },
     { name = "wordfreq", specifier = ">=3" },
 ]

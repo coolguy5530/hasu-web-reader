@@ -4,6 +4,9 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
 import { costumeCode, letterOf } from "../live/castLetters";
 import { TAP_MIN_44 } from "../components/tapArea";
+import { costumeTitle } from "../live/costumeTitle";
+// types only: the front page doesn't load the wardrobe
+import type { CatalogCostume, CostumeCatalog as Catalog } from "../live/wardrobe";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -17,19 +20,6 @@ const BASE = import.meta.env.BASE_URL;
  * The list is the choreo viewer's costume catalog (public/data/live_costumes.json, about 100 KB), fetched the first time
  * a menu opens: the front page doesn't load it otherwise.
  */
-
-interface Costume {
-  id: string;
-  characterId: number;
-  seriesId: number;
-  exported: boolean;
-  thumb: boolean;
-  wornIn: string[];
-}
-interface Catalog {
-  series: Record<string, { ja: string; en: string }>;
-  costumes: Costume[];
-}
 
 let catalog: Promise<Catalog> | null = null;
 const loadCatalog = () => {
@@ -45,15 +35,15 @@ const loadCatalog = () => {
 const SHOWN = 8;
 
 /** Her outfits by the latest live she wore each in (a series once: its hairstyles are one outfit here), newest first. */
-function herOutfits(c: Catalog, cid: number): { id: string; en: string; ja: string }[] {
-  const latest = (x: Costume) => x.wornIn.map((l) => l.slice(l.indexOf("-") + 1)).sort().pop() ?? "";
+function herOutfits(c: Catalog, cid: number): { id: string; name: string; sub: string }[] {
+  const latest = (x: CatalogCostume) => x.wornIn.map((l) => l.slice(l.indexOf("-") + 1)).sort().pop() ?? "";
   const seen = new Set<number>();
   return c.costumes
     .filter((x) => x.characterId === cid && x.exported && x.thumb && x.wornIn.length)
     .sort((a, b) => latest(b).localeCompare(latest(a)))
     .filter((x) => !seen.has(x.seriesId) && !!seen.add(x.seriesId))
     .slice(0, SHOWN)
-    .map((x) => ({ id: x.id, en: c.series[String(x.seriesId)]?.en ?? "", ja: c.series[String(x.seriesId)]?.ja ?? "" }));
+    .map((x) => ({ id: x.id, ...costumeTitle(x, c) }));
 }
 
 export function MemberOutfitsButton({ cid, name, ja }: { cid: number; name: string; ja: string }) {
@@ -86,7 +76,7 @@ function OutfitsMenu({ cid, name, ja, anchor, onClose }: {
   onClose: () => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [list, setList] = useState<{ id: string; en: string; ja: string }[] | null>(null);
+  const [list, setList] = useState<ReturnType<typeof herOutfits> | null>(null);
   const [failed, setFailed] = useState(false);
   const [at, setAt] = useState<{ left: number; top?: number; bottom?: number; width: number } | null>(null);
   useEffect(() => {
@@ -151,12 +141,12 @@ function OutfitsMenu({ cid, name, ja, anchor, onClose }: {
             <li key={o.id}>
               <a
                 href={`${BASE}characters.html?c=${costumeCode(o.id)}`}
-                title={o.ja ? `${o.en} (${o.ja})` : o.en}
+                title={o.sub ? `${o.name} (${o.sub})` : o.name}
                 className="group block rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action"
               >
                 <img
                   src={assetUrl(`/assets/live/costume-thumb/${o.id}.webp`)}
-                  alt={o.en}
+                  alt={o.name}
                   width={96}
                   height={128}
                   className="aspect-[3/4] h-auto w-full rounded-lg bg-ink object-cover ring-1 ring-line group-hover:ring-action"

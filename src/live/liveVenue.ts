@@ -14,17 +14,19 @@
  */
 import * as THREE from "three";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadGlbWithProgress } from "../engine/glbDownload";
 import { InspixBloom } from "./bloom";
 import {
   StageLighting, copyGlassMaterial, copyLightbakeMaterial, createGlassMaterial, createLightbakeMaterial, createRoomBgMaterial,
   bindProbe, decodeProbeCube, readsProbe, copyOceanMaterial, createOceanMaterial, createSkyDomeMaterial, createVenueShaderMaterial, createUnlitGraphMaterial, RealtimeProbe, type RealtimeProbeJson, isGlass, isGlow, isLightbake, isOcean, isRoomBg,
-  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, type MainLight, type ReflectionProbe, type RendererTrack,
+  isSkyDome, isVertexWindAlpha, lightReaches, probeFor, UNITY_PROBES, URP_LIT_SHADER, type MainLight, type ReflectionProbe, type RendererTrack,
   type RenderersJson, type AvatarValues,
 } from "./stageLighting";
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
 import { batchVenue } from "./venueBatch";
+import { plainByArchive, propsByArchive, reconByArchive, showsInactive } from "./venueDressing";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
 import { VenueActivations } from "./venueActivations";
@@ -139,6 +141,8 @@ export class LiveVenue {
   /** The venue model (index.stage), downloaded on first show. */
   private venue: THREE.Object3D | null = null;
   private venueRequested = false;
+  /** Stops the venue GLB's download while it's under way (dispose, or the stage hidden before it's in). */
+  private venueDownload: AbortController | null = null;
   /** The venue GLB's meshes, and the shared material each per-renderer copy was made from (venueBatch.ts). */
   private venueMeshes: THREE.Mesh[] = [];
   /** The host's last world update skipped the hidden venue: its world matrices may be older than that frame. */
@@ -238,7 +242,7 @@ export class LiveVenue {
   /** The textures the venue's GLBs made (prepareVenue), freed with it. */
   private ownTextures = new Set<THREE.Texture>();
   private settle: (loaded: boolean) => void = () => undefined;
-  /** Resolves once the model is in (true) or couldn't be (false), after show(true). */
+  /** Resolves once the model is in (true) or couldn't be (false), after show(true); hidden while it downloads, not until the next show. */
   readonly whenSettled = new Promise<boolean>((resolve) => (this.settle = resolve));
 
   constructor(
@@ -253,6 +257,11 @@ export class LiveVenue {
 
   private get renderer() {
     return this.host.renderer;
+  }
+
+  /** The live's folder name (wm-20241114), from liveBase; null for a venue without a live. */
+  private get liveId(): string | null {
+    return this.liveBase?.split(/[?#]/)[0].split("/").filter(Boolean).pop() ?? null;
   }
 
   private invalidate() {
@@ -329,11 +338,19 @@ export class LiveVenue {
   show(show: boolean) {
     this.showStage = show;
     const id = this.index.stage;
+    if (!show && this.venueDownload) {
+      // hidden while it downloads (Practice, the data saver's answer): stopped, and the next show starts it over
+      this.venueDownload.abort();
+      this.venueDownload = null;
+      this.venueRequested = false;
+    }
     if (show && id && !this.venueRequested) {
       this.venueRequested = true;
-      this.host.loader
-        .loadAsync(`${this.assetBase}/stage/${id}.glb`)
+      const download = (this.venueDownload = new AbortController());
+      // (its download's progress is the choreo viewer's loading bar, glbDownloads)
+      loadGlbWithProgress(this.host.loader, `${this.assetBase}/stage/${id}.glb`, download.signal)
         .then(async (gltf) => {
+          if (this.venueDownload === download) this.venueDownload = null;
           await this.prepareVenue(gltf);
           await this.warm(gltf.scene); // with every set shown, so switching one in later doesn't stall
           if (this.disposed) {
@@ -360,6 +377,7 @@ export class LiveVenue {
             this.invalidate();
           });
           void this.loadProps(gltf.scene);
+          void this.loadRecon(gltf.scene);
           void this.loadTimed(id);
           void this.loadEffects();
           void this.loadScreens();
@@ -368,10 +386,15 @@ export class LiveVenue {
           void this.loadAudience(id);
         })
         .catch((e) => {
+          if (download.signal.aborted) {
+            if (this.disposed) this.venueLit = true;
+            return; // let go of while it downloaded (hidden: the next show asks again)
+          }
           console.warn(`[live] stage ${id}:`, e);
           this.venueLit = true; // nothing more is coming
         })
         .finally(() => {
+          if (download.signal.aborted && !this.disposed) return; // hidden while it downloaded: not settled yet
           this.venueSettled = true;
           this.applyVisible();
           this.host.settled?.();
@@ -396,6 +419,8 @@ export class LiveVenue {
 
   dispose() {
     this.disposed = true;
+    this.venueDownload?.abort(); // a venue let go of while it downloads stops there, not 30 MB later
+    this.venueDownload = null;
     for (const r of this.realtimeProbes) r.dispose();
     this.realtimeProbes = [];
     for (const t of this.probeTargets) t.dispose();
@@ -682,7 +707,8 @@ export class LiveVenue {
       if (src.userData.additive) return off;
       // Venue exports with the full Unity material (export_live_stage.py): the game's lightbake
       // shading, which the timelines' renderer tracks drive (stageLighting.ts).
-      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probe, lit ? light : undefined);
+      // a stream's approved exception draws a material unlit (venueDressing.ts PLAIN_BY_ARCHIVE: wm-20241128's hall floor)
+      if (isLightbake(src)) return createLightbakeMaterial(src, texture, probe, lit ? light : undefined, plainByArchive(this.liveId, src.name));
       // With×MEETS rooms: their own background shader (an unlit base × lightmap on uv1)
       if (isRoomBg(src)) return createRoomBgMaterial(src.name, src.userData.unity, texture);
       // RS_Glass (3d_stage_02's dome): its probe's reflection at the glass colour's alpha (the probe is
@@ -710,7 +736,7 @@ export class LiveVenue {
         if (src.alphaTest > 0) m.opacity = 1;
         return m;
       }
-      // Anything else is a shader the viewer hasn't ported (RS_Ocean, RS_Glow, URP Lit, ...): left out
+      // Anything else is a shader the viewer hasn't ported: left out
       // rather than drawn as a flat texture, like the story reader's prepareGameCostume. Listed in the
       // diagnostics (scripts/audit_live_shaders.py lists them for every venue).
       hidden[shader || "(no shader)"] = (hidden[shader || "(no shader)"] ?? 0) + 1;
@@ -722,6 +748,13 @@ export class LiveVenue {
       (mesh.userData.layer ?? (mesh.userData.pid === undefined && mesh.userData.renderer === undefined ? mesh.parent?.userData.layer : 0)) ?? 0;
     const converted = new Map<string, Promise<THREE.Material>>();
     const probeIds = new Map<ReflectionProbe, number>();
+    // A mesh on a character's rig (an ancestor `…Hips`): the stage export leaves the character's skinned body out, so
+    // what hangs off its bones stays at the bind pose with nothing under it. The URP Lit ones (金沢's background people's
+    // hair, the halls' penlight holders) are left out with their character; the crowd draws the audience (audience.ts).
+    const onRig = (mesh: THREE.Object3D) => {
+      for (let o = mesh.parent; o; o = o.parent) if (/(^|[_:])Hips$/.test((o.userData.name as string | undefined) ?? o.name)) return true;
+      return false;
+    };
     await Promise.all(
       meshes.map(async (mesh) => {
         const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -737,10 +770,15 @@ export class LiveVenue {
         const probe = unityProbe ?? probeFor(probes, bounds(mesh), sky);
         const mats = await Promise.all(
           srcs.map(async (s) => {
+            if (s.userData.unityShader === URP_LIT_SHADER && onRig(mesh)) {
+              hidden["URP Lit on a character"] = (hidden["URP Lit on a character"] ?? 0) + 1;
+              return off;
+            }
             // one conversion per material, light state and (for the materials that reflect one) probe:
             // batches group renderers by it (batchVenue). By probe object, not name: stage 18 has two
             // probes called "Reflection Probe"
-            const own = readsProbe(s) ? probe : undefined;
+            // a material drawn unlit (venueDressing.ts PLAIN_BY_ARCHIVE) reflects nothing
+            const own = readsProbe(s) && !plainByArchive(this.liveId, s.name) ? probe : undefined;
             const key = `${s.uuid}|${lit}|${own ? (probeIds.get(own) ?? probeIds.set(own, probeIds.size).get(own)) : ""}`;
             if (!converted.has(key)) converted.set(key, convert(s as THREE.MeshStandardMaterial, lit, own));
             const m = await converted.get(key)!;
@@ -786,9 +824,13 @@ export class LiveVenue {
         }
       }
     }
-    // Renderers the game starts disabled (DMX beams, effects) stay hidden.
+    // Renderers the game starts disabled (DMX beams, effects) stay hidden, and so do objects it has inactive, unless the
+    // stream's broadcast shows them (venueDressing.ts)
     gltf.scene.traverse((o) => {
       if (o.userData.rendererEnabled === false) o.visible = false;
+      // a kept subtree's node, or a static-batched renderer from inside one (extras.inactiveRoot)
+      const root = (o.userData.inactiveRoot as string | undefined) ?? (o.userData.name as string | undefined) ?? o.name;
+      if (o.userData.active === false && !showsInactive(this.liveId, root)) o.visible = false;
     });
     if (!timed) this.venuePaths = venuePaths(gltf); // the timed objects' GLB (loadTimed) borrows only the materials
     // every texture its GLB made (release frees them: some end up only on the batches' or the shared source materials)
@@ -820,6 +862,19 @@ export class LiveVenue {
     this.invalidate();
   }
 
+  /** Dressing rebuilt from the archive video (venueDressing.ts RECON_BY_ARCHIVE): part of the venue, shown with it. */
+  private async loadRecon(venue: THREE.Object3D) {
+    for (const name of reconByArchive(this.liveId)) {
+      const gltf = await this.host.loader.loadAsync(`${this.assetBase}/recon/${name}.glb`).catch((e) => (console.warn(`[live] recon ${name}:`, e), null));
+      if (this.disposed) return gltf && freeTree(gltf.scene);
+      if (!gltf) continue;
+      await this.warm(gltf.scene);
+      if (this.disposed) return freeTree(gltf.scene); // let go of during the warm-up: what it uploaded goes too
+      venue.add(gltf.scene);
+      this.invalidate();
+    }
+  }
+
   /**
    * The room props the recording spawns (props.json, scripts/alst_export.py; With×MEETS only), from
    * live/prop/<3d_prop_NNN>/ (export_costume.py), only those the venue lists, as in the game. They go under
@@ -829,7 +884,10 @@ export class LiveVenue {
     if (!this.parts.props || !this.index.props) return;
     const { json: data } = await this.liveFile<PropsJson>("props.json");
     if (!data || this.disposed) return;
-    const entries = data.props.filter((e) => venueHasProp(this.index.stage, e.prop));
+    const archive = new Map(propsByArchive(this.liveId).filter((a) => !data.props.some((e) => e.prop === a.prop)).map((a) => [a.prop, a]));
+    const extra = [...archive.keys()]
+      .map((prop): PropEntry => ({ prop, from: 0, until: null, visible: [[0, 1]], position: [], rotation: [], trigger: [], images: [] }));
+    const entries = [...data.props, ...extra].filter((e) => venueHasProp(this.index.stage, e.prop));
     const models = new Map<number, Promise<THREE.Object3D | null>>();
     for (const entry of entries) {
       if (!models.has(entry.prop)) {
@@ -849,7 +907,31 @@ export class LiveVenue {
       if (!model) continue;
       // every spawn is a copy of the untouched model (one shown already may have a picture on its screen)
       const scene = model.clone();
+      const hide = archive.get(entry.prop)?.hideMaterials;
+      if (hide) {
+        scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+          if ((o as THREE.Mesh).isMesh && m && !Array.isArray(m) && hide.includes(m.name)) o.visible = false;
+        });
+      }
       const root = scene.children[0] ?? scene; // the prefab root: what WorldPosition/WorldRotation move
+      if (entry.parts) {
+        // the parts, their subtrees and their ancestors stay; every other branch is hidden
+        const parts: THREE.Object3D[] = [];
+        scene.traverse((o) => entry.parts!.includes(o.name) && parts.push(o));
+        if (parts.length < entry.parts.length) console.warn(`[live] prop ${propAssetId(entry.prop)}: parts ${entry.parts} not all found`);
+        const keep = new Set<THREE.Object3D>();
+        for (const p of parts) {
+          p.traverse((c) => keep.add(c));
+          for (let a = p.parent; a; a = a.parent) keep.add(a);
+        }
+        scene.traverse((o) => !keep.has(o) && (o.visible = false));
+        // the recorded Move placed the old prefab, which was the part alone: the part's origin goes to the root's
+        if (entry.partAtMove) {
+          scene.updateMatrixWorld(true);
+          for (const p of parts) p.position.copy(p.parent!.worldToLocal(root.getWorldPosition(new THREE.Vector3())));
+        }
+      }
       venue.add(scene);
       const screens = entry.images?.length ? new TvScreens(scene, this.assetBase, () => this.invalidate()) : null;
       this.roomProps.push({ entry, root, rest: { position: root.position.clone(), quaternion: root.quaternion.clone() }, screens });

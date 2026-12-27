@@ -67,6 +67,12 @@ export function assetUrl(url: string): string {
   return directUrl(signerUrl(url));
 }
 
+/** Whether bucket files come from the signer (downloads need it: src/downloads/downloads.ts). */
+export const remoteBucket = () => Boolean(BASE);
+
+/** A bucket path's key (`<signer>/<path>?v=…`): what the site's own copies and downloads are stored under. */
+export const bucketKey = (path: string) => signerUrl(`/assets/${path}`);
+
 /** The signer URL a file's URL stands for (what the site's own copies are keyed by), before assetSigning.ts makes it direct. */
 function signerUrl(url: string): string {
   // a link to the CDN (a texture resolved against a GLB's direct link) as the signer URL it stands for

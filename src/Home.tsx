@@ -15,6 +15,14 @@ import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
 import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
+import { InstallButton } from "./app/install";
+import { useLiveName } from "./i18n/liveNames";
+import { termLabel } from "./i18n/terms";
+import { AppTitle, titlePending } from "./app/AppTitle";
+import { appMode } from "./app/pwa";
+import { DownloadsButton } from "./downloads/DownloadsPanel";
+import { MembersRow } from "./home/members";
+import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 
 /**
  * The site's front page: what it is, then its sections as tabs (src/home/HomeNav.tsx: in the header on a wide screen,
@@ -22,9 +30,10 @@ import { useHomeTheme } from "./home/theme";
  * buttons: the user, 2026-12-22). Lives: the lives moving (hand-picked moments of the choreo viewer, rendered ahead of time:
  * src/home/clips.tsx), the With×MEETS whose anniversary is nearest, this week in earlier years with the members'
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the reader's own chapter menu, with
- * the Fes×LIVEs where they happened (src/components/StorySelector.tsx). The gacha and the card view are pages of their
- * own, linked beside the tabs. On the beta also 3D Viewer: a demo of the character viewer that opens the scene it shows
- * (src/home/viewerDemo.tsx), and the members (src/home/members.tsx); and Project SEKAI: its MVs (src/home/sekai.tsx).
+ * the Fes×LIVEs where they happened (src/components/StorySelector.tsx). 3D Viewer: a demo of the character viewer that
+ * opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). The gacha and the card view
+ * are pages of their own, linked beside the tabs. Project SEKAI's MVs (src/home/sekai.tsx) are a view with no tab, which
+ * the footer's stamp opens (an easter egg).
  * Numbers come from public/data (story_index.json, story_lives.json, live_index.json, home_clips.json, home_lives.json,
  * home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
@@ -33,43 +42,22 @@ import { useHomeTheme } from "./home/theme";
 const BASE = import.meta.env.BASE_URL;
 
 /**
- * The beta's own sections (docs/beta.md): the 3D Viewer tab's demo and members, the SEKAI tab's MVs and This week's mini
- * calendar. Their modules are on the beta lane only, so they're looked up, not imported: a build without them (main) finds
- * none, and outside the beta the lookup is dropped with the rest of the beta's code.
+ * The beta's own section (docs/beta.md): This week's mini calendar. Its module is on the beta lane only, so it's looked
+ * up, not imported: a build without it (main) finds none, and outside the beta the lookup is dropped with the rest of the
+ * beta's code.
  */
 const BETA_PARTS: Record<string, () => Promise<Record<string, unknown>>> = __BETA__
-  ? import.meta.glob<Record<string, unknown>>(["./home/members.tsx", "./home/sekai.tsx", "./home/viewerDemo.tsx", "./calendar/WeekStrip.tsx"])
+  ? import.meta.glob<Record<string, unknown>>(["./calendar/WeekStrip.tsx"])
   : {};
 function betaPart<P extends object>(file: string, name: string): LazyExoticComponent<ComponentType<P>> | null {
   const load = BETA_PARTS[file];
   return load ? lazy(() => load().then((m) => ({ default: m[name] as ComponentType<P> }))) : null;
 }
-const MembersRow = betaPart<{ wrapWide?: boolean }>("./home/members.tsx", "MembersRow");
-const SekaiMvs = betaPart<{ linkClass: string }>("./home/sekai.tsx", "SekaiMvs");
-/** home_viewer_demo.json (src/home/viewerDemo.tsx has its shape) */
-type ViewerDemo = object;
-const ViewerDemoStage = betaPart<{ demo: ViewerDemo }>("./home/viewerDemo.tsx", "ViewerDemoStage");
 const WeekStrip = betaPart<{ data: { cal: GachaCalendar; lives: LiveIndexEntry[]; home: HomeCalendar | null }; today: Today }>("./calendar/WeekStrip.tsx", "WeekStrip");
+/** Project SEKAI's MVs, the stamp's view (its own chunk, with the MV player's folder versions) */
+const SekaiMvs = lazy(() => import("./home/sekai").then((m) => ({ default: m.SekaiMvs })));
 /** The front page's pictures from the game (and the easter egg's stamp). */
 const HOME_UI = "/assets/live/ui/home";
-/**
- * The easter egg's cast (the reader's `?cast=` link, castSwapStore.ts: Hasu character id : Project SEKAI model id), one
- * stand-in each, by role: the newcomer idol Minori for Kaho, Miku for Sachi the adviser, ...
- */
-const PJSK_CAST = [
-  "1031:05minori", // Kaho
-  "1032:06haruka", // Sayaka
-  "1033:14emu", // Rurino
-  "1021:08shizuku", // Kozue
-  "1022:17kanade", // Tsuzuri
-  "1023:07airi", // Megumi
-  "1041:04shiho", // Ginko
-  "1042:10an", // Kosuzu
-  "1043:09kohane", // Hime
-  "1051:19ena", // Izumi
-  "1052:02saki", // Ceras
-  "1011:21miku", // Sachi
-].join(",");
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
@@ -129,7 +117,7 @@ export default function Home() {
   const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
   // the banners for This week's mini calendar (the beta only while the calendar is)
   const gachaData = useData<GachaCalendar>("gacha_calendar.json", !!WeekStrip && tab === "lives");
-  const demoData = useData<ViewerDemo>("home_viewer_demo.json", !!ViewerDemoStage && tab === "characters");
+  const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
   const demo = loaded(demoData);
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
@@ -173,6 +161,9 @@ export default function Home() {
   // Only onto the Lives tab: the wallpaper settles into its montage
   const [intro, setIntro] = useState(() => tab === "lives" && shouldPlayIntro());
   const [curtain, setCurtain] = useState(intro);
+  // app mode's title screen (the installed beta: src/app/pwa.ts appMode), once a session
+  const [title, setTitle] = useState(() => appMode() && titlePending());
+  const liveName = useLiveName();
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
   // the concert on stage (the montage's, or the one pointed at), which the list marks
@@ -362,6 +353,7 @@ export default function Home() {
       className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh"
       style={wide ? undefined : { paddingBottom: `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom) + 2.5rem)` }}
     >
+      {title && <AppTitle onStart={() => setTitle(false)} />}
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
@@ -389,10 +381,13 @@ export default function Home() {
         <WideHeader
           tab={tab}
           onChange={openTab}
+          homeHeading
           // the sun / moon and MENU as one group at the header's right (two children of its gap-8 row pushed the tabs
           // under the toggle at 768 px)
           menu={
             <div className="flex shrink-0 items-stretch gap-1">
+              <InstallButton className="self-center" />
+              <DownloadsButton className="self-center" />
               {themeButton}
               {menu.button}
             </div>
@@ -407,7 +402,11 @@ export default function Home() {
         {!wide && (
           <div className="mb-1 flex items-start justify-between gap-3">
             <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
-            {themeButton}
+            <div className="flex shrink-0">
+              <InstallButton className="-mt-1.5" />
+              <DownloadsButton className="-mt-1.5" />
+              {themeButton}
+            </div>
           </div>
         )}
         <p className="max-w-2xl text-[15px] leading-snug">
@@ -436,7 +435,7 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the beta's 3D Viewer and SEKAI have no tab in the phone's bar (the menu's Collection tile opens the viewer)
+          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it), SEKAI none at all (the stamp)
           {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
@@ -534,7 +533,7 @@ export default function Home() {
                                   {jstDate(l.liveStart)}
                                   {on && <span className="ml-2 font-medium text-action">On stage</span>}
                                 </span>
-                                <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
+                                <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{liveName(l.name)}</span>
                               </span>
                               <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
                                 {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
@@ -549,7 +548,7 @@ export default function Home() {
                                   sheetOpener.current = e.currentTarget;
                                   setSheet(id);
                                 }}
-                                aria-label={`Setlist of ${l.name}`}
+                                aria-label={`Setlist of ${liveName(l.name)}`}
                                 className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:hidden"
                               >
                                 <ListMusic size={20} aria-hidden />
@@ -575,7 +574,7 @@ export default function Home() {
               {/* on a wide screen the count and Continue reading share a row, so the card isn't stretched across the page */}
               <div className="space-y-4 px-5 md:px-0 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:space-y-0">
                 <p className="text-sm text-muted">
-                  {story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D, with the Fes×LIVEs where they happened` : "\u00a0"}
+                  {story ? `${parts.length} parts, ${termLabel(terms[0])}–${termLabel(terms[terms.length - 1])}, voiced and in 3D, with the Fes×LIVEs where they happened` : "\u00a0"}
                 </p>
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (
@@ -625,15 +624,13 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "characters" && ViewerDemoStage && MembersRow && (
+          {tab === "characters" && (
             // from 1536 px the members beside the demo, two boxes a row (a box of three is 336 px), so the demo keeps
             // near its own 960 px and every member shows without paging
             <div className="space-y-10 px-5 md:px-0 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_43rem] 2xl:items-start 2xl:gap-x-10 2xl:space-y-0">
               {/* the viewer's own UI at work; a tap opens the scene on screen (the demo is the way in, so no button) */}
               {demo ? (
-                <Suspense fallback={null}>
-                  <ViewerDemoStage demo={demo} />
-                </Suspense>
+                <ViewerDemoStage demo={demo} />
               ) : demoData === null ? (
                 // the demo's data still coming: its 16:9 stage held, so the page doesn't jump when it arrives
                 <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,240px)] xl:grid-cols-[minmax(0,1fr)_minmax(0,320px)] 2xl:grid-cols-1" aria-hidden>
@@ -649,13 +646,11 @@ export default function Home() {
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              <Suspense fallback={null}>
-                <MembersRow wrapWide />
-              </Suspense>
+              <MembersRow wrapWide />
             </div>
           )}
 
-          {tab === "sekai" && SekaiMvs && (
+          {tab === "sekai" && (
             <div className="px-5 md:px-0">
               <Suspense fallback={null}>
                 <SekaiMvs linkClass={TEXT_LINK} />
@@ -676,11 +671,16 @@ export default function Home() {
               Source code on GitHub
             </a>
           </p>
-          {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens the
-              story's first part with its cast swapped for Project SEKAI's for the visit (src/engine/castSwap, docs/pjsk-cast-swap.md) */}
+          {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens Project
+              SEKAI's MVs (?tab=sekai, a view with no tab; the user, 2026-12-27), in place unless it's opened elsewhere */}
           <a
-            href={`${BASE}?story=103-ep1-part1&cast=${PJSK_CAST}`}
-            aria-label="Welcome to the SEKAI: the story with a Project SEKAI cast"
+            href={`${BASE}?tab=sekai`}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openTab("sekai");
+            }}
+            aria-label="Welcome to the SEKAI: Project SEKAI MVs"
             className="w-16 shrink-0 rotate-6 opacity-70 transition duration-200 hover:rotate-0 hover:scale-110 hover:opacity-100 focus-visible:opacity-100"
           >
             <img src={assetUrl(`${HOME_UI}/sekai_stamp0488.webp`)} alt="" draggable={false} className="w-full" />

@@ -6,6 +6,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { CostumePreview, type PreviewSource } from "./costumePreview";
 import { isTouch } from "./touch";
 import { CAST_ORDER, characterOf, loadCostumeCatalog, rigKey, type CastOverride, type CatalogCostume, type CostumeCatalog } from "./wardrobe";
+import { costumeTitle } from "./costumeTitle";
 import type { PjskModelEntry } from "../engine/castSwap/castSwap";
 
 /**
@@ -49,14 +50,14 @@ export function MemberIcon({ cid, size = 16 }: { cid: number; size?: number }) {
 }
 
 /**
- * A costume's name: its masterdata series in English, with the Japanese as written in the file and the
+ * A costume's name (costumeTitle: a live costume's song, else its masterdata series), with the line under it and the
  * hairstyle when the character has the series in several.
  */
 export function costumeName(c: CatalogCostume, catalog: CostumeCatalog): { name: string; detail: string } {
-  const series = catalog.series[String(c.seriesId)];
+  const { name, sub } = costumeTitle(c, catalog);
   const variants = catalog.costumes.filter((o) => o.characterId === c.characterId && o.seriesId === c.seriesId);
   const hair = variants.length > 1 ? `hairstyle ${variants.indexOf(c) + 1}` : "";
-  return { name: series?.en ?? c.nameJa, detail: [series?.ja, hair].filter(Boolean).join(" · ") };
+  return { name, detail: [sub, hair].filter(Boolean).join(" · ") };
 }
 
 /** Whose face her slot shows: a grafted head's, else the outfit's, else hers. */
@@ -213,6 +214,14 @@ export interface PjskChoice {
   onWear: (id: string) => void;
 }
 
+/** The picker's words for "as recorded", the badge on what she wore here, and the captions under it. */
+export interface PickerWords {
+  asRecorded: string;
+  here: string;
+  one: string;
+  many: (n: number) => string;
+}
+
 /** The grid's "character" for the Project Sekai stand-ins (no Hasu character id is 0). */
 const PJSK = 0;
 
@@ -231,8 +240,12 @@ interface PickerProps {
   onChange: (o: CastOverride) => void;
   /** The story reader: its words ("in this story"), no motion choice. */
   story?: boolean;
+  /** Other words than the live's or the story's (the Project Sekai MV player: "Default", "this MV"). */
+  words?: PickerWords;
   /** Project Sekai stand-ins, as another "character" in the grid (the story reader). */
   pjsk?: PjskChoice;
+  /** The Head & hair tab (default on): off where the slot can't carry a grafted head (the Project Sekai MV's cast). */
+  heads?: boolean;
 }
 
 /**
@@ -281,7 +294,7 @@ export function CostumePicker({ onOpen, ...props }: PickerProps & {
  */
 export function CostumePickerDialog({
   slot, name, override, members, recorded, recordedNow = null, liveId, catalog, stage, onChange, onClose,
-  story = false, pjsk,
+  story = false, pjsk, words: wordsProp, heads = true,
 }: PickerProps & {
   /** The costume her slot wears at the moment (LiveStage.recordedCostume), for the preview. */
   recordedNow?: string | null;
@@ -308,9 +321,9 @@ export function CostumePickerDialog({
     (d.costume ?? null) !== (costume ?? null) || (d.head ?? null) !== (head ?? null) || (d.pjsk ?? null) !== (pjsk?.current ?? null);
   const changed = differs(draft);
   const herLabel = pjsk?.current ? `${name} (replaced with ${pjsk.models.find((m) => m.id === pjsk.current)?.name ?? pjsk.current})` : castLabel(slot, name, override);
-  const words = story
+  const words: PickerWords = wordsProp ?? (story
     ? { asRecorded: "As in the story", here: "this story", one: "What she wears here", many: (n: number) => `Her ${n} costumes, changing when she does` }
-    : { asRecorded: "As recorded", here: "this live", one: "What she wore", many: (n: number) => `Her ${n} costumes, changing when she did` };
+    : { asRecorded: "As recorded", here: "this live", one: "What she wore", many: (n: number) => `Her ${n} costumes, changing when she did` });
 
   /**
    * Her costumes, one tile per series with its hairstyles inside (Project Sekai keeps a costume's colours on one
@@ -361,7 +374,7 @@ export function CostumePickerDialog({
     if (c && catalog) return `${characterOf(c.id) !== slot ? `${nameOf(characterOf(c.id))}'s ` : ""}${costumeName(c, catalog).name}`;
     return tab === "head" ? "The outfit's own" : words.asRecorded;
   })();
-  const showHeads = character !== PJSK;
+  const showHeads = heads && character !== PJSK;
   const card = "group relative flex flex-col overflow-hidden rounded-lg text-left ring-1 transition duration-150";
   const on = "ring-2 ring-action shadow-[0_0_0_4px_var(--tw-shadow-color)] shadow-action/15";
   const off = "ring-white/10 hover:ring-white/40";
@@ -489,8 +502,7 @@ export function CostumePickerDialog({
                   const series = group[0].seriesId;
                   const wearable = group.filter((c) => c.exported);
                   const c = group.find((x) => x.id === picked) ?? group.find((x) => x.id === worn) ?? wearable[0] ?? group[0];
-                  const { name: label } = costumeName(c, catalog);
-                  const ja = catalog.series[String(series)]?.ja;
+                  const { name: label, sub } = costumeTitle(c, catalog);
                   const selected = group.some((x) => x.id === picked);
                   const here = group.some((x) => recorded.includes(x.id) || x.wornIn.includes(liveId));
                   return (
@@ -526,7 +538,7 @@ export function CostumePickerDialog({
                         {/* the name over the picture's foot, on a shade */}
                         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
                           <div className={`truncate text-xs font-medium ${c.exported ? "text-white" : "text-slate-500"}`}>{label}</div>
-                          {ja && <div className="hidden truncate text-[10px] text-slate-400 sm:block" title={ja}>{ja}</div>}
+                          {sub && <div className="hidden truncate text-[10px] text-slate-400 sm:block" title={sub}>{sub}</div>}
                           {(c.hair !== usualHair || wearable.length > 1) && (
                             <div className="mt-0.5 flex flex-wrap gap-1">
                               {c.hair !== usualHair && (

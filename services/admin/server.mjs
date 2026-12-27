@@ -22,8 +22,15 @@ import {
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
+import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, stageStarted } from "../shared/stageReport.mjs";
+import { createGpStore } from "../shared/gpStore.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
+
+/** how far a Grand Prix test event's clock may be moved, either way (src/stage/gp/season.ts ignores more), and how many there may be
+ *  (services/gp/server.mjs reads that many) */
+const GP_CLOCK_MAX_MS = 60 * 86_400_000;
+const GP_TEST_EVENTS_MAX = 10;
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 const SIGNER = "hasu-asset-signer";
@@ -385,6 +392,105 @@ export function summarizeViewer(entries) {
 }
 
 /**
+ * The signer's stage-report events (School Idol Stage, src/stage/telemetry.ts on the idol-stage slice) -> runs (one per
+ * tag `s`: its last report), by how they ended; the load time (Play to the Start button) at p50 / p95; per device the
+ * runs, how many started and were cleared, the load time, over runs played 10 s or more the median frame rate and share
+ * of slow frames (over 50 ms) and how many had a frame over 250 ms, and the ones reloaded or killed mid-live; the most
+ * played stages (per mode) and songs (runs started, cleared, missed) and the cards most decks had; the runs that failed
+ * (didn't load, killed) and those with a script error or a lost WebGL context; and the latest of both, newest first.
+ * Localhost is left out (the signer drops it too).
+ */
+const STAGE_LOADED = (r) => Number.isFinite(r.loadMs) && r.outcome !== "load-failed" && r.outcome !== "left-loading";
+export function summarizeStage(entries) {
+  const last = new Map();
+  for (const e of entries) {
+    const r = e.jsonPayload;
+    if (r?.event !== "stage-report" || r.page !== "stage" || !r.s || LOCAL_SITE.test(r.site ?? "")) continue;
+    const key = `${r.site ?? ""}\t${r.s}`;
+    const prev = last.get(key);
+    // entries come newest first: on a tie the newer stays
+    if (!prev || (r.n ?? 0) > (prev.r.n ?? 0)) last.set(key, { r, t: e.timestamp });
+  }
+  const outcomes = Object.fromEntries(STAGE_OUTCOMES.map((o) => [o, 0]));
+  const sites = {};
+  const loadMs = [];
+  const devices = {};
+  const stages = new Map();
+  const songs = new Map();
+  const cards = {};
+  const failures = [];
+  let started = 0;
+  let failed = 0;
+  let troubled = 0;
+  for (const { r, t } of last.values()) {
+    if (r.outcome in outcomes) outcomes[r.outcome]++;
+    bump(sites, r.site ?? "?");
+    const d = (devices[r.device ?? "desktop"] ??= { runs: 0, started: 0, cleared: 0, missed: 0, load: [], timed: 0, fps: [], slow: [], long: 0, reloaded: 0, killed: 0 });
+    d.runs++;
+    if (STAGE_LOADED(r)) loadMs.push(r.loadMs), d.load.push(r.loadMs);
+    const on = stageStarted(r);
+    if (on) {
+      started++;
+      d.started++;
+      if (r.outcome === "cleared") d.cleared++;
+      if (r.outcome === "missed") d.missed++;
+      if (r.outcome === "reloaded") d.reloaded++;
+      if (STAGE_KILLED.includes(r.outcome)) d.killed++;
+      // frames need a few seconds of play (a short run is mostly the first frames' warm-up)
+      if (r.frames > 0 && r.secs >= 10) {
+        d.timed++;
+        d.fps.push(r.frames / r.secs);
+        d.slow.push((r.slow ?? 0) / r.frames);
+        if (r.long > 0) d.long++;
+      }
+      for (const [map, id, key, extra] of [[stages, r.stage, `${r.mode ?? ""}\t${r.stage}`, { mode: r.mode }], [songs, r.song, r.song, {}]]) {
+        if (id == null) continue;
+        const x = map.get(key) ?? { id, ...extra, runs: 0, cleared: 0, missed: 0 };
+        x.runs++;
+        if (r.outcome === "cleared") x.cleared++;
+        if (r.outcome === "missed") x.missed++;
+        map.set(key, x);
+      }
+      for (const c of new Set(r.deck ?? [])) if (c) bump(cards, c);
+    }
+    const isFailed = STAGE_FAILED.includes(r.outcome);
+    const isTroubled = r.errors > 0 || r.glLost === true;
+    if (isFailed) failed++;
+    if (isTroubled) troubled++;
+    if (isFailed || isTroubled) {
+      failures.push({
+        t, outcome: r.outcome, phase: r.phase, step: r.step, error: r.error, errors: r.errors, glLost: r.glLost, at: r.t,
+        stage: r.stage, song: r.song, device: r.device, os: r.os, browser: r.browser, site: r.site,
+      });
+    }
+  }
+  const top = (map) => [...map.values()].sort((a, b) => b.runs - a.runs).slice(0, 15);
+  return {
+    runs: last.size,
+    started,
+    outcomes,
+    failedOutcomes: STAGE_FAILED,
+    sites,
+    loadP50: percentile(loadMs, 50),
+    loadP95: percentile(loadMs, 95),
+    devices: Object.fromEntries(
+      Object.entries(devices).map(([k, d]) => [k, {
+        runs: d.runs, started: d.started, cleared: d.cleared, missed: d.missed,
+        loadP50: percentile(d.load, 50), loadP95: percentile(d.load, 95),
+        timed: d.timed, fps: percentile(d.fps, 50), slow: percentile(d.slow, 50), long: d.long, reloaded: d.reloaded, killed: d.killed,
+      }])
+    ),
+    stages: top(stages),
+    songs: top(songs),
+    cards: Object.entries(cards).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([id, runs]) => ({ id: Number(id), runs })),
+    failed,
+    troubled,
+    failureCount: failures.length,
+    failures: failures.sort((a, b) => Date.parse(b.t) - Date.parse(a.t)).slice(0, 30),
+  };
+}
+
+/**
  * The repo's pull requests merged into main since `sinceMs`, newest first ({ number, title, url, mergedAt }), from GitHub's
  * public API (the repo is public: no token; 60 requests an hour per IP, so callers cache it).
  */
@@ -439,6 +545,10 @@ export function createAdminHandler({
   beta = null,
   betaSiteUrl = "",
   fixes = null,
+  /** the Live Grand Prix's bucket (../shared/gpStore.mjs), and its service's address (GP_URL) */
+  gp = null,
+  gpUrl = "",
+  fetchImpl = globalThis.fetch,
   previewUrl = "",
   devLogin = false,
   clock = () => Date.now(),
@@ -536,12 +646,18 @@ export function createAdminHandler({
     return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, ...summarizeViewer(entries) };
   });
 
+  const stage = cached(120_000, async (days) => {
+    const entries = await logEntries(`${signerLogs} AND jsonPayload.event="stage-report" AND timestamp>="${since(days)}"`, { max: LOADS_MAX });
+    return { generatedAt: new Date(clock()).toISOString(), days, capped: entries.length >= LOADS_MAX, ...summarizeStage(entries) };
+  });
+
   const events = cached(30_000, async (hours, minSeverity) => {
     // Signer logs at minSeverity and up (excluding per-request access logs, the load, read and gacha reports, the Loads,
-    // Reading and (on the beta lane's admin) Gacha tabs', and the viewer reports where nothing failed, the Viewer tab's), plus admin sign-in/error audit logs
+    // Reading and Gacha tabs', and the viewer and stage reports where nothing failed, the Viewer and Stage tabs'), plus
+    // admin sign-in/error audit logs
     const entries = await logEntries(
       `resource.type="cloud_run_revision" AND timestamp>="${since(hours / 24)}" AND (` +
-        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND NOT jsonPayload.event="gacha-report" AND NOT (jsonPayload.event="viewer-report" AND severity<WARNING) AND severity>=${minSeverity}) OR ` +
+        `(resource.labels.service_name="${SIGNER}" AND NOT logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND NOT jsonPayload.event="load-report" AND NOT jsonPayload.event="read-report" AND NOT jsonPayload.event="gacha-report" AND NOT (jsonPayload.event="viewer-report" AND severity<WARNING) AND NOT (jsonPayload.event="stage-report" AND severity<WARNING) AND severity>=${minSeverity}) OR ` +
         `(resource.labels.service_name="hasu-admin" AND jsonPayload.event:"admin-") OR ` +
         `(resource.labels.service_name="hasu-beta" AND jsonPayload.event:"beta-"))`,
       { max: 300 }
@@ -623,12 +739,79 @@ export function createAdminHandler({
         const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
         return send(res, 200, await viewer(`d${days}`, days));
       }
+      if (req.method === "GET" && path === "/api/stage") {
+        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days")) || 7));
+        return send(res, 200, await stage(`d${days}`, days));
+      }
       if (req.method === "GET" && path === "/api/events") {
         const hours = Math.min(24 * 30, Math.max(1, Number(url.searchParams.get("hours")) || 72));
         const sev = ["DEFAULT", "INFO", "WARNING", "ERROR"].includes(url.searchParams.get("severity")) ? url.searchParams.get("severity") : "WARNING";
         return send(res, 200, { events: await events(`${hours}:${sev}`, hours, sev) });
       }
 
+      // the Live Grand Prix (docs/grand-prix.md): its seasons' boards, and players left off the rankings (../shared/gpStore.mjs)
+      if (path === "/api/gp" || path.startsWith("/api/gp/")) {
+        if (!gp) return send(res, 503, { error: "GP_BUCKET isn't set on this service" });
+        if (req.method === "GET" && path === "/api/gp") return send(res, 200, await gp.overview());
+        // the schedule as the service sees it (its /schedule: the anniversaries, the test events on their clocks, every Grand Prix)
+        if (req.method === "GET" && path === "/api/gp/schedule") {
+          let schedule = null;
+          try {
+            const r = gpUrl ? await fetchImpl(`${gpUrl}/schedule`, { signal: AbortSignal.timeout(10_000) }) : null;
+            schedule = r?.ok ? await r.json() : null;
+          } catch {
+            // (the service didn't answer: the tab says so)
+          }
+          return send(res, 200, { schedule, events: await gp.events() });
+        }
+        // test events (docs/grand-prix.md): add one, move its clock, take it off the banner or put it back, delete it
+        if (req.method === "POST" && path === "/api/gp/events") {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          const b = await readJsonBody(req);
+          const keyOf = (e) => `${e.gp}-p${e.first}`;
+          const refuse = (status, error) => {
+            throw Object.assign(new Error(error), { status });
+          };
+          let events;
+          try {
+            events = await gp.editEvents((list) => {
+              if (b.action === "add") {
+                if (!Number.isInteger(b.gp) || b.gp < 800000 || b.gp > 899999) refuse(400, "a personal Grand Prix's id");
+                if (typeof b.first !== "string" || !/^\d{4}-\d\d-\d\d$/.test(b.first) || Number.isNaN(Date.parse(b.first))) refuse(400, "a first day, YYYY-MM-DD");
+                if (list.some((e) => keyOf(e) === keyOf(b))) refuse(409, "That test event is already scheduled.");
+                if (list.length >= GP_TEST_EVENTS_MAX) refuse(409, `At most ${GP_TEST_EVENTS_MAX} test events: delete one first.`);
+                return [...list, { gp: b.gp, first: b.first, offsetMs: 0, by: email, at: new Date(clock()).toISOString() }];
+              }
+              const one = list.find((e) => keyOf(e) === b.key);
+              if (!one) refuse(404, "No such test event.");
+              if (b.action === "delete") return list.filter((e) => e !== one);
+              if (b.action === "off") {
+                if (typeof b.off !== "boolean") refuse(400, "off: true or false");
+                return list.map((e) => (e === one ? { ...e, off: b.off } : e));
+              }
+              if (b.action === "clock") {
+                if (!Number.isInteger(b.offsetMs) || Math.abs(b.offsetMs) > GP_CLOCK_MAX_MS) refuse(400, "offsetMs: whole ms, within 60 days");
+                return list.map((e) => (e === one ? { ...e, offsetMs: b.offsetMs } : e));
+              }
+              refuse(400, "action: add, clock, off or delete");
+            });
+          } catch (e) {
+            if (e.status && e.status < 500) return send(res, e.status, { error: e.message });
+            throw e;
+          }
+          log("NOTICE", `grand prix test events: ${b.action} by ${email}`, { event: "admin-gp-events", email, action: b.action, key: b.key ?? `${b.gp}-p${b.first}`, offsetMs: b.offsetMs, off: b.off });
+          return send(res, 200, { events });
+        }
+        if (req.method === "POST" && path === "/api/gp/hidden") {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          const { user, hidden } = await readJsonBody(req);
+          if (typeof user !== "string" || !/^[\w-]{1,40}$/.test(user) || typeof hidden !== "boolean") return send(res, 400, { error: "a player id and hidden: true or false" });
+          const list = await gp.setHidden(user, hidden);
+          log("NOTICE", `grand prix player ${hidden ? "hidden" : "shown"} by ${email}`, { event: "admin-gp-hidden", email, user, hidden });
+          return send(res, 200, { hidden: list });
+        }
+        return send(res, 404, { error: "not found" });
+      }
       // the beta lane (docs/beta.md): its tester list and feedback reports, in the beta bucket
       if (path.startsWith("/api/beta/")) {
         if (!beta) return send(res, 503, { error: "BETA_BUCKET isn't set on this service" });
@@ -704,6 +887,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const fixesStorage = fixesDir
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(fixesDir)
     : process.env.FIXES_BUCKET && createStorage({ bucket: process.env.FIXES_BUCKET, getAccessToken });
+  // the Live Grand Prix's bucket, or for local runs GP_LOCAL_DIR
+  const gpDir = process.env.NODE_ENV !== "production" && process.env.GP_LOCAL_DIR;
+  const gpStorage = gpDir
+    ? (await import("../shared/dirStorage.mjs")).createDirStorage(gpDir)
+    : process.env.GP_BUCKET && createStorage({ bucket: process.env.GP_BUCKET, getAccessToken });
   const handler = createAdminHandler({
     project,
     clientId: process.env.GOOGLE_CLIENT_ID || "",
@@ -716,6 +904,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     beta: betaStorage ? createBetaStore(betaStorage) : null,
     betaSiteUrl: process.env.BETA_SITE_URL || "",
     fixes: fixesStorage ? createFixStore(fixesStorage) : null,
+    gp: gpStorage ? createGpStore(gpStorage) : null,
+    gpUrl: (process.env.GP_URL || "").replace(/\/+$/, ""),
     previewUrl: process.env.KARAOKE_PREVIEW_URL || process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });

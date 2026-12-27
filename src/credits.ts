@@ -118,6 +118,27 @@ export const CREDITS: CreditGroup[] = [
         contribution: "English for 103 Episode 9 to the end of the 105th term, and the bonus chapters.",
         url: "https://pastebin.com/u/kahokozusaikou",
       },
+      {
+        name: "Machine translation",
+        by: "Claude",
+        contribution: "The lives' English names, where no person's translation exists. Not checked by a person.",
+      },
+    ],
+  },
+  {
+    title: "Transcripts",
+    blurb: "The words of lines the game only voiced.",
+    items: [
+      {
+        name: "いろどり (Irodori)",
+        contribution: "Japanese transcripts of the cards' voice lines, the subtitles on the card pages.",
+        url: "https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/",
+      },
+      {
+        name: "Link! Like! Love Live! Wiki*",
+        contribution: "The card voice lines Irodori doesn't have.",
+        url: "https://wikiwiki.jp/llll_wiki/",
+      },
     ],
   },
   {

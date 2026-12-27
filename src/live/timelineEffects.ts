@@ -8,7 +8,7 @@
  */
 import * as THREE from "three";
 import type { ProjectorJson } from "./avatarGobos";
-import { STEP, SystemSim, frameRect, hash, mm, mmc, particleMesh, particleQuad, type CameraBasis, type MinMax, type SimMods, type SystemJson } from "./particles";
+import { STEP, SystemSim, frameRect, hash, maxOf, mmc, particleMesh, particleQuad, type CameraBasis, type SimMods, type SystemJson } from "./particles";
 
 export interface EffectsJson {
   format: string;
@@ -368,14 +368,8 @@ export function cameraBasis(camera: THREE.Camera): CameraBasis {
   return {
     pos: [-e[12], e[13], e[14]], right: [-e[0], e[1], e[2]], up: [-e[4], e[5], e[6]], fwd: [e[8], -e[9], -e[10]],
     tanHalfFov: camera instanceof THREE.PerspectiveCamera ? Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : undefined,
+    aspect: camera instanceof THREE.PerspectiveCamera ? camera.aspect : undefined,
   };
-}
-
-/** The largest value a MinMaxCurve takes (sampled over its time and random range). */
-function maxOf(c: MinMax): number {
-  let m = 0;
-  for (let i = 0; i <= 10; i++) for (const r of [0, 1]) m = Math.max(m, mm(c, i / 10, r));
-  return m;
 }
 
 /**
@@ -384,8 +378,9 @@ function maxOf(c: MinMax): number {
  * loop for as long as it's shown, through the whole live, so a moment isn't replayed from the start: a looping
  * system runs from a loop boundary at least one particle lifetime before it, stepping on from there while it plays
  * and starting over after a seek (back, or ahead by more than a lifetime once caught up). A prewarmed one, whose
- * Play already fills a whole cycle and so looks the same at any time, just carries on after a seek; a one-shot
- * plays once from the live's start. Drawn like the timeline effects.
+ * Play already fills a whole lifetime and so looks the same at any time, plays its prewarm from the venue's load on, a
+ * frame's share at a time (those switched on first, drawn as it fills in; those off with the time left), and then just
+ * carries on after a seek or a switch; a one-shot plays once from the live's start. Drawn like the timeline effects.
  */
 export class VenueEffects {
   readonly group = new THREE.Group();
@@ -393,6 +388,8 @@ export class VenueEffects {
   private loader = new THREE.TextureLoader();
   private playing: {
     sys: SystemJson; sim: SystemSim; draw: SystemDraw; base: number; steps: number; caught: boolean; warm: number; prewarmed: boolean;
+    /** still playing its prewarm (sim.warm) */
+    warming: boolean;
     /**
      * the tracked paths covering it (setActivations) with the scene state of their object, when it was last switched
      * on, whether it's off now, and whether nothing ever switches it on (an inactive object above it no track names)
@@ -411,9 +408,10 @@ export class VenueEffects {
     this.playing = data.systems.map((sys, si) => {
       const draw = new SystemDraw(sys, data.meshes, (n) => this.texture(n), si);
       this.group.add(draw.mesh);
-      const prewarmed = sys.prewarm && sys.looping; // the constructor's reset() has prewarmed it
+      // the prewarm is played by update(), a frame's share at a time: stage 38's took 1.8 s at once on a Mac (2026-12-26)
+      const prewarmed = sys.prewarm && sys.looping;
       const warm = maxOf(sys.life) + maxOf(sys.delay);
-      return { sys, sim: new SystemSim(sys, hash(sys.path)), draw, base: NaN, steps: 0, caught: false, warm, prewarmed, paths: [], since: -Infinity, off: !!sys.inactive?.length, never: !!sys.inactive?.length };
+      return { sys, sim: new SystemSim(sys, hash(sys.path), false, "later"), draw, base: NaN, steps: 0, caught: false, warm, prewarmed, warming: prewarmed, paths: [], since: -Infinity, off: !!sys.inactive?.length, never: !!sys.inactive?.length };
     });
   }
 
@@ -472,17 +470,24 @@ export class VenueEffects {
         p.off = !on;
         if (p.off) continue;
         if (since !== p.since) {
-          // switched on at `since`: the seek below plays it from there
+          // switched on at `since`: the seek below plays it from there (a prewarmed one carries on as it is: a fresh
+          // prewarm would look the same)
           p.since = since;
           p.base = NaN;
-          if (p.prewarmed) p.sim.reset(); // a fresh, prewarmed start (the seek below keeps a prewarmed one as it is)
         }
+      }
+      const tracked = this.tracking(p);
+      p.warming = p.prewarmed && !tracked && !p.sim.warm(deadline);
+      if (p.warming) {
+        // still prewarming: drawn as far as it's got (it fills in), stepped on once it's done
+        p.caught = false;
+        this.ready = false;
+        continue;
       }
       // when it started playing: the moment it was last switched on, else the live's start
       const origin = Number.isFinite(p.since) ? p.since : 0;
       const at = p.base + p.steps * STEP;
       const seek = Number.isNaN(at) || t < at - 1e-6 || (p.caught && t - at > Math.max(p.warm, 1));
-      const tracked = this.values && this.tracked.has(p.sys.path) ? this.values : null;
       if (seek && tracked && p.prewarmed) {
         // its state depends on the values of the last lifetime: from there, prewarmed with the values then
         p.base = Math.max(origin, t - p.warm);
@@ -511,12 +516,21 @@ export class VenueEffects {
       p.caught = p.steps >= target;
       if (!p.caught) this.ready = false;
     }
+    // the rest of the time on the prewarms of those switched off, so they're ready when a timeline switches them on
+    for (const p of this.playing) {
+      if (!p.off || p.never || !p.prewarmed || this.tracking(p)) continue;
+      if (!p.sim.warm(deadline)) this.ready = false; // (a frame more, even paused, until every one is done)
+    }
+  }
+
+  private tracking(p: { sys: SystemJson }) {
+    return this.values && this.tracked.has(p.sys.path) ? this.values : null;
   }
 
   draw(camera: THREE.Camera) {
     const basis = cameraBasis(camera);
     for (const p of this.playing) {
-      if (p.caught && !p.off) p.draw.fill(p.sim, basis);
+      if ((p.caught || p.warming) && !p.off) p.draw.fill(p.sim, basis);
       else p.draw.mesh.visible = false;
     }
   }

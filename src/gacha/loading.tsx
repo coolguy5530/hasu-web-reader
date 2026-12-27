@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { PillView } from "../components/LoadingPill";
 import { waitEnded, waitStarted, type WaitKind } from "./telemetry";
 
 /** each task's wait, for the load reports (telemetry.ts) */
@@ -79,48 +80,6 @@ export function usePillShown(busy: boolean): boolean {
     return () => clearTimeout(id);
   }, [busy]);
   return shown;
-}
-
-/**
- * The pill itself: the label with its three dots, and a bar filled to `pct` (0..100) with the percent beside it, or
- * sliding where nothing reports progress (`pct` null). Placed by `className` / `style` (the screen's corner for the
- * LoadingHub, a box's corner for a local wait such as the card viewer's).
- */
-export function PillView({ shown, label, pct, announcePct = pct !== null, className = "", style }: {
-  shown: boolean;
-  label: string;
-  pct: number | null;
-  /** say the percent to screen readers (the hub's pill doesn't while one of its tasks can't tell) */
-  announcePct?: boolean;
-  className?: string;
-  style?: CSSProperties;
-}) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      aria-label={shown ? `${label} ${announcePct && pct !== null ? `${pct}%` : ""}`.trim() : undefined}
-      className={`pointer-events-none flex items-center gap-2.5 rounded-full bg-white/95 py-2 pl-3.5 pr-3 shadow-lg transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"} ${className}`}
-      style={style}
-    >
-      <span className="font-sans text-[11px] font-medium tracking-wide text-[#5E6C75]">
-        {label}
-        <span aria-hidden className="ml-0.5 inline-flex gap-0.5">
-          {[0, 1, 2].map((i) => (
-            <span key={i} className="inline-block h-1 w-1 rounded-full bg-[#5E6C75] motion-safe:animate-pulse" style={{ animationDelay: `${i * 333}ms` }} />
-          ))}
-        </span>
-      </span>
-      <span className="relative h-1.5 w-20 overflow-hidden rounded-full bg-[#5E6C75]/15">
-        {pct === null ? (
-          <span className="absolute inset-y-0 w-1/3 rounded-full bg-action-gradient motion-safe:animate-[gachaLoadSlide_1.1s_ease-in-out_infinite]" />
-        ) : (
-          <span className="absolute inset-y-0 left-0 rounded-full bg-action-gradient transition-[width] duration-200" style={{ width: `${pct}%` }} />
-        )}
-      </span>
-      {pct !== null && <span className="w-8 text-right font-sans text-[11px] tabular-nums text-[#5E6C75]">{pct}%</span>}
-    </div>
-  );
 }
 
 function LoadingPill({ tasks }: { tasks: LoadingTask[] }) {

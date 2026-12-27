@@ -10,6 +10,25 @@ or change GCP, so they need the user's go-ahead first (CLAUDE.md, "Workflow").
 
 Other sessions have these. Check before starting something that overlaps.
 
+- **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
+  in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
+- **The Live Grand Prix on the site** (#638) (2026-12-27, `docs/grand-prix.md`): personal Grand Prix on their anniversaries, Discord
+  sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
+  rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
+  until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
+- **Grand Prix sign-in by PKCE, for every client** (#663) (2026-12-27): Discord documents PKCE since 2026-12-22 and discourages the
+  implicit grant the beta uses. It has to work for the site, the installed PWA (iPhone home-screen apps can come back from discord.com in
+  Safari) and later native apps (custom-scheme or loopback redirects); offline rehearsals could be sent later. Not a blocker for 2027-01-10.
+- **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
+  #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
+  the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
+- **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
+  turned about z only, while its world-placed ones tumble since #505 / #615.
+- **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
+  from the bottom left (Unity's manual), not measured in Unity; it may tile out from the centre. Shows only as the phase of the 4★
+  special appeals' line. Needs a Unity render from Terminal.app.
+- **Live Grand Prix result: the bonus multipliers are cut off on the left** (#677) (2026-12-27): ".35" for ×3.35, "5.2" for ×5.2 in the
+  Grand Prix Pt. bonus box; how the game's `_Magnificationlabel` fits longer text is to check in the prefab.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -17,21 +36,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Re-export `expressions.json` keeping repeated switch packets** (#457) **(ask)** (2026-12-22): the operators blink a member
-  by sending her expression again, and `write_faces` dropped those repeats until the switch-blink PR, so the bucket's 143
-  flagged recordings miss about a third of their blinks (fes-20260330: 2528 of 6766). Re-export faces from the raw
-  ALST / MRS data and upload `expressions.json` (docs/live-viewer.md, "Switch packets").
-- **2023 recordings: where their blinks come from** (#458) (2026-12-22): their expression packets have no switch flag, so
-  the viewer never blinks them, but the broadcasts do (fes-20231129 at 388.37 s, no packet near). Look for an undecoded
-  blink command in the MRS records.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
-- **MRS With×MEETS against their archive videos, the rest of what's off** (2026-12-23, all 61 compared, two moments each;
-  grids and REPORT.md in `~/.cache/hasu-web-reader/wm-step2/`; the user: none expected, tackle them): room dressing
-  missing (#444); costume, hair and cloth glitches (#446); member spacing, a black hall floor, shadows (#447); the
-  club-room props still out #175. Props that never moved (#443), blank boards (#394) and hidden items worn (#445) were the MRS
-  export ignoring the init lists, fixed 2026-12-23; the club-room ids mapped the same day (#171).
+- **My camera: camera work people script themselves** (#187) (2026-12-18): built, in the beta lane (`docs/beta.md`); its PR was closed (2026-12-19), so it lives only in `beta`. Redone the same day as an action list after a tester found the first controls confusing: KEY (linear, ease, hold), SWITCH, PUSH, ORBIT, recordings as keys; a panel, marks on the seek bar, a CSV instructions file, links (`docs/live-viewer.md`, "My camera"). Left for later: look-at shots, blends between shots, a push starting from the view on screen, undo.
 - **Cry eyes** (#324) (2026-12-20, found checking #125): the game turns a member's cry eyes on from the stream
   (`ExpressionReceiver.cryEyeDataProp`, ALST RPC 2; `docs/alst-live-stream.md`): the highlight shader's `_CryTexture`
   and `_Cry_*` jitter (`docs/story-reader.md`, "Tears"). The viewer doesn't read RPC 2; check first whether any
@@ -60,6 +68,14 @@ Other sessions have these. Check before starting something that overlaps.
   the audio waits for it there too, but none of this was measured in those engines. Playwright's WebKit is killed at launch on this Mac. To measure it, log `audio.currentTime` per frame on an
   iPhone or in the simulator's Safari after a skip and a Play, and see whether it also runs on, holds, then runs.
 
+- **Calls (MIX), pass 2** (2026-12-19, beta only: `docs/live-viewer.md`, "Calls (MIX)"): the single-guide MIX songs
+  (高卒 only: ノンフィクションヒーローショー, ハナムスビ, みらくりえーしょん, アイドゥーミー！, BLAST!!, 37.5℃のファンタジー,
+  ブルウモーメント, Very! Very! COCO夏っ, ガランドFlash, バイタルサイン; 音質派 only: 夏めきペイン; hasu_mix only: AURORA
+  FLOWER); the call-table songs (ハスソラコネクト's image tables: On your mark, Link to the FUTURE, 永遠のEuphoria, Yup!
+  Yup! Yup!, Sparkly Spot, レディバグ); the English guide on r/LoveLive (u/oupas327, 2026-11-27, said to cover every
+  song, unread); X image guides ("<song> mix" / "<song> コール表"); Dream Believers' fufu / fuwa calls; a beat grid
+  once the rhythm charts decode. Testers' feedback on tiers and the phone layout (the row sits above one lyric row on a
+  portrait phone's 16:9 stage).
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
@@ -246,9 +262,6 @@ Other sessions have these. Check before starting something that overlaps.
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
   isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
-- **URP Lit on a few small venue objects** (#354, 2026-12-21; left from #147): the only venue shader still left out
-  (`scripts/audit_live_shaders.py … --unported`): penlight holders, 金沢's background hair, 01/18's front tables, 32's net
-  and floor. A full PBR port for a few small objects; the Unity oracle from #147 can check it.
 - **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
   `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
   `VelocityModule.speedModifier` (exported, not played; measure Unity's semantics first).
@@ -322,23 +335,52 @@ Other sessions have these. Check before starting something that overlaps.
   of what the live's stage costs on a phone; a venue export with the game's ASTC textures (as the costumes have) would
   cut it. Props inferred for story motions from the scripts were removed on 2026-12-18 (the user's decision: only
   props the game's data names directly).
-- **With×MEETS rooms through LiveVenue** (#386, 2026-12-21, from PR #172's review): `room.ts` `loadRoom` copies
-  LiveVenue.prepareVenue's material rules; load rooms through `makeVenue` with the still parts, as concert stages do.
-- **One outfit's GLB shared by members wearing it** (#387, 2026-12-21, from PR #172's review): models are cached per
-  member, so two in the same outfit hold two copies of its textures.
+- **Concert stages 01 and 18's realtime probes reflect the members** (#480, 2026-12-23, from PR #479's review): a room's
+  venue sits under the ground with the members, so `LiveVenue.probeRoot()` captures them too; give it a parent that
+  follows the ground, as `LiveSetting.root` does.
+- **The seated drape on the shortest skirt** (#483, 2026-12-23): `seatedDrape` on `3021102203` seated in
+  `mot_00_20440` slides its front about 3 cm back toward the hips and its hem still creeps 3.3 mm a second after 10 s
+  of the held pose (the game's 0.04 mm); nothing goes into the legs. No shape test separates it from the short skirts
+  that drape well. `docs/live-viewer.md`, "Seated coats drape".
 - **More 3D sets for the character viewer** (#161, after the With×MEETS rooms, 2026-12-18): the story's sets are in
   (77, 2026-12-20, `docs/live-viewer.md` "Rooms"), 152 since 2026-12-21 (with the open-floor search, seen from 270°);
   9 are left out for want of a room round her or for being pieces (222, 295, 123, retried 2026-12-21; 156, 117, 118,
   260, 232, 234). 31 (八重咲ステージ_with用) and the 17 concert stages are rooms since 2026-12-21 (still venues through
   `LiveVenue`, `agents/p2-161-stages`). Their tiles' thumbnails (18 new and 152's, rendered locally into
   `.inspect-tmp/stages/room_thumbs/` of that worktree) wait for the user's go-ahead to go to `3d/room_thumbs/`.
-- **Front-page entry** (#161, 2026-12-18): the Members row after Story (`src/home/members.tsx`, docs/ui.md "Front
-  page"), each select card opening the viewer on her (`?who=<letter>`); it replaced the footer's "The cast in 3D"
-  link. On `agents/p2-161` with the viewer, so it reaches `main` with it. Her name under the card opens a menu of her
+- **Front-page entry** (#161, 2026-12-18): the Members row on the 3D Viewer tab (`src/home/members.tsx`, docs/ui.md "Front
+  page"), each select card opening the viewer on her (`?who=<letter>`). Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
+
+## Campus walk (`campus.html`, beta; `docs/campus.md`)
+
+Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk").
+
+- **Play as anyone; talks become real exchanges with who you are** (#413) (2026-12-22, M2).
+- **Members' rooms, and the wardrobe opens the costume changer** (#414) (2026-12-22, M3). Wardrobe spots **(ask)**.
+- **Story chapters as quests with waypoints, chapter 1 first** (#415) (2026-12-22, M8, scoped).
+- **Minigames from the story: tea, fishing, carrying boxes, rafting** (#416) (2026-12-22, M10). Each game's rules **(ask)**.
+- **Scenes in place with the story's own cameras, no jump to the reader** (#420) (2026-12-22, M13).
+- **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
+- **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
+- **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
+  `npcs.json`, not played; the story's EmotionData expressions aren't mapped onto the live face rig.
+- **More places, a term picker, time of day** (#407) (2026-12-22, phase 2): doors into the story's own sets, the
+  With×MEETS rooms, 102nd–105th rosters, day/evening/night/snow set versions. Door table **(ask)**.
+- **A living campus** (#408) (2026-12-22, phase 3): members walking between spots on a navmesh on a day's schedule, two
+  who meet playing a story exchange. Schedule **(ask)**.
+- **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38, With×MEETS streams in
+  their rooms; other recordings on campus spots **(ask)** per case.
+- **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
+  **(ask)**.
+- **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 
 ## Story reader (`index.html`)
 
+- **Cast swap: constraint weights by true slerp** (#598) (2026-12-26, from #428): `sekaiRigDriver` blends each constraint
+  by its weight with three's slerp (Airi's skirt AimConstraints, 0.25–0.7). Unity's `ConstraintJob::ComputeConstraints`
+  (2022.3.62f2 editor binary) calls no `acosf` / `sinf`, so its blend is something else. Read it or measure it in
+  Unity; change the approved port only if Unity disagrees.
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
   ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
   5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
@@ -382,11 +424,11 @@ Other sessions have these. Check before starting something that overlaps.
 - **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
   front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
   so the recording most likely used an older script. Nothing to change unless an older script turns up.
-- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (#133) (2026-12-15, before #83 and #104): line 35
-  shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
-  them on `main` before digging in.
-- **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
-  the left (`TransitionAnimationManager`, its animation resource not exported yet).
+- **The club rooms' TV screen: near black, grey in the game** (#133) (2026-12-15; re-checked 2026-12-26: line 71's Kaho
+  is fixed). 103-ep1-part5 line 35's dark area is `TV_screen` (`Sc_pp003_Screen`, URP Lit, base 0.086): the recording
+  shows 148 grey, the reader 22 (story props' URP Lit drawn unlit), and URP Lit with level9's light, ambient and skybox
+  reflection gives 55 (a local experiment through the lit port: `agents/story-133-urp-lit-props`, not shipped: it
+  relights 64 props). Next: a Unity oracle render of the set lit as level9 is; the issue has the numbers.
 - **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
   keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
   per character.
@@ -414,17 +456,11 @@ Other sessions have these. Check before starting something that overlaps.
   the same model share one face-shadow state.
 - **pjsk-hasu's vendored `cloth.ts`** (#160) needs a resync with `src/engine/cloth.ts` (moved from `src/live/` in #8)
   since #3; it has changed again in #19, #20 and #24.
-- **Costume cloth, what's left after #24 (2026-12-15)** (#136) ("Costume cloth" in `docs/live-viewer.md`; the Unity
-  oracle captures are in `.inspect-tmp/cloth-seated/`):
-  - Edge-mode collision is MagicaCloth's since #116 (2026-12-17, at the game's 50 Hz): Ceras seated 0.24 cm. Kaho
-    `3027103108` seated isn't re-captured at 50 Hz yet; Sayaka `3001103209`'s hair is 0.4 cm off in the action (0.2 at
-    90 Hz). MagicaCloth 2.18.5 clears a particle's collision normal only on a reset (`SimulationManagerNormal`, read 2026-12-17);
-    ours clears it each step: no measurable difference on the five captures. Sayaka `3001103209` seated, captured
-    2026-12-22 at 50 Hz (`mot_00_20940`, `mot_00_20911`): skirt 0.63 cm off Unity, and its raised front panel is the
-    game's too (`docs/live-viewer.md`, motion oracle results).
-  - The first ~5 frames after a reset: a few cm off, up to 8 cm at one skirt hem (frame 15 of the seated
-    captures), before it settles.
-  - Custom skinning is ported for bone cloth only; two vertex-cloth (MeshCloth) skirts have it on too.
+- **Costume cloth, what's left after #136 (2026-12-23)** (#501) ("Costume cloth" in `docs/live-viewer.md`; Unity oracle
+  captures of #136 in that worktree's `.inspect-tmp/b136/cap/out/`, older ones in `.inspect-tmp/cloth-seated/`, `cloth50/`,
+  `seated-ridge/`):
+  - Izumi's `3024105101` mantle seated (`mot_00_20911`) is 1.2 cm RMS off Unity with every constraint on, though each one
+    alone pairs within 0.5 cm (collision the most, 0.43–0.50); in 慌てる 0.25 cm.
   - The PJSK cast swap's RotationConstraint in `castSwap.ts` (#21) could reuse the oracle-checked
     `RotationConstraints` in `cloth.ts`, which also handles unaffected axes and weights from the rest pose.
 
@@ -438,22 +474,13 @@ Other sessions have these. Check before starting something that overlaps.
   (`calendar.html`, docs/ui.md "Calendar") starts with a month view, as the user chose; the week and 期 views, the
   story's chapters, events and campaigns, and the home menu's launcher picture for the selected day are put off.
   Which of them and how is the user's call.
-- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 115, 118
-  and 120 onto final prefabs by their recorded poses): 114, wm-20231102's Halloween balloons (079, but where they stood
-  isn't recorded and 079's own pose is wrong for them), 112/113, wm-20231116's red floor balloons and bunting for
-  Tsuzuri's birthday (077 has their textures but adds the later HAPPY BIRTHDAY letters and keeps the balloons at the
-  back), 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
+- **The 2023 club-room props left out** (#175) (2026-12-17; narrowed 2026-12-23 when #171 mapped 10, 16, 21, 114, 115,
+  118 and 120 onto final prefabs, 114 at a position fitted to the broadcast, and 2026-12-25 when 112/113 became parts of
+  077): 129 (wm-20240302, -0330; not identified) and 27. The game's own data for those ids would settle them. Ruled
   out: the final liveprops (1–106), the iOS dump and R2606002 iOS catalog (`3d_prop_` up to 106), the MEGA folder's
   other files, the 5.1.0 code (no remap). Leads: the Android catalog and bundle dump (`data-inspect/android-dl/`, never
   indexed), the 4.12.0/5.0.1 apps in MEGA `Apps/`, a 2023–early 2024 catalog or masterdata from the community (never
   the `llll-card` bucket).
-- **Card page: full screen for the get movie** (#412) (2026-12-22, the user): the card page's full-screen button shows
-  only on Art (`media === "art"` in `src/gacha/CardPage.tsx`). The get movie (intro, loop, its BGM and get voice) needs
-  one too, and likely the home and training movies; on phones the video's own full screen, so a portrait movie fills it.
-- **Gacha limit breaks (解放), to rework** (#381) (draft PR #379, branch `agents/156-limitbreak`) (2026-12-21): the game's 解放
-  button and `TPopupTrainingLimitBreak` popup, `lbLv` in the save, the petal room less what breaks cost, the 解放Lv.
-  sort with the list cell's marks. Built, then held back from #376 by the user: the game-styled popup sits oddly against
-  the site's UI, so rework its look before it goes anywhere (docs/card-viewer.md, "Limit breaks").
 - **Gacha collection: level and skill-level sorts need training** (#375) (2026-12-21): the collection (beta,
   `collection.html`) leaves out the game's level, skill-level and training-count sorts, because the simulator doesn't
   train cards and every card would tie. They'd need training in the save first (docs/card-viewer.md, "The collection").
@@ -474,19 +501,30 @@ Other sessions have these. Check before starting something that overlaps.
     `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
   - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
     close in `.inspect-tmp/home-menu/shots/`.
+  - 2026-12-20: its MENU button, window, tweens and banners were ported into the beta's navigation (branch
+    `agents/home-nav`, `src/home/HomeNav.tsx`, docs/ui.md "Navigation"): MENU in the phone's bottom bar and the wide
+    header, the menu over the site's own page. Not the wallpaper home screen or the footer's Back/Home.
   - The branch also removes #88's wallpaper entrance and has two fixes worth keeping either way: the front page's clips
     load only once on screen (`src/home/clips.tsx`), and `HOME_UI` lives in one place.
 
 ## Repo and infrastructure
 
-- **Merge `main` back into `beta` after the front page release** (#456) (2026-12-22): after #450 docs/beta.md asks for it,
-  but a plain merge on `beta` (6fe14ebf) conflicts in over 600 files, almost all other work that reached `main` and `beta`
-  separately (card JSONs #451, the character viewer, the live viewer, the calendar). The front page already matches on
-  both (#453). `src/Home.tsx`: take `main`'s (its `BETA_PARTS` finds the beta's sections); `src/storyTimeline.ts`: keep
-  `main`'s `storyLivesComplete`.
-- **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
-  `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
-  467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
+- **The standalone app** (#653) (2026-12-27, `docs/standalone-app.md`): the site as an installed PWA on phones and desktop,
+  with the game's shell, full English, downloads on demand that play offline, and a beta app. Landed 2026-12-27: a real
+  PWA (#654), downloads and offline (#655), beta and stable channels (#656), and the first parts of the game shell (#657:
+  the title screen and Settings, beta only) and English (#658: the UI language, English live names, the audit). Left:
+  machine translation of the song, venue, background and BGM names and of 102期 Shades of Stars (#658); the menu's
+  本日配信 badges, pictures with Japanese baked in, uncaptioned; the rest of the shell (#657).
+  Electron or an Android APK only later, in a separate repo.
+- **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
+  twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.
+- **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
+  game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
+
+- **Python Unity runs on the heavy lock** (#610) (2026-12-26, from #600): `export_live_cloth.py`, `export_pjsk_avatars.py`
+  and `unity_cloth_export/check_rotation_constraint.py` start Unity without `holdHeavyLock(…, { kind: "unity" })`, so
+  they can run beside another Unity (CS2012) or an exclusive measurement. Launch Unity through a node wrapper like
+  hasu-campus's `tools/run_unity.mjs`.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it
@@ -496,18 +534,11 @@ Other sessions have these. Check before starting something that overlaps.
   kept for reference), `vr-spike`, `wm-megumi-airi`, `hime-renders` (WIP render tools), `fes-subs` (above)
   and `pjsk-cast-swap-port` (the Project SEKAI story videos, below; its commits carry the old identity,
   so a port rewrites them). `live-export` was deleted on 2026-12-14: `src/live/videoExport.ts` replaced it.
-- **Retire the old project's hasu stack** (#158): the site moved to project `hasu-archive` on 2026-12-15 and every
-  folder was copied (`docs/asset-server.md`). The share leftovers, `hasu-archive-mover`, and the old bucket's
-  `archive/` and `dump/` (557 GB) were deleted that day.
-  The old signer and admin were deleted on 2026-12-16. Still in `future-name-201021`, to delete on or after
-  2026-12-23 (the last link the old signer handed out expires then): the `hasu-web-reader-assets` / `-docs` buckets, the `hasu-asset-signer` /
-  `hasu-admin` service accounts, their two secrets, `hasu_live_opens`, the signer-5xx alert, the dashboard and the
-  old "Hasu Admin" OAuth client (console only). Leave the old project's budget and its non-hasu services alone.
 - **Cloud CDN, after cutover (ask)** (2026-12-18): live since 01:15 UTC (`docs/asset-server.md`, "Cloud CDN"). Report
   the first 24 h (byte/request hit ratio, fill bytes, egress vs the $275.86 of Dec 8–16, 403s, signer 5xx), keeping
   in mind that day 1 starts cold and every returning viewer re-downloads once; judge the hit ratio on days 2–7. A week after a stable
   cutover, propose (don't do): removing the GCS signing path (unversioned requests still use it), tuning the $50 budget
-  and the 500 GiB/day alert. The old project's bucket copy is the separate item above.
+  and the 500 GiB/day alert.
 - **Beta for testers, then a wide release** (#206) (2026-12-17): decided and built, `docs/beta.md`: a standing `beta`
   branch served by `hasu-beta`, testers on the admin's Testers tab, an in-app feedback button into the admin's
   Feedback tab; a feature reaches `main` when the user says go and no blocker is open. Deployed 2026-12-17 behind
@@ -515,6 +546,74 @@ Other sessions have these. Check before starting something that overlaps.
   instead of Google sign-in (a friend's suggestion: no Google account or OAuth test user per tester, and Google
   blocks sign-in in the embedded webviews some chat apps open links in), #246, merged and deployed with the
   user's go-ahead.
+
+## Project Sekai MVs (`live.html?mv=`; `docs/pjsk-mv.md`)
+
+- **The MV section** is on the site since 2026-12-27 (the user's go): the player and its song list behind the front
+  page's stamp, no tab. Left:
+  - **The site header and phone menu in the player** (#642) (2026-12-27, from #641's review): `useSiteNav` as LiveViewer
+    has it; the player still has only its Home link.
+  - **Load reports for `?mv=`** (#643) (2026-12-27): only `?live=` starts one, so slow MV loads don't reach the admin.
+  - pjsk-hasu is redirected and archived last (**ask** before pushing there).
+- **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
+  light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
+  orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
+  `.inspect-tmp/mv-compare/all-1220/REPORT.md`:
+  - **Backdrops and set pieces** (#365) and **crowds, penlights, single effects** (#366): re-run 2026-12-25 on the 37 MVs
+    they list. Most backdrops, the green panels, the extra set pieces, the screen content, the fire and the fireworks were
+    fixed by earlier PRs. PR #578 (in beta-slice/pjsk-mv; the beta rebuild waits on beta-slice/gacha's conflict with main)
+    adds the crowds' penlights (21 MVs), the decorations' lens flares (all 12 MVs since #575, PR #612) and Force over
+    Lifetime (glow's rain). Left, each its own issue:
+    - Particle Trails played since 2026-12-26 (#571, PR #606). Left: **Unity's particle randoms** (#607: worked out
+      from the engine on 2026-12-26 and written up in docs/pjsk-mv.md, "The randoms"; a cone's in-cone random direction
+      (PR #632) and gravity curves read at the system's time (PR #636) put Regulus's stars on the video's paths within
+      small offsets; the full particle-for-particle port is left), **スイートマジック's
+      streamers** at 86 s fewer and shorter than the video's (#608), and **trail leftovers** (#609: draw order against
+      the particles, moving world-space trails evaluated each frame, ribbon edge cases).
+    - **Particle Noise and Collision** (#572, 173 and 21 MVs; Unity's noise function isn't public: **ask** before a lookalike).
+    - The light control groups' ColorTrack / IntensityTrack played since 2026-12-26 (#575, PR #612; the six held MVs'
+      flares uploaded). Left: **Regulus's faint truss-light crosses at 12–18 s** don't show (#619: the flare drawing,
+      the control values match those at 60 s, where they do).
+    - **TextMeshPro text tracks** (#576: おこちゃま戦争's wall of lyrics).
+    - **The penlight pattern-texture variant** (#573, Hello, Happy World! only).
+    - **Same-named siblings share a stage node id** (#574). The effects exporter's side was fixed with #571 (2026-12-26:
+      a repeated name gets `#2`, `#3` … in its id, clips bind the first; 458 particle systems in 36 MVs); the stage
+      exporter's is left.
+    - **Single-MV mismatches** (#577: Marshall Maximizer's hexagon wall, Tondemo Wonderz's screens, I'm Mine's hidden
+      crowd, 好きなことだけでいいです's missing pan wall, STAGE OF SEKAI's fireworks, ルーマー's soft focus at 57.8 and
+      116.7 s (and KILLER's hand at 49.4 s: foreground in front of the focus sharp in the videos; what's ruled out is on
+      #577), small ones in KILLER and メリュー). 2026-12-26: エンヴィーベイビー's balloons fixed by particle curve wrap modes
+      (PR #631; **the 77 MVs' re-exported effects wait for the bucket upload**, staged in
+      `~/.cache/hasu-web-reader/mv-577/upload/`); 好きなことだけでいいです's giant props aren't a fault (the video has them too,
+      other particles).
+    - **Particle leftovers found with #577** (2026-12-26): a Speed Modifier curve applied as its value now instead of
+      integrated with the velocity (#628, 72 systems in 17 MVs); Max Particle Size not applied (#629); 好きなことだけでいいです's
+      camera rays drawn as wide wedges (#630).
+  - **Lighting and post differences**: #367 closed 2026-12-25 (PR #565, in beta: the light components' prefab values, the
+    game's depth of field; #566 closed 2026-12-26: the 3.0.0 data, not a fault, the upload predates the MV's remake). Left:
+    - **私の恋はヘルファイア's see-through dancer** at 46 and 121 s (#567).
+    - **Blur weaker than some uploads** (#568): the effects' own CoC target.
+- **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
+  field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
+  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect
+  (these two and the planar reflection checked against the game's code and the videos 2026-12-26, #602),
+  material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
+  meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
+  - **Sitting and guitar bodies** for the Original tile's PJSK dancers (35 and 42 MVs): `sit_body` / `guitar_body`
+    spring-bone settings (`docs/pjsk-mv.md`, "Sitting and guitar bodies"); low value while that tile wears base costumes.
+  - **Stretched billboards' camera velocity** (6 systems in 0368): Unity's `Camera.velocity` needs frames a batchmode
+    oracle doesn't run; measure it in a played scene, then play it.
+  - **The dancers' light and character tracks** (2026-12-24): DirectionalLight shadow colour, threshold and HSV,
+    specular colour, `CharacterPartsAmbientLightTrack` (28 MVs), `SpringBoneSlowTrack` (7), `WaterEyeTrack` (52):
+    the game's values are for PJSK shading, not the Hasu toon. The user wants them mapped (2026-12-24): options being
+    prototyped behind the dev flag `?charLight=` (uncommitted, in the `pjsk-mv-spike` worktree on 2026-12-25), compared
+    with the official videos. Where no clip sets them, the fields hold the light prefabs' values (PR #565).
+  - `MeshEnable_*` clips on the Character tracks (13 MVs): two objects the game builds at runtime, unknown
+    (`docs/pjsk-mv.md`, "Hidden dancers and props").
+    `scripts/check_mv_coverage.py` lists what's left and fails on a value nobody has checked; run it after each export.
+- **Insert copies against the official videos** (#392, 2026-12-22): the copies and override tracks of 26 MVs play
+  (`docs/pjsk-mv.md`, "Insert copies"); 0091 and 0277 match their videos, the other 24 have no official upload yet
+  (mostly JP-only songs). Compare them when the videos are downloaded.
 
 ## Side quests (off `main`, CLAUDE.md "Workflow")
 

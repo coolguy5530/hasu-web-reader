@@ -67,6 +67,9 @@ THUMBS_DEFAULT = DATA / ".inspect-tmp" / "feslive-thumbs" / "dl" / "llll-assets-
 WM_THUMBS_DEFAULT = DATA / ".inspect-tmp" / "withmeets-thumbs" / "dl" / "llll-assets-with_meets.7z"
 LOCAL_LIVE = ROOT / "public" / "assets" / "live"
 BUCKET = "gs://hasu-archive-assets"
+# the game's lives, Fes×LIVE and With×MEETS. Other folders under live/ with an index.json aren't (#554): `charts` (the
+# rhythm-game chart index), the beta lane's SIFAS dance `sifas-so1060` (docs/beta.md), side-quest exports kept local
+LIVE_PREFIXES = ("fes-", "wm-")
 OUT_JSON = ROOT / "public" / "data" / "live_index.json"
 THUMB_REL = "live/thumbnails"
 THUMB_DIR = ROOT / "public" / "assets" / THUMB_REL
@@ -95,14 +98,23 @@ def read_json_bytes(raw: bytes):
     return json.loads(raw)
 
 
-def live_files(name: str, local: bool, with_local: bool = False, only: set[str] | None = None) -> dict[str, dict]:
+def live_files(name: str, local: bool, with_local: bool = False, only: set[str] | None = None,
+               skipped: set[str] | None = None) -> dict[str, dict]:
     """Live id -> its live/<id>/<name> (only: just these lives), from the bucket, or public/assets/live
     (local), or both with the local file over the bucket's (with_local: a preview of exports that aren't
-    uploaded yet; the bucket's copy isn't downloaded then)."""
+    uploaded yet; the bucket's copy isn't downloaded then). With `skipped`, only the game's lives (LIVE_PREFIXES),
+    the other folders' ids added to it, unread."""
     out: dict[str, dict] = {}
+
+    def wanted(live_id: str) -> bool:
+        if skipped is not None and not live_id.startswith(LIVE_PREFIXES):
+            skipped.add(live_id)
+            return False
+        return only is None or live_id in only
+
     if local or with_local:
         for p in sorted(LOCAL_LIVE.glob(f"*/{name}")):
-            if only is None or p.parent.name in only:
+            if wanted(p.parent.name):
                 out[p.parent.name] = read_json_bytes(p.read_bytes())
     if local:
         return out
@@ -111,7 +123,7 @@ def live_files(name: str, local: bool, with_local: bool = False, only: set[str] 
     ).stdout.split()
     for url in sorted(ls):
         live_id = url.rstrip("/").split("/")[-2]
-        if live_id in out or (only is not None and live_id not in only):
+        if live_id in out or not wanted(live_id):
             continue
         raw = subprocess.run(["gcloud", "storage", "cat", url], capture_output=True, check=True).stdout
         out[live_id] = read_json_bytes(raw)
@@ -119,8 +131,12 @@ def live_files(name: str, local: bool, with_local: bool = False, only: set[str] 
 
 
 def exported_lives(local: bool, with_local: bool = False) -> dict[str, dict]:
-    """Live id -> its index.json, for every exported live."""
-    return live_files("index.json", local, with_local)
+    """Live id -> its index.json, for every exported live (LIVE_PREFIXES)."""
+    skipped: set[str] = set()
+    lives = live_files("index.json", local, with_local, skipped=skipped)
+    if skipped:
+        print(f"note: not lives, skipped: {', '.join(sorted(skipped))}", file=sys.stderr)
+    return lives
 
 def venue_names() -> dict[int, str]:
     if not LOCATIONS.exists():

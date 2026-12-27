@@ -27,8 +27,11 @@
  */
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
 import { canonicalUrl } from "./assetSigning";
+import { DOWNLOADED_KEYS, FROM_DOWNLOAD, GZIPPED, STORED_AT } from "./downloads/format";
 
 const CACHE_NAME = "hasu-assets-v1";
+/** the copies' cache: downloads (src/downloads/downloads.ts) copy a file from it rather than fetch it again */
+export const ASSET_CACHE_NAME = CACHE_NAME;
 const INDEX_KEY = "hasu-assets-v1.lastUsed";
 /** `<path>?v=…` -> a chunk copy's stored (gzipped) bytes, for the chunks' own budget */
 const SIZE_KEY = "hasu-assets-v1.size";
@@ -47,10 +50,9 @@ const FILE_BYTES = 200e6;
 const CHUNK_GUESS = 700e3;
 /** Tidying runs this long after the first kept file and after a copy is stored (at most once per interval). */
 const PRUNE_DELAY_MS = 30_000;
-/** A copy's header: when it was stored (ms), for tidying when localStorage has no last use for it. */
-const STORED_AT = "x-hasu-stored-at";
-/** A copy's header: its body is gzipped (decompressed when it's read). */
-const GZIPPED = "x-hasu-gzip";
+// A copy's headers (shared with the downloads, which store theirs the same way: src/downloads/format.ts): STORED_AT, when
+// it was stored (ms), for tidying when localStorage has no last use for it; GZIPPED, its body is gzipped (decompressed
+// when it's read).
 
 type Fetch = typeof window.fetch;
 /** The bucket base the copies are kept under (cachingFetch), "" while nothing is kept. */
@@ -68,9 +70,29 @@ export function storedCopy(url: string): boolean {
   // index was written is downloaded again, with the same bytes)
   storedIndex ??= readMap(INDEX_KEY);
   // (versioned as fetch will: the choreo viewer's costume URLs come from an unversioned directory base)
-  return versioned(url.slice(storeBase.length + 1)) in storedIndex;
+  const path = versioned(url.slice(storeBase.length + 1));
+  if (path in storedIndex) return true;
+  // or downloaded (src/downloads/downloads.ts), keyed by the whole signer URL; read again when it changed (a download
+  // finished in this page)
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(DOWNLOADED_KEYS);
+  } catch {
+    // storage blocked: nothing downloaded counts
+  }
+  if (raw !== downloadedRaw) {
+    downloadedRaw = raw;
+    try {
+      downloadedKeys = new Set(JSON.parse(raw ?? "[]") as string[]);
+    } catch {
+      downloadedKeys = new Set();
+    }
+  }
+  return downloadedKeys.has(`${storeBase}/${path}`);
 }
 let storedIndex: Record<string, number> | null = null;
+let downloadedRaw: string | null = null;
+let downloadedKeys = new Set<string>();
 /** `<path>?v=…` (the URL past the base) -> when its copy was last used (ms), or a chunk copy's size (SIZE_KEY) */
 type Index = Record<string, number>;
 
@@ -188,7 +210,8 @@ export function cachingFetch(base: string, next: Fetch, fresh: boolean): Fetch {
       }
     }
     const res = await next(input, init);
-    if (res.status === 200 && res.body && !full) {
+    // (not what the service worker answered from a download: it's kept there already)
+    if (res.status === 200 && res.body && !full && !res.headers.has(FROM_DOWNLOAD)) {
       const copy = res.clone();
       const headers = new Headers(copy.headers);
       headers.set(STORED_AT, String(Date.now()));

@@ -6,6 +6,8 @@
  */
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { bindObjectSpace, objectSpaceOf, toonGlobals } from "../engine/gameToonMaterial";
 import { hasDeferredMip0, isLoGlbUrl, loGlbUrls, noLoGlb, NoMip0, upgradable, upgradeDeferredMip0, type UpgradableGltf } from "../engine/deferredMip0";
 import { RETRY_MS } from "./chunkCache";
 import type { AvatarJson } from "./humanoid";
@@ -14,7 +16,9 @@ import { hasUnityMaterials, prepareLiveCostume, type GameCostume, type MemberMat
 import { createFaceBonesCopier, type FaceBonePairs } from "../engine/faceBonesCopier";
 import { graftBodyScale, graftHead, inSubtree, isFaceRoot, isHairMesh, sanitizedPairs, scaleGraftedBody, type HeadGraft } from "../engine/headGraft";
 import { assetUrl } from "../remoteAssets";
-import { createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson } from "../engine/cloth";
+import {
+  buildCostumePathResolver, createCostumeCloth, fetchCostumeClothJson, tagGltfOrigNames, type CostumeCloth, type CostumeClothJson, type CostumeClothOptions,
+} from "../engine/cloth";
 import { AvatarGobos } from "./avatarGobos";
 import { MEMBER_COLORS } from "./memberColors";
 import { TextureCapper } from "./textureCap";
@@ -102,6 +106,36 @@ export function cutoutsOf(looks: LookMesh[]): PreviewModel["cutouts"] {
   ]);
 }
 
+/** A costume GLB as loaded: its scene with the game's materials (or null: MeshToon looks), and whether it's the ASTC one. */
+type LoadedGlb = { model: THREE.Object3D; game: GameCostume | null; astc: boolean };
+
+/**
+ * A costume GLB loaded once for every model made from it (`share`): kept at rest and never drawn, each model being a
+ * copy of it (copyOf) with the GLB's geometry and textures. `users` counts the models holding one; the last one
+ * freed frees it.
+ */
+interface SharedGlb {
+  costume: string;
+  loading: Promise<LoadedGlb | null>;
+  loaded: LoadedGlb | null;
+  users: number;
+  freed: boolean;
+}
+
+/** A material of a model's own (copyOf), with the same textures (nothing uploaded again) and the shared light globals. */
+function copyMaterial<M extends THREE.Material>(m: M): M {
+  const c = m.clone() as M;
+  const from = (m as unknown as THREE.ShaderMaterial).uniforms;
+  const to = (c as unknown as THREE.ShaderMaterial).uniforms;
+  if (from) {
+    for (const k in from) {
+      if (toonGlobals[k] && from[k] === toonGlobals[k]) to[k] = toonGlobals[k];
+      else if ((from[k].value as THREE.Texture | null)?.isTexture) to[k].value = from[k].value;
+    }
+  }
+  return c;
+}
+
 const UNLIT = /^(Face|Eye|Brow|EyeHi|EyeShadow|EyeLens)/i;
 const HIDDEN_MESHES = /^(EyeLens|EyeShadow)$/;
 
@@ -142,6 +176,11 @@ export class CostumeKit {
       onTopMip?: (scene: THREE.Object3D) => void;
       /** The loaded GLBs' scenes drawn now (models and their grafted heads' donors): their top mip levels come first. */
       worn?: () => Set<THREE.Object3D>;
+      /**
+       * Models wearing the same costume share its GLB's geometry and textures (SharedGlb; the character viewer's
+       * members, #387): each is a copy with its own skeleton, materials and cloth. scenesOf gives the shared scenes.
+       */
+      share?: boolean;
     },
   ) {
     this.useAstc = renderer.extensions.has("WEBGL_compressed_texture_astc");
@@ -216,12 +255,120 @@ export class CostumeKit {
    * level comes once no costume is loading: deferredMip0.ts; else, or on any failure, the plain one), with the game's
    * toon materials when the export carries the Unity materials.
    */
-  private async loadModel(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
+  private async loadModel(costume: string): Promise<LoadedGlb | null> {
+    if (this.opts.share) return this.sharedModel(costume);
     this.modelLoads++;
     try {
       return await this.loadModelFrom(costume);
     } finally {
       if (--this.modelLoads === 0) void this.drainTopMips();
+    }
+  }
+
+  /** The costume GLBs loaded (or loading) for share, and the ones each model's parts come from (its outfit's, its grafted head's). */
+  private shared = new Map<string, SharedGlb>();
+  private sharedBy = new WeakMap<THREE.Object3D, SharedGlb[]>();
+
+  /** A copy of a costume's shared GLB (loaded once, SharedGlb), held for its model until freeParts frees the whole model. */
+  private async sharedModel(costume: string): Promise<LoadedGlb | null> {
+    let s = this.shared.get(costume);
+    if (!s) {
+      const entry: SharedGlb = { costume, loading: Promise.resolve(null), loaded: null, users: 0, freed: false };
+      const drop = () => {
+        entry.freed = true;
+        if (this.shared.get(costume) === entry) this.shared.delete(costume);
+      };
+      this.modelLoads++;
+      entry.loading = this.loadModelFrom(costume)
+        .then((l) => {
+          entry.loaded = l;
+          if (!l) drop();
+          return l;
+        }, (e: unknown) => {
+          drop(); // asked for again next time
+          throw e;
+        })
+        .finally(() => {
+          if (--this.modelLoads === 0) void this.drainTopMips();
+        });
+      this.shared.set(costume, (s = entry));
+    }
+    const loaded = await s.loading;
+    if (!loaded || this.disposed) return null;
+    if (s.freed) return this.sharedModel(costume); // its last model went while this one waited: loaded again
+    const copy = this.copyOf(loaded);
+    s.users++;
+    this.sharedBy.set(copy.model, [s]);
+    return copy;
+  }
+
+  /**
+   * A model of its own from a shared GLB: its own nodes and skeleton (SkeletonUtils), and its own materials, each
+   * drawn in its own bones' object space and the outlines following its own face's blendshapes; the GLB's geometry
+   * and textures are the shared ones. The GLB is at rest, so the copy is too (its cloth and helper bones start there).
+   */
+  private copyOf(src: LoadedGlb): LoadedGlb {
+    const model = cloneSkinned(src.model);
+    const twin = new Map<THREE.Object3D, THREE.Object3D>();
+    const walk = (a: THREE.Object3D, b: THREE.Object3D) => {
+      twin.set(a, b);
+      a.children.forEach((c, i) => walk(c, b.children[i]));
+    };
+    walk(src.model, model);
+    // SkeletonUtils gives every skinned mesh a skeleton of its own: meshes that share one in the GLB (a skin's, an
+    // outline twin's) share one again, as one bone texture and one bone update
+    const skeletons = new Map<THREE.Skeleton, THREE.Skeleton>();
+    for (const [a, b] of twin) {
+      const orig = a as THREE.SkinnedMesh;
+      if (!orig.isSkinnedMesh) continue;
+      const mesh = b as THREE.SkinnedMesh;
+      const sk = skeletons.get(orig.skeleton);
+      if (sk) mesh.bind(sk, mesh.bindMatrix);
+      else skeletons.set(orig.skeleton, mesh.skeleton);
+    }
+    const copies = new Map<THREE.Material, THREE.Material>();
+    const own = <M extends THREE.Material>(m: M): M => {
+      let c = copies.get(m);
+      if (!c) copies.set(m, (c = copyMaterial(m)));
+      return c as M;
+    };
+    for (const [a, b] of twin) {
+      const orig = a as THREE.Mesh;
+      if (!orig.isMesh) continue;
+      const mesh = b as THREE.Mesh;
+      mesh.material = Array.isArray(orig.material) ? orig.material.map(own) : own(orig.material);
+      const space = objectSpaceOf(orig);
+      if (space) bindObjectSpace(mesh, twin.get(space) ?? null);
+    }
+    const game: GameCostume | null = src.game && {
+      meshes: src.game.meshes.map((g) => {
+        const mesh = twin.get(g.mesh) as THREE.Mesh;
+        const outline = g.outline ? (twin.get(g.outline) as THREE.Mesh) : null;
+        if (outline) {
+          // the face's weights, and no names of its own (the clone's Mesh constructor gave it them back): what drives
+          // blendshapes by name drives the face once, as prepareLiveCostume and applyGameToonPasses leave it
+          outline.morphTargetInfluences = mesh.morphTargetInfluences;
+          outline.morphTargetDictionary = g.outline!.morphTargetDictionary;
+        }
+        return { ...g, mesh, outline, src: own(g.src), objectSpace: mesh.onBeforeRender };
+      }),
+      slots: src.game.slots.map((x) => ({ ...x, materials: x.materials.map(own) })),
+    };
+    return { model, game, astc: src.astc };
+  }
+
+  /** A model's shared GLBs let go (freeParts of the whole model): a GLB no model holds any more is freed. */
+  private release(model: THREE.Object3D) {
+    const from = this.sharedBy.get(model);
+    if (!from) return;
+    this.sharedBy.delete(model);
+    for (const s of from) {
+      if (--s.users > 0 || s.freed || !s.loaded) continue;
+      s.freed = true;
+      if (this.shared.get(s.costume) === s) this.shared.delete(s.costume);
+      const scene = s.loaded.model;
+      this.dropTopMips(scene);
+      this.freeParts([scene], [], [], s.loaded.game?.meshes.map((g) => g.src) ?? []);
     }
   }
 
@@ -237,15 +384,22 @@ export class CostumeKit {
 
   /** A model's scene and its grafted heads' donors (whose textures the head and hair kept). */
   scenesOf(model: THREE.Object3D): THREE.Object3D[] {
+    const from = this.sharedBy.get(model);
+    if (from) return from.flatMap((s) => (s.loaded ? [s.loaded.model] : []));
     return [model, ...(this.graftDonors.get(model) ?? [])];
   }
 
   /** A model freed: its top mip levels, and its grafted heads', are dropped if queued, and stopped if downloading. */
   unloaded(model: THREE.Object3D) {
-    for (const scene of this.scenesOf(model)) {
-      scene.userData.__unloaded = true;
-      if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
-    }
+    // shared GLBs' top levels go on for the other models holding them (release drops them with the last one)
+    if (this.sharedBy.has(model)) return;
+    for (const scene of this.scenesOf(model)) this.dropTopMips(scene);
+  }
+
+  /** A loaded GLB's scene gone: its top mip level is dropped if queued (drainTopMips skips it), stopped if downloading. */
+  private dropTopMips(scene: THREE.Object3D) {
+    scene.userData.__unloaded = true;
+    if (this.topMipDownload?.scene === scene) this.topMipDownload.ac.abort();
   }
 
   /** Whether one of these scenes still waits for its textures' top mip level (an offline render waits for it). */
@@ -290,7 +444,7 @@ export class CostumeKit {
     return this.topMipQueue.length > 0 || this.topMipsLoading > 0;
   }
 
-  private async loadModelFrom(costume: string): Promise<{ model: THREE.Object3D; game: GameCostume | null; astc: boolean } | null> {
+  private async loadModelFrom(costume: string): Promise<LoadedGlb | null> {
     const dir = `${this.costumeBase}/${costume}`;
     const astcUrl = `${dir}/${costume}_astc.glb`;
     // a lo GLB first (the 256 px one on a slow connection; deferredMip0.ts loGlbUrls)
@@ -343,23 +497,60 @@ export class CostumeKit {
    * A worn key's model, ready to draw but not in the scene: the outfit's game looks in the colour of whoever's
    * face it shows, with the head's face rig and hair grafted on (graftHead) when the key has one. A head that
    * fails to load or graft leaves the outfit with its own; a grafted one's body stands at the head's height (`s`,
-   * bodyScale). null if the outfit can't load (or the kit is gone).
+   * bodyScale). null if the outfit can't load (or the kit is gone). `cloth` asks the cloth for departures from the game
+   * (the character viewer's seatedDrape; createCostumeCloth).
    */
-  async buildModel(key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1): Promise<BuiltModel | null> {
+  async buildModel(
+    key: string, av: AvatarJson, who: string, fallbackColor: string, s = 1, cloth: CostumeClothOptions = {},
+  ): Promise<BuiltModel | null> {
     const outfit = outfitOf(key);
     const head = faceOf(key) !== outfit ? faceOf(key) : null;
     const donorPromise = head
-      ? Promise.all([this.loadModel(head), this.avatar(head), this.faceJson(head), this.clothJson(head)]).catch((e) => {
-          console.warn(`[live] ${who} head ${head}:`, e);
-          return null;
-        })
+      ? (async () => {
+          const glb = this.loadModel(head);
+          try {
+            return await Promise.all([glb, this.avatar(head), this.faceJson(head), this.clothJson(head)]);
+          } catch (e) {
+            console.warn(`[live] ${who} head ${head}:`, e);
+            // its GLB came but the rest didn't: a shared GLB's copy lets it go
+            const copy = await glb.catch(() => null);
+            if (copy) this.release(copy.model);
+            return null;
+          }
+        })()
       : null;
     const ownFace = head ? null : this.faceJson(outfit);
     const [loaded, donorParts, outfitCloth] = await Promise.all([
       this.loadModel(outfit), donorPromise, this.clothJson(outfit),
-    ]);
+    ]).catch(async (e: unknown) => {
+      // the outfit failed: a shared head's copy lets its GLB go
+      const d = await donorPromise;
+      if (d?.[0]) this.release(d[0].model);
+      throw e;
+    });
     const [donor, donorAv, donorFace, donorCloth] = donorParts?.[0] ? donorParts : [null, null, null, null];
-    if (!loaded || this.disposed) return null;
+    if (!loaded || this.disposed) {
+      for (const m of [loaded?.model, donorParts?.[0]?.model]) if (m) this.release(m);
+      return null;
+    }
+    try {
+      return await this.assemble(key, av, s, fallbackColor, loaded, head, donorParts, outfitCloth, ownFace, cloth);
+    } catch (e) {
+      // the shared GLBs' copies let them go (what's let go already is left alone)
+      this.release(loaded.model);
+      if (donor) this.release(donor.model);
+      throw e;
+    }
+  }
+
+  /** buildModel's model from the loaded outfit and head: looks, graft, body scale, face and cloth. */
+  private async assemble(
+    key: string, av: AvatarJson, s: number, fallbackColor: string, loaded: LoadedGlb, head: string | null,
+    donorParts: [LoadedGlb | null, AvatarJson, FaceJson | null, CostumeClothJson | null] | null,
+    outfitCloth: CostumeClothJson | null, ownFace: Promise<FaceJson | null> | null, cloth: CostumeClothOptions,
+  ): Promise<BuiltModel> {
+    const outfit = outfitOf(key);
+    const [donor, donorAv, donorFace, donorCloth] = donorParts?.[0] ? donorParts : [null, null, null, null];
     const { model, game } = loaded;
     // the plain look in the colour of whoever the face belongs to (a cast costume can be another's)
     const color = MEMBER_COLORS[characterOf(donor ? head! : outfit)] ?? fallbackColor;
@@ -383,7 +574,14 @@ export class CostumeKit {
       const donorLooks = donor.game ? this.gameLooks(donor.game, color, donor.astc) : this.toonify(donor.model, color);
       const grafted = this.graftHead(built, key, av, donor.model, donorLooks, donor.game?.slots ?? [], donorAv);
       // the head and hair that came over keep the donor GLB's textures, whose top levels are queued under its scene
-      this.graftDonors.set(model, [...(this.graftDonors.get(model) ?? []), donor.model]);
+      // (shared: the model holds the donor's GLB as long as it holds its outfit's; a head that didn't graft lets it go)
+      const donorShared = this.sharedBy.get(donor.model);
+      if (!donorShared) this.graftDonors.set(model, [...(this.graftDonors.get(model) ?? []), donor.model]);
+      else if (!grafted) this.release(donor.model);
+      else {
+        this.sharedBy.set(model, [...(this.sharedBy.get(model) ?? []), ...donorShared]);
+        this.sharedBy.delete(donor.model);
+      }
       if (grafted) {
         built.faceCostume = head!;
         built.copyFaceBones = grafted.copyFaceBones;
@@ -391,16 +589,19 @@ export class CostumeKit {
         graft = grafted.graft;
       }
     }
-    // A grafted head's body stands at the head's height (bodyScale, scaleGraftedBody; a head that doesn't graft leaves
-    // it as it is): applyPose places the hips in the root's space and leaves their scale. The solver poses the same
-    // scaled body (scaleBody), and the cloth is built after, at each chain's scale (cloth.ts).
+    // A grafted head's body stands at the head's height (bodyScale, scaleGraftedBody in headGraft.ts, shared with the story
+    // reader since #315; a head that doesn't graft leaves it as it is): applyPose places the hips in the root's space and
+    // leaves their scale. The solver poses the same scaled body (scaleBody), and the cloth is built after, at each chain's
+    // scale (cloth.ts).
     if (s !== 1 && graft) {
       built.bodyScale = s;
       scaleGraftedBody(model, av, graft, s, built.facePairs ?? {});
     }
     built.face = built.faceCostume === head ? donorFace : await (ownFace ?? this.faceJson(outfit));
     // a grafted head brings its hair's cloth, and the outfit's own hair goes from its cloth
-    built.cloth = graft ? graft.cloth(outfitCloth, donorCloth) : outfitCloth ? createCostumeCloth(model, outfitCloth) : null;
+    built.cloth = graft
+      ? graft.cloth(outfitCloth, donorCloth, cloth)
+      : outfitCloth ? createCostumeCloth(model, outfitCloth, buildCostumePathResolver(model), cloth) : null;
     return built;
   }
 
@@ -558,7 +759,7 @@ export class CostumeKit {
       l.mesh.material = l.array ? mats : mats[0];
       // the game pass reads its object space per draw; MeshToon has no such uniforms
       if (l.objectSpace) l.mesh.onBeforeRender = plain ? () => {} : l.objectSpace;
-      if (l.outline) l.outline.visible = l.outlineOn = !plain;
+      if (l.outline) l.outline.visible = (l.outlineOn = !plain) && l.mesh.visible;
       l.mesh.renderOrder = l.order;
       if (l.outline) l.outline.renderOrder = l.order + 0.5;
     }
@@ -567,12 +768,20 @@ export class CostumeKit {
   /**
    * Free the GPU side of the meshes under `roots` (out of the scene) and of `looks`' materials, keeping
    * whatever is still used elsewhere: the shared gradient, and textures, geometries and skeletons the
-   * scene, `keep` (a model being built) or any other look shares (stillUsed; gameToonMaterial's 1×1 defaults, …).
+   * scene, `keep` (a model being built), a shared GLB (share) or any other look shares (stillUsed; gameToonMaterial's
+   * 1×1 defaults, …). `materials`: more to free with them.
    */
-  freeParts(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[] = []) {
+  freeParts(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[] = [], materials: THREE.Material[] = []) {
     // a whole model freed: its top mip level, if still queued or downloading, is dropped. Not when parts of it live on in
     // `keep` (a grafted head's donor: the head and hair keep its textures, whose top levels still come, graftDonors)
-    if (!keep.length) for (const r of roots) r.userData.__unloaded = true;
+    const whole = !keep.length;
+    if (whole) for (const r of roots) r.userData.__unloaded = true;
+    this.freeUnused(roots, looks, keep, materials);
+    // and the shared GLBs only it held, once its own parts are gone (they kept what it shares with them)
+    if (whole) for (const r of roots) this.release(r);
+  }
+
+  private freeUnused(roots: THREE.Object3D[], looks: LookMesh[], keep: THREE.Object3D[], extra: THREE.Material[]) {
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
@@ -599,6 +808,7 @@ export class CostumeKit {
       addMaterial(l.plain);
       addMaterial(l.exported);
     }
+    addMaterial(extra);
     textures.delete(this.gradient);
     const inUse = (mat: MaterialSlot) => {
       for (const x of materialList(mat)) for (const tex of materialTextures(x)) textures.delete(tex);
@@ -612,7 +822,10 @@ export class CostumeKit {
       if (skin) skeletons.delete(skin);
     };
     const still = this.opts.stillUsed();
-    for (const k of [...still.roots, ...keep]) k.traverse(used);
+    // the shared GLBs' scenes and their exported materials (copies of them draw from the same geometry and textures)
+    const glbs = [...this.shared.values()].flatMap((s) => (s.loaded ? [s.loaded] : []));
+    for (const k of [...still.roots, ...keep, ...glbs.map((g) => g.model)]) k.traverse(used);
+    for (const g of glbs) for (const m of g.game?.meshes ?? []) inUse(m.src);
     const freed = new Set(looks);
     for (const l of still.looks) {
       if (freed.has(l)) continue;
