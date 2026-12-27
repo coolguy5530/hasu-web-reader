@@ -1127,9 +1127,9 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     `sphericalDirectionAmount`, then adds a random unit vector × `randomPositionAmount` to the position. A cone is the
     exception (`StartCone`, 0x102645568, passes 0 there): its random direction lerps the base offset towards a second
     random point on the base (angle 2π r × the arc, radius √(1 − 0.999 r)), so it stays inside the cone (the oracle's
-    1° cones at amount 1 kept within 0.84° of the axis). The player now does both (407 cone systems in 25 MVs had flown
+    1° cones at amount 1 kept within 0.84° of the axis). The player now does all of it (407 cone systems in 25 MVs had flown
     anywhere: Regulus [0423]'s shooting stars, Teo's, 0621's fireworks; the spherize lerp had come before the random
-    one in 405 systems). The player's per-particle randoms are still its own hash: matching Unity's particle for
+    one in 405 systems; the position offset had reused the direction's random vector, scattered through a ball). The player's per-particle randoms are still its own hash: matching Unity's particle for
     particle needs each shape's draw order, the over-lifetime modules' hash constants and how part-filled groups and
     rates advance the lanes (`out/rng.json` holds the measurements).
   - *Sort mode* (174 systems; 96 youngest in front, the order the player writes them in anyway): by distance and by

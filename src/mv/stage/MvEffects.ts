@@ -987,13 +987,15 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, 
         const slope = Math.tan(((s.angle ?? 25) * Math.PI) / 180);
         const cr = s.type === 7 || s.type === 9 ? radius : r;
         x = cr * Math.cos(angle); y = cr * Math.sin(angle);
-        const k = radius ? cr / radius : 0;
+        // (the point's fraction of the base radius: r / radius, whatever the radius, which Unity keeps at 0.0001 or more)
+        const k = s.type === 7 || s.type === 9 ? 1 : Math.sqrt((1 - thick) ** 2 + b * (1 - (1 - thick) ** 2));
         let kx = k * Math.cos(angle), ky = k * Math.sin(angle);
-        // a cone's Randomize Direction stays inside the cone (StartCone, 0x102645568 in the 2022.3.62f2 editor, 2026-12-26):
-        // the direction's base offset is lerped towards a second random point on the base (angle 2π · r × the arc,
-        // radius √(1 − 0.999 r)); the other shapes lerp towards a random direction on the whole sphere (below)
+        // a cone's Randomize Direction stays inside the cone (StartCone, 0x102645568 in the 2022.3.62f2 editor, 2026-12-26,
+        // passes 0 to EmitterStoreData): the direction's base offset is lerped towards a second random point on the base
+        // (angle 2π · r × the arc, radius √(1 − 0.999 r)); the other shapes, cone volumes too (StartConeVolume passes the
+        // amount on), lerp towards a random direction on the whole sphere (below)
         if ((s.type === 4 || s.type === 7) && s.randomDirectionAmount) {
-          const a2 = rnd(seed, id, 64) * 2 * Math.PI * ((s.arc?.value ?? 360) / 360);
+          const a2 = rnd(seed, id, 64) * 2 * Math.PI * (arcDeg / 360);
           const k2 = Math.sqrt(1 - 0.999 * rnd(seed, id, 65));
           kx += (k2 * Math.cos(a2) - kx) * s.randomDirectionAmount;
           ky += (k2 * Math.sin(a2) - ky) * s.randomDirectionAmount;
@@ -1064,8 +1066,11 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, 
       const l = Math.hypot(dx, dy, dz);
       if (l > 1e-9) { dx /= l; dy /= l; dz /= l; }
       if (rpos) {
-        const reach = rpos * Math.cbrt(rnd(seed, id, 62));
-        x += ux * reach; y += uy * reach; z += uz * reach;
+        // (its own random unit vector, × the amount: EmitterStoreData draws two more and adds it unscaled otherwise)
+        const pz = rnd(seed, id, 66) * 2 - 1;
+        const pa = rnd(seed, id, 67) * Math.PI * 2;
+        const pr = Math.sqrt(1 - pz * pz);
+        x += pr * Math.cos(pa) * rpos; y += pr * Math.sin(pa) * rpos; z += pz * rpos;
       }
     }
     const m = em.shapeRot;
@@ -1181,8 +1186,10 @@ interface SimFrame { up: number[]; velW: number[]; toNow?: (birth: number) => Fl
 /**
  * Particle (birth, id) at clock time `now`, in the system's Unity space; false when it isn't alive then.
  * Property salts follow pjsk.cleista.cc's (1 lifetime, 2 speed, 3 speed modifier, 5–7 velocity, 8 gravity,
- * 9–11 start size, 12–14 size curve, 15–17 start rotation, 18–20 rotation curve, 25 start colour, 26 colour
- * curve, 27–29 sheet, 30 / 34 flips).
+ * 9–11 start size, 12–14 size curve, 15–17 start rotation, 18–19 rotation curve x / y, 25 start colour, 26 colour
+ * curve, 27–29 sheet, 30 / 34 flips), and ours: 20–24 shape point, 32–33 bursts, 40–45 Limit Velocity, 46–48 force,
+ * 60–61 random direction, 62 (unused since 2026-12-26), 63 Randomize Rotation, 64–65 a cone's in-cone direction,
+ * 66–67 random position, 68 rotation curve z, 70 sub-emitter probability, 71–75 trails.
  */
 function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number, now: number, frame: SimFrame, p: Particle, sub: SubStart | null = null): boolean {
   const { def, seed } = em;
@@ -1248,7 +1255,7 @@ function evaluate(em: Emitter, birth: number, id: number, si: number, sc: number
     const startCurve = a === 0 ? init.startRotationX : a === 1 ? init.startRotationY : init.startRotation;
     let r = a === 2 || init.rotation3D ? flip * sample(startCurve, phase, rnd(seed, id, 15 + a)) : 0;
     // (Randomize Rotation flips the spin too: Unity 2022.3, 2026-12-22)
-    if (rm && (a === 2 || rm.separateAxes)) r += flip * life * integral(a === 2 ? rm.curve : a === 0 ? rm.x : rm.y, norm, rnd(seed, id, 18 + a));
+    if (rm && (a === 2 || rm.separateAxes)) r += flip * life * integral(a === 2 ? rm.curve : a === 0 ? rm.x : rm.y, norm, rnd(seed, id, a === 2 ? 68 : 18 + a));
     p.rot[a] = r + (sub?.rot ? sub.rot[a] : 0);
   }
   // Align to Direction: the start direction (the shape's, in the system's own space whatever the simulation space)
