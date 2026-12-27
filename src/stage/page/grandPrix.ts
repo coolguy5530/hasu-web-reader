@@ -3,7 +3,7 @@
  * One store for the list and a stage's screen, read with useGrandPrix().
  */
 import { useSyncExternalStore } from "react";
-import { type Player, type PlayerSeason, type SeasonInfo, type SeasonStatus, finishSignIn, me, season, signedIn } from "../gp/api";
+import { type Player, type PlayerSeason, type SeasonInfo, type SeasonStatus, finishSignIn, me, season, signIn, signedIn } from "../gp/api";
 
 export interface GpState {
   loaded: boolean;
@@ -37,15 +37,27 @@ export async function refresh(): Promise<void> {
 async function begin() {
   if (started) return;
   started = true;
-  try {
-    const p = await finishSignIn();
-    if (p) set({ player: p });
-  } catch (e) {
-    set({ signInError: e instanceof Error ? e.message : String(e) });
-  }
+  // (the season shows meanwhile: an app's waiting sign-in can take minutes)
+  void finishSignIn().then(
+    (p) => p && (set({ player: p, signInError: null }), void refresh()),
+    (e) => set({ signInError: e instanceof Error ? e.message : String(e) }),
+  );
   await refresh();
 }
 export const signedOut = () => set({ player: null, mine: null });
+/** The sign-in buttons: off to Discord (a tab leaves; an installed app waits for its window, then shows the player) */
+export async function startSignIn(): Promise<void> {
+  set({ signInError: null });
+  try {
+    const p = await signIn();
+    if (p) {
+      set({ player: p });
+      await refresh();
+    }
+  } catch (e) {
+    set({ signInError: e instanceof Error ? e.message : String(e) });
+  }
+}
 export const clearSignInError = () => set({ signInError: null });
 
 export function useGrandPrix(): GpState {

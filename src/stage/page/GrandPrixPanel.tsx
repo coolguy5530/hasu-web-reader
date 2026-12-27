@@ -8,9 +8,9 @@ import { Trophy } from "lucide-react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import { lookup } from "../english";
-import { type Ranking, type SeasonInfo, forgetMe, ranking, signIn, signOut } from "../gp/api";
+import { type Ranking, type SeasonInfo, forgetMe, ranking, signOut } from "../gp/api";
 import { Sheet, Words, chip } from "./parts";
-import { type GpState, clearSignInError, playsLeft, refresh, signedOut } from "./grandPrix";
+import { type GpState, clearSignInError, playsLeft, refresh, signedOut, startSignIn } from "./grandPrix";
 
 /** a word of the game's screens in English, or ours where its table has none */
 export const say = (ja: string, english: string) => lookup(ja) ?? english;
@@ -62,7 +62,7 @@ export function GrandPrixBanner({ g, onOpen }: { g: GpState; onOpen: (id: number
             </p>
           ) : (
             <div className="mt-2">
-              <button type="button" onClick={signIn} className={`h-10 rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in with Discord</button>
+              <button type="button" onClick={() => void startSignIn()} className={`h-10 rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in with Discord</button>
               <p className="mt-1 text-xs text-muted">To play for the rankings. Your Discord display name shows on them.</p>
             </div>
           )}
