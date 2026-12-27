@@ -12,9 +12,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
-- **The card pages' skill icons are drawn stretched** (#627) (2026-12-26): `export_card_icons.py` (`gacha/icon/skill/`, 140 × 144) and
-  `export_gacha_art.py`'s card corner keep only the packed part of `icon_skill_*` (rect 320 × 320); #626 fixed the stage's copy. A re-export
-  and re-upload of both folders is the user's call.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
