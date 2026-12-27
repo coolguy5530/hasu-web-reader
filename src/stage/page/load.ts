@@ -1,7 +1,7 @@
 import { dataUrl } from "../../remoteAssets";
 import type { StageSet } from "../engine/data";
 import { setEnglish } from "../english";
-import type { Library, StageGroup } from "../library";
+import type { GrandPrix, Library, StageGroup } from "../library";
 import type { Lent } from "./decks";
 
 /** The solo modes, in the order the game's スクールアイドルステージ menu has them */
@@ -12,6 +12,8 @@ export const MODES = [
   { id: "daily", label: "Daily" },
   { id: "grade", label: "Grade" },
   { id: "challenge", label: "Grade Challenge" },
+  // the personal Live Grand Prix (docs/grand-prix.md), as rehearsals until the Grand Prix service runs them
+  { id: "grandprix", label: "Live Grand Prix" },
 ] as const;
 export type Mode = (typeof MODES)[number]["id"];
 
@@ -39,5 +41,22 @@ export async function loadLibrary(): Promise<{ lib: Library; lent: Lent[] }> {
   setEnglish(english);
   return { lib: { cards, songs, sections }, lent };
 }
-export const loadStages = (mode: Mode) => json<{ groups: StageGroup[] }>(`stages/${mode}`).then((d) => d.groups);
+export const loadStages = (mode: Mode): Promise<StageGroup[]> =>
+  mode === "grandprix" ? loadGrandPrix() : json<{ groups: StageGroup[] }>(`stages/${mode}`).then((d) => d.groups);
+
+interface GrandPrixData { grandPrix: GrandPrix[]; dailyPoints: number[][]; sections: Library["sections"]["sections"]; lives: Library["sections"]["lives"] }
+const joined = new WeakSet<object>();
+/** The Grand Prix as groups of their twelve stages. Their sections and live stages are their file's own: put with the library's once
+ *  (the same object loadLibrary has), the stages' section numbers moved past the library's */
+async function loadGrandPrix(): Promise<StageGroup[]> {
+  const [gp, sections] = await Promise.all([json<GrandPrixData>("grandprix"), json<Library["sections"]>("sections")]);
+  if (!joined.has(gp)) {
+    joined.add(gp);
+    const at = sections.sections.length;
+    sections.sections.push(...gp.sections);
+    Object.assign(sections.lives, gp.lives);
+    for (const g of gp.grandPrix) for (const s of g.series) for (const st of s.stages) st.sections = st.sections.map((i) => i + at);
+  }
+  return gp.grandPrix.map((g) => ({ id: g.id, name: g.name, term: g.term, grandPrix: g, stages: g.series.flatMap((s) => s.stages) }));
+}
 export const loadChart = (song: number) => json<StageSet["chart"]>(`chart/${song}`);

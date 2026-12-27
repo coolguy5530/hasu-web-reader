@@ -11,6 +11,7 @@ import { RESULT_MUSIC, StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
 import type { MenuPage } from "./view/ui/liveScreen";
 import type { ResultKind } from "./view/ui/result";
+import { type GrandPrixBonuses, bonusRows, grandPrixPoints } from "./gp/points";
 import { runContextLost, runFinished, runFrame, runSkipped, runStarted } from "./telemetry";
 
 export type Phase = "loading" | "ready" | "countdown" | "playing" | "paused" | "clear" | "result";
@@ -36,7 +37,11 @@ export interface PlayOptions {
   set: StageSet;
   cast: StageCast;
   /** what the result names it (QuestLiveResultSceneController's stageName) and which mode's setup it follows: see page/App.tsx */
-  result: { stage: string; kind: ResultKind; /** a Grade Challenge's: its season's stages, for their total best */ season?: number[] };
+  result: {
+    stage: string; kind: ResultKind; /** a Grade Challenge's: its season's stages, for their total best */ season?: number[];
+    /** a Live Grand Prix stage's: its Grand Prix's bonus ladders and the stage's clear-status bonus, and whether the run is a rehearsal */
+    grandPrix?: { bonuses: GrandPrixBonuses; clear: number[]; rehearsal: boolean };
+  };
   onPhase(p: Phase): void;
   /** back to the page, from the result's own button */
   onLeave(): void;
@@ -262,13 +267,24 @@ export class Play {
     const { kind, season } = this.o.result;
     const total = season?.reduce((sum, id) => sum + bestLove(id), 0n);
     void this.view.popups.prepareReport(this.live);
-    screen.show({ stage: this.o.result.stage, kind, season: total === undefined ? undefined : { total, add: love > before ? love - before : 0n }, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]) });
+    const grandPrix = this.grandPrixResult(love);
+    screen.show({ stage: this.o.result.stage, kind, season: total === undefined ? undefined : { total, add: love > before ? love - before : 0n }, love, best, isBest: love > before, scores: stage.scores, cleared: love >= BigInt(stage.scores[0]), grandPrix });
     this.go("result");
     this.sound?.effect("se_quest_result_0001");
     // the center's line over anything still being said, then the result's music
     this.sound?.hush();
     if (this.resultLine) this.sound?.speak(this.resultLine);
     this.sound?.resultMusic();
+  }
+
+  /** A Grand Prix run's bonus rows and Pt. (gp/points.ts), from the deck, the song's singers and the targets reached */
+  private grandPrixResult(love: bigint) {
+    const gp = this.o.result.grandPrix;
+    if (!gp) return undefined;
+    const { set } = this.o;
+    const stars = set.stage.scores.filter((s) => love >= BigInt(s)).length;
+    const rows = bonusRows(gp.bonuses, set.deck, [set.music.center, ...set.music.singers], gp.clear, stars);
+    return { rows, pt: grandPrixPoints(love, rows), rehearsal: gp.rehearsal, best: 0n };
   }
 
   private step(dt: number): void {
