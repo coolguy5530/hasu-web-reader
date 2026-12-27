@@ -84,7 +84,7 @@ def single(kind: str, name: str, i: int) -> None:
         print("no", name)
         return
     o = sprite(name).read()
-    save_webp(whole(o) if kind in ("frame", "chara") else o.image, dest)
+    save_webp(whole(o) if kind in ("frame", "chara", "icon") else o.image, dest)
 
 
 def whole(o):
