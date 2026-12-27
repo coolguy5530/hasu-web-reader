@@ -463,7 +463,8 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   await storage.put("seasons/803107-p2026-12-27/runs/d1/r.json", "{}");
   const gpHandler = createAdminHandler({
     project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
-    gp: createGpStore(storage),
+    gp: createGpStore(storage), gpUrl: "https://gp.example",
+    fetchImpl: async (url) => (assert.equal(url, "https://gp.example/season"), new Response(JSON.stringify({ now: 5, status: "open" }))),
   });
   const call = (opts) => invokeWith(gpHandler, opts);
   const write = { ...session, ...json, origin: "https://admin.run.app" };
@@ -477,6 +478,14 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "../x", hidden: true } })).status, 400);
   assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: { ...write, origin: "https://evil.example.com" }, body: { user: "d1", hidden: false } })).status, 403);
   assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: false } })).json(), { hidden: [] });
+  // the preview's clock: what it is and what the service shows with it; moved within 60 days either way
+  const clockGot = (await call({ url: "/api/gp/clock", headers: session })).json();
+  assert.deepEqual(clockGot, { clock: { offsetMs: 0 }, season: { now: 5, status: "open" } });
+  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: write, body: { offsetMs: 61 * 86_400_000 } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: write, body: { offsetMs: 1.5 } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: { ...write, origin: "https://evil.example.com" }, body: { offsetMs: 1 } })).status, 403);
+  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: write, body: { offsetMs: 86_400_000 } })).json().clock.offsetMs, 86_400_000);
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "clock.json"), "utf8")).offsetMs, 86_400_000);
   rmSync(dir, { recursive: true, force: true });
   // a lost race with another edit (412) is read again and the edit made on what's there now
   let stored = { data: { hidden: ["x"] }, generation: "1" };

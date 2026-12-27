@@ -1,6 +1,7 @@
 // The Live Grand Prix's bucket (gs://hasu-archive-gp, written by services/gp/; docs/grand-prix.md) as the admin site's Grand Prix tab reads
 // it: each season's days, who's on each day's board with their best Pt. on each series, and moderation.json's hidden players, which the
-// tab edits (the service leaves them off the rankings within 15 seconds). The boards are days/<season>/<day>.json, apart from the runs.
+// tab edits (the service leaves them off the rankings within 15 seconds), and clock.json, the preview's moved clock (likewise). The boards
+// are days/<season>/<day>.json, apart from the runs.
 
 const BOARDS_TTL_MS = 60_000;
 const READS_AT_ONCE = 16;
@@ -35,6 +36,15 @@ export function createGpStore(storage, { clock = () => Date.now() } = {}) {
     async overview() {
       if (!boards || clock() - boards.at > BOARDS_TTL_MS) boards = { at: clock(), seasons: await readBoards() };
       return { seasons: boards.seasons, hidden: (await hidden()).list };
+    },
+    /** how far the preview's clock is moved (clock.json: { offsetMs, by, at }); the service moves only a preview season by it */
+    async clock() {
+      return (await storage.getJson("clock.json"))?.data ?? { offsetMs: 0 };
+    },
+    async setClock(offsetMs, by, at) {
+      const value = { offsetMs, by, at: new Date(at).toISOString() };
+      await storage.put("clock.json", JSON.stringify(value), "application/json");
+      return value;
     },
     /** Leaves a player off the rankings, or puts them back; a lost race with another edit is read again and retried (as betaStore's) */
     async setHidden(user, hide) {

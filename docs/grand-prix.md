@@ -105,7 +105,14 @@ rankings under their Discord display name (`global_name`, else the username; the
 - **A preview on the beta** (`GP_PREVIEW` in `services/gp/env.yaml`, "<id>@<first day>"): one Grand Prix moved by whole days to start on
   that day, its own season (`803107-p2026-12-27`), so testers can play one before the anniversaries begin. Since 2026-12-27 it's
   103期第7回 from 2026-12-27 to 2027-01-01; it's over before the real one starts on 2027-01-10. Set it to "" to turn it off.
-- Discord sign-in; any card, max level; DR cards refused; the server replays each run on the engine to get its LOVE.
+- **The preview's clock** can be moved from the admin site's Grand Prix tab (`clock.json` in the bucket, read within 15 seconds), to see
+  its later days, a 04:00 JST rollover and its results without waiting: −1 day, +1 hour, +1 day, 2 minutes before the next 04:00, the last
+  day, its results, back to the real time. It moves the preview for every tester at once (its scores are its own); a real season always
+  runs on the real time (`seasonNow`, `src/stage/gp/season.ts`). The banner says when it's moved. A run keeps the day it started on, and
+  its finish window counts in real time. (The industry's usual tools for this, from a research handoff 2026-12-27: a fake clock in tests,
+  a re-dated copy, a moved clock on a test server or season; per-player clocks on shared rankings are avoided.)
+- Discord sign-in; any card, max level; DR cards refused; the server replays each run on the engine to get its LOVE. Sign-in moves to
+  PKCE for every client (the site, the installed PWA, later apps) in #663.
 - Tracking: #638 (phases 0–6).
 
 ## The service (`services/gp/`, phase 4)
@@ -149,4 +156,7 @@ another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or 
   --experimental-strip-types services/gp/server.mjs` (port 8080; `POST /auth/dev {name}` signs in from this machine only), and the page
   with `VITE_GP_URL=http://localhost:8080`. `src/stage/tools/gp-flow.mjs <out> 390x844` does it all in Chrome: a counted run, its result
   and the rankings, with pictures (2026-12-27: the service's replay gave the page's LOVE, 3,211,989,369).
-- Tests: `node --experimental-strip-types --test services/gp/server.test.mjs src/stage/gp/season.test.mjs` (CI too).
+- Tests: `node --experimental-strip-types --test services/gp/server.test.mjs src/stage/gp/season.test.mjs` (CI too). One runs a whole
+  preview on a stepped clock: closed before it opens, a day's plays used and back the next day, a run started at 03:59 JST and sent at
+  04:01 counted for the day it started, a day nobody played, the event's score as the days' added, the last run started before the end and
+  sent after it (on 2027-01-01, over the year's turn), runs refused once it's over, its results, then the real one next.

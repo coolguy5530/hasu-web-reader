@@ -748,15 +748,62 @@ async function renderTesters() {
 
 async function renderGrandPrix() {
   const el = $("#grandprix");
-  el.innerHTML = `<p class="dim">Loading…</p>`;
+  el.innerHTML = `<div id="gp-clock"></div><div id="gp-boards"><p class="dim">Loading…</p></div>`;
+  drawGpClock($("#gp-clock"));
   let data;
   try {
     data = await api("/api/gp");
   } catch (e) {
+    $("#gp-boards").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  drawGrandPrix($("#gp-boards"), data);
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** a game day's start (04:00 JST, 19:00 UTC the day before) at or after a moment */
+const nextDayStart = (t) => Math.ceil((t - 19 * HOUR) / DAY) * DAY + 19 * HOUR;
+const jst = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" }) + " JST";
+
+/** The preview's clock (docs/grand-prix.md): moved to see its later days and results, for every tester at once; real seasons never move */
+async function drawGpClock(el) {
+  el.innerHTML = `<p class="dim">Loading the preview's clock…</p>`;
+  let got;
+  try {
+    got = await api("/api/gp/clock");
+  } catch (e) {
     el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
     return;
   }
-  drawGrandPrix(el, data);
+  const off = got.clock.offsetMs || 0;
+  const season = got.season?.season;
+  const real = got.season ? got.season.now - (season?.shifted || 0) : Date.now();
+  const shown = season ? `${esc(season.key)}: ${got.season.status}${season.today ? `, day ${season.days.indexOf(season.today) + 1} of ${season.days.length} (${esc(season.today)})` : ""}, its time ${jst(got.season.now)}` : "the service didn't answer";
+  const moves = [
+    ["−1 day", off - DAY], ["+1 hour", off + HOUR], ["+1 day", off + DAY],
+    ...(season?.preview ? [
+      ["2 min before the next 04:00", nextDayStart(got.season.now) - 2 * 60_000 - real],
+      ["Last day", season.times[1] - 12 * HOUR - real],
+      ["Its results", season.times[1] + 60_000 - real],
+    ] : []),
+    ["Real time", 0],
+  ];
+  el.innerHTML = `<div class="panel"><h2>Preview clock</h2>
+    <p>${off ? `Moved ${off > 0 ? "ahead" : "back"} ${(Math.abs(off) / HOUR).toFixed(1)} h by ${esc(got.clock.by || "?")} (${fmtTime(got.clock.at)}).` : "On the real time."} Showing: ${shown}.</p>
+    <div class="toolbar">${moves.map(([label, to]) => `<button data-to="${Math.round(to)}">${esc(label)}</button>`).join(" ")}</div>
+    <p class="dim">Moves the preview's time for every tester at once (its scores are the preview's own), within 15 seconds; a real Grand Prix always runs on the real time. Runs already started keep the day they started on.</p></div>`;
+  for (const b of el.querySelectorAll("[data-to]")) {
+    b.onclick = async () => {
+      try {
+        await api("/api/gp/clock", { method: "POST", body: { offsetMs: Number(b.dataset.to) } });
+        setTimeout(() => drawGpClock(el), 16_000);
+        el.querySelector("p").textContent = "Moved. The service picks it up within 15 seconds…";
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  }
 }
 
 /** The boards, and the players hidden; a Hide or Show redraws from what it returns, without reading every board again */

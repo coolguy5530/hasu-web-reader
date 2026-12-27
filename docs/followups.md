@@ -16,6 +16,9 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
+- **Grand Prix sign-in by PKCE, for every client** (#663) (2026-12-27): Discord documents PKCE since 2026-12-22 and discourages the
+  implicit grant the beta uses. It has to work for the site, the installed PWA (iPhone home-screen apps can come back from discord.com in
+  Safari) and later native apps (custom-scheme or loopback redirects); offline rehearsals could be sent later. Not a blocker for 2027-01-10.
 - **The Grand Prix result's bonus factors are clipped** (#659) (2026-12-27): ×1.35 shows as ".35" at 390×844; check the prefab first.
 - **What the Grand Prix replay can't catch** (#650) (2026-12-27, `docs/grand-prix.md`): the page knows its run's seed, automated play
   passes, and more than 240 frames a second of song is refused. The user's call, with the service.
