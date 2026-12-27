@@ -964,6 +964,7 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, 
   const s = em.shape;
   const seed = em.seed;
   let x = 0, y = 0, z = 0, dx = 0, dy = 0, dz = 1;
+  let coneDirection = false;
   if (s) {
     const a = rnd(seed, id, 20), b = rnd(seed, id, 21), c = rnd(seed, id, 22);
     const radius = typeof s.radius === "number" ? s.radius : s.radius?.value ?? 1;
@@ -987,7 +988,18 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, 
         const cr = s.type === 7 || s.type === 9 ? radius : r;
         x = cr * Math.cos(angle); y = cr * Math.sin(angle);
         const k = radius ? cr / radius : 0;
-        dx = k * slope * Math.cos(angle); dy = k * slope * Math.sin(angle);
+        let kx = k * Math.cos(angle), ky = k * Math.sin(angle);
+        // a cone's Randomize Direction stays inside the cone (StartCone, 0x102645568 in the 2022.3.62f2 editor, 2026-12-26):
+        // the direction's base offset is lerped towards a second random point on the base (angle 2π · r × the arc,
+        // radius √(1 − 0.999 r)); the other shapes lerp towards a random direction on the whole sphere (below)
+        if ((s.type === 4 || s.type === 7) && s.randomDirectionAmount) {
+          const a2 = rnd(seed, id, 64) * 2 * Math.PI * ((s.arc?.value ?? 360) / 360);
+          const k2 = Math.sqrt(1 - 0.999 * rnd(seed, id, 65));
+          kx += (k2 * Math.cos(a2) - kx) * s.randomDirectionAmount;
+          ky += (k2 * Math.sin(a2) - ky) * s.randomDirectionAmount;
+          coneDirection = true;
+        }
+        dx = kx * slope; dy = ky * slope;
         const n = Math.hypot(dx, dy, 1);
         dx /= n; dy /= n; dz = 1 / n;
         if (s.type === 8 || s.type === 9) {
@@ -1031,9 +1043,10 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, 
         break;
       // 6, 13, 14, 19, 20: mesh / renderer / sprite shapes, from the shape's centre
     }
-    // spherize / randomise direction, randomise position
+    // randomise direction, spherize, randomise position, in EmitterStoreData's order (0x10264ac88: the random direction's
+    // lerp, then the spherize lerp towards the normalised position, then the position's random offset)
     const sph = s.sphericalDirectionAmount || 0;
-    const rdir = s.randomDirectionAmount || 0;
+    const rdir = coneDirection ? 0 : s.randomDirectionAmount || 0;
     const rpos = s.randomPositionAmount || 0;
     if (sph || rdir || rpos) {
       const uz = rnd(seed, id, 60) * 2 - 1;
@@ -1041,12 +1054,12 @@ function shapePoint(em: Emitter, id: number, si: number, sc: number, t: number, 
       const ring = Math.sqrt(1 - uz * uz);
       const ux = ring * Math.cos(ua);
       const uy = ring * Math.sin(ua);
+      if (rdir) {
+        dx += (ux - dx) * rdir; dy += (uy - dy) * rdir; dz += (uz - dz) * rdir;
+      }
       if (sph) {
         const l = Math.hypot(x, y, z) || 1;
         dx += (x / l - dx) * sph; dy += (y / l - dy) * sph; dz += (z / l - dz) * sph;
-      }
-      if (rdir) {
-        dx += (ux - dx) * rdir; dy += (uy - dy) * rdir; dz += (uz - dz) * rdir;
       }
       const l = Math.hypot(dx, dy, dz);
       if (l > 1e-9) { dx /= l; dy /= l; dz /= l; }
