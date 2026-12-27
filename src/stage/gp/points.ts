@@ -6,7 +6,7 @@
 
 /** GrandPrixPointBonusType */
 export const BonusType = { LimitBreak: 1, SeasonFanLevel: 2, ClearStatus: 3, SingerCount: 4, PlayCount: 5 } as const;
-export const BONUS_TYPES = [1, 2, 3, 4, 5] as const;
+export const BONUS_TYPES = Object.values(BonusType);
 export interface PointBonus { type: number; detail: number; num: number; value: number }
 
 /** The bonus ladders a Grand Prix gives (grandprix.json): by rarity then limit break, by member then fan level */

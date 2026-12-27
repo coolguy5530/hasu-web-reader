@@ -132,7 +132,8 @@ export function deckProblem(lib: Library, deck: Deck): string | null {
 /**
  * QuestLiveUtility.IsValidMusic (0x4356BAC), with every song learned; the deck is always of the song's generation. 5 and 6 take the
  * center (value % 1000) or the type (value % 10) as it does; the rest of the value is the generation they name, whose songs alone
- * the game offered (its stage's music list), so it's checked here
+ * the game offered (its stage's music list), so it's checked here. (5 is the circle contests' only, whose values, 1041021, have a
+ * four-digit center that % 1000 never matches: the game's code as it is; the site doesn't run them.)
  */
 export function canPlay(stage: StageRef, song: Song): boolean {
   const [kind, value] = stage.songs;
@@ -142,6 +143,14 @@ export function canPlay(stage: StageRef, song: Song): boolean {
   if (kind === 5) return song.center === value % 1000 && song.term === Math.floor(value / 1000);
   if (kind === 6) return song.type === value % 10 && song.term === Math.floor(value / 10);
   return kind === 0;
+}
+
+/** DR is rarity 8 */
+export const DR = 8;
+/** A Live Grand Prix takes no DR card, the lent one neither (grandprix_description_dr_card_disable) */
+export function hasDrCard(lib: Library, deck: Deck, support = 0): boolean {
+  const byId = new Map(lib.cards.cards.map((c) => [c.id, c]));
+  return [...deck.slots.flatMap((s) => s.slice(1)), support].some((id) => byId.get(id)?.rarity === DR);
 }
 
 /** `support`: the card a friend lends, any one at all, in the deck beside your own (its id; 0 none) */

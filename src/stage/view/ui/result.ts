@@ -19,8 +19,8 @@ export interface Outcome {
 }
 
 /**
- * A bonus kind's factor as GrandPrixPointLoveBonus.Initialize (0x42C4834) adds it up, in floats (1 + Σ(value / 10000 − 1); none is 1),
- * and as Single.ToString writes it (seven significant digits, trailing zeros dropped).
+ * A bonus kind's factor as GrandPrixPointLoveBonus.Initialize (0x42C4834) adds it up, in floats: the first row's value / 10000, then
+ * each other's less 1 (none is 1); and as Single.ToString writes it (seven significant digits, trailing zeros dropped).
  */
 function factorText(rows: PointBonus[], type: number): string {
   const f = Math.fround;
