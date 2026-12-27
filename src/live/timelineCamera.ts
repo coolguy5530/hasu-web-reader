@@ -9,15 +9,15 @@
  * TimelineCameraPlayer). Everything here is Unity space (left-handed); the stage converts.
  */
 import * as THREE from "three";
-import { qmul, qrot, type Quat, type Vec3 } from "./humanoid";
-import { unityEuler, type CameraPose } from "./broadcastCamera";
-import { RETRY_MS } from "./chunkCache";
-import { smoothDamp } from "./unityMath";
+import { qmul, qrot, type Quat, type Vec3 } from "./humanoid.ts";
+import { unityEuler, type CameraPose } from "./broadcastCamera.ts";
+import { RETRY_MS } from "./chunkCache.ts";
+import { smoothDamp } from "./unityMath.ts";
 
 /** [px, py, pz, qx, qy, qz, qw], a local transform. */
-type Pose7 = [number, number, number, number, number, number, number];
+export type Pose7 = [number, number, number, number, number, number, number];
 
-interface CameraClip {
+export interface CameraClip {
   start: number;
   end: number;
   clipIn: number;
@@ -30,7 +30,7 @@ interface CameraClip {
   channels: Record<string, number[]>;
 }
 
-interface TimelineCam {
+export interface TimelineCam {
   /** The rig's parent in timeline space. */
   parent: Pose7;
   /** Local rest pose per rig node, parents first, keyed by the path below the rig ("" = the rig root). */
@@ -164,16 +164,17 @@ const _r = new THREE.Vector3();
 const _u = new THREE.Vector3();
 const _f = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const _upArg = new THREE.Vector3();
 
 /**
- * Unity's Quaternion.LookRotation(d) with world up: the rotation whose forward (+z) is d. Unity is left-handed,
- * so right = up × forward and up' = forward × right; three builds the quaternion from that basis.
+ * Unity's Quaternion.LookRotation(d, up) (world up by default): the rotation whose forward (+z) is d. Unity is
+ * left-handed, so right = up × forward and up' = forward × right; three builds the quaternion from that basis.
  */
-function lookRotation(d: Vec3): Quat {
+export function lookRotation(d: Vec3, up?: Vec3): Quat {
   _f.set(d[0], d[1], d[2]);
   if (_f.lengthSq() < 1e-10) return [0, 0, 0, 1];
   _f.normalize();
-  _r.crossVectors(UP, _f);
+  _r.crossVectors(up ? _upArg.set(up[0], up[1], up[2]) : UP, _f);
   if (_r.lengthSq() < 1e-12) _r.set(1, 0, 0);
   _r.normalize();
   _u.crossVectors(_f, _r);
@@ -182,7 +183,7 @@ function lookRotation(d: Vec3): Quat {
 }
 
 /** Timeline's default mix curve (AnimationCurve.EaseInOut(0, 0, 1, 1)): 3k² − 2k³. */
-const easeInOut = (k: number) => k * k * (3 - 2 * k);
+export const easeInOut = (k: number) => k * k * (3 - 2 * k);
 
 /**
  * World position (Unity space) of a member's HumanBodyBones bone at video time t, or null while she isn't
@@ -222,11 +223,14 @@ export class TimelineCameraPlayer {
   private lastKey = "";
   private lastT = NaN;
 
-  constructor(private liveBase: string, private onLoad: () => void) {}
+  constructor(private liveBase: string | null, private onLoad: () => void) {}
 
-  /** Start loading a timeline's camera; a missing file (404) isn't asked for again, other failures are retried. */
+  /**
+   * Start loading a timeline's camera; a missing file (404) isn't asked for again, other failures are retried. A
+   * player made with no liveBase (My camera's) never fetches: it plays only what set() gives it.
+   */
   private load(timeline: string) {
-    if (this.ready.has(timeline) || this.pending.has(timeline)) return;
+    if (this.liveBase === null || this.ready.has(timeline) || this.pending.has(timeline)) return;
     this.pending.set(
       timeline,
       fetch(`${this.liveBase}/camera/${timeline}.json`)
@@ -244,6 +248,15 @@ export class TimelineCameraPlayer {
         .catch(() => new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS)))
         .finally(() => this.pending.delete(timeline)),
     );
+  }
+
+  /**
+   * Give a timeline's camera directly instead of loading it (My camera's compiled work, myCamera.ts); null: it has
+   * none (pose returns null without asking the server). Its base points start over.
+   */
+  set(timeline: string, json: TimelineCameraJson | null) {
+    this.ready.set(timeline, json && { json, rigs: new Map(Object.entries(json.cameras).map(([k, c]) => [k, makeRig(c)])) });
+    if (timeline === this.lastKey) this.trackers = [];
   }
 
   /** Load the timelines playing now and next, and drop the others (0.5–1.7 MB each). */
