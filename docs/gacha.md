@@ -560,7 +560,10 @@ the art, as Apply gives in the game; but these all play the get movie where an R
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
 node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
-shaders skip the model matrix, so the gacha scene adds it). Play On Awake is shared by a whole effect, as Unity's
+shaders skip the model matrix, so the gacha scene adds it). Since #613 (2026-12-26) the camera passes its aspect, so Min / Max Particle
+Size go by the view's width at the particle's depth, as Unity's do (docs/live-viewer.md, "Size limits, 3D rotation and prewarm,
+measured"; the card-open burst stays under them at 390 × 844), and `particles.json` carries the 3D start angles: 36 of the LR
+background's petal systems are turned 15–90° on y (`effect_gacha_bira_lr_*`), the rest 0. Play On Awake is shared by a whole effect, as Unity's
 inspector marks it ("Play On Awake*"): the topmost system decides. The code also plays some itself: each card's
 background (CardAnimationPlayer turns on and plays `effect_bg_particle_r` / `sr` / `ur` / `lr` for the card's
 rarity: the pale blue R, the warm striped SR backgrounds) and the pack's background through a `GameParticleSystemTrack`.

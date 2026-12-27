@@ -456,9 +456,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Front page (`src/Home.tsx`)
 
-- **Gacha animation particles: size limits by height, 3D start rotation dropped** (#613) (2026-12-26, from #505): `scene.ts`
-  `basisIn()` passes no aspect, and `particles.json` predates `rotationX` / `rotationY` (its mesh confetti turn about z only).
-  Check against the game, then pass the aspect and re-export.
 - **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
   r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
   src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an
