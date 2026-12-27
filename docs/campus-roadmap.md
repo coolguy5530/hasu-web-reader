@@ -34,6 +34,49 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off, the set rearranged to the film's, with the lower canopy of shots 7-9 on the show's clock and arranged shot by shot (2026-12-26), the film's clear sky, dark hills, wall, step and blossom colour during the show (2026-12-27) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; M17d done (2026-12-27, #85): the 1st music hall's four concerts; M17b done (2026-12-27, #98): The Buds' songs' own timelines from the game's bundles (lighting, moving lights, follow spots, song cameras, projection); scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 | M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 merged (2026-12-26, #106): names that stay on their girl, steadier feet and faces; overlay 1.27% of the width as drawn, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
+| M19 | A human-motion prior learned from the members' own concert motion, for the film dances | PR 1 (in review): `tools/motion_prior/`, the concerts' songs on the film's clock (33 member-hours), their ranges, speeds and couplings, and a score of how human a film track moves. Hana Sakeba's arms sit at the resting pose in 69% of shown frames and its torso is out of the concerts' range in 11%; Hikari's legs reach a quarter of the concerts' fast speeds. PR 2: the learned prior in M18's fit | #120 |
+
+## M19 — A motion prior from the concerts (#120)
+
+Follow-up to M16 and M18 (the user, 2026-12-27): the film dances don't move like people. The fit is scored on the
+overlay, and its only human checks are hand-set: muscle boxes, fixed smoothing, a resting sway for hidden limbs. The
+Fes×LIVE recordings are live motion capture of the members dancing, in the same Unity muscle space the fit writes. M19
+learns from them, read in place from hasu-web-reader's store. Everything derived stays in `Local/` and `out/`.
+
+The user's decisions (2026-12-27): Hana Sakeba first, the concert songs only (not the talk shows or story clips), its
+own worktree, and the fit's hookup after the hanasakeba branch merges.
+
+PR 1 (`tools/motion_prior/`, README there):
+- `export.py`: the songs' spans while each member is on stage, cleaned as the viewer cleans them, on the film's clock.
+  A song ends 15 s after its last sung line (karaoke.json), so the bows are left out. That's 590 spans and 2.84 M frames
+  (33 member-hours). The held-out songs (by songId) hold 11.5% of the frames.
+- `stats.py`: ranges, speeds, accelerations, couplings, left against right. Findings:
+  - The left arm is the slower and more bent one, probably the microphone hand, so an arm prior should learn from the
+    free arm.
+  - The game's chest is exactly twice the spine and its upper chest stays at 0. MovieDance's rule is chest = spine and
+    upper chest = half the spine.
+  - Its shoulder and foot rules miss by more than the muscles' own spread. A linear fit on the 22 does better
+    (0.27–0.40 against 0.37–0.67).
+  - The 30 Hz recordings show 13% more 99th-percentile acceleration than the 15 Hz ones, so the scores' thresholds
+    are scaled up by the 99.9th-percentile ratio.
+  - The 2023 recordings' arm twist sits differently, so the twist channels' ranges leave them out.
+- `score.py` / `chart.py`: a film track against the held-out songs (0.1–0.3% out of range, too fast or too sudden).
+  - The film's spine is compared as the game spreads a bend over chest and spine.
+  - **Hana Sakeba:**
+    - arms at the resting pose in 69% of shown frames, at a median speed of 0.00×;
+    - the spine out of range in 11% of frames and too sudden in 9%, at 3.9× the speed;
+    - the head at 3.0× and sideways hip speed at 4.9×.
+  - **Hikari:** arms at 1.2× (its beat prior); the spine out of range in 5% of frames at 4× the speed; the legs' fast
+    speeds a quarter of the concerts'.
+
+PR 2 (after the hanasakeba branch merges):
+- a masked temporal VAE on 2 s windows of the 22 muscles and the root's rates, trained on the training songs;
+- a `--prior` term in `tools/movie/fit.py`;
+- muscle limits and smoothing scales from `stats.json`;
+- hidden limbs from the model's infill instead of the resting sway;
+- tuned on the fit's held-out frames; before and after video.
+
+Then Hikari, through #103 or `tools/hikari/fit.py`.
 
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
 
