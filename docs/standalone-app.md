@@ -55,9 +55,9 @@ been downloaded, and the beta is the beta site installed as its own app.
 What was built (details in `docs/asset-server.md`, "Offline: the service worker"):
 - **Service worker:** `sw/sw.ts`, built by `vite-plugin-pwa` (Workbox, `injectManifest`).
   - It precaches the pages at the site's top, the manifests and icons, and `static/` (73 files, 5.4 MB), plus
-    `offline.html`.
+    `offline.html`. It fetches `data/`'s top-level indexes when it installs.
   - Page loads and `data/` go to the network first, and what was read is kept for offline use (`data/` keyed without
-    `?b=`).
+    `?b=`; scenarios in their own cache). There are no network timeouts, so a slow link online behaves as before.
   - Bucket files aren't touched. They wait for Phase 0.5.
 - **Registered only when the site runs installed** (`src/app/pwa.ts`), not in a browser tab. This changes the plan,
   which had every visit register it: precaching 5.4 MB on a shared link's first visit would compete with that page's
@@ -70,8 +70,9 @@ What was built (details in `docs/asset-server.md`, "Offline: the service worker"
   standalone mode keeps the page out of the notch, so no safe-area changes were needed.
 - **"Install app"** (`src/app/install.tsx`): a button beside the front page's light-mode toggle.
   - Chrome and Edge get their install prompt. `beforeinstallprompt` is kept from the page's start, which also stops
-    Chrome on Android putting its own install bar over a shared link.
-  - An iPhone or iPad gets "Tap Share, then Add to Home Screen.", and Safari 17+ on a Mac gets "File › Add to Dock".
+    Chrome on Android putting its own install bar over a shared link (`src/app/pwa.ts`, on every page).
+  - An iPhone or iPad gets "Tap Share, then Add to Home Screen." in Safari, Chrome, Firefox and Edge, but not in apps'
+    own browsers (Discord, Instagram), which can't add to the Home Screen. Safari 17+ on a Mac gets "File › Add to Dock".
   - Hidden when installed, in Firefox on a computer, and on the beta (Phase 1).
 - **Cross-origin isolation:** unchanged. The worker adds no headers.
 - **Storage caveats:**

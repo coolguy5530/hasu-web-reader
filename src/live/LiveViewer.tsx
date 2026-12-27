@@ -49,6 +49,7 @@ import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown,
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
+import { isIOS, runsInstalled } from "../app/pwa";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -735,9 +736,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (!el) return;
     const fake = () => {
       setFs("fake");
-      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
-      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+      if (isIOS() && !runsInstalled() && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
     };
     const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
     if (!req) return fake();

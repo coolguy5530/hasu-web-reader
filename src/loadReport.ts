@@ -22,6 +22,7 @@
 
 import { assetCdnOrigin } from "./assetSigning";
 import { clearTabEnds, pendingTabEnds, watchTabEnds } from "./tabEnds";
+import { isIOS } from "./app/pwa";
 
 type Page = "story" | "live";
 type Kind = "js" | "data" | "costume" | "motion" | "audio" | "video" | "stage" | "image" | "other";
@@ -72,7 +73,7 @@ export function deviceClass() {
   const coarse = matchMedia("(pointer: coarse)").matches;
   const device = !coarse ? "desktop" : Math.min(screen.width, screen.height) < 600 ? "phone" : "tablet";
   const ua = navigator.userAgent;
-  const os = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "ios"
+  const os = isIOS(ua) ? "ios"
     : /Android/.test(ua) ? "android"
     : /Mac OS X/.test(ua) ? "mac"
     : /Windows/.test(ua) ? "windows"

@@ -726,20 +726,27 @@ The installed app (`docs/standalone-app.md`) opens without a network. `vite-plug
   also answers that browser's tabs of the site, the same way online. Not on the beta (its build has no worker until
   phase 1), nor on the dev server.
 - **Precached:** the pages at the site's top (`index.html`, `live.html`, `gacha.html`, `cards.html`, `characters.html`,
-  `offline.html`), the manifests and icons, and `static/` (73 files, 5.4 MB on 2026-12-27). Not `data/` (500 MB), not
-  the share pages. CI checks both builds: the site's has `sw.js` with no `data/` in its list, and the beta's has none.
+  and `offline.html`, a Vite input so its link gets `%BASE_URL%`), the manifests and icons, and `static/` (73 files,
+  5.4 MB on 2026-12-27). Not `data/`'s folders (500 MB), not the share pages. CI checks both builds: the site's has
+  `sw.js` without them in its list, and the beta's has none.
 - **Page loads go to the network first**, so online a deploy shows on the next load as before. Offline the precached
   page answers: a share page (`card/<series>.html`, `gacha/<id>.html`) gets its template, whose app reads the path, and a
   path that isn't one of ours gets `offline.html`.
-- **`data/` goes to the network first** too. What was read is kept for offline use, keyed without `dataUrl`'s `?b=<build>`:
-  - the top-level indexes in `hasu-data`;
-  - the scenarios and other subfolders in `hasu-data-parts`, the last 60, about 1.2 MB each.
-- **Google Fonts** (the gacha and card pages) are kept. Nothing else from another origin is touched: the signer, the
-  CDN and `storage.googleapis.com` stay with `assetCache.ts`'s copies and the HTTP cache. Offline, those files fail
-  until phase 0.5 (downloads, and signing that fails soft).
-- **A new build's worker** installs in the background and waits until the site's pages are closed, so an open page never
-  loses the code it was loaded with (no `skipWaiting`). An update prompt is phase 1. The worker adds no headers, so
-  there is no cross-origin isolation (`docs/choreo-viewer-performance.md`).
+- **`data/` goes to the network first** too. What was read is kept for offline use, keyed without `dataUrl`'s
+  `?b=<build>`:
+  - the top-level indexes in `hasu-data`, also fetched when the worker installs (3.8 MB), so the front page's lists are
+    there offline from the start;
+  - the scenarios in `hasu-scenarios`, the last 60, about 1.2 MB each;
+  - the other folders' small files in `hasu-data-parts`, the last 400: cards, banners and the story's line lists.
+- **No network timeouts.** Online, a slow link waits for the network as it did before the worker, because a kept `data/`
+  file could be older than the page's code.
+- **Google Fonts** (the gacha and card pages) are kept, up to 600 files, enough for Noto Sans JP's slices. Nothing else
+  from another origin is touched: the signer, the CDN and `storage.googleapis.com` stay with `assetCache.ts`'s copies
+  and the HTTP cache. Offline, those files fail until phase 0.5 (downloads, and signing that fails soft).
+- **The first worker takes the open page at once** (`clientsClaim`), so what the first installed session reads is kept.
+  A new build's worker installs in the background and waits until the site's pages are closed, so an open page never
+  loses the code it was loaded with (no `skipWaiting`). An update prompt is phase 1. The worker adds no headers, so there
+  is no cross-origin isolation (`docs/choreo-viewer-performance.md`).
 - **Reload latest files** leaves the worker's caches alone. It empties only `assetCache.ts`'s `hasu-assets-v1`.
 - **To check it:** build with `VITE_BASE_PATH=/hasu-web-reader/`, then `npx vite preview` with the same variable. In
   Chrome, emulate `display-mode: standalone` (DevTools Rendering panel, or CDP `Emulation.setEmulatedMedia`) and reload.

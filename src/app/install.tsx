@@ -1,55 +1,33 @@
 import { SquarePlus } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { runsInstalled } from "./pwa";
+import { isIOS, onInstallPromptChange, pendingInstallPrompt, runsInstalled, takeInstallPrompt } from "./pwa";
 
 /**
  * The front page's "Install app" button (docs/standalone-app.md, phase 0): installed, the site opens in its own window,
  * and with its service worker (sw/sw.ts) without a network.
  *
- * - Chrome and Edge offer the install through `beforeinstallprompt`, kept here from the page's start (this module is
- *   imported by main.tsx; the event can come before the front page's code has loaded). Kept rather than left to Chrome,
- *   which on Android would put its own install bar over a shared link's page.
- * - Safari has no such event: on an iPhone or iPad the button says where Add to Home Screen is, on a Mac (Safari 17's
- *   Add to Dock) where that is.
+ * - Chrome and Edge: their own install offer, kept from the page's start (pwa.ts).
+ * - Safari has no such offer: on an iPhone or iPad the button says where Add to Home Screen is (in Safari, and in
+ *   Chrome, Firefox and Edge, which have it since iOS 16.4; not in an app's own browser, Discord's or Instagram's, which
+ *   can't), on a Mac (Safari 17's Add to Dock) where that is.
  * - Nothing in Firefox on a computer (it can't install sites), nor once the site runs installed.
  * - Nothing on the beta yet: its installed app needs its own name and a way in for the invite (phase 1).
  */
-type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: "accepted" | "dismissed" }> };
-
-let prompt: InstallPrompt | null = null;
-const subscribers = new Set<() => void>();
-const changed = () => subscribers.forEach((f) => f());
-
-if (typeof window !== "undefined") {
-  window.addEventListener("beforeinstallprompt", (e) => {
-    e.preventDefault();
-    prompt = e as InstallPrompt;
-    changed();
-  });
-  window.addEventListener("appinstalled", () => {
-    prompt = null;
-    changed();
-  });
-}
-
 type InstallKind = "prompt" | "ios" | "mac" | null;
+
+/** apps' own browsers on iOS, which have no Add to Home Screen (an app opening Safari's own view can't be told apart) */
+const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Twitter|Discord|MicroMessenger|GSA\//;
 
 function installKind(): InstallKind {
   if (typeof window === "undefined" || __BETA__) return null;
   if (runsInstalled()) return null;
-  if (prompt) return "prompt";
+  if (pendingInstallPrompt()) return "prompt";
   const ua = navigator.userAgent;
-  // iPadOS reports itself as a Mac: tell it by its touch screen
-  if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return "ios";
-  const safari = /Safari\//.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/.test(ua);
+  if (isIOS(ua)) return /Safari\//.test(ua) && !IN_APP.test(ua) ? "ios" : null;
+  const safari = /Safari\//.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/.test(ua);
   const version = Number(/Version\/(\d+)/.exec(ua)?.[1] ?? 0);
   if (/Macintosh/.test(ua) && safari && version >= 17) return "mac";
   return null;
-}
-
-function subscribe(f: () => void) {
-  subscribers.add(f);
-  return () => subscribers.delete(f);
 }
 
 const HINT: Record<"ios" | "mac", string> = {
@@ -59,7 +37,7 @@ const HINT: Record<"ios" | "mac", string> = {
 
 /** The button, the size of the light-mode toggle beside it; `className` places it in its row. */
 export function InstallButton({ className }: { className?: string }) {
-  const kind = useSyncExternalStore(subscribe, installKind, () => null);
+  const kind = useSyncExternalStore(onInstallPromptChange, installKind, () => null);
   const [hint, setHint] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -82,14 +60,9 @@ export function InstallButton({ className }: { className?: string }) {
 
   if (!kind) return null;
   const onClick = () => {
-    if (kind === "prompt" && prompt) {
-      const p = prompt;
-      void p.prompt();
-      void p.userChoice.then(() => {
-        // one prompt per event: Chrome sends another if it can be offered again
-        if (prompt === p) prompt = null;
-        changed();
-      });
+    if (kind === "prompt") {
+      // taken before it's shown, so a second tap can't show it again (prompt() once per offer)
+      void takeInstallPrompt()?.prompt().catch(() => {});
     } else setHint((h) => !h);
   };
   return (

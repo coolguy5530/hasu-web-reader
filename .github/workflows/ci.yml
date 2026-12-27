@@ -114,10 +114,12 @@ jobs:
           # the calendar and the card collection are beta only (vite.config.ts builds them with VITE_BETA=1)
           test ! -e dist/calendar.html
           test ! -e dist/collection.html
-          # the service worker (sw/sw.ts): it precaches the offline page, never data/ (500 MB) or the share pages
+          # the service worker (sw/sw.ts): its list has the offline page and data/'s top-level indexes, never data/'s
+          # folders (500 MB) or the share pages
           test -f dist/sw.js
           grep -q '"url":"offline.html"' dist/sw.js
-          ! grep -q -E '"url":"(data|card|gacha)/' dist/sw.js
+          grep -q '"url":"data/catalog.json"' dist/sw.js
+          ! grep -q -E '"url":"(data/[^"]*/|card/|gacha/)' dist/sw.js
 
       - name: Headless render
         run: |

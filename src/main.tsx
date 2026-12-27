@@ -7,8 +7,6 @@ import { registerServiceWorker } from "./app/pwa";
 import { startLoadReport } from "./loadReport";
 import { betaEarly } from "./beta/early";
 import { READER_PARAMS } from "./frontPage";
-// kept from the start: Chrome's install offer can come before the front page's code (the Install app button)
-import "./app/install";
 
 // the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
 if (__BETA__) {

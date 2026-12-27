@@ -8,6 +8,7 @@ import { ChevronLeft, ChevronRight, Info, Minus, Plus, RotateCcw, RotateCw } fro
 import { Keycap } from "../components/Keycap";
 import { GameRange } from "../components/GameRange";
 import { isTouch } from "./touch";
+import { isIOS, runsInstalled } from "../app/pwa";
 
 /** tailwind.config's `wide`: the side-by-side layout. */
 export const WIDE_QUERY = "(min-width: 768px) and (min-height: 520px)";
@@ -214,9 +215,7 @@ export function useFullscreen(rootRef: React.RefObject<HTMLElement | null>, port
     if (!el) return;
     const fake = () => {
       setFs("fake");
-      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
-      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+      if (isIOS() && !runsInstalled() && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
     };
     const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
     if (!req) return fake();
