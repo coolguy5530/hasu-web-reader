@@ -15,7 +15,8 @@ import { createDirStore } from "../../../services/gp/store.mjs";
 const [out, size] = process.argv.slice(2);
 const [width, height] = size.split("x").map(Number);
 mkdirSync(out, { recursive: true });
-const day = new Date(Date.now() + 5 * 3600_000).toISOString().slice(0, 10);
+// (a Grand Prix opens at 10:00 JST on its first day, 6 h into the game day: the last game day whose 10:00 has passed)
+const day = new Date(Date.now() - 6 * 3600_000 + 5 * 3600_000).toISOString().slice(0, 10);
 const dir = mkdtempSync(join(tmpdir(), "gp-flow-"));
 const origins = new Set();
 const gp = http.createServer(createApp({
