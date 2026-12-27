@@ -86,8 +86,10 @@ test("2.4.40: a normal collection's cap is the hearts' alone; the ones worth a f
   assert.ok(hearts <= 9999 && level <= 10, `${hearts} hearts, level ${level}`);
 });
 
-test("before 4.3.0 the voltage level doesn't hold the heart rank down: level 2 with 100 hearts is GREAT, not GOOD", () => {
-  const at = (rules) => run(803107, rules).got.find((e) => e.hearts === 8 && e.lapsed);
+test("before 4.3.0 the voltage level doesn't hold the heart rank down: level 2 with 100 hearts on stage is GREAT, not GOOD", () => {
+  // the run's 26th collection: 8 hearts running out at 27.6 s, at level 2 with the stage full (100)
+  const at = (rules) => run(803107, rules).got[25];
+  assert.ok(at("2.4.30") && at("2.4.30").hearts === 8 && at("2.4.30").lapsed, "the collection this checks");
   assert.equal(at("2.4.30").rank, 2);
   assert.equal(at(undefined).rank, 1);
 });

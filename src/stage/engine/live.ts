@@ -184,6 +184,7 @@ export class Live {
     this.set = set;
     this.bonus = bonus;
     this.rules = set.rules ? RULES[set.rules] : LATEST;
+    if (!this.rules) throw new Error(`no scoring rules for client ${set.rules}`);
     const { music, deck } = set;
     const end = set.chart.find((k) => k[1] === ChartKey.MusicEnd);
     this.endTime = f(f(end ? end[0] : music.playTime) / 1000);

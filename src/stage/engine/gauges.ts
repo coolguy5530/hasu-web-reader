@@ -4,6 +4,7 @@ import { Buff, BuffGroup, BuffList, BuffType, BuffValue } from "./buffs.ts";
 import { Action } from "./actions.ts";
 import { ceilAtFirstDecimalPlace, ceilToInt, f, milliSecToSec, toInt } from "./num.ts";
 import { VOLTAGE_THRESHOLDS } from "./rules.ts";
+import { toFactor } from "./effect.ts";
 
 /**
  * QuestLiveSkillGauge (AP). A point every `ApIncrement` ms, slower for every empty side style; none while mental is down.
@@ -656,13 +657,13 @@ export class ScoreGauge {
       let p = f(Math.ceil(f(f(appeal) * 120000)) * HEART_RANK_LOVE[rank]);
       p = f(p * f(count));
       p = f(p * (bonus.love >= 1 ? love : 1));
-      p = f(p * f(f(f(this.bonus.value) / 100) + 1));
+      p = f(p * f(toFactor(this.bonus.value) + 1));
       p = f((lapsed ? f(0.2) : 1) * p);
       const r = Math.ceil(p);
-      return r === Infinity || r <= 0 ? 0n : BigInt(Math.min(r, 2147483647));
+      return r === Infinity || !(r > 0) ? 0n : BigInt(Math.min(r, 2147483647)); // (NaN, as fcvtps, is 0)
     }
     // ValueToFactor(float) until 4.10.0 (BuffValue held floats), ValueToFactor(double) after
-    const factor = (rules.floatBuffs ? f(f(f(flowers + f(this.bonus.value))) / 100) : (flowers + this.bonus.value) / 100) + 1;
+    const factor = (rules.floatBuffs ? toFactor(f(flowers + f(this.bonus.value))) : (flowers + this.bonus.value) / 100) + 1;
     const v = Math.ceil(
       (lapsed ? f(0.2) : 1) * (Math.ceil(appeal * 120000) * HEART_RANK_LOVE[rank] * count * (bonus.love >= 1 ? love : 1) * factor),
     );
