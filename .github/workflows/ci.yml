@@ -70,6 +70,10 @@ jobs:
           if [ -f src/stage/engine/engine.test.mjs ]; then
             node --experimental-strip-types --test src/stage/engine/engine.test.mjs
           fi
+          # the Live Grand Prix's Pt. (docs/grand-prix.md)
+          if [ -f src/stage/gp/points.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/gp/points.test.mjs
+          fi
 
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs

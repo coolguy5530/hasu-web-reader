@@ -93,6 +93,8 @@ def shape(text: str) -> Text:
     # a list of main effects is one hole's worth of words: メイン効果がA、Bのスキル
     while (m := re.search(r"(メイン効果が[^、。のを]*)、(?=[^。を]*?のスキル)", s)):
         s = s[:m.start()] + m.group(1) + "・" + s[m.end():]
+    # and generations' members are one list: 102期生、103期生のスキル
+    s = re.sub(r"(\d+期生)、(?=\d+期生)", r"\1と", s)
 
     def title(m: re.Match) -> str:
         name = m.group(1)
@@ -542,10 +544,12 @@ def texts() -> dict[str, dict[str, str]]:
                  "on main this script is card_templates() for scripts/card_details.py")
     cards = json.loads((DATA / "cards.json").read_text())
     sections = json.loads((DATA / "sections.json").read_text())
+    gp = grand_prix()
     return {
         "skills": {k: s["text"] for k, s in cards["skills"].items()},
-        "sections": {str(i): s["text"] for i, s in enumerate(sections["sections"])},
-        "lives": {k: s["text"] for k, s in sections["lives"].items()},
+        # the Live Grand Prix's own sections and live stages (grandprix.json) with the other modes'
+        "sections": {s["text"]: s["text"] for s in sections["sections"] + gp.get("sections", [])},
+        "lives": {k: s["text"] for k, s in {**sections["lives"], **gp.get("lives", {})}.items()},
         "gradeSkills": {k: s["text"] for k, s in sections["gradeSkills"].items()},
         "missions": {m["text"]: m["text"] for ms in cards["missions"].values() for m in ms},
     }
@@ -565,6 +569,12 @@ def key(ja: str) -> str:
             return out
 
 
+def grand_prix() -> dict:
+    """grandprix.json (the Live Grand Prix, docs/grand-prix.md), or nothing where it isn't built"""
+    f = DATA / "grandprix.json"
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
 def name_lists() -> tuple[set[str], set[str]]:
     """The names the page and the live show: (names, song titles). Learning mode's groups are its songs."""
     cards = json.loads((DATA / "cards.json").read_text())
@@ -577,6 +587,11 @@ def name_lists() -> tuple[set[str], set[str]]:
         for g in json.loads(f.read_text())["groups"]:
             (songs if f.stem == "learning" else names).add(g["name"])
             names |= {s["name"] for s in g["stages"]}
+    for g in grand_prix().get("grandPrix", []):
+        names.add(g["name"])
+        for s in g["series"]:
+            names.add(s["name"])
+            names |= {st["name"] for st in s["stages"]}
     return names, songs
 
 

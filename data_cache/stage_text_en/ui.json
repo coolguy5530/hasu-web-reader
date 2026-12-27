@@ -6,7 +6,10 @@
   "課題内容１２３４５６７８９０１２３４５６７８９０１",
   "・グレード ゴールド123",
   "・消費行動Pt.99",
-  "本日のサプライズボックス獲得数：100/500"
+  "本日のサプライズボックス獲得数：100/500",
+  "ステージ名aaaaaaa",
+  "3回",
+  "10000位"
  ],
  "words": {
   "一時停止": "Paused",
@@ -71,6 +74,32 @@
   "通常": "Normal",
   "軽量": "Light",
   "ハート表示数\n": "Hearts shown\n",
-  "閉じる": "Close"
+  "閉じる": "Close",
+  "集計中": "Tallying",
+  "ライブグランプリ成績": "Live Grand Prix record",
+  "サークル名": "Circle name",
+  "メンバーログ": "Member log",
+  "プレイヤー名": "Player name",
+  "プライズ": "Prizes",
+  "確認": "Check",
+  "ランキング": "Ranking",
+  "ミッション": "Missions",
+  "ステージ": "Stage",
+  "選択へ": "Select",
+  "未挑戦": "Not played",
+  "ランク": "Rank",
+  "LIVE挑戦済み回数：": "LIVE plays: ",
+  "ライブグランプリ挑戦確認": "Live Grand Prix",
+  "ライブグランプリのLIVEに挑戦します。\nよろしいですか？": "You're about to play a Live Grand Prix LIVE.\nAre you sure?",
+  "今回の挑戦：\n": "This attempt:\n",
+  "グランプリPt.ボーナス : ": "Grand Prix Pt. bonus: ",
+  "倍": "x",
+  "※リハーサルではありません": "*This isn't a rehearsal",
+  "ライブグランプリ ランキング": "Live Grand Prix Ranking",
+  "サークルランキングスコア": "Circle ranking score",
+  "自分の順位": "Your rank",
+  "位": "",
+  "レアリティがDRのカードは\n　ライブグランプリでは編成できません。": "DR cards can't be used\nin the Live Grand Prix.",
+  "ライブグランプリのステージ\n「{0}」を\nクリアすると解放されます": "Clear the Live Grand Prix stage\n“{0}”\nto unlock it."
  }
 }
