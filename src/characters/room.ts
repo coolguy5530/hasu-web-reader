@@ -2,8 +2,6 @@ import * as THREE from "three";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { astcSupported } from "../engine/astcSupport";
 import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
-import { createRoomBgMaterial, isRoomBg } from "../engine/roomBgMaterial";
-import { BUILTIN_UNLIT_TEXTURE } from "../engine/gamePropMaterial";
 import { assetUrl } from "../remoteAssets";
 import { prepareRawProp, releaseGlbBinary } from "../engine/storyItems";
 import { STORY_SETS, type StorySet } from "./storySets";
@@ -15,9 +13,9 @@ import type { LiveIndex } from "../live/motion";
 /**
  * The With×MEETS rooms a member can stand in: the masterdata's livelocations (name as the game has it) whose scene is
  * exported (live/stage/3d_stage_NN.glb, export_live_stage.py), in its order. 40 and 41 (さやか's room without the small
- * things' shadows, 花帆's without furniture) are the same rooms' variants and have no export of their own. 31
- * (八重咲ステージ_with用, the concert stage's With×MEETS version) is drawn as the concert stages are (CONCERT_STAGES:
- * its surfaces are the concerts' lightbake shader, and with only the room shader it draws nothing, checked 2026-12-18).
+ * things' shadows, 花帆's without furniture) are the same rooms' variants and have no export of their own. All are drawn
+ * by the choreo viewer's venue code (loadVenueRoom). 31 (八重咲ステージ_with用, the concert stage's With×MEETS version,
+ * in the concerts' lightbake shader) is placed as the concert stages are (concertStage).
  */
 export const ROOMS: { id: string; name: string }[] = [
   { id: "03", name: "部室" },
@@ -67,7 +65,10 @@ export const CONCERT_STAGES: { id: string; name: string }[] = [
 /** The room id for the live's own stage behind a performance (CharacterStage.setLiveStage; links say `room=live`). */
 export const LIVE_ROOM = "live";
 
-/** Whether a room is drawn as a venue (a concert stage, or 31, the concert stage's With×MEETS version). */
+/**
+ * Whether a room is a concert stage, or 31, the concert stage's With×MEETS version: she's placed on its floor
+ * (floorSpot), where a With×MEETS room keeps her at its origin.
+ */
 export const concertStage = (id: string) => id === "31" || CONCERT_STAGES.some((r) => r.id === id);
 
 export const roomName = (id: string) => id === LIVE_ROOM ? "The live's stage" :
@@ -296,69 +297,26 @@ async function loadSetGltf(loader: GLTFLoader, glbUrl: string): Promise<{ gltf: 
 }
 
 /**
- * A room's scene, its materials as the live viewer draws a room (LiveStage.prepareVenue): the rooms' own background
- * shader (unlit base × lightmap, roomBgMaterial.ts), URP Unlit and Unity's built-in Unlit/Texture as three's basic
- * material; additive ones (lights a show's cues drive), the moving lights' bodies and shaders not ported are left out. It's exported in the game's
- * space, where members stand at the origin. Rooms have no lighting tracks, probes or bloom to bring along.
+ * A With×MEETS room (ROOMS) or a concert stage (CONCERT_STAGES) as a room: its venue drawn as the choreo viewer draws
+ * it, still (`make`: LiveSetting.makeVenue without a live), under a group of its own, so the two viewers draw a room
+ * from the same code (LiveVenue.prepareVenue: the room background shader, URP Unlit, Particles/Unlit, the built-in
+ * unlit shaders, the lightbake one; #386). A With×MEETS room is exported in the game's space, where members stand at
+ * the origin, so it stays there. On a concert stage (concertStage) her feet go on the floor at her spot, or the nearest
+ * open floor the front camera sees her whole on (floorSpot), as for a story set; worked out on the model as it comes
+ * in, before its renderers are batched. The group's userData.venue is the venue (disposeRoom frees it).
  */
-export async function loadRoom(loader: GLTFLoader, id: string): Promise<THREE.Group> {
-  const gltf = await loader.loadAsync(assetUrl(`/assets/live/stage/3d_stage_${id}.glb`));
-  const texture = (i: number) => gltf.parser.getDependency("texture", i) as Promise<THREE.Texture>;
-  const off = new THREE.MeshBasicMaterial({ visible: false });
-  const converted = new Map<THREE.Material, Promise<THREE.Material>>();
-  const convert = async (src: THREE.MeshStandardMaterial): Promise<THREE.Material> => {
-    const shader: string = src.userData.unityShader ?? "";
-    // additive ones are lights a show's cues drive; "Fixture" is the moving lights' bodies, which the live viewer's
-    // DMX renderer takes over and places (the 八重咲 stage's): on their own they hang in front of the members
-    if (src.userData.additive || src.name === "Fixture") return off;
-    if (isRoomBg(src)) return createRoomBgMaterial(src.name, src.userData.unity, texture);
-    const builtin = BUILTIN_UNLIT_TEXTURE.test(shader);
-    const unlitColor = shader === "Unlit/Color";
-    if (shader === "Universal Render Pipeline/Unlit" || builtin || unlitColor) {
-      const c = unlitColor ? (src.userData.unity?.colors?._Color ?? [1, 1, 1, 1]) : builtin ? [1, 1, 1] : src.color.toArray();
-      const m = new THREE.MeshBasicMaterial({
-        name: src.name, map: unlitColor ? null : src.map, color: new THREE.Color().setRGB(c[0], c[1], c[2], THREE.SRGBColorSpace),
-        transparent: builtin ? false : src.transparent, opacity: builtin ? 1 : src.opacity,
-        alphaTest: builtin ? 0 : src.alphaTest, side: builtin ? THREE.FrontSide : src.side, depthWrite: builtin ? true : src.depthWrite,
-      });
-      if (src.alphaTest > 0) m.opacity = 1; // Unity alpha-tests the texture alone
-      return m;
-    }
-    return off;
-  };
-  const meshes: THREE.Mesh[] = [];
-  gltf.scene.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
-  await Promise.all(meshes.map(async (mesh) => {
-    const srcs = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const mats = await Promise.all(srcs.map((s) => {
-      if (!converted.has(s)) converted.set(s, convert(s as THREE.MeshStandardMaterial));
-      return converted.get(s)!;
-    }));
-    mesh.material = Array.isArray(mesh.material) ? mats : mats[0];
-    if (mats.every((m) => m === off)) mesh.visible = false;
-  }));
-  for (const s of converted.keys()) s.dispose();
-  gltf.scene.name = `room_${id}`;
-  return gltf.scene;
-}
-
-/**
- * A concert stage as a room (CONCERT_STAGES, and 31): its venue drawn as the choreo viewer draws it, still (`make`:
- * LiveSetting.makeVenue without a live), under a group of its own. Her feet go on the floor at her spot, or the nearest
- * open floor the front camera sees her whole on (floorSpot), as for a story set; worked out on the model as it comes in,
- * before its renderers are batched. The group's userData.venue is the venue (disposeRoom frees it).
- */
-export async function loadConcertStage(
+export async function loadVenueRoom(
   id: string,
   make: (parent: THREE.Object3D, index: LiveIndex, hooks: Pick<VenueHost, "loaded">) => LiveVenue,
 ): Promise<THREE.Group> {
+  const stage = concertStage(id);
   const group = new THREE.Group();
-  group.name = `stage_${id}`;
+  group.name = `${stage ? "stage" : "room"}_${id}`;
   // a venue without a live: no timelines, members or cameras
   const index = { stage: `3d_stage_${id}`, timelines: [], members: [] } as unknown as LiveIndex;
-  let placed: boolean | null = null;
+  let placed: boolean | null = null; // a concert stage's, set in `loaded`
   const venue = make(group, index, {
-    loaded: (scene) => {
+    loaded: stage ? (scene) => {
       const spot = floorSpot(scene, true);
       placed = !!spot;
       if (spot) {
@@ -366,18 +324,18 @@ export async function loadConcertStage(
         venue.shiftProbes(spot.clone().negate()); // stages 01 and 18's realtime probes see the hall from where it is now
       }
       scene.updateMatrixWorld(true);
-    },
+    } : undefined,
   });
   group.userData.venue = venue;
   venue.show(true);
-  if (!(await venue.whenSettled) || !placed) {
+  if (!(await venue.whenSettled) || (stage && !placed)) {
     venue.release();
     throw new Error(placed === false ? `no floor to stand on in 3d_stage_${id}` : `3d_stage_${id} didn't load`);
   }
   return group;
 }
 
-/** Free a room's GPU memory: its geometry, materials and textures (a concert stage's venue whole). */
+/** Free a room's GPU memory: its geometry, materials and textures (a venue room's venue whole). */
 export function disposeRoom(room: THREE.Object3D) {
   (room.userData.__abortMip0 as AbortController | undefined)?.abort(); // its top levels' download, if it's still going
   const venue = room.userData.venue as LiveVenue | undefined;

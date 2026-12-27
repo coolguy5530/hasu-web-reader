@@ -34,6 +34,19 @@ export interface CardSkill {
   ex?: 1;
 }
 
+/** One subtitle of a voice line (scripts/align_card_voices.py --ja-only), times in seconds into the voice file:
+ * `[start, end]` or `[start, end, speaker]` where the line is one phrase (the whole `voiceText[cue]`), else
+ * `[start, end, ja]` or `[start, end, ja, speaker]`; the speaker (a chara id) only on lines with several. */
+export type VoiceSubEntry = [number, number] | [number, number, number] | [number, number, string] | [number, number, string, number];
+
+export interface VoiceSubCue {
+  s: number;
+  e: number;
+  ja: string;
+  /** who says it, for the member colour */
+  c: number | null;
+}
+
 export interface CardDetail {
   style: number;
   mood: number;
@@ -44,6 +57,8 @@ export interface CardDetail {
   voiceLen?: Record<string, number>;
   /** Japanese voice line transcriptions keyed by cue (irodori-drop.com / wikiwiki.jp/llll_wiki) */
   voiceText?: Record<string, string>;
+  /** each line's subtitles, forced-aligned to its voice file */
+  voiceSubs?: Record<string, VoiceSubEntry[]>;
   /** has a training movie (picture_ur_training) */
   training?: 1;
   movies?: string[];
@@ -51,8 +66,10 @@ export interface CardDetail {
   tickets?: { name: string; en?: string; from: string; to?: string }[];
   firstGacha?: string;
   /** English card title and skill templates ({n} = the game's n-th number at the chosen level) for both game modes.
-   * `src` lists the translation sources used on this card's skills: "k" kachagain, "l" linkura-master-translation, "e" site fill. */
-  en?: { name: string; skills: Record<string, { n: string; t: string }>; src?: string[] };
+   * `src` lists the translation sources used on this card's skills: "s" the site's own (School Idol Stage, scripts/translate_stage_text.py),
+   * "k" kachagain, "l" linkura-master-translation, "e" site fill. A skill whose higher levels add a clause has a template per run of
+   * levels: [from level, template][]. */
+  en?: { name: string; skills: Record<string, { n: string; t: string | [number, string][] }>; src?: string[] };
 }
 
 const cache = new Map<number, Promise<CardDetail>>();
@@ -94,20 +111,23 @@ export function textParts(text: string): { text: string; num: boolean }[] {
   return text.split("$").map((t, i) => ({ text: t, num: i % 2 === 1 })).filter((p) => p.text);
 }
 
-/** kachagain's English for a skill at a level: its template with the game's numbers at that level (just the number:
+/** A skill's English at a level (the site's own for School Idol Stage, linkura's for the rhythm game): its template with the game's numbers at that level (just the number:
  * the template has its own "%" or "pt"), or null where there's no English for it. */
 export function englishAt(detail: CardDetail, key: string, level: number): { name: string; parts: { text: string; num: boolean }[] } | null {
   const en = detail.en?.skills[key];
   const skill = detail.skills[key];
   if (!en || !skill) return null;
-  const nums = (textAt(skill, level).match(/\$[^$]*\$/g) ?? []).map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1));
+  // full-width digits made ASCII, as scripts/translate_stage_text.py reads them
+  const nums = (textAt(skill, level).normalize("NFKC").match(/\$[^$]*\$/g) ?? []).map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1));
+  let t = typeof en.t === "string" ? en.t : en.t[0][1];
+  if (typeof en.t !== "string") for (const [from, run] of en.t) if (level >= from) t = run;
   const parts: { text: string; num: boolean }[] = [];
   let last = 0;
   const re = /\{(\d+)\}|\{\{|\}\}/g;
   let m: RegExpExecArray | null;
   let plain = "";
-  while ((m = re.exec(en.t))) {
-    plain += en.t.slice(last, m.index);
+  while ((m = re.exec(t))) {
+    plain += t.slice(last, m.index);
     last = m.index + m[0].length;
     if (m[1] === undefined) {
       plain += m[0][0];
@@ -117,7 +137,7 @@ export function englishAt(detail: CardDetail, key: string, level: number): { nam
     plain = "";
     parts.push({ text: nums[Number(m[1])] ?? "?", num: true });
   }
-  plain += en.t.slice(last);
+  plain += t.slice(last);
   if (plain) parts.push({ text: plain, num: false });
   return { name: en.n, parts };
 }
@@ -131,3 +151,16 @@ export const trainingMovie = (series: number, part: "in" | "loop") => `/assets/g
  * the rest are scripts/export_card_voices.py's. */
 export const voiceUrl = (series: number, [cue, , gacha]: [string, string | null, 1?]) =>
   gacha ? `/assets/gacha/voice/${series}_${cue.slice(-1)}.webm` : `/assets/gacha/card-voice/${series}/${cue}.webm`;
+
+/** A voice line's subtitles; one over the whole file where it has no timings. */
+export function voiceCuesFor(detail: CardDetail | null, cue: string, defaultCid: number | null): VoiceSubCue[] {
+  const full = detail?.voiceText?.[cue];
+  if (!detail || !full) return [];
+  const rows = detail.voiceSubs?.[cue];
+  if (!rows?.length) return [{ s: 0, e: detail.voiceLen?.[cue] ?? 10, ja: full, c: defaultCid }];
+  return rows.map(([s, e, a, b]) =>
+    typeof a === "string"
+      ? { s, e, ja: a, c: typeof b === "number" ? b : defaultCid }
+      : { s, e, ja: full, c: typeof a === "number" ? a : defaultCid },
+  );
+}

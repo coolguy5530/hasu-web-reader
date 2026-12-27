@@ -227,7 +227,8 @@ clips every entry is `typeID 95` (Animator), and its `attribute` is the **channe
 | 42–96 | the 55 body muscles (`42 + index in MUSCLE_NAMES`) |
 | 97–136 | the 40 finger muscles (per hand and finger: 1 Stretched, Spread, 2 Stretched, 3 Stretched) |
 
-`decode_clip` samples all three blocks on the clip's frame grid (30 fps here) and returns
+`decode_clip` samples all three blocks on the clip's frame grid (30 fps here; a streamed block's int curves, which
+the game's humanoid clips don't have, step from key to key) and returns
 `(times, values[channel, frame], attributes)`.
 
 ![Muscle curves of mot_00_01060](https://storage.googleapis.com/hasu-archive-docs/docs/media/crash-course/muscle-curves.png)

@@ -1,7 +1,7 @@
 import { ASSET_VERSIONS } from "./assetVersions";
 import { BETA_ASSET_VERSIONS } from "./assetVersionsBeta";
 
-/** More directories' versions, registered by the pages that use them (the gacha's: src/assetVersionsGacha.ts). */
+/** More directories' versions, registered by the pages that use them (the gacha's: src/assetVersionsGacha.ts; the MV player's: src/assetVersionsMv.ts). */
 const extraVersions: Record<string, string>[] = [];
 
 /**

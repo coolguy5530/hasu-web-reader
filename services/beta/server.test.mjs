@@ -309,6 +309,42 @@ const huge = await fetch(base + "/api/feedback", {
 assert.equal(huge.status, 413);
 
 server.close();
+
+// filed as a GitHub issue: the report carries its link from the start; a filer that fails never loses the report
+{
+  const seen = [], withdrawn = [];
+  const issues = {
+    file: async (rep) => (seen.push(rep), rep.text === "boom" ? Promise.reject(new Error("GitHub down")) : { url: "https://github.com/o/r/issues/470", attached: Promise.resolve() }),
+    withdraw: async (url) => withdrawn.push(url),
+  };
+  const filing = createBetaHandler({ sessionSecret: SECRET, storage, store, clock, issues });
+  const s = http.createServer(filing);
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const send = (body) =>
+    fetch(`http://127.0.0.1:${s.address().port}/api/feedback`, { method: "POST", headers: { "Content-Type": "application/json", ...as(other) }, body: JSON.stringify(body) });
+  let res = await send({ text: "The ring is hard to grab", context: { url: "https://beta/characters.html" } });
+  assert.equal(res.status, 200);
+  let rid = (await res.json()).id;
+  assert.equal(seen[0].id, rid); // the issue names the report's id
+  assert.equal(seen[0].tester, undefined); // and never the tester
+  let stored = (await store.reports()).reports.find((x) => x.id === rid);
+  assert.deepEqual([stored.issueUrl, stored.tester], ["https://github.com/o/r/issues/470", "Ruri"]);
+  res = await send({ text: "boom" });
+  assert.equal(res.status, 200);
+  rid = (await res.json()).id;
+  stored = (await store.reports()).reports.find((x) => x.id === rid);
+  assert.deepEqual([stored.text, stored.issueUrl], ["boom", ""]);
+  // filed, but the report couldn't be stored: its issue is withdrawn
+  const addReport = store.addReport;
+  store.addReport = async () => {
+    throw new Error("bucket down");
+  };
+  res = await send({ text: "lost after filing" });
+  assert.equal(res.status, 502);
+  assert.deepEqual(withdrawn, ["https://github.com/o/r/issues/470"]);
+  store.addReport = addReport;
+  s.close();
+}
 console.log("beta server tests passed");
 
 // signed-out preview lookups only for the site's pages and share pages (no bucket read for a made-up path)

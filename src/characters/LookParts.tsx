@@ -3,6 +3,7 @@ import { MemberBadge } from "../components/MemberBadge";
 import { useSideScrollRow } from "../components/scrollCarousel";
 import { assetUrl } from "../remoteAssets";
 import { characterOf, faceOf, outfitOf, type CostumeCatalog } from "../live/wardrobe";
+import { costumeTitle } from "../live/costumeTitle";
 import type { SavedLook } from "./favourites";
 
 /**
@@ -82,7 +83,7 @@ export function LooksRow({ looks, catalog, current, onApply, onSave, onDelete, c
                 <button
                   onClick={() => onApply(l)}
                   aria-pressed={on}
-                  aria-label={`Look: ${catalog?.series[String(c?.seriesId)]?.en ?? outfit}`}
+                  aria-label={`Look: ${c && catalog ? costumeTitle(c, catalog).name : outfit}`}
                   title={new Date(l.saved).toLocaleDateString(undefined, { month: "short", day: "numeric" })}
                   className={`block w-full overflow-hidden rounded-lg bg-[#f0f2f5] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${on ? "outline outline-[3px] outline-offset-2 outline-game-accent" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]"}`}
                 >

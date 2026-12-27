@@ -21,7 +21,7 @@ export interface CastState {
  */
 export type Outfit = Pick<CastOverride, "costume" | "head">;
 
-// not the old /pjsk/ build's "hasu-reader.pjskCast", which saved every ?cast= link (the front page's stamp)
+// not the old /pjsk/ build's "hasu-reader.pjskCast", which saved every ?cast= link (the front page's stamp opened one until 2026-12-27)
 const KEY = "hasu-reader.cast";
 const listeners = new Set<() => void>();
 
@@ -56,8 +56,8 @@ export function castParam(s: CastState): string {
 }
 
 /**
- * `?cast=1031:01ichika,1032:319g1` sets the cast for this visit, for shareable links (the front page's Project SEKAI
- * stamp, a shared reader link). Not saved, nor are changes made to it in that visit: a link's cast would otherwise
+ * `?cast=1031:01ichika,1032:319g1` sets the cast for this visit, for shareable links (a shared reader link;
+ * the front page's Project SEKAI stamp opened one until 2026-12-27). Not saved, nor are changes made to it in that visit: a link's cast would otherwise
  * stay on every story read afterwards. The cast editor's choices are saved otherwise (the address bar, which the reader
  * keeps in step with the cast, then names the saved cast: reloading it isn't a link's).
  */

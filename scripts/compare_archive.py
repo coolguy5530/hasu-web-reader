@@ -23,7 +23,7 @@ time cold (a seek), so a shot that eases in can sit off from the video for its f
 
 Usage (sandbox off: Chrome and gcloud):
   uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_archive.py fes-20260330 \
-      --times 1615,2900 [--check-sync] [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--out DIR]
+      --times 1615,2900 [--check-sync] [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--settle MS] [--out DIR]
 """
 from __future__ import annotations
 
@@ -143,6 +143,8 @@ def main() -> None:
     ap.add_argument("--picture-lead", type=float, default=0.0,
                     help="seconds the archive's picture runs ahead of the viewer (live_picture_lead.py): the video frame is "
                          "taken that much earlier")
+    ap.add_argument("--settle", type=int, default=None,
+                    help="ms each viewer frame settles before its capture (live_capture.mjs's, default 3000)")
     ap.add_argument("--check-sync", action="store_true",
                     help="measure viewer − video time from the audio (downloads the live's audio.m4a once)")
     a = ap.parse_args()
@@ -182,7 +184,8 @@ def main() -> None:
         url = f"{a.site.rstrip('/')}/live.html?{query}"
         cap = tmp / "viewer"
         r = subprocess.run(["node", str(ROOT / "scripts" / "live_capture.mjs"), "--url", url, "--times", ",".join(map(js_number, times)),
-                            "--out", str(cap), "--width", str(w), "--height", str(h)], text=True, stdout=subprocess.DEVNULL)
+                            "--out", str(cap), "--width", str(w), "--height", str(h)]
+                           + (["--settle", str(a.settle)] if a.settle is not None else []), text=True, stdout=subprocess.DEVNULL)
         if r.returncode:
             sys.exit("capture failed")
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { HomeLink } from "../components/HomeLink";
+import { useSiteNav } from "../home/HomeNav";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
@@ -627,10 +627,14 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (popupRef.current) setPopup(null);
-        else onCloseRef.current?.();
-        e.preventDefault();
-      } else if (e.key === "Tab" && dialogRef.current) {
+        if (popupRef.current) {
+          setPopup(null);
+          e.preventDefault();
+        } else if (onCloseRef.current) {
+          onCloseRef.current();
+          e.preventDefault();
+        }
+      } else if (e.key === "Tab" && dialogRef.current && (onCloseRef.current || popupRef.current)) {
         const root = dialogRef.current.querySelector<HTMLElement>('[role="dialog"]') ?? dialogRef.current; // the popup, if open
         const items = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')];
         if (!items.length) return;
@@ -661,30 +665,30 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     setPopup("filter");
   }, [filter]);
 
+  const standalone = !onClose;
+  const nav = useSiteNav("lives", { enabled: open && standalone });
+
   if (!open) return null;
 
   const filtering = isFiltering(filter);
-  const standalone = !onClose;
   const Title = standalone ? "h1" : "h2";
 
-  return (
-    // no blur behind the panel: it's opaque, and the dimmed live around it needs none
-    <div className={`fixed inset-0 z-50 flex justify-center ${standalone ? "bg-ink" : "bg-black/70"}`} onClick={onClose}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.dialog}
-        lang={lang}
-        onClick={(e) => e.stopPropagation()}
-        // the whole page is wider (more columns); over a live it leaves the live showing on either side
-        className={`relative flex h-full w-full flex-col bg-ink text-fg outline-none ${standalone ? "max-w-6xl" : "max-w-4xl md:border-x md:border-line"}`}
-      >
-        <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
-          {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
-          {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
-          <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
+  const panel = (
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role={standalone ? undefined : "dialog"}
+      aria-modal={standalone ? undefined : "true"}
+      aria-label={standalone ? undefined : t.dialog}
+      lang={lang}
+      onClick={(e) => e.stopPropagation()}
+      // the whole page is wider (more columns); over a live it leaves the live showing on either side
+      className={`relative flex h-full w-full flex-col bg-ink text-fg outline-none ${standalone ? "max-w-6xl" : "max-w-4xl md:border-x md:border-line"}`}
+    >
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
+        {standalone && nav.homeOrMenu({ size: 18, className: ICON_BUTTON })}
+        {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
+        <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
           <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
           <div className="ml-auto flex items-center gap-1">
             <button
@@ -811,70 +815,89 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         </div>
 
         {popup === "filter" && index && (
-          <Popup
-            title={t.filter}
-            labels={t}
-            onCancel={() => setPopup(null)}
-            onReset={() => setDraftFilter(EMPTY_FILTER)}
-            onOk={() => {
-              applyFilter(draftFilter);
-              setPopup(null);
-            }}
-          >
-            <SectionLabel>{t.liveType}</SectionLabel>
-            <RadioRow
-              label={t.type}
-              value={draftFilter.liveType}
-              onChange={(v) => setDraftFilter((f) => withLiveType(f, v))}
-              options={LIVE_TYPE_TABS.map((value) => ({ value, label: LIVE_TYPE_NAMES[value] || t.any }))}
-            />
-            <RadioRow
-              label={t.afterRow}
-              value={draftFilter.after}
-              onChange={(v) => setDraftFilter((f) => ({ ...f, after: v }))}
-              options={([[0, t.any], [1, t.afterYes], [2, t.afterNo]] as [AfterExist, string][]).map(([value, label]) => ({
-                value, label, disabled: draftFilter.liveType !== 2, title: draftFilter.liveType !== 2 ? t.afterTip : undefined,
-              }))}
-            />
-            <SectionLabel>{t.dataSection}</SectionLabel>
-            {(
-              [
-                ["viewer", t.dataViewer, t.dataViewerTip],
-                ["motion", t.dataMotion, t.dataMotionTip],
-                ["video", t.dataVideo, t.dataVideoTip],
-              ] as const
-            ).map(([key, label, tip]) => (
+          <div className="fixed inset-0 z-50">
+            <Popup
+              title={t.filter}
+              labels={t}
+              onCancel={() => setPopup(null)}
+              onReset={() => setDraftFilter(EMPTY_FILTER)}
+              onOk={() => {
+                applyFilter(draftFilter);
+                setPopup(null);
+              }}
+            >
+              <SectionLabel>{t.liveType}</SectionLabel>
               <RadioRow
-                key={key}
-                label={<span title={tip}>{label}</span>}
-                value={draftFilter[key]}
-                onChange={(v) => setDraftFilter((f) => ({ ...f, [key]: v }))}
-                options={([[0, t.any], [1, t.have], [2, t.haveNot]] as [Have, string][]).map(([value, label]) => ({ value, label, title: tip }))}
+                label={t.type}
+                value={draftFilter.liveType}
+                onChange={(v) => setDraftFilter((f) => withLiveType(f, v))}
+                options={LIVE_TYPE_TABS.map((value) => ({ value, label: LIVE_TYPE_NAMES[value] || t.any }))}
               />
-            ))}
-            <SectionLabel>{t.members}</SectionLabel>
-            {index.filterableCharacters.map((c) => (
               <RadioRow
-                key={c.characterId}
-                label={
-                  <span className="flex items-center gap-1.5">
-                    <MemberBadge characterId={c.characterId} decorative />
-                    {t.memberName(c.characterId, c.label)}
-                  </span>
-                }
-                value={draftFilter.characters[c.characterId] ?? 0}
-                onChange={(v) => setDraftFilter((f) => ({ ...f, characters: { ...f.characters, [c.characterId]: v } }))}
-                options={[
-                  { value: 0 as Casting, label: t.any },
-                  { value: 1 as Casting, label: t.appears },
-                  { value: 2 as Casting, label: t.absent },
-                ]}
+                label={t.afterRow}
+                value={draftFilter.after}
+                onChange={(v) => setDraftFilter((f) => ({ ...f, after: v }))}
+                options={([[0, t.any], [1, t.afterYes], [2, t.afterNo]] as [AfterExist, string][]).map(([value, label]) => ({
+                  value, label, disabled: draftFilter.liveType !== 2, title: draftFilter.liveType !== 2 ? t.afterTip : undefined,
+                }))}
               />
-            ))}
-          </Popup>
+              <SectionLabel>{t.dataSection}</SectionLabel>
+              {(
+                [
+                  ["viewer", t.dataViewer, t.dataViewerTip],
+                  ["motion", t.dataMotion, t.dataMotionTip],
+                  ["video", t.dataVideo, t.dataVideoTip],
+                ] as const
+              ).map(([key, label, tip]) => (
+                <RadioRow
+                  key={key}
+                  label={<span title={tip}>{label}</span>}
+                  value={draftFilter[key]}
+                  onChange={(v) => setDraftFilter((f) => ({ ...f, [key]: v }))}
+                  options={([[0, t.any], [1, t.have], [2, t.haveNot]] as [Have, string][]).map(([value, label]) => ({ value, label, title: tip }))}
+                />
+              ))}
+              <SectionLabel>{t.members}</SectionLabel>
+              {index.filterableCharacters.map((c) => (
+                <RadioRow
+                  key={c.characterId}
+                  label={
+                    <span className="flex items-center gap-1.5">
+                      <MemberBadge characterId={c.characterId} decorative />
+                      {t.memberName(c.characterId, c.label)}
+                    </span>
+                  }
+                  value={draftFilter.characters[c.characterId] ?? 0}
+                  onChange={(v) => setDraftFilter((f) => ({ ...f, characters: { ...f.characters, [c.characterId]: v } }))}
+                  options={[
+                    { value: 0 as Casting, label: t.any },
+                    { value: 1 as Casting, label: t.appears },
+                    { value: 2 as Casting, label: t.absent },
+                  ]}
+                />
+              ))}
+            </Popup>
+          </div>
         )}
-
       </div>
+  );
+
+  if (standalone) {
+    return (
+      <div className="fixed inset-0 flex flex-col bg-ink text-fg">
+        {nav.header}
+        <div className="flex min-h-0 flex-1 justify-center">
+          {panel}
+        </div>
+        {nav.menu}
+      </div>
+    );
+  }
+
+  return (
+    // no blur behind the panel: it's opaque, and the dimmed live around it needs none
+    <div className="fixed inset-0 z-50 flex justify-center bg-black/70" onClick={onClose}>
+      {panel}
     </div>
   );
 }

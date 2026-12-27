@@ -3,7 +3,7 @@ import {
   Aperture, Bone, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
   RotateCcw, Search, Share2, Shirt, Smile, Star, Theater, Trash2, Users, X,
 } from "lucide-react";
-import { HomeLink } from "../components/HomeLink";
+import { useSiteNav } from "../home/HomeNav";
 import { useSideScrollRow } from "../components/scrollCarousel";
 import { MemberBadge } from "../components/MemberBadge";
 import { ShortcutsDialog, type MouseHint, type ShortcutGroup } from "../live/ShortcutsDialog";
@@ -14,6 +14,7 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
+import { costumeTitle } from "../live/costumeTitle";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { liveAudioUrl, loadLive, type LiveInfo } from "./performance";
 import { assignParts, joinPart, switchPart } from "./group";
@@ -267,11 +268,12 @@ function defaultCostume(catalog: CostumeCatalog, cid: number): string | null {
   return (recent ?? options[0])?.id ?? null;
 }
 
-/** A costume's name: its masterdata series in English, and in Japanese. */
-function costumeLabel(catalog: CostumeCatalog | null, id: string): { en: string; ja: string } {
+/** A costume's name and the line under it (costumeTitle: a live costume's song, else its masterdata series). */
+function costumeLabel(catalog: CostumeCatalog | null, id: string): { name: string; sub: string } {
   const c = catalog?.costumes.find((x) => x.id === id);
-  const series = c ? catalog!.series[String(c.seriesId)] : undefined;
-  return { en: series?.en ?? c?.nameJa ?? id.replace("3d_costume_", ""), ja: series?.ja ?? c?.nameJa ?? "" };
+  if (!c || !catalog) return { name: id.replace("3d_costume_", ""), sub: "" };
+  const { name, sub } = costumeTitle(c, catalog);
+  return { name, sub: sub || c.nameJa };
 }
 
 /** An expression's key in words: `expression_laugh-close` -> "laugh, eyes closed". */
@@ -401,6 +403,8 @@ export default function CharacterViewer() {
   /** The keyboard shortcuts dialog (? or the keyboard button, as the choreo viewer has it). */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [chrome, setChrome] = useState(true);
+  const navShown = chrome || !!panel;
+  const nav = useSiteNav("characters", { enabled: navShown });
   // a link's own view isn't one of the shots
   const [framing, setFraming] = useState<{ shot: Shot | null; angle: Angle | null }>(
     initial.shot ?? (initial.view ? { shot: null, angle: null } : { shot: "full", angle: "front" }),
@@ -543,7 +547,15 @@ export default function CharacterViewer() {
    * (`keepTime`, the Whose part chips) is a switch from where it is, whoever danced it taking hers; else the song
    * starts for everyone at `at`, each dancing her own part, or one no one has (assignParts).
    */
+  /**
+   * A motion or a song picked while paused plays, so it's seen whole (the user, 2026-12-21); a link or a saved scene
+   * that opens paused stays paused, and a dancer's part switched mid-song keeps the pause.
+   */
+  const playIfPaused = () => {
+    if (stage?.paused) stage.setPaused(false);
+  };
   const pickPerformance = (p: PerfChoice, at = 0, keepTime = false) => {
+    if (!keepTime) playIfPaused();
     loadLive(p.live).then(
       (info) => {
         const recorded = info.index.members.map((m) => m.characterId);
@@ -745,7 +757,7 @@ export default function CharacterViewer() {
           return !!p && p.live === info && p.song === song;
         };
         // a song picked starts there for everyone; else who comes on joins the song where it is (a link: its clock)
-        const at = g.at ?? (ids.some(sameSong) ? stage.time : takeLinkTime());
+        const at = g.at ?? (ids.some(sameSong) ? (stage.songTime ?? 0) : takeLinkTime());
         // several: each where her recording puts her on the stage, round the stand of one already in the formation
         // (else the stage's middle), as LiveStage places them; alone: round her own spot, as before
         // (and alone, with the live's stage or camera on: they're in the stage's own space, from its middle)
@@ -794,14 +806,15 @@ export default function CharacterViewer() {
       stage.setClock(null);
     };
     // another song of the same live, or a new point in it, moves the sound there (another performer: it's already there)
-    if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.25) a.currentTime = song.start + stage.time;
+    const at = () => song.start + (stage.songTime ?? 0);
+    if (Math.abs(a.currentTime - at()) > 0.25) a.currentTime = at();
     stage.setClock(clock);
     stage.onSeek = (t) => {
       a.currentTime = song.start + t;
     };
     const tryPlay = () => {
       pending = true;
-      if (Math.abs(a.currentTime - (song.start + stage.time)) > 0.05) a.currentTime = song.start + stage.time;
+      if (Math.abs(a.currentTime - at()) > 0.05) a.currentTime = at();
       a.play().then(
         () => (pending = false),
         () => {
@@ -857,7 +870,8 @@ export default function CharacterViewer() {
   // the play bar's title: the story motion's name, or the song and whose part the chosen member dances
   const performer = perfChoice?.by;
   useEffect(() => {
-    if (liveOn) {
+    // the song's name while she dances it; a story motion's once she's left it, though the others dance on
+    if (liveOn && performer !== undefined) {
       const who = performer !== undefined ? castMember(performer) : undefined;
       setMotionLabel(`${liveOn.song.sub || liveOn.song.label}${who ? ` · ${who.ja}` : ""}`);
       return;
@@ -1067,6 +1081,14 @@ export default function CharacterViewer() {
   };
   const linkStateRef = useRef(linkState);
   linkStateRef.current = linkState;
+  // the beta build only: the scene's whole link (what Copy link writes), which scripts/render_viewer_demo.mjs samples while
+  // it records the front page's 3D Viewer demo, so a tap on the demo opens the scene on screen at that moment
+  useEffect(() => {
+    if (!__BETA__ || !stage) return;
+    const w = window as unknown as { __characterLink?: () => string };
+    w.__characterLink = () => buildLink(linkStateRef.current(), true);
+    return () => void delete w.__characterLink;
+  }, [stage]);
 
   // ---- undo and redo (sceneHistory.ts): the stage's states as the link describes them, taken once it's been still
   const history = useRef(new SceneHistory());
@@ -1253,6 +1275,7 @@ export default function CharacterViewer() {
   const currentLook = looks.find((l) => l.worn === worn && l.expression === expression && !perfChoice && l.motion?.id === motion?.id && l.motion?.intro === motion?.intro)?.id ?? null;
   const applyLook = (l: SavedLook) => {
     if (perfChoice) dropPart(selId); // she leaves the live, as a story motion picked does
+    playIfPaused();
     setWorn(l.worn);
     const mo = l.motion ?? signatureOf(characterOf(faceOf(l.worn)));
     // the same motion goes on playing
@@ -1312,8 +1335,11 @@ export default function CharacterViewer() {
   useLayoutEffect(() => {
     if (!stage) return;
     const measure = () => {
-      const w = window.innerWidth;
-      const h = window.innerHeight;
+      const box = boxRef.current?.getBoundingClientRect();
+      const left = box?.left ?? 0;
+      const top = box?.top ?? 0;
+      const right = box?.right ?? window.innerWidth;
+      const bottom = box?.bottom ?? window.innerHeight;
       const rect = (el: HTMLElement | null) => (el && el.offsetParent !== null ? el.getBoundingClientRect() : null);
       const header = rect(headerRef.current);
       const p = rect(panelRef.current);
@@ -1321,21 +1347,26 @@ export default function CharacterViewer() {
       const rail = rect(railRef.current);
       const tabs = rect(tabsRef.current);
       const wide = !!rail;
-      const rightEdge = Math.min(rail?.left ?? w, wide && p ? p.left : w);
-      const bottomEdge = Math.min(bar?.top ?? h, !wide && p ? p.top : h, tabs?.top ?? h);
-      stage.setInsets({ top: header ? header.bottom : 0, bottom: h - bottomEdge, left: 0, right: w - rightEdge + (wide ? 12 : 0) });
-      setBarCentre(wide ? rightEdge / 2 : null);
-      setBarBottom(!wide && p ? h - p.top + 8 : null);
+      const rightEdge = Math.min(rail?.left ?? right, wide && p ? p.left : right);
+      const bottomEdge = Math.min(bar?.top ?? bottom, !wide && p ? p.top : bottom, tabs?.top ?? bottom);
+      stage.setInsets({
+        top: header ? Math.max(0, header.bottom - top) : 0,
+        bottom: Math.max(0, bottom - bottomEdge),
+        left: 0,
+        right: Math.max(0, right - rightEdge + (wide ? 12 : 0)),
+      });
+      setBarCentre(wide ? (rightEdge - left) / 2 : null);
+      setBarBottom(!wide && p ? Math.max(0, bottom - p.top + 8) : null);
     };
     measure();
     const ro = new ResizeObserver(measure);
-    for (const el of [headerRef.current, panelRef.current, barRef.current, railRef.current, tabsRef.current]) if (el) ro.observe(el);
+    for (const el of [boxRef.current, headerRef.current, panelRef.current, barRef.current, railRef.current, tabsRef.current]) if (el) ro.observe(el);
     window.addEventListener("resize", measure);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", measure);
     };
-  }, [stage, panel, barBottom, barCentre]); // again once the bar has moved (a move fires no ResizeObserver)
+  }, [stage, panel, barBottom, barCentre, navShown, nav.wide]); // again once the bar has moved (a move fires no ResizeObserver)
 
   const share = async () => {
     const url = buildLink(linkState(), true);
@@ -1375,7 +1406,7 @@ export default function CharacterViewer() {
   const frame = (shot: Shot | null, angle: Angle | null) => {
     const s = shot ?? framing.shot ?? "full";
     setFraming({ shot: s, angle });
-    stage?.frame(s, angle);
+    stage?.frame(s, angle, true);
   };
 
   /** `keep`: the camera moves to keep her size (View's "Keep her size"); matching a picture's floor only sets the lens. */
@@ -1455,7 +1486,9 @@ export default function CharacterViewer() {
     // clip, not hidden: an overflow-hidden box can still be scrolled by the browser bringing a focused element into
     // view, and the hidden file input of Your picture, focused from far down a scrolled window, scrolled the whole
     // viewer off the screen (#320: "the whole page goes blank until you reload")
-    <div className="fixed inset-0 overflow-clip bg-ink text-fg" style={theme}>
+    <div className="fixed inset-0 flex flex-col overflow-clip bg-ink text-fg" style={theme}>
+      {nav.header}
+      <div className="relative min-h-0 flex-1 overflow-clip">
       {/* the stage */}
       <div ref={boxRef} className="absolute inset-0" onPointerDown={onPointerDown} onPointerUp={onPointerUp} />
       {glError && (
@@ -1480,9 +1513,9 @@ export default function CharacterViewer() {
       >
         {member && <NamePlate member={member} />}
         {costume && (
-          <p className={`max-w-full truncate rounded-md px-2 py-1 text-xs ${WINDOW}`} title={costume.ja}>
-            {costume.en}
-            {costume.ja && <span className={`ml-1.5 hidden font-jp sm:inline ${SOFT_TEXT}`}>{costume.ja}</span>}
+          <p className={`max-w-full truncate rounded-md px-2 py-1 text-xs ${WINDOW}`} title={costume.sub}>
+            {costume.name}
+            {costume.sub && <span className={`ml-1.5 hidden font-jp sm:inline ${SOFT_TEXT}`}>{costume.sub}</span>}
           </p>
         )}
         {!member && <h1 className="text-lg font-semibold">Characters in 3D</h1>}
@@ -1554,7 +1587,7 @@ export default function CharacterViewer() {
         <button onClick={() => void share()} className={roundBtn} aria-label="Copy link" title="Copy link">
           <Share2 size={18} />
         </button>
-        <HomeLink className={roundBtn} size={18} />
+        {nav.homeOrMenu({ className: roundBtn, size: 18 })}
       </div>
 
       {(status !== "ready" || catalogFailed) && !glError && (
@@ -1602,7 +1635,7 @@ export default function CharacterViewer() {
           label={motionLabel}
           fanCam={fanCam}
           onFanCam={(on) => stage.setFanCam(on)}
-          title={liveOn ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
+          title={liveOn && perfChoice ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
           centre={barCentre}
           bottom={barBottom}
         />
@@ -1644,6 +1677,7 @@ export default function CharacterViewer() {
                 onPick={(id, intro) => {
                   // only she leaves the live: the others dance on
                   dropPart(selId);
+                  playIfPaused();
                   setMotion({ id, intro, signature: cid !== null && id === signatureOf(cid).id });
                 }}
                 stage={stage}
@@ -1748,7 +1782,7 @@ export default function CharacterViewer() {
       {/* the sections' tabs: along the foot on a phone, a rail at the side on a wide screen */}
       <nav
         ref={tabsRef}
-        aria-label="Sections"
+        aria-label="Viewer sections"
         className={`absolute inset-x-0 bottom-0 flex border-t ${RULE} ${WINDOW} pb-[env(safe-area-inset-bottom)] md:hidden`}
       >
         {PANELS.map(({ id, label, icon: Icon }) => (
@@ -1769,7 +1803,7 @@ export default function CharacterViewer() {
       </nav>
       <nav
         ref={railRef}
-        aria-label="Sections"
+        aria-label="Viewer sections"
         className={`absolute right-3 top-1/2 hidden -translate-y-1/2 flex-col gap-1 rounded-xl p-1.5 md:flex ${WINDOW} transition-opacity duration-200 motion-reduce:transition-none ${chrome || panel ? "opacity-100" : "pointer-events-none opacity-0"}`}
       >
         {PANELS.map(({ id, label, icon: Icon }) => (
@@ -1787,6 +1821,8 @@ export default function CharacterViewer() {
           </button>
         ))}
       </nav>
+      </div>
+      {nav.menu}
     </div>
   );
 }
@@ -2218,7 +2254,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
       </div>
       <div className="grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-3 md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))]">
         {costumes.map((c) => {
-          const { en, ja } = costumeLabel(catalog, c.id);
+          const { name: en, sub } = costumeLabel(catalog, c.id);
           const on = c.id === outfit;
           const theirs = c.characterId !== cid;
           return (
@@ -2227,7 +2263,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
                 onClick={() => onPick(wear(c.id))}
                 disabled={!c.exported}
                 aria-pressed={on}
-                title={`${ja || c.nameJa} (${c.id})`}
+                title={`${sub || c.nameJa} (${c.id})`}
                 className={`flex w-full flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
               >
                 <div className="relative aspect-[3/4] w-full">
@@ -2249,7 +2285,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
                 </div>
                 <div className="bg-white px-2 py-1.5">
                   <div className={`truncate text-sm ${c.exported ? "" : SOFT_TEXT}`}>{en}</div>
-                  <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? ja : "Not available"}</div>
+                  <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? sub : "Not available"}</div>
                 </div>
               </button>
               {c.exported && <StarButton on={favs.includes(c.id)} onToggle={() => toggleFav(c.id)} label={en} />}
@@ -2390,7 +2426,7 @@ function LivesPanel({ cid, current, playing, taken, together, stage, onPick }: {
     // takes hers); she joins it so if she wasn't dancing
     const pickMember = (m: number) => {
       setBy(m);
-      if (playingHere && m !== current?.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.time ?? 0, true);
+      if (playingHere && m !== current?.by) onPick({ live: open, song: playingHere.song, by: m }, stage?.songTime ?? 0, true);
     };
     return (
       <div>
@@ -2496,8 +2532,10 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
   };
   useEffect(() => {
     if (!on || !stage) return;
-    setT(stage.time);
-    return stage.addTimeListener((time) => setT((x) => (Math.abs(x - time) < 0.25 ? x : time)));
+    // (the song's place, which the play bar's isn't when the selected member has left it for a story motion)
+    const song = () => stage.songTime ?? 0;
+    setT(song());
+    return stage.addTimeListener(() => setT((x) => (Math.abs(x - song()) < 0.25 ? x : song())));
   }, [on, stage]);
   return (
     <li className={`relative rounded-md px-2 pb-1 pt-1.5 ${on ? "bg-game-pale" : ""}`}>

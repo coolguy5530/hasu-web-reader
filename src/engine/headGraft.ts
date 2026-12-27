@@ -8,8 +8,10 @@ import {
   createCostumeCloth,
   type CostumeCloth,
   type CostumeClothJson,
+  type CostumeClothOptions,
   type ExternalCapsuleCollider,
 } from "./cloth";
+import { inSubtree } from "./sceneGraph";
 
 /**
  * Another costume's head and hair on an outfit (the cast editor's `head`, both viewers: LiveStage and the story's
@@ -38,7 +40,7 @@ export interface HeadGraft {
    * The outfit's cloth without the parts on its own hair, and the donor's cloth parts on the hair it brought (their
    * colliders and cloth nodes follow onto the outfit at their rest offsets). Build it at rest, as createCostumeCloth.
    */
-  cloth(outfit: CostumeClothJson | null, donor: CostumeClothJson | null): CostumeCloth | null;
+  cloth(outfit: CostumeClothJson | null, donor: CostumeClothJson | null, opts?: CostumeClothOptions): CostumeCloth | null;
 }
 
 const name = THREE.PropertyBinding.sanitizeNodeName;
@@ -62,12 +64,7 @@ export const isHairMesh = (o: THREE.Object3D) =>
 /** A toon outline twin (gameToonMaterial.applyGameToonPasses): its mesh's geometry and skeleton. */
 const isTwin = (o: THREE.Object3D) => !!o.userData.toonOutlineOf;
 
-/** Whether `o` is in the subtree of one of `roots`. */
-export function inSubtree(o: THREE.Object3D, roots: Iterable<THREE.Object3D>): boolean {
-  const set = roots instanceof Set ? roots : new Set(roots);
-  for (let p: THREE.Object3D | null = o; p; p = p.parent) if (set.has(p)) return true;
-  return false;
-}
+export { inSubtree };
 
 /** The bones a skinned mesh has weight on. */
 function weightedBones(mesh: THREE.SkinnedMesh, out: Set<THREE.Object3D>) {
@@ -243,7 +240,7 @@ export function graftHead(o: {
     faceRoot,
     pairs,
     hairTops: tops.filter((n) => n !== faceRoot),
-    cloth(outfitJson, donorJson) {
+    cloth(outfitJson, donorJson, opts = {}) {
       // the outfit's bones only its dropped hair is weighted to (and their parents below a driven bone)
       const ownDriven = new Set(
         [...av.nodes.map((n) => n.name), ...(av.subBones?.move ?? []), ...(av.subBones?.rotate ?? [])].map(name),
@@ -263,8 +260,10 @@ export function graftHead(o: {
       const hairOnly = new Set([...upTo(hairBones)].filter((b) => !kept.has(b)));
       const dropped = new Set(drop);
       const parts = [
-        outfitJson && headCloth(model, outfitJson, outfitResolve, (n) => !!n && !hairOnly.has(n) && !inSubtree(n, dropped)),
-        donorJson && headCloth(model, donorJson, (p) => carry(donorResolve(p)), isMoved, (p) => isMoved(donorResolve(p))),
+        outfitJson && headCloth(model, outfitJson, outfitResolve, (n) => !!n && !hairOnly.has(n) && !inSubtree(n, dropped), { cloth: opts }),
+        donorJson && headCloth(model, donorJson, (p) => carry(donorResolve(p)), isMoved, {
+          keepPath: (p) => isMoved(donorResolve(p)), cloth: opts,
+        }),
       ];
       return combineCloths(parts.filter((c): c is CostumeCloth => !!c));
     },
@@ -324,14 +323,14 @@ export function scaleGraftedBody(
 /**
  * A costume's cloth with only the parts on nodes `keep` accepts (a bone cloth by its roots, a mesh cloth by its
  * renderers, a UTJ spring by its bone, a rotation constraint by its node), and only the colliders those use.
- * `keepPath` decides from the path before `resolve` (which may move the node) runs.
+ * `keepPath` decides from the path before `resolve` (which may move the node) runs; `cloth` goes to createCostumeCloth.
  */
 function headCloth(
   model: THREE.Object3D,
   json: CostumeClothJson,
   resolve: (path: string) => THREE.Object3D | null,
   keep: (n: THREE.Object3D | null) => boolean,
-  keepPath: (path: string) => boolean = (p) => keep(resolve(p)),
+  { keepPath = (p: string) => keep(resolve(p)), cloth = {} }: { keepPath?: (path: string) => boolean; cloth?: CostumeClothOptions } = {},
 ): CostumeCloth | null {
   const used = new Set<number>();
   const remap = (ids: number[] | undefined, map: Map<number, number>) => ids?.map((i) => map.get(i)!).filter((i) => i !== undefined);
@@ -373,7 +372,7 @@ function headCloth(
     };
     if (!cloths.length && !rotationConstraints?.length) return null;
   }
-  return createCostumeCloth(model, filtered, resolve);
+  return createCostumeCloth(model, filtered, resolve, cloth);
 }
 
 /** Several cloths stepped as one (each is its own MagicaCloth / SpringManager set in the game too). */

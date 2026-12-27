@@ -5,6 +5,7 @@ import ReactDOM from "react-dom/client";
 import GachaPage from "./GachaPage";
 import "../index.css";
 import { installRemoteAssets } from "../remoteAssets";
+import { registerServiceWorker } from "../app/pwa";
 import { betaEarly } from "../beta/early";
 import { startGachaTelemetry } from "./telemetry";
 
@@ -14,6 +15,7 @@ if (__BETA__) {
   void import("../beta").then((m) => m.installBeta());
 }
 installRemoteAssets();
+registerServiceWorker(); // installed only (src/app/pwa.ts)
 startGachaTelemetry();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

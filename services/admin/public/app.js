@@ -1,4 +1,4 @@
-// The admin page: sign in, then Overview, Loads, Reading, Viewer, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
+// The admin page: sign in, then Overview, Loads, Reading, Gacha, Viewer, Stage, Events, Feedback, Testers and Karaoke tabs fed by the server's /api
 // routes (server.mjs).
 const $ = (sel) => document.querySelector(sel);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -574,18 +574,39 @@ const REPO = "coolguy5530/hasu-web-reader";
 /** Reports carry what a page sent: link only http(s) addresses (the CSP blocks javascript: too). */
 const linkOrText = (u) => (/^https?:\/\//i.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a>` : esc(u));
 
+/*
+ * What a public issue mustn't carry, as the beta's own filing scrubs it (services/beta/feedbackIssue.mjs: keep the
+ * two alike): invite tokens and signed links' queries out of URLs, and the tester's words mentioning nobody (`@name`)
+ * and linking no issue (`#N`).
+ */
+const SECRET_PARAM = /^(invite|token|key|keyname|sig|signature|expires|urlprefix|x-goog-.*)$/i;
+function scrubUrl(u) {
+  try {
+    const url = new URL(u);
+    for (const k of [...url.searchParams.keys()]) if (SECRET_PARAM.test(k)) url.searchParams.delete(k);
+    return url.toString();
+  } catch {
+    return "";
+  }
+}
+const scrubError = (line) =>
+  String(line)
+    .replace(/(https?:\/\/[^\s?#"'()<>]+)\?[^\s"'()<>]*/g, "$1?…")
+    .replace(/\b(Signature|X-Goog-Signature|X-Goog-Credential|URLPrefix|Expires|KeyName|token|invite)=[^&\s"']*/gi, "$1=…");
+const inert = (text) => String(text).replace(/([@#])(?=[\w-])/g, "$1\u200b");
+
 /** A prefilled "new issue" link. No tester name: the repo is public; the report on this site has it. */
 function issueLink(r) {
   const c = r.context || {};
   const v = c.viewport || {};
-  const title = `Beta: ${(r.text || "screenshot").split("\n")[0].slice(0, 70)}`;
+  const title = `Beta: ${inert((r.text || "screenshot").split("\n")[0].slice(0, 70))}`;
   const body = [
-    r.text || "(no text)",
+    inert(r.text || "(no text)"),
     "",
-    `**Page:** ${c.url || "?"}`,
-    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"} @${v.dpr ?? "?"}x${c.net ? ` · ${c.net}` : ""}`,
+    `**Page:** ${scrubUrl(c.url || "") || "?"}`,
+    `**Device:** ${c.ua || "?"} · ${v.w ?? "?"}×${v.h ?? "?"}, dpr ${v.dpr ?? "?"}${c.net ? ` · ${c.net}` : ""}`,
     `**Build:** beta ${c.build || "?"}`,
-    ...(c.errors?.length ? ["", "**Recent errors:**", "```", ...c.errors.slice(-8), "```"] : []),
+    ...(c.errors?.length ? ["", "**Recent errors:**", "````", ...c.errors.slice(-8).map((e) => inert(scrubError(e).replace(/`{4,}/g, "```"))), "````"] : []),
     "",
     `From beta feedback report \`${r.id}\` (${r.screenshot ? "with a screenshot, " : ""}on the admin site's Feedback tab).`,
   ].join("\n").slice(0, 6000);
@@ -723,6 +744,149 @@ async function renderTesters() {
   }
 }
 
+// ---- Grand Prix: the Live Grand Prix's boards (docs/grand-prix.md), and who's left off the rankings ----
+
+async function renderGrandPrix() {
+  const el = $("#grandprix");
+  el.innerHTML = `<div id="gp-clock"></div><div id="gp-boards"><p class="dim">Loading…</p></div>`;
+  drawGpClock($("#gp-clock"));
+  let data;
+  try {
+    data = await api("/api/gp");
+  } catch (e) {
+    $("#gp-boards").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  drawGrandPrix($("#gp-boards"), data);
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** a game day's start (04:00 JST, 19:00 UTC the day before) at or after a moment */
+const nextDayStart = (t) => Math.ceil((t - 19 * HOUR) / DAY) * DAY + 19 * HOUR;
+const jst = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" }) + " JST";
+
+/** The preview's clock (docs/grand-prix.md): moved to see its later days and results, for every tester at once; real seasons never move.
+ *  Each button reads the clock again when it's pressed, so a move counts from where the clock is then. */
+const GP_MOVES = [
+  ["−1 day", (c) => c.off - DAY],
+  ["+1 hour", (c) => c.off + HOUR],
+  ["+1 day", (c) => c.off + DAY],
+  // (already in those 2 minutes: the next day's)
+  ["2 min before the next 04:00", (c) => nextDayStart(c.now + 2 * 60_000 + 1000) - 2 * 60_000 - c.real, true],
+  ["Last day", (c) => c.season.times[1] - 12 * HOUR - c.real, true],
+  ["Its results", (c) => c.season.times[1] + 60_000 - c.real, true],
+  ["Real time", () => 0],
+];
+async function gpClock() {
+  const got = await api("/api/gp/clock");
+  const season = got.season?.season ?? null;
+  const off = got.clock.offsetMs || 0;
+  const now = got.season?.now ?? Date.now();
+  return { got, season, off, now, real: now - (season?.shifted || 0) };
+}
+async function drawGpClock(el) {
+  el.innerHTML = `<p class="dim">Loading the preview's clock…</p>`;
+  let c;
+  try {
+    c = await gpClock();
+  } catch (e) {
+    el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const { got, season, off } = c;
+  const shown = season ? `${esc(season.key)}: ${got.season.status}${season.today ? `, day ${season.days.indexOf(season.today) + 1} of ${season.days.length} (${esc(season.today)})` : ""}, its time ${jst(c.now)}` : "the service didn't answer";
+  el.innerHTML = `<div class="panel"><h2>Preview clock</h2>
+    <p>${off ? `Moved ${off > 0 ? "ahead" : "back"} ${(Math.abs(off) / HOUR).toFixed(1)} h by ${esc(got.clock.by || "?")} (${fmtTime(got.clock.at)}).` : "On the real time."} Showing: ${shown}.</p>
+    <div class="toolbar">${GP_MOVES.map(([label, , needsPreview], i) => (needsPreview && !season?.preview ? "" : `<button data-move="${i}">${esc(label)}</button>`)).join(" ")}</div>
+    <p class="dim">Moves the preview's time for every tester at once (its scores are the preview's own), within 15 seconds; a real Grand Prix always runs on the real time and is never hidden by the preview. Runs already started keep the day they started on.</p></div>`;
+  for (const b of el.querySelectorAll("[data-move]")) {
+    b.onclick = async () => {
+      for (const x of el.querySelectorAll("button")) x.disabled = true;
+      try {
+        const fresh = await gpClock();
+        const [, to, needsPreview] = GP_MOVES[Number(b.dataset.move)];
+        if (needsPreview && !fresh.season?.preview) throw new Error("The preview isn't showing now.");
+        await api("/api/gp/clock", { method: "POST", body: { offsetMs: Math.round(to(fresh)) } });
+        el.querySelector("p").textContent = "Moved. The service picks it up within 15 seconds…";
+        setTimeout(() => drawGpClock(el), 16_000);
+      } catch (e) {
+        alert(e.message);
+        drawGpClock(el);
+      }
+    };
+  }
+}
+
+// ---- Stage: School Idol Stage's runs (the signer's stage-report events) ----
+
+const STAGE_OUTCOME_NAMES = {
+  "load-failed": "Didn't load",
+  "left-loading": "Left while loading",
+  "not-started": "Loaded, never started",
+  playing: "Hidden mid-live, not heard from again",
+  left: "Left mid-live (Back or closed)",
+  retired: "Quit from the menu",
+  restarted: "Started over",
+  cleared: "Cleared",
+  missed: "Finished under the first target",
+  reloaded: "Reloaded",
+  killed: "Killed, on screen",
+  "killed-hidden": "Killed, in the background",
+  discarded: "Tab discarded",
+};
+
+let stageDays = 7;
+let stageSeq = 0;
+async function renderStage() {
+  const el = $("#stage");
+  const seq = ++stageSeq;
+  el.innerHTML = `<div class="toolbar">Last <select id="st-days">${[1, 3, 7, 14, 30].map((d) => `<option ${d === stageDays ? "selected" : ""}>${d}</option>`).join("")}</select> days <button id="st-reload">Reload</button><span id="st-gen"></span></div><p class="dim">Loading…</p>`;
+  const wire = () => {
+    $("#st-days").onchange = (e) => ((stageDays = Number(e.target.value)), renderStage());
+    $("#st-reload").onclick = renderStage;
+  };
+  wire();
+  let o;
+  try {
+    o = await api(`/api/stage?days=${stageDays}`);
+  } catch (e) {
+    if (seq === stageSeq) el.querySelector("p").outerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  if (seq !== stageSeq) return;
+  $("#st-gen").textContent = `as of ${fmtTime(o.generatedAt)} (cached 2 min)${o.capped ? " · only the newest 5,000 reports" : ""}`;
+  const ms = (v) => (v == null ? "–" : v >= 1000 ? `${(v / 1000).toFixed(1)} s` : `${v} ms`);
+  const share = (v) => (v == null ? "–" : `${(v * 100).toFixed(1)}%`);
+  const panels = [`<div class="panel wide"><div class="stats">
+    <div class="stat"><b>${fmtInt(o.runs)}</b><span>runs</span></div>
+    <div class="stat"><b>${fmtInt(o.started)}</b><span>started</span></div>
+    <div class="stat"><b>${pct(o.outcomes.cleared, o.outcomes.cleared + o.outcomes.missed)}</b><span>of finished ones cleared</span></div>
+    <div class="stat"><b>${ms(o.loadP50)}</b><span>load, median (p95 ${ms(o.loadP95)})</span></div>
+    <div class="stat"><b>${fmtInt(o.failed)}</b><span>didn't load or killed</span></div>
+    <div class="stat"><b>${fmtInt(o.troubled)}</b><span>with a script error or lost WebGL</span></div>
+  </div><p class="dim">One run = one Play (or Start over) to how it ended: each run's last report counts. Load: Play to the Start button. Localhost isn't counted.</p></div>`];
+  panels.push(`<div class="panel"><h2>How runs ended</h2><table>${Object.entries(STAGE_OUTCOME_NAMES)
+    .map(([k, name]) => `<tr><td${o.failedOutcomes.includes(k) && o.outcomes[k] ? ' class="sev-WARNING"' : ""}>${name}</td><td class="num">${fmtInt(o.outcomes[k] ?? 0)}</td><td class="num">${pct(o.outcomes[k] ?? 0, o.runs)}</td></tr>`)
+    .join("")}</table></div>`);
+  panels.push(`<div class="panel"><h2>Opened from</h2>${rankTable(o.sites, { empty: "No runs." })}</div>`);
+  const devs = Object.entries(o.devices).sort((a, b) => b[1].runs - a[1].runs);
+  panels.push(`<div class="panel wide"><h2>By device</h2>${devs.length ? `<table><tr><th>Device</th><th class="num">Runs</th><th class="num">Started</th><th class="num">Cleared</th><th class="num">Load p50</th><th class="num">p95</th><th class="num">fps, median</th><th class="num">Slow frames, median</th><th class="num">Runs with a frame over 250 ms</th><th class="num">Reloaded</th><th class="num">Killed</th></tr>${devs
+    .map(([d, v]) => `<tr><td>${esc(d)}</td><td class="num">${fmtInt(v.runs)}</td><td class="num">${fmtInt(v.started)}</td><td class="num">${fmtInt(v.cleared)}</td><td class="num">${ms(v.loadP50)}</td><td class="num">${ms(v.loadP95)}</td><td class="num">${v.fps == null ? "–" : v.fps.toFixed(0)}</td><td class="num">${share(v.slow)}</td><td class="num">${pct(v.long, v.timed)}</td><td class="num">${fmtInt(v.reloaded)}</td><td class="num">${fmtInt(v.killed)}</td></tr>`)
+    .join("")}</table><p class="dim">Frames while the live plays, over runs played 10 s or more. Slow: a frame over 50 ms (under 20 fps).</p>` : `<p class="dim">No runs in this window.</p>`}</div>`);
+  const ranked = (rows, label, extra = () => "") => rows.length
+    ? `<table><tr><th>${label}</th><th class="num">Started</th><th class="num">Cleared</th><th class="num">Missed</th></tr>${rows.map((r) => `<tr><td>${esc(r.id)}${extra(r)}</td><td class="num">${fmtInt(r.runs)}</td><td class="num">${fmtInt(r.cleared)}</td><td class="num">${fmtInt(r.missed)}</td></tr>`).join("")}</table>`
+    : `<p class="dim">None.</p>`;
+  panels.push(`<div class="panel"><h2>Stages</h2>${ranked(o.stages, "Stage", (r) => (r.mode ? ` <span class="dim">${esc(r.mode)}</span>` : ""))}</div>`);
+  panels.push(`<div class="panel"><h2>Songs</h2>${ranked(o.songs, "Song")}</div>`);
+  panels.push(`<div class="panel"><h2>Cards in decks</h2>${o.cards.length ? `<table><tr><th>Card</th><th class="num">Runs</th></tr>${o.cards.map((c) => `<tr><td>${esc(c.id)}</td><td class="num">${fmtInt(c.runs)}</td></tr>`).join("")}</table>` : `<p class="dim">None.</p>`}<p class="dim">The game's ids (masterdata), as public/data/idol-stage/ has them.</p></div>`);
+  panels.push(`<div class="panel wide"><h2>Latest failures</h2>${o.failures.length ? `<table><tr><th>When</th><th>What</th><th>Message</th><th>Stage · song</th><th class="num">At</th><th>Device</th></tr>${o.failures
+    .map((f) => `<tr><td class="dim" style="white-space:nowrap">${fmtTime(f.t)}</td><td>${esc(STAGE_OUTCOME_NAMES[f.outcome] ?? f.outcome)}${f.step ? ` (${esc(f.step)})` : ""}${f.phase && f.phase !== "live" && f.outcome !== "load-failed" ? ` (while ${f.phase === "ready" ? "at Start" : "loading"})` : ""}${f.glLost ? ", WebGL context lost" : ""}${f.errors ? `, ${fmtInt(f.errors)} script error${f.errors > 1 ? "s" : ""}` : ""}</td><td>${esc(f.error ?? "")}</td><td>${esc([f.stage, f.song].filter((v) => v != null).join(" · "))}</td><td class="num">${f.at == null ? "–" : `${f.at} s`}</td><td>${esc([f.device, f.os, f.browser].filter(Boolean).join(" · "))}</td></tr>`)
+    .join("")}</table>` : `<p class="dim">None in this window.</p>`}</div>`);
+  el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
+  wire();
+}
+
 // ---- Karaoke: viewers' fixes to the Fes×LIVE lyrics (docs/live-viewer.md, "Fixes from viewers") ----
 
 const fmtAt = (sec) => {
@@ -815,7 +979,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, grandprix: renderGrandPrix, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

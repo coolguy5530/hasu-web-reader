@@ -3,7 +3,7 @@ FROM node:22-slim
 WORKDIR /app/beta
 ENV NODE_ENV=production
 COPY shared /app/shared
-COPY beta/server.mjs ./
+COPY beta/server.mjs beta/feedbackIssue.mjs ./
 COPY beta/public ./public
 USER node
 EXPOSE 8080

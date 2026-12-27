@@ -72,3 +72,6 @@ VITE_REMOTE_ASSET_PREFIXES=3d/           # empty = all assets
 Translations, dictionary data and asset sources are credited in the app's Credits panel
 (`src/credits.ts`). Unofficial fan project, not affiliated with or endorsed by the rights
 holders. ©プロジェクトラブライブ！蓮ノ空女学院スクールアイドルクラブ
+
+The beta branches' School Idol Stage uses Esoteric Software's [Spine Runtimes](https://esotericsoftware.com/spine-runtimes-license):
+to build your own site with it you need your own Spine Editor licence.

@@ -60,11 +60,19 @@ export function createBetaStore(storage, { clock = () => Date.now() } = {}) {
       }
     },
 
-    /** Stores a report (and its JPEG); returns its id. */
-    async addReport(report, jpeg) {
-      const id = `${new Date(clock()).toISOString().replace(/[-:]|\.\d+/g, "")}-${randomBytes(4).toString("hex")}`;
+    /** A new report's id (its time and a random tail): picked before it's stored, so its GitHub issue can name it. */
+    newReportId() {
+      return `${new Date(clock()).toISOString().replace(/[-:]|\.\d+/g, "")}-${randomBytes(4).toString("hex")}`;
+    },
+
+    /**
+     * Stores a report (and its JPEG); returns its id. A report filed as a GitHub issue carries its link (`issueUrl`)
+     * from the start: the beta's service account can only add objects, not rewrite them.
+     */
+    async addReport(report, jpeg, id = this.newReportId()) {
+      if (!REPORT_ID_RE.test(id)) throw new Error("bad report id");
       if (jpeg) await storage.put(`${REPORTS}${id}.jpg`, jpeg, "image/jpeg", { ifGenerationMatch: 0 });
-      const full = { id, ...report, screenshot: Boolean(jpeg), blocker: false, resolved: false, issueUrl: "" };
+      const full = { id, ...report, screenshot: Boolean(jpeg), blocker: false, resolved: false, issueUrl: String(report.issueUrl || "").slice(0, 300) };
       await storage.put(`${REPORTS}${id}.json`, JSON.stringify(full), "application/json", { ifGenerationMatch: 0 });
       return id;
     },
