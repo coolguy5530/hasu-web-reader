@@ -87,7 +87,8 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         // Over the crowd, the whole set.
         // (the song starts 0.2 s before the wide shot's cut to Cerise: one frame in its middle)
         yield return Watch(650.92, 1);
-        Assert.Greater(Range(), 25, "the opening view from the crowd");
+        // (solved from the set's landmarks as the film frames it: tools/movie/solve.py, 20.7 m)
+        Assert.Greater(Range(), 18, "the opening view from the crowd");
         Assert.Greater(cam.transform.position.y, At(0, field, 0).y, "above the field");
         Shot(cam, "hanasakeba_crowd", 1280, 720);
         // Megumi, then up over the middle runway.
@@ -170,11 +171,98 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         }
     }
 
+    /// <summary>
+    /// Each member's own forward kinematics for tools/movie/calibrate.py (HANASAKEBA_CALIBRATE=1): 33,000 random arm,
+    /// leg, torso and head poses on her series 3033 avatar and where 16 bones land, as CampusDanceTest.Calibration samples
+    /// Kaho's for Hikari, written to Local/hanasakeba-fit/calibration-<outfit>.bin. Without it the fit scales Kaho's.
+    /// </summary>
+    [UnityTest, Timeout(3600000)]
+    public IEnumerator Calibration()
+    {
+        if (Environment.GetEnvironmentVariable("HANASAKEBA_CALIBRATE") != "1")
+        {
+            Assert.Ignore("HANASAKEBA_CALIBRATE=1 samples the eleven avatars for the dance fit");
+            yield break;
+        }
+        LogAssert.ignoreFailingMessages = true; // Missing scripts in the game bundles.
+        string work = System.IO.Path.GetFullPath(System.IO.Path.Combine("Local", "hanasakeba-fit"));
+        System.IO.Directory.CreateDirectory(work);
+        foreach (string outfit in HanaSakebaPerformance.Outfits)
+        {
+            string group = "3d_costume_" + outfit;
+            AssetBundle bundle = null;
+            yield return BundleStore.LoadGroup(group, b => bundle = b);
+            Assert.IsNotNull(bundle, group);
+            var prefab = bundle.GetAllAssetNames().Select(n => bundle.LoadAsset<GameObject>(n)).First(g => g);
+            var instance = UnityEngine.Object.Instantiate(prefab);
+            var animators = instance.GetComponentsInChildren<Animator>(true);
+            foreach (var a in animators) { a.fireEvents = false; a.enabled = false; }
+            var body = animators.First(a => a.avatar && a.avatar.isHuman);
+            using (var handler = new HumanPoseHandler(body.avatar, body.transform))
+            {
+                var pose = new HumanPose();
+                handler.GetHumanPose(ref pose);
+                SampleRig(body, handler, pose, System.IO.Path.Combine(work, $"calibration-{outfit}.bin"));
+            }
+            UnityEngine.Object.Destroy(instance);
+            yield return null;
+            BundleStore.Release(group);
+        }
+    }
+
+    // CampusDanceTest.SampleRig's sampling (the same channels, ranges, seed and bones), for any avatar.
+    static void SampleRig(Animator body, HumanPoseHandler handler, HumanPose pose, string path)
+    {
+        var bones = new[] {
+            HumanBodyBones.Hips, HumanBodyBones.LeftUpperLeg, HumanBodyBones.LeftLowerLeg, HumanBodyBones.LeftFoot,
+            HumanBodyBones.Spine, HumanBodyBones.UpperChest, HumanBodyBones.Neck, HumanBodyBones.Head,
+            HumanBodyBones.LeftShoulder, HumanBodyBones.LeftUpperArm, HumanBodyBones.LeftLowerArm,
+            HumanBodyBones.LeftHand, HumanBodyBones.LeftIndexProximal, HumanBodyBones.LeftEye,
+            HumanBodyBones.LeftToes, HumanBodyBones.RightEye
+        }.Select(body.GetBoneTransform).ToArray();
+        pose.bodyRotation = Quaternion.identity;
+        pose.bodyPosition = Vector3.up;
+        var m = pose.muscles;
+        Array.Clear(m, 0, 55);
+        var ranges = new (int index, float lo, float hi)[] {
+            (39,-1,1), (40,-0.28f,1), (41,-1,1), (42,-0.85f,1), (43,-0.8f,0.8f),
+            (21,0.19f,0.92f), (22,-0.18f,0.78f), (23,-0.5f,0.5f), (24,-0.23f,1),
+            (0,-0.6f,0.6f), (1,-0.6f,0.6f), (2,-0.6f,0.6f),
+            (12,-0.8f,0.8f), (13,-0.8f,0.8f), (14,-0.8f,0.8f)
+        };
+        var rng = new System.Random(38);
+        using var output = new System.IO.BinaryWriter(System.IO.File.Create(path));
+        for (int i = 0; i < 33000; i++)
+        {
+            foreach (var (j, lo, hi) in ranges)
+            {
+                m[j] = Mathf.Lerp(lo, hi, (float)rng.NextDouble());
+                output.Write(m[j]);
+            }
+            m[37] = Mathf.Max(0, m[39] - 0.25f) * 0.43f;
+            m[38] = m[40] * 0.17f;
+            for (int j = 0; j < 3; j++)
+            {
+                m[j + 3] = m[j];
+                m[j + 6] = m[j] * 0.5f;
+            }
+            handler.SetHumanPose(ref pose);
+            foreach (var bone in bones)
+            {
+                var pos = bone ? bone.position : Vector3.zero;
+                output.Write(pos.x);
+                output.Write(pos.y);
+                output.Write(pos.z);
+            }
+        }
+    }
+
     // For tools/movie/refine.py and check_alignment.py: what the real rigs did after planting their feet, every song
     // frame, in the fit's cast order (tools/movie/measured.py).
     static IEnumerator Measure(Camera cam, HanaSakebaPerformance show, Transform stage, Clock clock)
     {
         cam.aspect = 16f / 9;
+        CameraStack.Last(cam).aspect = 16f / 9;
         string work = System.IO.Path.GetFullPath(System.IO.Path.Combine("Local", "hanasakeba-fit"));
         System.IO.Directory.CreateDirectory(work);
         var ids = new[] {
@@ -187,21 +275,28 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
             HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot,
             HumanBodyBones.LeftToes, HumanBodyBones.RightToes, HumanBodyBones.Hips
         };
+        var castCamera = CameraStack.Last(cam);
         var bones = GameObject.Find("Hana Sakeba cast").GetComponentsInChildren<Animator>(true)
             .Where(a => a.avatar && a.avatar.isHuman).OrderBy(a => a.transform.GetSiblingIndex())
             .SelectMany(a => ids.Select(a.GetBoneTransform)).ToArray();
         Assert.AreEqual(ids.Length * HanaSakebaPerformance.Outfits.Length, bones.Length);
         using (var output = new System.IO.BinaryWriter(System.IO.File.Create(System.IO.Path.Combine(work, "bones.bin"))))
+        using (var lens = new System.IO.BinaryWriter(System.IO.File.Create(System.IO.Path.Combine(work, "cast-camera.bin"))))
             for (int frame = 0; frame < HanaSakebaCamera.Frames; frame++)
             {
                 clock.seconds = HanaSakebaCamera.FrameSeconds(frame) + 0.001f;
                 yield return null;
                 Assert.IsTrue(show.Active);
+                // The performers' camera in the stage's space: position, rotation and vertical field of view.
+                var eye = stage.InverseTransformPoint(castCamera.transform.position);
+                var turn = Quaternion.Inverse(stage.rotation) * castCamera.transform.rotation;
+                foreach (float v in new[] { eye.x, eye.y, eye.z, turn.x, turn.y, turn.z, turn.w, castCamera.fieldOfView })
+                    lens.Write(v);
                 foreach (var bone in bones)
                 {
                     bool visible = bone && bone.gameObject.activeInHierarchy;
                     var pos = visible ? stage.InverseTransformPoint(bone.position) : Vector3.zero;
-                    var screen = visible ? cam.WorldToViewportPoint(bone.position) : Vector3.zero;
+                    var screen = visible ? castCamera.WorldToViewportPoint(bone.position) : Vector3.zero;
                     output.Write(pos.x);
                     output.Write(pos.y);
                     output.Write(pos.z);
@@ -216,7 +311,7 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
     // low, every frame the camera one metre forward along its axis.
     static string Fixture()
     {
-        int members = HanaSakebaPerformance.Outfits.Length, stride = members * 34 + 4;
+        int members = HanaSakebaPerformance.Outfits.Length, stride = members * 34 + 6;
         var data = new float[HanaSakebaCamera.Frames * stride];
         for (int i = 0; i < HanaSakebaCamera.Frames; i++)
         {
@@ -240,12 +335,16 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
                 data[p + 31] = z;
                 data[p + 33] = 8;
             }
-            data[i * stride + members * 34 + 3] = 1;
+            // (HSD3's camera: the whole picture's right, up and log focal, then the members' right, up and forward)
+            data[i * stride + members * 34 + 5] = 1;
         }
         string path = System.IO.Path.Combine(BundleStore.OutDir, "hanasakeba-dance-test.bin");
         using var stream = new System.IO.BinaryWriter(System.IO.File.Create(path));
-        stream.Write("HSD2".ToCharArray());
+        stream.Write("HSD3".ToCharArray());
         foreach (float v in data) stream.Write(v);
+        // HSD3's lengths: Kaho's upper arms at 1.2 of her avatar's, everyone else's as the game has them.
+        for (int j = 0; j < members; j++)
+            for (int k = 0; k < 5; k++) stream.Write(j == 0 && k == 1 ? 1.2f : 1f);
         return path;
     }
 
@@ -336,8 +435,12 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         var keyed = new GameObject("keyed").AddComponent<Camera>();
         keyed.enabled = false;
         HanaSakebaCamera.Sample(clock.seconds).Apply(keyed, stage.transform, 0, 0, 0, e => stage.FloorUnder(e) + 0.12f);
-        Assert.Less(Vector3.Distance(keyed.transform.position + keyed.transform.forward, cam.transform.position), 0.02f,
-            "the track's camera correction");
+        Assert.Less(Vector3.Distance(keyed.transform.position, cam.transform.position), 0.02f, "the set's camera on its key");
+        var castCamera = CameraStack.Last(cam);
+        Assert.AreNotEqual(cam, castCamera, "the performers' own camera, stacked over the set's");
+        Assert.AreEqual(0, cam.cullingMask & (1 << MovieDanceLayer), "the set's camera leaves the performers out");
+        Assert.Less(Vector3.Distance(keyed.transform.position + keyed.transform.forward, castCamera.transform.position), 0.02f,
+            "the track's correction moves the performers' camera");
         UnityEngine.Object.Destroy(keyed.gameObject);
         clock.seconds = Song(740.9);
         yield return null;
@@ -356,6 +459,16 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
             Assert.That(Local(bodies[j], HumanBodyBones.Hips).y - floor, Is.InRange(0.4f, 1.15f), $"member {j}'s hips");
         }
         Assert.Greater(stage.FloorUnder(new Vector3(0, 0, -7.5f)), 3, "Ceras on the gallery");
+        // Kaho's upper arm at 1.2 of her avatar's, still after the pose: a fresh copy of her outfit for the avatar's.
+        float Arm(Animator a) => Vector3.Distance(a.GetBoneTransform(HumanBodyBones.LeftUpperArm).position,
+            a.GetBoneTransform(HumanBodyBones.LeftLowerArm).position);
+        AssetBundle kaho = null;
+        yield return BundleStore.LoadGroup("3d_costume_" + HanaSakebaPerformance.Outfits[0], b => kaho = b);
+        var fresh = UnityEngine.Object.Instantiate(kaho.GetAllAssetNames().Select(n => kaho.LoadAsset<GameObject>(n)).First(g => g));
+        var freshBody = fresh.GetComponentsInChildren<Animator>(true).First(a => a.avatar && a.avatar.isHuman);
+        Assert.AreEqual(1.2f, Arm(bodies[0]) / Arm(freshBody), 0.02f, "the film's upper arm length");
+        UnityEngine.Object.Destroy(fresh);
+        BundleStore.Release("3d_costume_" + HanaSakebaPerformance.Outfits[0]);
         var planted = Local(bodies[0], HumanBodyBones.RightFoot);
         clock.seconds += 0.5f;
         yield return null;
@@ -366,12 +479,17 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         Assert.IsTrue(cast == null, "the cast gone with Leave");
         Assert.AreEqual(0, show.PerformerCount);
         Assert.AreEqual(before, BundleStore.LoadedCount, "all performer bundles released");
+        Assert.AreEqual(cam, CameraStack.Last(cam), "the performers' camera gone with them");
+        Assert.AreNotEqual(0, cam.cullingMask & (1 << MovieDanceLayer), "the layer given back");
     }
+
+    const int MovieDanceLayer = 27;
 
     /// <summary>
     /// Each member's size for the offline dance fit (tools/movie/stage.py), as tools/hikari/place.py's SPANS: her
     /// avatar's humanScale, eye to ankle in the rest pose (legs straight: at zero muscles the knees bend), eye to hip and
-    /// shoulder to hip with every muscle at zero, and the eyes' spacing. With HANASAKEBA_SPANS=1 it writes them to
+    /// shoulder to hip with every muscle at zero, the eyes' spacing and the ankle's height standing. With
+    /// HANASAKEBA_SPANS=1 it writes them to
     /// Local/hanasakeba-fit/spans.txt.
     /// </summary>
     [UnityTest, Timeout(300000)]
@@ -385,16 +503,17 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
             AssetBundle bundle = null;
             yield return BundleStore.LoadGroup(group, b => bundle = b);
             Assert.IsNotNull(bundle, $"{group}: run uv run tools/make_manifest.py");
-            var prefab = System.Linq.Enumerable.First(
-                System.Linq.Enumerable.Select(bundle.GetAllAssetNames(), n => bundle.LoadAsset<GameObject>(n)), g => g);
+            var prefab = bundle.GetAllAssetNames().Select(n => bundle.LoadAsset<GameObject>(n)).First(g => g);
             var instance = UnityEngine.Object.Instantiate(prefab);
             var animators = instance.GetComponentsInChildren<Animator>(true);
             foreach (var a in animators) { a.fireEvents = false; a.enabled = false; }
-            var body = System.Linq.Enumerable.First(animators, a => a.avatar && a.avatar.isHuman);
+            var body = animators.First(a => a.avatar && a.avatar.isHuman);
             Vector3 Mid(HumanBodyBones l, HumanBodyBones r) =>
                 (body.GetBoneTransform(l).position + body.GetBoneTransform(r).position) / 2;
             float eyeAnkle = Vector3.Distance(Mid(HumanBodyBones.LeftEye, HumanBodyBones.RightEye),
                 Mid(HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot));
+            // The ankle's height over the ground standing (her model's origin is at her soles), as MovieDance plants it.
+            float sole = instance.transform.InverseTransformPoint(body.GetBoneTransform(HumanBodyBones.LeftFoot).position).y;
             using (var handler = new HumanPoseHandler(body.avatar, body.transform))
             {
                 var pose = new HumanPose();
@@ -415,8 +534,9 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
             Assert.That(eyeAnkle, Is.InRange(0.9f, 1.7f), outfit);
             Assert.That(eyeHip / eyeAnkle, Is.InRange(0.35f, 0.55f), outfit);
             Assert.That(eyeSpacing, Is.InRange(0.05f, 0.12f), outfit);
-            lines.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:F5} {2:F3} {3:F3} {4:F3} {5:F4}",
-                outfit, body.humanScale, eyeAnkle, eyeHip, shoulderHip, eyeSpacing));
+            Assert.That(sole, Is.InRange(0.03f, 0.2f), outfit);
+            lines.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "{0} {1:F5} {2:F3} {3:F3} {4:F3} {5:F4} {6:F4}",
+                outfit, body.humanScale, eyeAnkle, eyeHip, shoulderHip, eyeSpacing, sole));
             UnityEngine.Object.Destroy(instance);
             yield return null;
             BundleStore.Release(group);

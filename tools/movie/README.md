@@ -15,12 +15,23 @@ Ultralytics YOLO11x pose checkpoint (its own license; not distributed here):
 python3 tools/movie/camera.py --song hanasakeba          # the film's camera per frame, from HanaSakebaCamera.cs
 uv run --python 3.14 tools/movie/detect.py --song hanasakeba /path/to/movie.mkv \
   --weights /path/to/yolo11x-pose.pt --device mps
+# The song's frames at 960 x 540, for the tracks' colours and the contact sheets (from the song's first frame).
+mkdir -p Local/hanasakeba-fit/frames && ffmpeg -v error -nostdin -ss 650.857 -i /path/to/movie.mkv -an -sn \
+  -frames:v 4907 -fps_mode passthrough -vf scale=960:540:flags=area -q:v 3 -start_number 0 \
+  Local/hanasakeba-fit/frames/%04d.jpg
 U="uv run --no-project --with numpy --with scipy --with opencv-python-headless python -I"
 $U tools/movie/tracks.py --song hanasakeba
 $U tools/movie/names.py --song hanasakeba                # checks every anchor finds its detection
-HANASAKEBA_SPANS=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
-  -testFilter CampusHanaSakebaTest.MemberSpans -testResults "$PWD/out/spans.xml" -logFile "$PWD/out/spans.log"
-$U tools/movie/place.py --song hanasakeba
+# A second, top-down pose pass at 1080p on each detection (a local ViTPose+ checkpoint), under the Mac's heavy lock.
+node tools/heavy.mjs uv run --python 3.14 tools/movie/landmarks.py --song hanasakeba /path/to/movie.mkv --device mps
+HANASAKEBA_SPANS=1 HANASAKEBA_CALIBRATE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
+  -testFilter "CampusHanaSakebaTest.MemberSpans;CampusHanaSakebaTest.Calibration" \
+  -testResults "$PWD/out/spans.xml" -logFile "$PWD/out/spans.log"
+uv run --no-project --with torch --with numpy python -I tools/movie/calibrate.py --song hanasakeba
+# The camera from where the film shows each take's members (regions.py): solve, write into the keys, repeat until
+# nothing moves (twice was enough), then fit.
+$U tools/movie/place.py --song hanasakeba && $U tools/movie/rekey.py --song hanasakeba --skip 0,90
+python3 tools/movie/camera.py --song hanasakeba && $U tools/movie/place.py --song hanasakeba
 uv run --no-project --with torch --with numpy --with scipy --with opencv-python-headless python -I \
   tools/movie/fit.py --song hanasakeba
 HANASAKEBA_DANCE=1 HANASAKEBA_MEASURE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
@@ -30,9 +41,9 @@ $U tools/movie/refine.py --song hanasakeba
 $U tools/movie/check_alignment.py --song hanasakeba
 ```
 
-Use `--device cpu` without Apple Silicon. Run Unity only through `tools/run_unity.mjs`, unsandboxed. The forward
-kinematics the fit uses (`arm`, `leg` and `head.npz`, learned from the game's Kaho by `tools/hikari/calibrate.py`) don't
-depend on the song; copy them into `Local/<song>-fit/`.
+Use `--device cpu` without Apple Silicon. Run Unity only through `tools/run_unity.mjs`, unsandboxed. Without each
+member's own forward kinematics (`calibrate.py`), the fit scales Kaho's (`arm`, `leg` and `head.npz` from
+`tools/hikari/calibrate.py`, copied into `Local/<song>-fit/`).
 
 ## What is measured
 
@@ -49,21 +60,46 @@ depend on the song; copy them into `Local/<song>-fit/`.
    blocked by hand; here there is none.
    - Size: a face at least 12 px wide is measured by the spacing of the eyes, taking the widest within half a second,
      since a turned head only narrows it. In a close-up the hips the detector reports are often guesses at the frame's
-     edge. Otherwise the body's length is used, corrected for foreshortening.
+     edge. Otherwise the body's length is used, corrected for foreshortening. A sample nearer than 0.4 m is a
+     detection cut off at the edge and is dropped.
    - Facing: a close, frontal face (the nose between the eyes) pulls her body to face the lens. There the shoulders
      are often cut off, and Hikari's shoulder model read narrow drawn shoulders as a turn.
-   - In 32 takes the film draws the members larger than the camera fitted to the set allows. There, the camera moves
-     along its axis, and up or down, until every measured member stands on a floor at her own eye height (the user's
-     choice, 2026-12-26). The floor can be the deck, a runway, the stairs or the gallery, but not the field. The
-     dancers stay the film's size, and the set behind them is framed tighter than in the film. A mark less than 0.75 m
-     past a deck's edge is put on the edge.
-   - A member not named in a take keeps her nearest mark from up to ten seconds away. She is hidden where that mark
-     would show empty deck.
-5. `fit.py` fits each member's 22 muscles, one mark adjustment per take and a shared camera correction to the named
-   landmarks, as Hikari's fit does. Every sixth frame is held back. Hidden limbs rest low (`gestures.py`), since
-   Hana Sakeba has no beat-by-beat prior read from the film yet. Feet are planted on the floor under each mark.
-6. `CampusHanaSakebaTest.Dance` with `HANASAKEBA_MEASURE=1` records the posed bones. `refine.py` corrects each take's
-   framing from them without touching a body. `check_alignment.py` scores the held-back frames.
+5. The camera. PR 1 keyed the takes against an outline of the stage, and its close-ups looked at the runways' round
+   ends from the field; the film shows most of them on the main deck in front of the panel.
+   - `regions.py` says where on the set each take's members stand, read from each take's middle frame by subagents.
+     `place.py` moves the camera, along its axis, across it and up or down, until every measured member stands on a
+     floor at her own eye height inside that region.
+   - A member doesn't step metres toward the lens and back within a shot, but the film's camera pushes in and pulls
+     out. Seen through the keyed camera, the members drift together along its axis by the travel the keys lack;
+     `place.py` measures that drift (40 takes travel more than half a metre, take 106 seven metres).
+   - `rekey.py` writes both into `HanaSakebaCamera.cs`, densely where the camera travels. Takes 0, 4 and 90 come from
+     set landmarks marked on the film (`solve.py`). After two rounds only take 52 still needs a move (0.35 m), so the
+     set and the members share one camera that agrees with the film.
+   - Where the film cheats the members' size against the set, they're drawn by their own camera over it
+     (`CameraStack`), with the track's corrections, and the set keeps its camera.
+   - A member not named in a take keeps her nearest mark from up to ten seconds away, unless that would put her at
+     or behind the lens. She is hidden where that mark would show empty deck. A mark is kept 15 cm inside a floor's
+     edge.
+6. `fit.py` fits each member's 22 muscles on her own skeleton (`calibrate.py`, learned from `CampusHanaSakebaTest.
+   Calibration`'s samples of her avatar), one mark per take with up to 25 cm of stray a frame, and a camera
+   correction every three frames, to the named landmarks: the 1080p ViTPose+ keypoints where there are any. Every
+   sixth frame is held back. Hidden limbs rest low (`gestures.py`).
+   - Proportions: the film draws most members with shorter legs against their torsos than their avatars (about
+     10%), so the fit also finds each member's torso, upper arm, forearm, thigh and shin length (0.74 to 1.35 of
+     her avatar's, one set for the song; the user, 2026-12-26). `MovieDance` lengthens her bones to match, during the
+     song only, after every pose.
+   - Keypoint offsets: where the detector marks a joint and where the rig's pivot is differ by a couple of
+     centimetres, and the fit allows no more. At 12 cm the offsets stood in for the pose, and the drawn body missed
+     the film by four times what the markers showed.
+   - Height: each member's ankle stands at her avatar's own height over the floor (`MemberSpans`), as `MovieDance`
+     plants it, so Unity's bones land within a pixel of the fit's.
+   - Feet: a foot near the floor holds still in the fit itself, and the contacts plant it where it holds. Between
+     two stances it eases from one spot to the next and lifts in an arc, as Hikari's steps do. Unity's leg IK bends
+     toward the posed knee. Planted feet slide in 0.1% of foot-frames.
+7. `CampusHanaSakebaTest.Dance` with `HANASAKEBA_MEASURE=1` records the posed bones and the members' camera.
+   `refine.py` corrects each take's framing from them without touching a body. `check_alignment.py` reports the
+   overlay against the film's joints, raw and averaged over five frames (the detector's own frame-to-frame jitter is
+   about 0.5% of the picture's width), and how often a planted foot slides.
 
 ## The track
 

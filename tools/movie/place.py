@@ -20,18 +20,26 @@ import numpy as np
 from scipy.ndimage import gaussian_filter1d, maximum_filter1d
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from camera import floor_under  # noqa: E402
+from camera import floor_under as floor_with_steps  # noqa: E402
 from names import identities, keypoints  # noqa: E402
+from regions import REGIONS, inside as in_region  # noqa: E402
 from song import song  # noqa: E402
 from stage import H, W, Stage  # noqa: E402
 from tracks import Detections, head  # noqa: E402
 
 YAWS = np.arange(0, 360, 15)
+
+
+def floor_under(x, z):
+    """Where the members dance: the decks, runways, round ends, staircase and gallery, not the runway ends' access
+    steps, whose every height from the deck down to the field would fit any measured eye height."""
+    return floor_with_steps(x, z, steps=False)
+
+
 # A face this wide (px between the eyes) is measured by it: in a close-up the hips the detector reports are often
 # guessed at the frame's edge, which shortens the body and pushes her back.
 FACE = 12
 CARRY = 240  # ten seconds of film
-DOLLY = np.arange(-30, 30.01, 0.25)
 
 
 def inside(p):
@@ -108,6 +116,9 @@ def sample(st, k, n, j, overhead=False, face=None):
         return (hit[0], weight, hit[1], np.nan) if hit else None
     at = mid(1, 2) if eyes else mid(5, 6)
     depth = st.foc[n] * span / length if level else size_depth(st, n, at, length, span)
+    if depth < 0.4:
+        # Nearer than a face can fill the frame: a detection cut off at the edge, not a measurement.
+        return None
     f = st.foc[n]
     p = st.eye[n] + st.rot[n] @ np.array([(at[0] - W / 2) / f * depth, -(at[1] - H / 2) / f * depth, depth])
     # The measured eye (or shoulder) height, to check against the floor under her.
@@ -180,11 +191,82 @@ def unnamed_near(detections, pick, lo, uv, seen):
     return hits >= 0.3 * len(frames)
 
 
+def dolly(st, lo, hi, samples, least=0.5):
+    """The camera's travel along its axis through a take that its keys don't have (m, per frame): a member doesn't step
+    metres toward the lens and back within a shot, but the film's camera pushes in and pulls out. Measured through the
+    keyed camera, her place drifts along its axis by the travel it's missing: the members' common drift, smoothed; none
+    where it varies by less than `least`."""
+    ahead = st.rot[lo:hi][:, [0, 2], 2]
+    ahead = ahead / np.maximum(np.linalg.norm(ahead, axis=1, keepdims=True), 1e-6)
+    rows = []
+    for got in samples.values():
+        drift = np.full(hi - lo, np.nan)
+        if len(got) >= 3:
+            middle = np.median([xz for _, xz, _, _, _ in got], 0)
+            for i, xz, _, _, _ in got:
+                drift[i] = (xz - middle) @ ahead[i]
+            rows.append(drift)
+    if not rows:
+        return np.zeros(hi - lo)
+    with np.errstate(all="ignore"):
+        change = np.nanmedian(np.array(rows), 0)
+    has = np.isfinite(change)
+    if has.sum() < 3:
+        return np.zeros(hi - lo)
+    idx = np.arange(hi - lo)
+    # Seen farther along the axis than she stands: the camera was nearer, and travels forward by as much.
+    travel = -gaussian_filter1d(np.interp(idx, idx[has], change[has]), 4.0, mode="nearest")
+    if np.ptp(travel) < least:
+        return np.zeros(hi - lo)
+    # A group walking toward a still lens drifts the same way: only a camera that moved grows or shrinks the set.
+    if background_zoom(st.s, lo, hi) < 0.02:
+        return np.zeros(hi - lo)
+    return travel
+
+
+def background_zoom(s, lo, hi, every=4):
+    """How much the set behind the members grows or shrinks through a take (the range of its log scale): features
+    tracked outside every detected person's box in the film's frames, frame to frame."""
+    import cv2
+
+    def gray(n):
+        im = cv2.imread(str(s.work / "frames" / f"{n:04}.jpg"), cv2.IMREAD_GRAYSCALE)
+        return cv2.resize(im, (480, 270), interpolation=cv2.INTER_AREA)
+
+    def mask(n):
+        m = np.full((270, 480), 255, np.uint8)
+        with np.load(s.work / "poses" / f"{n:04}.npz") as d:
+            for x0, y0, x1, y1, *_ in d["b"]:
+                m[max(0, int(y0 * 0.625) - 8) : int(y1 * 0.625) + 8, max(0, int(x0 * 0.625) - 8) : int(x1 * 0.625) + 8] = 0
+        return m
+
+    frames = list(range(lo, hi, every))
+    if len(frames) < 2:
+        return 0.0
+    scale, path = 0.0, [0.0]
+    prev = gray(frames[0])
+    for a, b in zip(frames, frames[1:]):
+        cur = gray(b)
+        pts = cv2.goodFeaturesToTrack(prev, 300, 0.01, 6, mask=mask(a))
+        if pts is not None and len(pts) >= 12:
+            nxt, ok, _ = cv2.calcOpticalFlowPyrLK(prev, cur, pts, None)
+            back, ok2, _ = cv2.calcOpticalFlowPyrLK(cur, prev, nxt, None)
+            good = (ok[:, 0] == 1) & (ok2[:, 0] == 1) & (np.linalg.norm((back - pts)[:, 0], axis=1) < 1.0)
+            if good.sum() >= 12:
+                m, _ = cv2.estimateAffinePartial2D(pts[good], nxt[good], method=cv2.RANSAC, ransacReprojThreshold=2.0)
+                if m is not None:
+                    scale += np.log(np.hypot(m[0, 0], m[1, 0]))
+        path.append(scale)
+        prev = cur
+    return float(np.ptp(path))
+
+
 def measure(st, pick, k, take):
-    """One take's marks from its named detections: {member: (frames x 2 path, depth per frame)} and facings."""
+    """One take's marks from its named detections, their facings and middles (mark, eye height), and the camera's
+    travel along its axis through the take (dolly)."""
     lo, hi = st.s.bounds[take : take + 2]
     overhead = st.looking_down(lo, hi)
-    marks, yaws, rises = {}, {}, {}
+    marks, yaws, rises, samples, depths = {}, {}, {}, {}, {}
     for j in np.flatnonzero((pick[lo:hi] >= 0).any(0)):
         # The eyes' widest spacing nearby: turning the head only ever narrows it.
         seen = (pick[lo:hi, j] >= 0) & (k[lo:hi, j, 1:3, 2].min(-1) > 0.5)
@@ -192,53 +274,68 @@ def measure(st, pick, k, take):
         face = maximum_filter1d(span, 13, mode="nearest")
         got = [(i, *r) for i, n in enumerate(range(lo, hi))
                if pick[n, j] >= 0 and (r := sample(st, k[n, j], n, j, overhead, face[i]))]
-        depth = np.full(hi - lo, np.nan)
         if got:
-            a = np.array([(i, *xz) for i, xz, _, _, _ in got])
-            w = np.array([w for _, _, w, _, _ in got])
-            for i, _, _, d, _ in got:
-                depth[i] = d
-            rises[j] = (np.median(a[:, 1:], 0), np.nanmedian([r for *_, r in got]) if any(np.isfinite(r) for *_, r in got) else np.nan)
-            # Drop samples far from the take's median mark (keep the nearest if all are).
-            gap = np.linalg.norm(a[:, 1:] - np.median(a[:, 1:], 0), axis=1)
-            ok = (gap < 1.2) | (gap == gap.min())
-            a, w = a[ok], w[ok]
-            grid = np.zeros((hi - lo, 2))
-            mass = np.zeros(hi - lo)
-            np.add.at(grid, a[:, 0].astype(int), a[:, 1:] * w[:, None])
-            np.add.at(mass, a[:, 0].astype(int), w)
-            g = gaussian_filter1d(grid, 5.0, axis=0, mode="nearest")
-            m = gaussian_filter1d(mass, 5.0, mode="nearest")
-            has = m > 1e-3
-            idx = np.arange(hi - lo)
-            marks[j] = np.stack([np.interp(idx, idx[has], g[has, c] / m[has]) for c in range(2)], 1)
-        if overhead:
-            continue
-        costs = np.array([facing_cost(st, k[n, j], n, j, None if np.isnan(depth[i]) else depth[i])
-                          if pick[n, j] >= 0 else np.zeros(len(YAWS)) for i, n in enumerate(range(lo, hi))])
-        if (costs.max(1) > 0).mean() >= 0.25:
-            yaw = np.unwrap(np.deg2rad(track_yaw(costs)))
-            yaws[j] = np.rad2deg(gaussian_filter1d(yaw, 2.0, mode="nearest"))
-    return marks, yaws, rises
+            samples[j] = got
+    travel = dolly(st, lo, hi, samples)
+    ahead = st.rot[lo:hi, :, 2]
+    for j, got in samples.items():
+        # Where she stands seen from the camera as it travelled: her depth back by the travel.
+        # (her depth stays as measured: it's her distance from the camera that drew her, and what her size says)
+        got = [(i, xz + travel[i] * ahead[i, [0, 2]], w, d, r + travel[i] * ahead[i, 1]) for i, xz, w, d, r in got]
+        depth = np.full(hi - lo, np.nan)
+        a = np.array([(i, *xz) for i, xz, _, _, _ in got])
+        w = np.array([w for _, _, w, _, _ in got])
+        for i, _, _, d, _ in got:
+            depth[i] = d
+        depths[j] = depth
+        rises[j] = (np.median(a[:, 1:], 0), np.nanmedian([r for *_, r in got]) if any(np.isfinite(r) for *_, r in got) else np.nan)
+        # Drop samples far from the take's median mark (keep the nearest if all are).
+        gap = np.linalg.norm(a[:, 1:] - np.median(a[:, 1:], 0), axis=1)
+        ok = (gap < 1.2) | (gap == gap.min())
+        a, w = a[ok], w[ok]
+        grid = np.zeros((hi - lo, 2))
+        mass = np.zeros(hi - lo)
+        np.add.at(grid, a[:, 0].astype(int), a[:, 1:] * w[:, None])
+        np.add.at(mass, a[:, 0].astype(int), w)
+        g = gaussian_filter1d(grid, 5.0, axis=0, mode="nearest")
+        m = gaussian_filter1d(mass, 5.0, mode="nearest")
+        has = m > 1e-3
+        idx = np.arange(hi - lo)
+        marks[j] = np.stack([np.interp(idx, idx[has], g[has, c] / m[has]) for c in range(2)], 1)
+    if not overhead:
+        for j in np.flatnonzero((pick[lo:hi] >= 0).any(0)):
+            depth = depths.get(j, np.full(hi - lo, np.nan))
+            costs = np.array([facing_cost(st, k[n, j], n, j, None if np.isnan(depth[i]) else depth[i])
+                              if pick[n, j] >= 0 else np.zeros(len(YAWS)) for i, n in enumerate(range(lo, hi))])
+            if (costs.max(1) > 0).mean() >= 0.25:
+                yaw = np.unwrap(np.deg2rad(track_yaw(costs)))
+                yaws[j] = np.rad2deg(gaussian_filter1d(yaw, 2.0, mode="nearest"))
+    return marks, yaws, rises, travel[:, None] * ahead
+
+
+def on_floor(xz, margin=0.15):
+    """Whether a mark and everything within margin of it is on a floor (not the field): her body is wider than a point."""
+    return all(floor_under(*(xz + margin * np.array([np.cos(a), np.sin(a)]))) >= 0 for a in np.linspace(0, 2 * np.pi, 8,
+                                                                                                         endpoint=False))
 
 
 def onto_deck(xz, reach=0.75):
-    """The nearest point on a floor (not the field) within reach of a mark measured just past an edge, or the mark."""
-    if floor_under(*xz) >= 0:
+    """The nearest point well on a floor within reach of a mark measured just past an edge, or the mark."""
+    if on_floor(xz):
         return xz
     for r in np.arange(0.05, reach + 0.01, 0.05):
         ring = [xz + r * np.array([np.cos(a), np.sin(a)]) for a in np.linspace(0, 2 * np.pi, 48, endpoint=False)]
-        on = [q for q in ring if floor_under(*q) >= 0]
+        on = [q for q in ring if on_floor(q)]
         if on:
             return on[0]
     return xz
 
 
 def solve_shift(st, take, rises):
-    """One camera move for a take whose camera disagrees with its dancers' size: along the camera's horizontal axis
-    and up or down, so each measured member stands on a floor (deck, runway, stairs or gallery, not the field) with
-    her eyes at her own height over it. A take disagrees when a measured member stands on the field or the take's
-    median eye height is off by over a quarter; the others keep PR 1's camera. The smallest such move."""
+    """One camera move for a take, along the camera's horizontal axis, across it and up or down, so each measured member
+    stands on a floor (deck, runway, stairs or gallery, not the field) with her eyes at her own height over it, and in
+    the part of the set the film shows the take on (regions.py). Without a region, a take whose members already stand
+    on a floor at their height keeps PR 1's camera. The smallest such move."""
     lo, hi = st.s.bounds[take : take + 2]
     n = (lo + hi) // 2
     js = list(rises)
@@ -246,26 +343,34 @@ def solve_shift(st, take, rises):
     rise = np.array([rises[j][1] for j in js])
     eh = np.array([st.eye_height(j) for j in js])
     level = np.isfinite(rise)
+    region = REGIONS.get(st.s.name, {}).get(take)
     floor0 = np.array([floor_under(*q) for q in xz])
     off = level.any() and abs(np.median(((rise - floor0) / eh)[level]) - 1) > 0.25
-    if not off and (floor0 >= 0).all():
+    if region is None and not off and (floor0 >= 0).all():
         return np.zeros(3)
     a = st.rot[n][[0, 2], 2]
     a = a / max(np.linalg.norm(a), 1e-6)
+    side = np.array([a[1], -a[0]])
 
-    def cost(d):
-        p = xz + d * a
+    def cost(d, w):
+        p = xz + d * a + w * side
         floor = np.array([floor_under(*q) for q in p])
         need = (floor + eh - rise)[level]
         h = np.median(need) if level.any() else 0.0
         # A leap or a crouch is one member: the median deviation, not the worst.
         spread = (np.median(np.abs(need - h)) / 0.15) ** 2 if level.any() else 0.0
         field = 10.0 * (floor < 0).sum()
-        under = 10.0 * (st.eye[lo:hi, 1].min() + h < floor_under(*(st.eye[n, [0, 2]] + d * a)) + 0.12)
-        return spread + field + under + (d / 6) ** 2 + 0.5 * h**2, h
+        out = 10.0 * sum(not in_region(region, q[0], q[1], f) for q, f in zip(p, floor)) if region else 0.0
+        under = 10.0 * (st.eye[lo:hi, 1].min() + h < floor_under(*(st.eye[n, [0, 2]] + d * a + w * side)) + 0.12)
+        return spread + field + out + under + (d / 6) ** 2 + (w / 3) ** 2 + 0.5 * h**2, h
 
-    best = min(DOLLY, key=lambda d: cost(d)[0])
-    return np.array([best * a[0], cost(best)[1], best * a[1]])
+    # Coarse, then fine around the best.
+    grid = [(d, w) for d in np.arange(-30, 30.01, 1.0) for w in np.arange(-8, 8.01, 1.0)]
+    d0, w0 = min(grid, key=lambda q: cost(*q)[0])
+    fine = [(d, w) for d in np.arange(d0 - 1, d0 + 1.01, 0.1) for w in np.arange(w0 - 1, w0 + 1.01, 0.1)]
+    d, w = min(fine, key=lambda q: cost(*q)[0])
+    move = d * a + w * side
+    return np.array([move[0], cost(d, w)[1], move[1]])
 
 
 def place(s):
@@ -284,18 +389,21 @@ def place(s):
     for take in range(takes):
         lo, hi = s.bounds[take : take + 2]
         named[take] = (pick[lo:hi] >= 0).any(0)
-        marks, yaws, rises = measure(st, pick, k, take)
+        marks, yaws, rises, travel = measure(st, pick, k, take)
+        shift[lo:hi] = travel
         for j, (xz, rise) in rises.items():
             heights[take, j] = (rise - floor_under(*xz)) / st.eye_height(j)
         if rises:
             # The dancers and the camera move together: the picture stays the film's.
             v = solve_shift(st, take, rises)
-            shift[lo:hi] = v
+            shift[lo:hi] += v
             for j in marks:
                 marks[j] = marks[j] + v[[0, 2]]
-                # A mark a few centimetres past an edge is the measurement's error, not a dancer in the audience.
-                mid = marks[j][len(marks[j]) // 2]
-                marks[j] = marks[j] + (onto_deck(mid) - mid)
+                # A mark a few centimetres past an edge is the measurement's error, not a dancer in the audience: her
+                # path moved onto the floor by one offset, and a frame still off it on its own.
+                middle = np.median(marks[j], 0)
+                marks[j] = marks[j] + (onto_deck(middle) - middle)
+                marks[j] = np.array([q if on_floor(q) else onto_deck(q) for q in marks[j]])
                 fixed[take, j] = (rises[j][1] + v[1] - floor_under(*(rises[j][0] + v[[0, 2]]))) / st.eye_height(j)
         for j, path in marks.items():
             root[lo:hi, j, :2] = path
@@ -315,6 +423,10 @@ def place(s):
             if not near or min(near)[0] > CARRY:
                 continue
             xz, yaw = measured[min(near)[1], j]
+            ahead = np.einsum("tc,tc->t", np.array([xz[0], st.eye_height(j), xz[1]]) - st.eye[lo:hi], st.rot[lo:hi, :, 2])
+            if ahead.min() < 0.8:
+                # Carried into this take's camera she'd stand at or behind the lens: not where the film has her.
+                continue
             root[lo:hi, j] = (*xz, yaw)
             if named[take, j]:
                 # Named in the take but never measurable: keep her where she was.

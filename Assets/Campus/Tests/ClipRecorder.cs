@@ -59,7 +59,8 @@ public class ClipRecorder : MonoBehaviour
 
     void Drawn(ScriptableRenderContext context, Camera c)
     {
-        if (c != cam || cam.targetTexture != rt || (pause?.Invoke() ?? false)) return;
+        // (a stacked camera draws into the same picture after it: CameraStack)
+        if (c != CameraStack.Last(cam) || cam.targetTexture != rt || (pause?.Invoke() ?? false)) return;
         CampusPictures.Read(rt, frame);
         if (hud != null) CampusPictures.DrawHud(frame, hud);
         File.WriteAllBytes(Path.Combine(dir, $"{frames++:D5}.jpg"), frame.EncodeToJPG(92));

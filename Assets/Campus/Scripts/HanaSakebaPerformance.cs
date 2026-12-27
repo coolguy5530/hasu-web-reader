@@ -26,7 +26,13 @@ namespace HasuCampus
         /// cast order: Kaho, Kozue, Ginko, Sayaka, Tsuzuri, Kosuzu, Rurino, Megumi, Hime, Izumi and Ceras, each in her
         /// series 3033 outfit. Without the file the song plays with the stage empty, as before.
         /// </summary>
-        public string DancePath { get; set; }
+        public string DancePath
+        {
+            get => dancePathSet ? dancePath : HasuPaths.PerformanceMedia("hanasakeba-dance.bin");
+            set { dancePath = value; dancePathSet = true; }
+        }
+        string dancePath;
+        bool dancePathSet;
         public static readonly string[] Outfits = {
             "3033103110", "3033102111", "3033104104", "3033103211", "3033102210", "3033104203",
             "3033103310", "3033102310", "3033104303", "3033105103", "3033105204"
@@ -51,7 +57,6 @@ namespace HasuCampus
         CampusCrowd crowd;
         bool fog;
 
-        void Awake() => DancePath = HasuPaths.PerformanceMedia("hanasakeba-dance.bin");
         /// <summary>The yard's load under way (Preparing), and which song it's for: one left half-way isn't put up.</summary>
         Coroutine loading;
         int generation;

@@ -24,8 +24,9 @@ CLEARANCE = 0.12
 SONG_START = 650.820
 
 
-def floor_under(x, z):
-    """FieldStage.FloorUnder: StageScenery's decks, runways, round ends and stair treads, else the field."""
+def floor_under(x, z, steps=True):
+    """FieldStage.FloorUnder: StageScenery's decks, runways, round ends, their access steps and the stair treads, else
+    the field. Without steps: only where the members dance (place.py), not the runway ends' steps down to the field."""
     top = -DECK
     if abs(x) <= 17 and -0.6 <= z <= 6.6:
         top = 0
@@ -34,6 +35,11 @@ def floor_under(x, z):
             top = 0
         if math.hypot(x - rx, z - end) <= 2.4:
             top = 0
+        # Seven access steps either side of the round end, down to the field (StageScenery.Runway).
+        for side in ((-1, 1) if steps else ()):
+            for i in range(7):
+                if abs(x - (rx + side * (2.38 + i * 0.32))) <= 0.16 and abs(z - end) <= 0.85:
+                    top = max(top, (7 - i) * 0.18 - DECK)
     for i in range(18):
         z0 = -0.6 - i * 0.35
         if z0 - 0.35 <= z <= z0 and abs(x) <= (14 - 4 * i / 18) / 2:

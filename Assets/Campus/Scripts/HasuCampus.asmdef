@@ -1,11 +1,20 @@
 {
     "name": "HasuCampus",
-    "references": ["Core", "com.unity.animations.springbone", "UnityEngine.UI", "Unity.TextMeshPro"],
+    "references": [
+        "Core",
+        "com.unity.animations.springbone",
+        "UnityEngine.UI",
+        "Unity.TextMeshPro",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,
     "overrideReferences": true,
-    "precompiledReferences": ["Newtonsoft.Json.dll"],
+    "precompiledReferences": [
+        "Newtonsoft.Json.dll"
+    ],
     "autoReferenced": true,
     "defineConstraints": [],
     "noEngineReferences": false

@@ -3,7 +3,7 @@ tools/hikari/blocking.py).
 
 Reads Local/<song>-fit/camera.txt (camera.py) and Local/<song>-fit/spans.txt, which CampusHanaSakebaTest.MemberSpans
 writes from the game's avatars with HANASAKEBA_SPANS=1: per outfit in the cast's order, humanScale, eye to ankle in the
-rest pose, eye to hip, shoulder to hip and the eyes' spacing. Both stay local. Images are 768 by 432, as the detections.
+rest pose, eye to hip, shoulder to hip, the eyes' spacing and the ankle's height standing. Both stay local. Images are 768 by 432, as the detections.
 """
 
 import numpy as np
@@ -24,12 +24,14 @@ class Stage:
         self.pitch, self.yaw = cam[:, 5], cam[:, 6]
         self.rot = Rotation.from_euler("YXZ", cam[:, [6, 5, 7]], degrees=True).as_matrix()
         self.foc = H / 2 / np.tan(np.deg2rad(cam[:, 8]) * 0.5)
-        spans = np.loadtxt(s.work / "spans.txt", usecols=(1, 2, 3, 4, 5))
+        spans = np.loadtxt(s.work / "spans.txt", usecols=(1, 2, 3, 4, 5, 6))
         assert len(spans) == len(s.cast), "rerun MemberSpans with HANASAKEBA_SPANS=1"
         self.scale = spans[:, 0]
         # Eye to ankle, eye to hip, shoulder to hip (m), as Hikari's place.SPANS.
         self.spans = spans[:, 1:4]
         self.eyes = spans[:, 4]
+        # The ankle's height over the ground standing, as MovieDance plants it.
+        self.sole = spans[:, 5]
 
     def eye_height(self, j):
         return EYE * self.scale[j]

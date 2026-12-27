@@ -6,11 +6,14 @@ tools/hikari/fit.py).
 Starts from place.py's marks, facings and camera moves and gestures.py's resting motion. All losses are local to a
 take; every sixth frame's landmarks are held back for check_alignment.py. Each member stands on the floor under her
 mark (deck, runway, stairs or gallery). Writes Local/<song>-dance.bin (HSD2: per frame and member x, z, yaw, 22
-muscles, shown, both feet's x, z, lift and yaw; then the camera's right, up, log focal and forward shifts in its own
-space) and Local/<song>-fit/preview.npy, the projected joints.
+muscles, shown, both feet's x, z, lift and yaw; then the whole picture's right, up and log focal corrections and the
+members' camera's right, up and forward move, in the camera's own space; then each member's torso, upper arm, forearm,
+thigh and shin lengths against her avatar's, as HSD3) and
+Local/<song>-fit/preview.npy, the projected joints.
 """
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -24,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from camera import floor_under  # noqa: E402
 from gestures import setup  # noqa: E402
 from names import keypoints  # noqa: E402
-from registration import camera_basis, contacts  # noqa: E402
+from registration import camera_basis, contacts_from_ankles  # noqa: E402
 from song import song  # noqa: E402
 from stage import H, W, Stage  # noqa: E402
 
@@ -35,9 +38,11 @@ def T(x):
     return th.as_tensor(np.asarray(x), dtype=th.float32)
 
 
-def nets(work):
+def nets(work, outfit=None):
+    """A member's arm, leg and head networks: her own (calibrate.py), else Kaho's (Hikari's calibration)."""
     def net(k):
-        weights = [T(x) for x in np.load(work / (k + ".npz")).values()]
+        own = work / f"{k}-{outfit}.npz"
+        weights = [T(x) for x in np.load(own if outfit and own.exists() else work / (k + ".npz")).values()]
 
         def evaluate(x):
             for i in range(0, 6, 2):
@@ -76,19 +81,33 @@ REG = T([0.27, 0.24, 0.32, 0.36, 0.42, 0.34, 0.37, 0.54, 0.20, 0.19, 0.10, 0.23,
          0.16, 0.14, 0.18, 0.26, 0.3, 0.37, 0.85, 0.85, 0.29])
 LOW = T([-1, -0.36, -0.94, -0.82] * 2 + [0.19, -0.08, -0.48, 0.05] * 2 + [-0.47, -0.4, -0.4, -0.6, -0.55, -0.65])
 HIGH = T([1, 0.63, 0.94, 1] * 2 + [0.86, 0.58, 0.53, 1] * 2 + [0.47, 0.4, 0.4, 0.6, 0.55, 0.65])
-FREEDOM = T([0.35, 0.42, 0.29])
+# The performers' camera may move more than Hikari's, which moved the set too: it's drawn over the set (CameraStack).
+FREEDOM = T([float(x) for x in os.environ.get("FIT_FREEDOM", "1.0,1.0,0.6").split(",")])
+# How far a hip may stray from her take's mark in a frame (m), and how smooth the channels are kept.
+STRAY = float(os.environ.get("FIT_STRAY", 0.25))
+SMOOTH = (float(os.environ.get("FIT_SMOOTH", 0.15)), 2.5 * float(os.environ.get("FIT_SMOOTH", 0.15)))
+# How firmly a foot near the floor holds still in the fit.
+PLANT = float(os.environ.get("FIT_PLANT", 3000))
+# How far a joint's detector mark may sit from the rig's pivot (m): the keypoints' own convention, a couple of
+# centimetres; wider, the offsets stood in for the pose (8 to 18 cm at 0.12) and the drawn body missed the film.
+OFFSET = float(os.environ.get("FIT_OFFSET", 0.02))
 KEEP = [0, 1, 2, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
 
-def fit(s, iterations=175):
+def fit(s, iterations=800):
     st = Stage(s)
     placed = np.load(s.work / "place.npz")
     root, active, pick, shift = placed["root"].copy(), placed["active"], placed["pick"], placed["shift"]
     st.eye += shift
     N, M = active.shape
     bounds = s.bounds
-    armnet, legnet, headnet = nets(s.work)
-    ratio = st.scale / st.scale[s.cast.index("K")]
+    from calibrate import OUTFITS
+    outfits = OUTFITS[s.name]
+    own = all((s.work / f"arm-{o}.npz").exists() for o in outfits)
+    rigs = [tuple(nets(s.work, o if own else None)) for o in outfits]
+    # Her own networks are in her own metres; Kaho's are scaled by height.
+    ratio = np.ones(M) if own else st.scale / st.scale[s.cast.index("K")]
+    print("forward kinematics:", "each member's own" if own else "Kaho's, scaled", flush=True)
     motion = setup(N, M)
 
     observed = keypoints(s, pick)
@@ -115,15 +134,36 @@ def fit(s, iterations=175):
     F = T(np.repeat(st.foc, M))[:, None, None]
     scale = T(np.tile(ratio, N))[:, None, None]
     ground = T(floor.reshape(-1))
+    ankle = T(np.tile(st.sole, N))
     step = th.ones((N - 1, 1, 1))
     step[np.array(bounds[1:-1]) - 1] = 0
     second = step[1:] * step[:-1]
 
     # Dancers keep a consistent place within a take. The fit can adjust each mark once per take, with a small
     # allowance for weight transfer. Camera controls are shared by everyone in a frame.
-    shot, count, left, mix = camera_basis(bounds)
+    shot, count, left, mix = camera_basis(bounds, interval=int(os.environ.get("FIT_KNOTS", 3)))
     blend = T(mix[:, None])
     mark = th.zeros((len(bounds) - 1, M, 2), requires_grad=True)
+    bias = th.zeros((15, 3), requires_grad=True)
+    # Each member's proportions as the film draws them (the user, 2026-12-26): torso, upper arm, forearm, thigh and
+    # shin lengths, 0.74 to 1.35 of her avatar's, one set for the whole song.
+    limb = th.zeros((M, 5), requires_grad=True)
+
+    def lengths():
+        return th.exp(0.3 * th.tanh(limb))
+
+    def lengthen(z):
+        """Joints (frames, members, 15, 3) relative to the hips, with each member's limbs at her film lengths."""
+        f = lengths()[None]
+        torso, upper, fore, thigh, shin = (f[..., i, None] for i in range(5))
+        top = z[:, :, :5] * torso[..., None]
+        shoulder = top[:, :, 3:5]
+        elbow = shoulder + (z[:, :, 5:7] - z[:, :, 3:5]) * upper[..., None]
+        wrist = elbow + (z[:, :, 7:9] - z[:, :, 5:7]) * fore[..., None]
+        hip = z[:, :, 9:11]
+        knee = hip + (z[:, :, 11:13] - hip) * thigh[..., None]
+        ankle = knee + (z[:, :, 13:15] - z[:, :, 11:13]) * shin[..., None]
+        return th.cat([top, elbow, wrist, hip, knee, ankle], 2)
     camera = th.zeros((count, 3), requires_grad=True)
     guide = T(targets.reshape(N2, 2))
     leading = T(focus.reshape(N2))
@@ -136,25 +176,33 @@ def fit(s, iterations=175):
         return FREEDOM * th.tanh(values)
 
     def placement(V):
-        return X + mark[shot].reshape(-1, 2) + 0.055 * th.tanh(V[:, 22:24])
+        return X + mark[shot].reshape(-1, 2) + STRAY * th.tanh(V[:, 22:24])
 
     def forward(V):
         arms = init + V[:, :22]
-        z = skeleton(arms, armnet, legnet, headnet)
-        h = 0.079 - z[:, 13:, 1].min(1).values
+        per = arms.reshape(N, M, 22)
+        bones = lengthen(th.stack([skeleton(per[:, j], *rigs[j]) for j in range(M)], 1)).reshape(N2, 15, 3)
+        # Where the detector marks each joint, in her own frame: COCO's hips, shoulders and elbows aren't the rig's
+        # pivots, and bending the pose to put the pivots on them would distort her.
+        z = bones + bias
+        # The lowest ankle at her ankle's height over the floor standing (MemberSpans's, as MovieDance plants it).
+        height = ankle - bones[:, 13:, 1].min(1).values * scale[:, 0, 0]
         xyz = placement(V)
-        P = th.stack([xyz[:, 0], h * scale[:, 0, 0] + ground, xyz[:, 1]], 1)
-        joints = moving(z * scale, Y + V[:, 24:25]) + P[:, None, :]
+        P = th.stack([xyz[:, 0], height + ground, xyz[:, 1]], 1)
+        turn = Y + V[:, 24:25]
+        joints = moving(z * scale, turn) + P[:, None, :]
+        # The rig's own joints, without the detector's offsets: where Unity's bones are, for the feet.
+        rig = moving(bones * scale, turn) + P[:, None, :]
         local = (joints - E).bmm(R)
         adjust = camera_offset().repeat_interleave(M, dim=0)[:, None, :]
         uv = T([W / 2, H / 2]) + (local[:, :, :2] - adjust[:, :, :2]) * T([1, -1]) * F * th.exp(
             adjust[:, :, 2:]) / local[:, :, 2:3].clamp_min(0.37)
-        return uv, arms, joints, local
+        return uv, arms, rig, local
 
     start = time.time()
     V = th.zeros((N2, 25), requires_grad=True)
-    optim = th.optim.Adam([{"params": [V]}, {"params": [mark], "lr": 0.028}, {"params": [camera], "lr": 0.05}],
-                          lr=0.035)
+    optim = th.optim.Adam([{"params": [V]}, {"params": [mark], "lr": 0.028}, {"params": [camera], "lr": 0.05},
+                           {"params": [bias], "lr": 0.002 * OFFSET / 0.03}, {"params": [limb], "lr": 0.01}], lr=0.035)
     with th.no_grad():
         uv0, _, _, local = forward(V)
         pix = (F / local[:, 0:1, 2:].clamp_min(0.5) * scale).clamp(55, 970)
@@ -164,7 +212,13 @@ def fit(s, iterations=175):
     print("tracked", int((weight.max(1).values > 0.11).sum()), "joints", int((weight > 0.15).sum()), flush=True)
     show = T(active)
     for iteration in range(iterations):
-        if iteration in [75, 125, 158]:
+        if iteration and iteration % 100 == 0:
+            # Her floor where the fit has her now (a hip may stray a quarter metre over a tread's or the deck's edge),
+            # as Unity finds it under her hips.
+            with th.no_grad():
+                at = placement(V).numpy().reshape(N, M, 2)
+            ground = T(np.array([[floor_under(*at[n, j]) for j in range(M)] for n in range(N)]).reshape(-1))
+        if iteration in [int(iterations * f) for f in (0.43, 0.71, 0.9)]:
             for group in optim.param_groups:
                 group["lr"] *= 0.4
         uv, arms, body, _ = forward(V)
@@ -189,13 +243,19 @@ def fit(s, iterations=175):
         # Smooth robust reprojection penalty in meters at the subject, damp jitter and penalize acceleration across
         # adjacent frames of this take.
         fit_ = (((1 + (err / 0.125) ** 2).sqrt() - 1).sum(2) * weight).sum()
-        dev = (V / REG).square().sum() * 0.085 + mark.square().sum() * 13
+        dev = (V / REG).square().sum() * 0.085 * float(os.environ.get("FIT_PRIOR", 0.2)) + mark.square().sum() * 13 + (bias / OFFSET).square().sum() * 50 + limb.square().sum() * 20
         traj = th.cat((V[:, :22] * 1.8, V[:, 22:] * 2.75), 1).reshape(N, M, -1)
         d = traj.diff(dim=0)
-        smooth = (d.square() * step).sum() * 1.51 + (d.diff(dim=0).square() * second).sum() * 3.8
+        smooth = (d.square() * step).sum() * SMOOTH[0] + (d.diff(dim=0).square() * second).sum() * SMOOTH[1]
         slip = body[:, 13:, :].reshape(N, M, -1).diff(dim=0)
         # Limit the distance the ankles can slide in one frame.
         contact = (slip.square() * step).sum() * 125
+        # A foot near the floor stands still: the fit plants it as Unity will (contacts_from_ankles), so the planted
+        # foot and the fitted leg agree and Unity's knee lands where the fit's does.
+        feet = body[:, 13:15].reshape(N, M, 2, 3)
+        low = th.sigmoid((0.04 - (feet[..., 1] - ground.reshape(N, M, 1) - ankle.reshape(N, M, 1))) / 0.01)
+        glide = feet[..., [0, 2]].diff(dim=0).square().sum(-1)
+        contact = contact + (glide * low[1:] * low[:-1] * step[:, :, :1]).sum() * PLANT
         limit = (((arms - HIGH).relu() + (LOW - arms).relu()).square().sum()) * 68
         # Push nearby hips apart.
         center = placement(V).reshape(N, M, 2)
@@ -209,27 +269,44 @@ def fit(s, iterations=175):
             print(iteration, round(time.time() - start, 1), int(fit_.item()), int(smooth.item()), flush=True)
     with th.no_grad():
         np.save(s.work / "preview.npy", forward(V)[0].numpy().reshape(N, M, 15, 2))
+        # The rig's joints through the same camera, to compare with what Unity posed (measured.py's bones).
+        _, _, rig, _ = forward(V)
+        local = (rig - E).bmm(R)
+        adjust = camera_offset().repeat_interleave(M, dim=0)[:, None, :]
+        flat = T([W / 2, H / 2]) + (local[:, :, :2] - adjust[:, :, :2]) * T([1, -1]) * F * th.exp(adjust[:, :, 2:]) / local[:, :, 2:3].clamp_min(0.37)
+        np.save(s.work / "preview-rig.npy", flat.numpy().reshape(N, M, 15, 2))
+        np.save(s.work / "preview-rig-stage.npy", rig.numpy().reshape(N, M, 15, 3).astype(np.float32))
+        np.save(s.work / "keypoint-bias.npy", bias.numpy())
+        scales = lengths().numpy()
+        print("film lengths (torso, upper arm, forearm, thigh, shin):",
+              {m: scales[j].round(2).tolist() for j, m in enumerate(s.cast)})
+        print("keypoint offsets (cm):", (bias.numpy() * 100).round(1).tolist())
+        # (as fitted: the loss's own smoothing keeps the channels steady, and smoothing them again here moved the
+        # drawn body off the landmarks it was fitted to)
         data = V.numpy().reshape(N, M, 25)
-        for a, b in zip(bounds, bounds[1:]):
-            data[a:b] = gaussian_filter1d(data[a:b], 1.54, axis=0, mode="nearest")
         muscles = np.clip(motion + data[:, :, :22], LOW.numpy(), HIGH.numpy())
         pos = root.copy()
         pos[:, :, :2] = placement(V).numpy().reshape(N, M, 2)
         pos[:, :, 2] += np.rad2deg(data[:, :, 24])
+        # (as fitted, as the body: the loss already holds the camera's speed and acceleration down)
         adjust = camera_offset().numpy()
-        for l, r in zip(bounds, bounds[1:]):
-            adjust[l:r] = gaussian_filter1d(adjust[l:r], 1.85, axis=0, mode="nearest")
-        # place.py's move, in the camera's own space, joins the fitted right and up shifts; forward is its own value.
+        # The fitted correction moves the whole picture (the set too, so the members stay on its deck); place.py's
+        # leftover move, in the camera's own space, moves only the members' camera (where the film cheats).
         moved = np.einsum("tc,tcd->td", shift, st.rot)
-        values = np.c_[adjust[:, 0] + moved[:, 0], adjust[:, 1] + moved[:, 1], adjust[:, 2], moved[:, 2]]
-        feet = contacts(bounds, active, ratio, pos, muscles)
+        values = np.c_[adjust, moved]
+        # The feet where the fitted ankles put them, with the smoothed channels (the film's feet, held still in stance).
+        _, _, joints, _ = forward(T(data.reshape(N2, 25)))
+        ankles = joints.numpy().reshape(N, M, 15, 3)[:, :, 13:15]
+        floor = np.array([[floor_under(*pos[n, j, :2]) for j in range(M)] for n in range(N)])
+        feet = contacts_from_ankles(bounds, active, ankles, floor, st.sole, pos[:, :, 2], floor_under)
         body = np.concatenate((pos, muscles, active[:, :, None], feet), -1)
         out = np.concatenate([body.reshape(N, -1), values], axis=1).astype("<f4")
         if not np.isfinite(out).all():
             raise ValueError("Non-finite fit")
         print("camera values", values.min(0).round(2), values.max(0).round(2))
         temp = s.work / "fitted.bin"
-        temp.write_bytes(b"HSD2" + out.tobytes())
+        # HSD3: HSD2's frames, then each member's five film lengths.
+        temp.write_bytes(b"HSD3" + out.tobytes() + scales.astype("<f4").tobytes())
         temp.replace(s.destination)
         print("wrote", s.destination, out.shape)
 
@@ -237,6 +314,6 @@ def fit(s, iterations=175):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--song", required=True)
-    parser.add_argument("--iterations", type=int, default=175)
+    parser.add_argument("--iterations", type=int, default=800)
     args = parser.parse_args()
     fit(song(args.song), args.iterations)

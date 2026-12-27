@@ -178,14 +178,19 @@ def stitch(tracks, pick, which, lo, hi, gap=8):
                 changed = True
 
 
-def keypoints(s, pick):
-    """Named keypoints (frames, members, 17, 3) at 768 by 432, zero where unnamed."""
+def keypoints(s, pick, landmarks=True):
+    """Named keypoints (frames, members, 17, 3) at 768 by 432, zero where unnamed: the 1080p top-down pass's
+    (landmarks.py) where it has the detection, else the detector's own."""
     detections = Detections(s)
     out = np.zeros((s.frames, len(s.cast), 17, 3), np.float32)
+    folder = s.work / "landmarks"
     for n in np.flatnonzero((pick >= 0).any(1)):
         _, b, k = detections(n)
+        path = folder / f"{n:04}.npy"
+        fine = np.load(path) if landmarks and path.exists() else None
         for j in np.flatnonzero(pick[n] >= 0):
-            out[n, j] = k[pick[n, j]]
+            d = pick[n, j]
+            out[n, j] = fine[d] if fine is not None and d < len(fine) and fine[d, :, 2].max() > 0 else k[d]
     return out
 
 

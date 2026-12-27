@@ -60,9 +60,10 @@ def refine(s, data, posed):
     confidence[:, :, :2] += np.where(both, 4.0, 0)[:, :, None]
     confidence[3::6] = 0
     points = posed[:, :, 1:15, :]
-    # The fitted correction moves the camera on its own axes; only forward travel changes depth.
-    offsets = data[:, -4:]
-    cameras = st.eye + np.einsum("tij,tj->ti", st.rot, offsets[:, [0, 1, 3]])
+    # The whole picture's correction (right, up, log focal) and the members' own move (right, up, forward), each on
+    # the camera's axes (HSD3).
+    offsets = data[:, -6:]
+    cameras = st.eye + np.einsum("tij,tj->ti", st.rot, np.c_[offsets[:, :2], np.zeros(len(offsets))] + offsets[:, 3:])
     depth = np.einsum("tabj,tj->tab", points[..., :3] - cameras[:, None, None, :], st.rot[:, :, 2])
     confidence *= (depth > 0.36) & (posed[:, :, 17, 1:2] > 0.2)
     moved = 0
@@ -84,11 +85,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--song", required=True)
     s = song(parser.parse_args().song)
-    raw, data = track(s)
+    raw, data, lengths = track(s)
     if (s.work / "measured-track.bin").read_bytes() != raw:
         raise ValueError("The measured poses belong to a different track. Rerun the Unity measurement.")
     updated = refine(s, data, bones(s))
     temp = s.work / "refined.bin"
-    temp.write_bytes(b"HSD2" + updated.astype("<f4").tobytes())
+    tail = b"" if lengths is None else lengths.astype("<f4").tobytes()
+    temp.write_bytes(raw[:4] + updated.astype("<f4").tobytes() + tail)
     temp.replace(s.destination)
     print("wrote", s.destination)
