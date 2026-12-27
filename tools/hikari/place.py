@@ -80,9 +80,24 @@ def frontal(k):
         return None
     across = k[1, 0] - k[2, 0]
     spacing = np.linalg.norm(k[1, :2] - k[2, :2])
-    if spacing < 12 or abs(across) < 0.5 * spacing or not 0.3 < (k[0, 0] - k[2, 0]) / across < 0.7:
+    if spacing < 20 or abs(across) < 0.5 * spacing or not 0.3 < (k[0, 0] - k[2, 0]) / across < 0.7:
         return None
     return spacing
+
+
+def nearer(k, n, j, length, span, E):
+    """Whether her head says she is much nearer than her head-to-foot span does:
+    then the feet found are not hers (someone behind, or a guess at the edge).
+    Nose to the farther ear is 0.119 m across the members' heads (IQR 0.105-0.138);
+    turned to the lens it reads short, so it can only make her look farther."""
+    ears = [i for i in (3, 4) if k[i, 2] > 0.6]
+    if k[0, 2] <= 0.6 or not ears:
+        return False
+    head = max(np.linalg.norm(k[0, :2] - k[i, :2]) for i in ears)
+    if head < 6:
+        return False
+    at = k[1:3, :2].mean(0)
+    return size_depth(n, at, length, span, E) > 1.6 * foc[n] * 0.119 * ratio[j] / head
 
 
 def sample(k, n, j, E, overhead=False):
@@ -102,7 +117,7 @@ def sample(k, n, j, E, overhead=False):
     whole = standing(k)
     if overhead and (eyes or shoulders):
         length, span, weight = 99, 1, 1.0
-    elif whole:
+    elif whole and not nearer(k, n, j, np.linalg.norm(whole[0] - whole[1]), SPANS[j, 0], E):
         length, span, weight = np.linalg.norm(whole[0] - whole[1]), SPANS[j, 0], 1.0
     elif eyes and hips:
         length, span, weight = np.linalg.norm(mid(1, 2) - mid(11, 12)), SPANS[j, 1], 0.6
@@ -193,7 +208,7 @@ def marked(s, root, E, pick, own):
     """Samples and facings from the hand marks of one shot.
 
     A mark yields to a named detection of the same member in its frame, but for
-    its facing. With a
+    its facing and a measured eye spacing. With a
     foot the head-to-foot span gives the depth, as for a detection; from above
     the eye height does; a marked eye spacing does for a face seen from the
     front. Otherwise the head takes the depth of the member's own
@@ -209,11 +224,12 @@ def marked(s, root, E, pick, own):
             # Measured from her own line of sight to the lens, not the optical axis.
             bearing = np.rad2deg(np.arctan((hx - 384) / foc[n]))
             facing.setdefault(j, []).append((n - lo, cam[n, 6] + bearing + 180 - turn))
-        if pick[n, j] >= 0:
-            continue
         if eyes:
+            # A measured size stands even beside a named detection, which may give none.
             depth = foc[n] * EYES[j] / eyes[0]
             samples.setdefault(j, []).append((n - lo, onto(n, (hx, hy), depth, E), 1.0, depth))
+            continue
+        if pick[n, j] >= 0:
             continue
         k = np.zeros((17, 3))
         k[1:3] = hx, hy, 1
@@ -304,8 +320,13 @@ def apply(root, active):
                 w = np.array([w for _, _, w, _ in samples[j]])
                 for i, _, _, d in samples[j]:
                     depth[i] = d
-                # Drop samples far from the shot's median mark (keep the nearest if all are).
-                gap = np.linalg.norm(a[:, 1:] - np.median(a[:, 1:], 0), axis=1)
+                # Drop samples far from the median mark of the half second around them
+                # (keep the nearest if all are): where the camera orbits, a dancer's
+                # mark drifts, and one median for the shot froze her at one end.
+                # A sample with fewer than three around it is held to the shot's median.
+                near = [np.abs(a[:, 0] - t) <= 12 for t in a[:, 0]]
+                local = np.array([np.median(a[m, 1:] if m.sum() >= 3 else a[:, 1:], 0) for m in near])
+                gap = np.linalg.norm(a[:, 1:] - local, axis=1)
                 ok = (gap < 1.2) | (gap == gap.min())
                 a, w = a[ok], w[ok]
                 grid = np.zeros((hi - lo, 2))
@@ -338,6 +359,44 @@ def apply(root, active):
             yaw = np.unwrap(np.deg2rad(track_yaw(costs)))
             root[lo:hi, j, 2] = np.rad2deg(gaussian_filter1d(yaw, 2.0, mode="nearest"))
     return pick, k, shift
+
+
+def absent(face, depth, pick):
+    """Frames to hide a member: Unity would draw her in the picture where the film
+    has nobody, no name of hers within 6 frames (the audit's step) and no detected
+    person within 40 px of her eyes. Not in the overhead or curated shots, nor
+    where she is small (the detector misses whole far dancers); runs under 4
+    frames stay drawn, so nobody flickers."""
+    named = pick >= 0
+    for s, marks in MARKS.items():
+        for member, n, *_ in marks:
+            named[n, cast.index(member)] = True
+    inside = (face[..., 0] > 0) & (face[..., 0] < 768) & (face[..., 1] > 0) & (face[..., 1] < 432) & (depth > 0.3)
+    big = foc[:, None] * 1.3 / np.maximum(depth, 1e-3) >= 110
+    hide = np.zeros((N, 8), bool)
+    for s, (lo, hi) in enumerate(zip(bounds, bounds[1:])):
+        if s in OVERHEAD or s in COMPLETE or not named[lo:hi].any():
+            continue
+        near = named[lo:hi].copy()
+        for j in range(8):
+            for i in np.flatnonzero(named[lo:hi, j]):
+                near[max(0, i - 6):i + 7, j] = True
+        for i in range(hi - lo):
+            n = lo + i
+            maybe = np.flatnonzero(inside[n] & big[n] & ~near[i])
+            if not len(maybe):
+                continue
+            ids, b, k = detections(n)
+            heads = head(b[ids], k[ids])
+            for j in maybe:
+                hide[n, j] = not len(heads) or np.hypot(*(heads - face[n, j]).T).min() > 40
+        for j in range(8):
+            run = np.r_[0, hide[lo:hi, j].astype(int), 0]
+            edges = np.flatnonzero(np.diff(run))
+            for a, b_ in zip(edges[::2], edges[1::2]):
+                if b_ - a < 4:
+                    hide[lo + a:lo + b_, j] = False
+    return hide
 
 
 if __name__ == "__main__":

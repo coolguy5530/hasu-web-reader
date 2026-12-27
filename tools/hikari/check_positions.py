@@ -4,13 +4,16 @@ Per shot: median eye error (px at 768x432) over every named detection and hand m
 share of member-frames more than 40 px off. Size: the film's scale at the head (eye spacing of a
 face seen from the front over the member's own, place.EYES) against Unity's (rendered eye spacing
 over the eyes' world spacing across the camera, so a turned head doesn't count), as the median
-ratio and the share more than 25% off. Lists the worst stretches."""
+ratio and the share more than 25% off. Extra: member-frames Unity draws in the picture where the film
+has no name of hers within 6 frames (the audit's step; a curated shot's marks hold for the shot) and
+no detected person within 40 px of her eyes, if she stands at least 100 px tall. Lists the worst stretches."""
 import sys
 import numpy as np
 from blocking import N, bounds, cast, rot
 from check_alignment import read
-from labels import MARKS, identities, keypoints
+from labels import COMPLETE, MARKS, identities, keypoints
 from place import EYES, frontal
+from tracks import detections, head
 
 if len(sys.argv) not in (2, 3):
     raise SystemExit(__doc__)
@@ -31,6 +34,21 @@ for s, ms in MARKS.items():
             ref[n, cast.index(m)] = (hx, hy)
             if eyes:
                 scale[n, cast.index(m)] = eyes[0] / EYES[cast.index(m)]
+# Where the film has her: a name within 6 frames in the same shot.
+has_ref = ~np.isnan(ref[..., 0])
+present = np.zeros((N, 8), bool)
+for s, (lo, hi) in enumerate(zip(bounds, bounds[1:])):
+    for j in range(8):
+        f = np.flatnonzero(has_ref[lo:hi, j])
+        if s in COMPLETE and len(f):
+            present[lo:hi, j] = True
+        for i in f:
+            present[lo + max(0, i - 6):lo + min(hi - lo, i + 7), j] = True
+# Every detected person's head, to tell an unnamed dancer from empty picture.
+heads = []
+for n in range(N):
+    ids, b, kk = detections(n)
+    heads.append(head(b[ids], kk[ids]))
 
 
 def errors(path):
@@ -43,10 +61,16 @@ def errors(path):
     drawn = np.linalg.norm(b[:, :, 1, 3:5] - b[:, :, 2, 3:5], axis=-1)
     width = np.linalg.norm(across, axis=-1)
     size = np.where(vis & (width > 0.3 * EYES), scale * width / np.maximum(drawn, 1e-3), np.nan)
-    return np.where(has, err, np.nan), size
+    # Far dancers (under 100 px eye to ankle) are often missed by the detector, so they don't count.
+    tall = np.linalg.norm(eye - b[:, :, 13:15, 3:5].mean(2), axis=-1) >= 100
+    shown = vis & tall & (eye[..., 0] > 0) & (eye[..., 0] < 768) & (eye[..., 1] > 0) & (eye[..., 1] < 432) & ~present
+    extra = np.zeros((N, 8), bool)
+    for n, j in zip(*np.nonzero(shown)):
+        extra[n, j] = not len(heads[n]) or np.hypot(*(heads[n] - eye[n, j]).T).min() > 40
+    return np.where(has, err, np.nan), size, extra
 
 
-runs, sizes = zip(*[errors(p) for p in sys.argv[1:]])
+runs, sizes, extras = zip(*[errors(p) for p in sys.argv[1:]])
 names = ['after', 'before'][:len(runs)]
 print('shot frames       ' + '   '.join(f'{n:>18}' for n in names))
 OFF = np.log(1.25)
@@ -81,8 +105,11 @@ for s in range(len(bounds) - 1):
             wrong.append((len(off), s, cast[j], lo + off[0], lo + off[-1], np.median(z[off, j])))
 allv = [e[~np.isnan(e)] for e in runs]
 allr = [z[~np.isnan(z)] for z in sizes]
-print('all: ' + '   '.join(f'median {np.median(np.minimum(v, 200)):.1f}px, >40px {100 * (v > 40).mean():.0f}%, missing '
-                           f'{100 * (v >= 999).mean():.1f}%, size {size_cell(r)}' for v, r in zip(allv, allr)))
+print('all: ' + '   '.join(f'median {np.median(np.minimum(v, 200)):.1f}px, >40px {100 * (v > 40).mean():.2f}%, missing '
+                           f'{100 * (v >= 999).mean():.1f}%, size {size_cell(r)}, extra {x.sum()}'
+                           for v, r, x in zip(allv, allr, extras)))
+print('extra member-frames by shot (first file): ' + ' '.join(
+    f'{s}:{extras[0][lo:hi].sum()}' for s, (lo, hi) in enumerate(zip(bounds, bounds[1:])) if extras[0][lo:hi].sum()))
 print('\nworst stretches in the first file (member-frames > 40 px):')
 for n, s, m, a, b_, med in sorted(worst, reverse=True)[:25]:
     print(f'  shot {s:2d} {m}: {n} frames between {a} and {b_}, median {med:.0f} px')

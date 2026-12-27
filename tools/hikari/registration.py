@@ -109,6 +109,10 @@ GUIDES = {
 }
 
 
+# Member-frames whose eyes come from a hand mark (set by subjects()).
+HAND = np.zeros((N, 8), bool)
+
+
 def subjects():
     """Associate primary actors across occlusions, before fitting any root motion.
 
@@ -132,13 +136,14 @@ def subjects():
     # mark yields to a named detection in its frame; in the stretches observe()
     # leaves out, only the curated complete shots' marks count.
     for shot, marks in MARKS.items():
-        for member, n, hx, hy, fx, fy, _, *eyes in marks:
+        for member, n, hx, hy, fx, fy, turn, *eyes in marks:
             j = cast.index(member)
             if pick[n, j] >= 0 or (skipped[n] and shot not in COMPLETE):
                 continue
             detected[n, j] = 0
             detected[n, j, 1:3] = hx, hy, 0.9
-            if eyes:
+            HAND[n, j] = True
+            if eyes and turn is not None and abs(turn) < 45:
                 # A face from the front: her left eye on the image's right.
                 detected[n, j, 1:3, 0] += np.array([0.5, -0.5]) * eyes[0]
             if fy is not None:
@@ -211,6 +216,9 @@ def camera_basis():
     return shots, start, idx.astype(int), mix
 
 
+REACH = 0.28
+
+
 def contacts(pos, muscles):
     """Fixed marks separated by alternating swing phases, in stage meters.
 
@@ -234,14 +242,22 @@ def contacts(pos, muscles):
             steps = max(2, int(np.ceil(travel[-1] / 0.27))) if moves else 0
             steps = min(steps, (r - l) // 6)
             if steps:
-                cuts = np.round(np.linspace(0, r - l - 1, steps + 1)).astype(int)
+                # Step as she travels: equal shares of the travel, half-way to even
+                # timing, so the support foot doesn't stay behind while the hips go on.
+                even = np.linspace(0, r - l - 1, steps + 1)
+                share = np.interp(np.linspace(0, travel[-1], steps + 1), np.r_[0, travel], np.arange(r - l))
+                cuts = np.round((even + share) / 2).astype(int)
+                for c in range(1, steps):
+                    cuts[c] = max(cuts[c], cuts[c - 1] + 3)
             for side, sign in enumerate([-1, 1]):
 
                 def mark(k):
-                    angle = yaw[k]
+                    # A hold stands about its middle, so the sway reaches both ways.
+                    angle = yaw[k] if steps else np.median(yaw)
+                    at = track[k, :2] if steps else track[:, :2].mean(0)
                     return np.array(
                         [
-                            *(track[k, :2] + sign * width * np.array([np.cos(angle), -np.sin(angle)])),
+                            *(at + sign * width * np.array([np.cos(angle), -np.sin(angle)])),
                             0,
                             np.rad2deg(angle) + sign * 8,
                         ]
@@ -260,6 +276,14 @@ def contacts(pos, muscles):
                     foot[a : b + 1] = foot[a] + (to - foot[a]) * u * u * (3 - 2 * u)
                     foot[a : b + 1, 2] = height * np.sin(np.pi * u[:, 0]) ** 2
                     foot[b:] = to
+            # No foot further than a stride from the hips: when she travels faster
+            # than the steps (a depth that jumps, a dash), the leg would bend to
+            # the floor to reach a planted ankle. The foot slides along instead.
+            for side in range(2):
+                off = feet[l:r, j, side, :2] - track[:, :2]
+                far = np.linalg.norm(off, axis=1, keepdims=True)
+                reach = max(REACH * ratio[j], width + 0.1)   # a hold's stance and sway stay planted
+                feet[l:r, j, side, :2] = track[:, :2] + off * np.minimum(1, reach / np.maximum(far, 1e-6))
     return feet.reshape(N, 8, 8)
 
 
