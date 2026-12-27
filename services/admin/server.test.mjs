@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
+import { createDirStorage } from "../shared/dirStorage.mjs";
+import { createGpStore } from "../shared/gpStore.mjs";
 import {
   SESSION_COOKIE,
   createGoogleKeys,
@@ -444,6 +449,32 @@ assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503
   assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com", group: null }]);
   assert.equal((await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: { ...write, origin: "https://evil.example.com" }, body: { action: "accept" } })).status, 403);
   assert.equal((await call({ method: "POST", url: "/api/fixes/nope", headers: write, body: { action: "reject" } })).status, 404);
+}
+
+// the Live Grand Prix: 503 without its bucket; with one, the seasons' boards and hiding a player (../shared/gpStore.mjs)
+assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
+{
+  const dir = mkdtempSync(join(tmpdir(), "admin-gp-"));
+  const storage = createDirStorage(dir);
+  const pt = (v) => ({ pt: String(v), love: "1", stage: 1, song: 1, at: 1, run: "r" });
+  await storage.put("seasons/803107-p2026-12-27/days/2026-12-27.json", JSON.stringify({ d1: { name: "Kaho", series: { 8031071: pt(500) } } }));
+  await storage.put("seasons/803107-p2026-12-27/days/2026-12-28.json", JSON.stringify({ d2: { name: "Sayaka", series: { 8031072: pt(9) } } }));
+  const gpHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    gp: createGpStore(storage),
+  });
+  const call = (opts) => invokeWith(gpHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  const o = (await call({ url: "/api/gp", headers: session })).json();
+  assert.deepEqual(o.seasons.map((x) => [x.key, x.days.map((d) => d.day)]), [["803107-p2026-12-27", ["2026-12-28", "2026-12-27"]]]);
+  assert.deepEqual(o.seasons[0].days[1].players, [{ user: "d1", name: "Kaho", series: { 8031071: "500" } }]);
+  assert.deepEqual(o.hidden, []);
+  assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: true } })).json(), { hidden: ["d1"] });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "moderation.json"), "utf8")), { hidden: ["d1"] });
+  assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "../x", hidden: true } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: { ...write, origin: "https://evil.example.com" }, body: { user: "d1", hidden: false } })).status, 403);
+  assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: false } })).json(), { hidden: [] });
+  rmSync(dir, { recursive: true, force: true });
 }
 
 // sign-out clears the cookie

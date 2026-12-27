@@ -15,7 +15,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **The Live Grand Prix on the site** (#638) (2026-12-27, `docs/grand-prix.md`): personal Grand Prix on their anniversaries, Discord
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
-  until 2027-01-01. Left: the admin site's Grand Prix tab, then the launch on the anniversaries.
+  until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
+- **The Grand Prix result's bonus factors are clipped** (#659) (2026-12-27): ×1.35 shows as ".35" at 390×844; check the prefab first.
 - **What the Grand Prix replay can't catch** (#650) (2026-12-27, `docs/grand-prix.md`): the page knows its run's seed, automated play
   passes, and more than 240 frames a second of song is refused. The user's call, with the service.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music

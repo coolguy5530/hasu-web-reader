@@ -29,6 +29,7 @@ browsers send it (below), and Cloud Monitoring metrics.
 | Feedback | the beta's in-app reports, newest first (not resolved / open blockers / everything): who sent it, text, screenshot, page link, device, build, recent errors; mark one a blocker or resolved, **Make issue** opens a prefilled GitHub issue (label `beta-feedback`, no tester name: the repo is public), then paste its URL back; a report with text is filed as an issue by the beta itself since 2026-12-23 and shows its link | `reports/` in `gs://hasu-archive-beta` (`services/shared/betaStore.mjs`) |
 | Karaoke | viewers' fixes to the Fes×LIVE karaoke (#113; `docs/live-viewer.md`, "Fixes from viewers"), grouped by line (to review / accepted, not applied / everything): the line as it is (text, singers, when its first mora starts, **Play as it is**), and per report the change, the note, device and build, and **Preview** (the viewer at that moment with the fix applied, on `KARAOKE_PREVIEW_URL`, the main site); **Accept** (a timing fix's time can be adjusted first; the other new reports of that kind on the line become `merged`), **Reject**, **Reopen**. Applied by `scripts/karaoke_fixes.py`, which marks them `applied` | `karaoke/` in `gs://hasu-archive-fixes` (`services/shared/fixStore.mjs`) |
 | Testers | who's let in to the beta: add someone by name, **Copy link** for their invite link (to the site's root, or to a page pasted in the box above), remove them; takes effect within a minute | `testers.json` in `gs://hasu-archive-beta`; the links point at `BETA_SITE_URL` (`services/admin/env.yaml`) |
+| Grand Prix | the Live Grand Prix's seasons, newest first, each day's board (every player with their best Pt. on each series); **Hide** leaves a player off every ranking within 15 seconds (their runs stay), **Show** puts them back (`admin-gp-hidden` in the logs) | `seasons/*/days/*.json` and `moderation.json` in `gs://hasu-archive-gp` (`services/shared/gpStore.mjs`; `GP_BUCKET`, or `GP_LOCAL_DIR` for local runs) |
 
 The overview, Loads, Reading, Gacha, Viewer and Stage are cached for 2 minutes. Lives opened counts the signer's requests for
 `live/<id>/index.json`, i.e. viewer loads, split by the page's host (that file stays on the signer when pages load
@@ -303,9 +304,8 @@ open.
 
 `hasu-gp` (`services/gp/`, `docs/grand-prix.md`) logs JSON lines: `gp_signed_in` (player id), `gp_run_started` (player, season, stage,
 song), `gp_run_finished` (with its LOVE, Pt. and whether it's the day's best), `gp_rehearsal`, `gp_user_deleted`, and as warnings
-`gp_run_differs` (the page's LOVE wasn't the replay's: a stale page, or a forged one) and errors `gp_error`. The admin site has no
-Grand Prix tab yet: to leave a player off the rankings, add their id to `hidden` in `gs://hasu-archive-gp/moderation.json` (read within
-15 seconds).
+`gp_run_differs` (the page's LOVE wasn't the replay's: a stale page, or a forged one) and errors `gp_error`. The admin site's Grand Prix
+tab (above) leaves a player off the rankings.
 
 ## Cloud Monitoring (`services/monitoring/`)
 

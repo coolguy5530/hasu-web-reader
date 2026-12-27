@@ -744,6 +744,41 @@ async function renderTesters() {
   }
 }
 
+// ---- Grand Prix: the Live Grand Prix's boards (docs/grand-prix.md), and who's left off the rankings ----
+
+async function renderGrandPrix() {
+  const el = $("#grandprix");
+  el.innerHTML = `<p class="dim">Loading…</p>`;
+  let data;
+  try {
+    data = await api("/api/gp");
+  } catch (e) {
+    el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const hidden = new Set(data.hidden);
+  const pt = (v) => (v ? BigInt(v).toLocaleString("en-US") : "—");
+  el.innerHTML = (data.seasons.length ? data.seasons.map((s) => {
+    const series = [...new Set(s.days.flatMap((d) => d.players.flatMap((p) => Object.keys(p.series))))].sort();
+    return `<div class="panel"><h2>${esc(s.key)}</h2>${s.days.map((d) => `<h3>${esc(d.day)} <span class="dim">${d.players.length} on the board</span></h3>
+      <table><tr><th>Player</th><th class="dim">id</th>${series.map((x) => `<th class="num">Stage ${"ABC"[Number(x) % 10 - 1] ?? x}</th>`).join("")}<th></th></tr>${d.players.map((p) => `<tr${hidden.has(p.user) ? ` class="dim"` : ""}>
+        <td>${esc(p.name)}${hidden.has(p.user) ? " (hidden)" : ""}</td><td class="dim">${esc(p.user)}</td>${series.map((x) => `<td class="num">${pt(p.series[x])}</td>`).join("")}
+        <td class="num"><button data-user="${esc(p.user)}" data-hide="${hidden.has(p.user) ? "" : "1"}">${hidden.has(p.user) ? "Show" : "Hide"}</button></td></tr>`).join("")}</table>`).join("")}</div>`;
+  }).join("") : `<p class="dim">No Grand Prix runs yet.</p>`) +
+    `<p class="dim">Hiding a player leaves them off every ranking within 15 seconds; their runs stay. Players delete their own data from the stage page.</p>`;
+  for (const b of el.querySelectorAll("[data-user]")) {
+    b.onclick = async () => {
+      if (b.dataset.hide && !confirm(`Leave ${b.dataset.user} off the rankings?`)) return;
+      try {
+        await api("/api/gp/hidden", { method: "POST", body: { user: b.dataset.user, hidden: !!b.dataset.hide } });
+        renderGrandPrix();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  }
+}
+
 // ---- Stage: School Idol Stage's runs (the signer's stage-report events) ----
 
 const STAGE_OUTCOME_NAMES = {
@@ -905,7 +940,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, grandprix: renderGrandPrix, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

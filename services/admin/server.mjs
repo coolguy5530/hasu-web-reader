@@ -23,6 +23,7 @@ import { createLogging, createMetadataAuth, createMonitoring, createStorage } fr
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, stageStarted } from "../shared/stageReport.mjs";
+import { createGpStore } from "../shared/gpStore.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
@@ -539,6 +540,8 @@ export function createAdminHandler({
   beta = null,
   betaSiteUrl = "",
   fixes = null,
+  /** the Live Grand Prix's bucket (../shared/gpStore.mjs) */
+  gp = null,
   previewUrl = "",
   devLogin = false,
   clock = () => Date.now(),
@@ -739,6 +742,20 @@ export function createAdminHandler({
         return send(res, 200, { events: await events(`${hours}:${sev}`, hours, sev) });
       }
 
+      // the Live Grand Prix (docs/grand-prix.md): its seasons' boards, and players left off the rankings (../shared/gpStore.mjs)
+      if (path === "/api/gp" || path.startsWith("/api/gp/")) {
+        if (!gp) return send(res, 503, { error: "GP_BUCKET isn't set on this service" });
+        if (req.method === "GET" && path === "/api/gp") return send(res, 200, await gp.overview());
+        if (req.method === "POST" && path === "/api/gp/hidden") {
+          if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
+          const { user, hidden } = await readJsonBody(req);
+          if (typeof user !== "string" || !/^[\w-]{1,40}$/.test(user) || typeof hidden !== "boolean") return send(res, 400, { error: "a player id and hidden: true or false" });
+          const list = await gp.setHidden(user, hidden);
+          log("NOTICE", `grand prix player ${hidden ? "hidden" : "shown"} by ${email}`, { event: "admin-gp-hidden", email, user, hidden });
+          return send(res, 200, { hidden: list });
+        }
+        return send(res, 404, { error: "not found" });
+      }
       // the beta lane (docs/beta.md): its tester list and feedback reports, in the beta bucket
       if (path.startsWith("/api/beta/")) {
         if (!beta) return send(res, 503, { error: "BETA_BUCKET isn't set on this service" });
@@ -814,6 +831,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const fixesStorage = fixesDir
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(fixesDir)
     : process.env.FIXES_BUCKET && createStorage({ bucket: process.env.FIXES_BUCKET, getAccessToken });
+  // the Live Grand Prix's bucket, or for local runs GP_LOCAL_DIR
+  const gpDir = process.env.NODE_ENV !== "production" && process.env.GP_LOCAL_DIR;
+  const gpStorage = gpDir
+    ? (await import("../shared/dirStorage.mjs")).createDirStorage(gpDir)
+    : process.env.GP_BUCKET && createStorage({ bucket: process.env.GP_BUCKET, getAccessToken });
   const handler = createAdminHandler({
     project,
     clientId: process.env.GOOGLE_CLIENT_ID || "",
@@ -826,6 +848,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     beta: betaStorage ? createBetaStore(betaStorage) : null,
     betaSiteUrl: process.env.BETA_SITE_URL || "",
     fixes: fixesStorage ? createFixStore(fixesStorage) : null,
+    gp: gpStorage ? createGpStore(gpStorage) : null,
     previewUrl: process.env.KARAOKE_PREVIEW_URL || process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });
