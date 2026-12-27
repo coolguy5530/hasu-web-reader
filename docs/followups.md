@@ -13,7 +13,15 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
 - **The Live Grand Prix on the site** (#638) (2026-12-27, `docs/grand-prix.md`): personal Grand Prix on their anniversaries, Discord
-  sign-in, server-replayed runs, daily leaderboards. Phase 0 done (research; every reconstruction approved 2026-12-27); phases 1–6 to do.
+  sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
+  rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
+  until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
+- **Grand Prix sign-in by PKCE, for every client** (#663) (2026-12-27): Discord documents PKCE since 2026-12-22 and discourages the
+  implicit grant the beta uses. It has to work for the site, the installed PWA (iPhone home-screen apps can come back from discord.com in
+  Safari) and later native apps (custom-scheme or loopback redirects); offline rehearsals could be sent later. Not a blocker for 2027-01-10.
+- **The Grand Prix result's bonus factors are clipped** (#659) (2026-12-27): ×1.35 shows as ".35" at 390×844; check the prefab first.
+- **What the Grand Prix replay can't catch** (#650) (2026-12-27, `docs/grand-prix.md`): the page knows its run's seed, automated play
+  passes, and more than 240 frames a second of song is refused. The user's call, with the service.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
@@ -499,6 +507,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
+- **The standalone app** (#653) (2026-12-27, `docs/standalone-app.md`): the site as an installed PWA on phones and desktop,
+  with the game's shell, full English, downloads on demand that play offline, and a beta app. Phase 0, a real PWA, landed
+  2026-12-27 (#654). Left: downloads and offline (#655), beta and stable channels (#656), the game shell (#657), English
+  (#658). Electron or an Android APK only later, in a separate repo.
 - **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
   twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
@@ -534,8 +546,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 - **The MV section** is on the site since 2026-12-27 (the user's go): the player and its song list behind the front
   page's stamp, no tab. Left:
-  - **The daily ingest still runs `pjsk-mv-spike`** (#639) (2026-12-27): point it at `main` (**ask**: the standing job
-    writes to the bucket unattended).
   - **The site header and phone menu in the player** (#642) (2026-12-27, from #641's review): `useSiteNav` as LiveViewer
     has it; the player still has only its Home link.
   - **Load reports for `?mv=`** (#643) (2026-12-27): only `?live=` starts one, so slow MV loads don't reach the admin.

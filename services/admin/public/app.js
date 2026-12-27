@@ -744,6 +744,80 @@ async function renderTesters() {
   }
 }
 
+// ---- Grand Prix: the Live Grand Prix's boards (docs/grand-prix.md), and who's left off the rankings ----
+
+async function renderGrandPrix() {
+  const el = $("#grandprix");
+  el.innerHTML = `<div id="gp-clock"></div><div id="gp-boards"><p class="dim">Loading…</p></div>`;
+  drawGpClock($("#gp-clock"));
+  let data;
+  try {
+    data = await api("/api/gp");
+  } catch (e) {
+    $("#gp-boards").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  drawGrandPrix($("#gp-boards"), data);
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** a game day's start (04:00 JST, 19:00 UTC the day before) at or after a moment */
+const nextDayStart = (t) => Math.ceil((t - 19 * HOUR) / DAY) * DAY + 19 * HOUR;
+const jst = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" }) + " JST";
+
+/** The preview's clock (docs/grand-prix.md): moved to see its later days and results, for every tester at once; real seasons never move.
+ *  Each button reads the clock again when it's pressed, so a move counts from where the clock is then. */
+const GP_MOVES = [
+  ["−1 day", (c) => c.off - DAY],
+  ["+1 hour", (c) => c.off + HOUR],
+  ["+1 day", (c) => c.off + DAY],
+  // (already in those 2 minutes: the next day's)
+  ["2 min before the next 04:00", (c) => nextDayStart(c.now + 2 * 60_000 + 1000) - 2 * 60_000 - c.real, true],
+  ["Last day", (c) => c.season.times[1] - 12 * HOUR - c.real, true],
+  ["Its results", (c) => c.season.times[1] + 60_000 - c.real, true],
+  ["Real time", () => 0],
+];
+async function gpClock() {
+  const got = await api("/api/gp/clock");
+  const season = got.season?.season ?? null;
+  const off = got.clock.offsetMs || 0;
+  const now = got.season?.now ?? Date.now();
+  return { got, season, off, now, real: now - (season?.shifted || 0) };
+}
+async function drawGpClock(el) {
+  el.innerHTML = `<p class="dim">Loading the preview's clock…</p>`;
+  let c;
+  try {
+    c = await gpClock();
+  } catch (e) {
+    el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const { got, season, off } = c;
+  const shown = season ? `${esc(season.key)}: ${got.season.status}${season.today ? `, day ${season.days.indexOf(season.today) + 1} of ${season.days.length} (${esc(season.today)})` : ""}, its time ${jst(c.now)}` : "the service didn't answer";
+  el.innerHTML = `<div class="panel"><h2>Preview clock</h2>
+    <p>${off ? `Moved ${off > 0 ? "ahead" : "back"} ${(Math.abs(off) / HOUR).toFixed(1)} h by ${esc(got.clock.by || "?")} (${fmtTime(got.clock.at)}).` : "On the real time."} Showing: ${shown}.</p>
+    <div class="toolbar">${GP_MOVES.map(([label, , needsPreview], i) => (needsPreview && !season?.preview ? "" : `<button data-move="${i}">${esc(label)}</button>`)).join(" ")}</div>
+    <p class="dim">Moves the preview's time for every tester at once (its scores are the preview's own), within 15 seconds; a real Grand Prix always runs on the real time and is never hidden by the preview. Runs already started keep the day they started on.</p></div>`;
+  for (const b of el.querySelectorAll("[data-move]")) {
+    b.onclick = async () => {
+      for (const x of el.querySelectorAll("button")) x.disabled = true;
+      try {
+        const fresh = await gpClock();
+        const [, to, needsPreview] = GP_MOVES[Number(b.dataset.move)];
+        if (needsPreview && !fresh.season?.preview) throw new Error("The preview isn't showing now.");
+        await api("/api/gp/clock", { method: "POST", body: { offsetMs: Math.round(to(fresh)) } });
+        el.querySelector("p").textContent = "Moved. The service picks it up within 15 seconds…";
+        setTimeout(() => drawGpClock(el), 16_000);
+      } catch (e) {
+        alert(e.message);
+        drawGpClock(el);
+      }
+    };
+  }
+}
+
 // ---- Stage: School Idol Stage's runs (the signer's stage-report events) ----
 
 const STAGE_OUTCOME_NAMES = {
@@ -905,7 +979,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, grandprix: renderGrandPrix, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

@@ -73,6 +73,21 @@ jobs:
           if [ -f src/stage/engine/engine.test.mjs ]; then
             node --experimental-strip-types --test src/stage/engine/engine.test.mjs
           fi
+          # the Live Grand Prix's Pt. (docs/grand-prix.md)
+          if [ -f src/stage/gp/points.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/gp/points.test.mjs
+          fi
+          # a run's record replays to the same live (the Grand Prix service's check)
+          if [ -f src/stage/replay.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/replay.test.mjs
+          fi
+          # the Live Grand Prix's schedule and rankings, and its service (docs/grand-prix.md)
+          if [ -f src/stage/gp/season.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/gp/season.test.mjs
+          fi
+          if [ -f services/gp/server.test.mjs ]; then
+            node --experimental-strip-types --test services/gp/server.test.mjs
+          fi
 
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs
@@ -90,6 +105,9 @@ jobs:
           npm run build
           test -f dist/collection.html
           test -f dist/calendar.html
+          # no service worker on the beta until its installed app has a name and a way in (docs/standalone-app.md, phase 1)
+          test ! -e dist/sw.js
+
       - name: My camera tests
         run: node --experimental-transform-types --test src/live/myCamera.test.mjs
 
@@ -109,6 +127,12 @@ jobs:
           # the calendar and the card collection are beta only (vite.config.ts builds them with VITE_BETA=1)
           test ! -e dist/calendar.html
           test ! -e dist/collection.html
+          # the service worker (sw/sw.ts): its list has the offline page and data/'s top-level indexes, never data/'s
+          # folders (500 MB) or the share pages
+          test -f dist/sw.js
+          grep -q '"url":"offline.html"' dist/sw.js
+          grep -q '"url":"data/catalog.json"' dist/sw.js
+          ! grep -q -E '"url":"(data/[^"]*/|card/|gacha/)' dist/sw.js
 
       - name: Headless render
         run: |

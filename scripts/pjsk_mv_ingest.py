@@ -14,6 +14,9 @@ Each run:
   5. the MV list (build_pjsk_mv_index.py -> pjsk/mv/index.json, which the front page and the player read from the bucket)
   6. with --publish: uploads the new MVs, their jackets and the list (upload_assets_gcs.sh; the list with no-cache), so
      the site shows them without a deploy. Without it, everything stops before the bucket.
+  7. when MVs were uploaded and that changed the asset version tables (src/assetVersions*.ts; the MVs' are src/assetVersionsMv.ts): a pull
+     request to main with them (branch ingest/mv-versions, updated by later runs while it's open), so a re-exported MV's
+     files aren't served from caches under its old version (CLAUDE.md, "After writing to the bucket"). A person merges it.
 
 Logs to ~/Library/Logs/hasu-web-reader/mv-ingest-<date>.log and says how it went in a macOS notification. One run at a
 time (a lock file). Meant for launchd (scripts/launchd/com.hasu-web-reader.mv-ingest.plist), from a checkout on
@@ -48,6 +51,9 @@ LOGS = Path.home() / "Library" / "Logs" / "hasu-web-reader"
 TABLES = ["musics", "musicVocals", "musicTags", "musicDanceMembers", "gameCharacters", "gameCharacterUnits",
           "outsideCharacters", "unitProfiles", "another3dmvCutIns"]
 PY = [sys.executable, "-I"]
+# the generated asset version tables (scripts/update_asset_versions.py, which upload_assets_gcs.sh runs)
+VERSION_TABLES = ["src/assetVersions.ts", "src/assetVersionsBeta.ts", "src/assetVersionsGacha.ts", "src/assetVersionsMv.ts"]
+VERSIONS_BRANCH = "ingest/mv-versions"
 
 log_file = None
 
@@ -60,10 +66,14 @@ def log(msg: str) -> None:
         log_file.flush()
 
 
-def run(cmd: list[str], what: str) -> bool:
-    """Run a step from the repo root; its output goes to the log. False (and logged) when it fails."""
+def run(cmd: list[str], what: str, timeout: float | None = None) -> bool:
+    """Run a step from the repo root; its output goes to the log. False (and logged) when it fails or outlasts `timeout`."""
     log(f"$ {what}")
-    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True)
+    try:
+        r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        log(f"  timed out after {timeout:.0f} s: {what}")
+        return False
     out = "\n".join(l for l in (r.stdout + r.stderr).splitlines() if "Warning" not in l and "version_str" not in l)
     if log_file and out.strip():
         log_file.write(out.strip()[-4000:] + "\n")
@@ -74,6 +84,54 @@ def run(cmd: list[str], what: str) -> bool:
 
 def notify(title: str, text: str) -> None:
     subprocess.run(["osascript", "-e", f'display notification "{text}" with title "{title}"'], capture_output=True)
+
+
+def tracked(paths: list[str]) -> list[str]:
+    r = subprocess.run(["git", "ls-files", "--", *paths], cwd=ROOT, capture_output=True, text=True)
+    return r.stdout.split()
+
+
+def propose_versions(done: list[str], reissued: list[str]) -> str | None:
+    """Step 7: the version tables the upload regenerated, as a pull request to main (one open at a time, on
+    VERSIONS_BRANCH, force-pushed by later runs). Its URL, or None when nothing changed or it failed (logged)."""
+    changed = subprocess.run(["git", "status", "--porcelain", "--", *VERSION_TABLES], cwd=ROOT, capture_output=True,
+                             text=True).stdout.strip()
+    if not changed:
+        return None
+    mvs = " ".join(done)
+    title = f"Asset versions after the MV ingest ({dt.date.today()}: {mvs})"
+    # (committed on the detached HEAD: the worktree stays off any branch, and the next run's checkout finds it clean.
+    # Unsigned: the repo's commits are signed with a key that may not be in the agent at 04:30, and a commit waiting for
+    # its passphrase would hold the lock for good. Timeouts for the same reason; GitHub signs the squash.)
+    if not (run(["git", "add", "--", *VERSION_TABLES], "stage the version tables", 60)
+            and run(["git", "-c", "commit.gpgsign=false", "commit", "-q", "-m", title], "commit the version tables", 60)
+            and run(["git", "push", "-q", "-f", "origin", f"HEAD:refs/heads/{VERSIONS_BRANCH}"], f"push {VERSIONS_BRANCH}", 300)):
+        return None
+    try:
+        r = subprocess.run(["gh", "pr", "list", "--head", VERSIONS_BRANCH, "--state", "open", "--json", "url", "--jq", ".[0].url"],
+                           cwd=ROOT, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        log("  failed: gh pr list timed out")
+        return None
+    if r.returncode == 0 and r.stdout.strip():
+        log(f"  updated {r.stdout.strip()}")
+        return r.stdout.strip()
+    body = (f"The daily MV ingest (`scripts/pjsk_mv_ingest.py`) uploaded {mvs}"
+            + (f" ({' '.join(reissued)} re-exported from EN's bundles over their JP export)" if reissued else "")
+            + " and regenerated the asset version tables. Merge so the site asks for the new files under new versions "
+            "(CLAUDE.md, \"After writing to the bucket\"); later runs update this PR while it's open.\n\n"
+            "Generated by the ingest: no code changes.")
+    try:
+        r = subprocess.run(["gh", "pr", "create", "--base", "main", "--head", VERSIONS_BRANCH, "--title", title, "--body", body],
+                           cwd=ROOT, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        log("  failed: gh pr create timed out")
+        return None
+    if r.returncode != 0:
+        log(f"  failed: gh pr create: {(r.stdout + r.stderr).strip()[-500:]}")
+        return None
+    log(f"  opened {r.stdout.strip()}")
+    return r.stdout.strip()
 
 
 def mirror_ids() -> list[str]:
@@ -158,7 +216,7 @@ def main() -> None:
     global log_file
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--publish", action="store_true", help="upload the new MVs, their jackets and the list")
-    ap.add_argument("--ref", default="origin/pjsk-mv-spike", help="the code to run: this worktree is updated to it first")
+    ap.add_argument("--ref", default="origin/main", help="the code to run: this worktree is updated to it first")
     ap.add_argument("--no-update", action="store_true", help="run the worktree as it is")
     ap.add_argument("--limit", type=int, default=20, help="at most this many new MVs a run")
     ap.add_argument("ids", nargs="*", help="these MVs instead of the new ones")
@@ -186,6 +244,12 @@ def main() -> None:
             log("  this checkout is on a branch: run from the ingest's own detached worktree, or pass --no-update")
             notify("MV ingest stopped", "its checkout is on a branch")
             return
+        # the version tables an earlier run's upload regenerated go back first (step 7 proposed them to main), or the
+        # checkout refuses to overwrite them: every run from 2026-12-22 to 12-27 stopped there. From HEAD, not the index:
+        # step 7 may have staged them and then failed to commit
+        restore = tracked(VERSION_TABLES)
+        if restore:
+            run(["git", "checkout", "-q", "HEAD", "--", *restore], "restore the version tables")
         if not (run(["git", "fetch", "-q", "origin"], "git fetch") and run(["git", "checkout", "-q", "--detach", a.ref], f"git checkout {a.ref}")):
             notify("MV ingest failed", "couldn't update its code")
             return
@@ -216,7 +280,8 @@ def main() -> None:
             if f"live_pv/mv_data/{mv}" not in set(json.loads(registry.read_text())):
                 reissued.append(mv)
                 log(f"  {mv}: EN has it now: re-exporting from EN's bundles")
-    ids = sorted(set(ids) | set(reissued))[: a.limit]
+    # the re-issued first: --recheck-jp has unmarked them already, so one cut by the limit would never be seen again
+    ids = (reissued + sorted(set(ids) - set(reissued)))[: a.limit]
     log(f"MVs to ingest: {' '.join(ids) or 'none'}")
     done, failed = [], {}
     if ids:
@@ -263,23 +328,28 @@ def main() -> None:
     for mv in failed:
         log(f"failed: {mv}: {failed[mv]}")
 
-    published = False
+    published = uploaded = False
     if a.publish and (done or ids == []):
         paths = [f"pjsk/mv/{mv}" for mv in done] + [f"pjsk/jacket/{int(mv)}.webp" for mv in done
                                                     if (STORE / "pjsk" / "jacket" / f"{int(mv)}.webp").exists()]
         if paths:
-            published = run(["scripts/upload_assets_gcs.sh", *paths], f"upload {len(done)} MVs")
+            published = uploaded = run(["scripts/upload_assets_gcs.sh", *paths], f"upload {len(done)} MVs")
         # the list last, with no-cache: the front page and the player revalidate it each visit
         env_cmd = ["env", "HASU_ASSET_CACHE_CONTROL=no-cache, max-age=0", "scripts/upload_assets_gcs.sh", "pjsk/mv/index.json"]
         published = run(env_cmd, "upload the MV list") and (published or not paths)
     re_done = [mv for mv in done if mv in reissued]
+    # (only after MVs went up, even if the list's upload then failed: the list alone is re-uploaded every run,
+    # gzip-timestamped, so its folder's version always moves)
+    versions_pr = propose_versions(done, re_done) if uploaded else None
     state["failed"] = {**{k: v for k, v in state["failed"].items() if k not in done}, **failed}
     state["runs"] = (state["runs"] + [{"at": dt.datetime.now().isoformat(timespec="seconds"), "new": done, "reissued": re_done, "failed": failed,
-                                       "published": published, "minutes": round((time.time() - t0) / 60, 1)}])[-60:]
+                                       "published": published, "versions_pr": versions_pr,
+                                       "minutes": round((time.time() - t0) / 60, 1)}])[-60:]
     state_path.write_text(json.dumps(state, ensure_ascii=False, indent=1))
     summary = (f"{len(done) - len(re_done)} new MV{'s' if len(done) - len(re_done) != 1 else ''}"
                + (f", {len(re_done)} re-exported from EN" if re_done else "") + (f", {len(failed)} failed" if failed else "")
-               + ("" if not done else (", published" if published else ", not published (dry run)" if not a.publish else ", upload FAILED")))
+               + ("" if not done else (", published" if published else ", not published (dry run)" if not a.publish else ", upload FAILED"))
+               + (", versions PR open" if versions_pr else ""))
     log(f"== {summary} ({(time.time() - t0) / 60:.1f} min)")
     if done or failed:
         notify("Project SEKAI MV ingest", summary)

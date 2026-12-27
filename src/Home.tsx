@@ -15,6 +15,7 @@ import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
 import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
+import { InstallButton } from "./app/install";
 import { MembersRow } from "./home/members";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 
@@ -376,6 +377,7 @@ export default function Home() {
           // under the toggle at 768 px)
           menu={
             <div className="flex shrink-0 items-stretch gap-1">
+              <InstallButton className="self-center" />
               {themeButton}
               {menu.button}
             </div>
@@ -390,7 +392,10 @@ export default function Home() {
         {!wide && (
           <div className="mb-1 flex items-start justify-between gap-3">
             <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
-            {themeButton}
+            <div className="flex shrink-0">
+              <InstallButton className="-mt-1.5" />
+              {themeButton}
+            </div>
           </div>
         )}
         <p className="max-w-2xl text-[15px] leading-snug">

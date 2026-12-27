@@ -64,18 +64,99 @@ The HTTP captures (2026-06) were taken after the service ended and have no Grand
   `level`, `clear`, `after`, `skip`; the daily points table; and the sections and live stages they use, kept out of `sections.json`);
   the logos (`export_stage_cards.py logo` → `cards/logo/`) and the screens (`export_stage_ui.py grandprix gpranking gpconfirm` →
   `ui/`), uploaded with the user's OK.
-- For phase 2: eight 104期 stages name their songs by generation (`QuestMusicsType` 6, GenerationsDesignationMusicType), which the
-  page's `canPlay` doesn't take yet; the Grand Prix's own section and stage-skill texts and names need English (`translate_stage_text.py`
-  reads `grandprix.json` then).
+- English (#644, 2026-12-27): `translate_stage_text.py` reads `grandprix.json` (its sections, live stages and names); 17 clause patterns,
+  four glossary words, the name rules (Live Grand Prix, #N, Solo, 104th 3rd Term) and the three screens' words; still 100 %.
+- Phase 2 (#645, 2026-12-27): Grand Prix stages play as rehearsals on the stage page (the Live Grand Prix mode, locks, DR refused,
+  song kinds 5 and 6) with `InitializeGrandPrix`'s result; the Pt. is `src/stage/gp/points.ts`. For kind 0 and 4 stages the game's
+  server gave the song list (`GrandPrixGetStageDataResponse.MusicList`), which no dump has. Since #649 every stage that names no song offers
+  only the songs out by the Grand Prix's start (the user's pick, 2026-12-27; `canPlay(stage, song, from)`). A song's `since` in
+  `songs.json` is the later of `Musics.StartTime` and its term's `Generations.StartTime`. The dump's masterdata is the game's last and
+  dates 231 of the 236 songs from launch day (2022-12-31 15:00 UTC), so within a term every song counts as out from the term's start.
+  All 408 stages keep a song, and 64 offer fewer.
+- Phase 3 (#646, 2026-12-27): every live keeps a record (`src/stage/replay.ts`): its seed (mulberry32) and its inputs after how many
+  frames (start, collect, use, special appeal, switch deck, mission skip, the auto switches: every input the page gives a live), each
+  frame's song time to 0.1 ms. What the live calls itself inside a frame (its auto play) isn't kept. `replay()` refuses a record
+  `problem()` finds wrong (a frame going back, more than 240 frames a second of song plus 600, acts out of order or malformed). The
+  bloom flowers' `gauge^1.5` became `gauge × √gauge`, since `Math.pow` isn't promised to round alike in every engine. The two agree,
+  after rounding to a float and up, for all 2.8 million gauges. Records made in the real page replay to the same LOVE in Node, Chrome and macOS's JavaScriptCore (Safari's engine;
+  Playwright's WebKit is killed on this Mac): `src/stage/tools/replay-check.mjs`, records from `flow.mjs RECORD=…` (`PLAYER=`
+  random taps, `APPEAL=`). About 15–50 KB a record, 5 KB gzipped.
+- Phases 4 and 5 (2026-12-27): the service and the page's part, below.
+- Known limits (followups, #650): the page knows its run's seed (the game's draws are on the client too), so a player could plan
+  around coming draws, and automated play could post top scores. A page drawing more than 240 frames a second of song would make a
+  record the check refuses.
 
 ## Discord
 
-The Discord application for sign-in (made by the user, 2026-12-27): client id `1586668121438158973` (public). Its client secret goes
-into Secret Manager in hasu-archive, never into chat, issues or the repo. The redirect URL is set once the Grand Prix service has its
-address (phase 4). Sign-in asks only for `identify`.
+The Discord application for sign-in (made by the user, 2026-12-27): client id `1586668121438158973` (public). Sign-in is Discord's
+**implicit grant** (`response_type=token`, scope `identify`): Discord sends the page back to `stage.html` with an access token in the
+address's fragment; the page sends it to the service once, which asks Discord's `GET /oauth2/@me` whose it is, checks the application is
+ours and `identify` was granted, and hands back its own signed token (HMAC, 30 days, kept in the browser's localStorage). No client secret
+is needed, so none is stored anywhere. The redirect URLs registered in the Discord application (OAuth2 → Redirects) are the beta's
+two addresses' `/stage.html` (`https://hasu-beta-396219585185.us-central1.run.app/stage.html`,
+`https://hasu-beta-57nolsptda-uc.a.run.app/stage.html`) and `http://localhost:5173/stage.html` for local runs (added by the user, 2026-12-27). Players appear on the
+rankings under their Discord display name (`global_name`, else the username; the user, 2026-12-27).
 
 ## The site's run of them
 
-- Personal Grand Prix only, on their anniversaries, one 期 a year in turn (2027 103期, 2028 104期, 2029 105期, then round again).
-- Discord sign-in; any card, max level; DR cards refused; the server replays each counted run on the engine to get its LOVE.
+- Personal Grand Prix only, on their anniversaries, one 期 a year in turn (2027 103期, 2028 104期, 2029 105期, then round again): every
+  Grand Prix of that year's term on its own month and day, its times moved by whole years (`src/stage/gp/season.ts`). The first is
+  103期第7回 on 2027-01-10.
+- **A preview on the beta** (`GP_PREVIEW` in `services/gp/env.yaml`, "<id>@<first day>"): one Grand Prix moved by whole days to start on
+  that day, its own season (`803107-p2026-12-27`), so testers can play one before the anniversaries begin. Since 2026-12-27 it's
+  103期第7回 from 2026-12-27 to 2027-01-01; it's over before the real one starts on 2027-01-10. Set it to "" to turn it off.
+- **The preview's clock** can be moved from the admin site's Grand Prix tab (`clock.json` in the bucket, read within 15 seconds), to see
+  its later days, a 04:00 JST rollover and its results without waiting: −1 day, +1 hour, +1 day, 2 minutes before the next 04:00, the last
+  day, its results, back to the real time. It moves the preview for every tester at once (its scores are its own); a real season always
+  runs on the real time (`seasonNow`, `src/stage/gp/season.ts`). The banner says when it's moved. A run keeps the day it started on, and
+  its finish window counts in real time. (The industry's usual tools for this, from a research handoff 2026-12-27: a fake clock in tests,
+  a re-dated copy, a moved clock on a test server or season; per-player clocks on shared rankings are avoided.)
+- Discord sign-in; any card, max level; DR cards refused; the server replays each run on the engine to get its LOVE. Sign-in moves to
+  PKCE for every client (the site, the installed PWA, later apps) in #663.
 - Tracking: #638 (phases 0–6).
+
+## The service (`services/gp/`, phase 4)
+
+`hasu-gp` on Cloud Run (`https://hasu-gp-396219585185.us-central1.run.app`, one instance, no framework, `services/shared/` helpers),
+its data in the private bucket `gs://hasu-archive-gp` (made 2026-12-27 with the user's OK). It runs the page's own code (`engine.ts`:
+`src/stage/library.ts`, `replay.ts`, `gp/points.ts`, `gp/season.ts`, `gp/ranking.ts`, bundled by `deploy.sh` with esbuild) on the page's own
+data (`public/data/idol-stage/`, copied into the image), so it must be deployed from the `beta` the site serves: `deploy.sh` refuses
+another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or the stage data.
+
+| Route | What |
+|---|---|
+| `GET /season` | the Grand Prix the banner shows: the preview, else the one announced, on or showing its results, else the next; its days and series |
+| `POST /auth/discord` | a Discord access token → the service's token and the player (`d<discord id>`, display name) |
+| `GET /me`, `DELETE /me` | the player and their part in the current season (clears, plays a day, bests a day); "delete my data": their runs, their season files and their places on every board |
+| `POST /run/start` | a counted run: checks the Grand Prix is on, the stage is its, the song is one the stage takes (`canPlay` with the Grand Prix's masterdata start), the deck (`buildSet`'s rules, no DR card), the stage is open (the one before cleared) and a play is left today (`PlayLimitCount`); uses the play and gives a seed |
+| `POST /run/finish` | the run's record: replayed on the set the service builds itself (`replay()`, which refuses what `problem()` finds wrong; a record of another seed or that stops before the song ends is refused); its LOVE, stars, bonus rows and Pt. (R1–R4); the day's best on the series and the board if it's higher. What the page says it got is only logged when it differs (`gp_run_differs`) |
+| `POST /run/rehearsal` | a rehearsal's record, on the page's own seed (nothing is ranked): replayed the same way, for the stages it clears |
+| `GET /ranking?season=&board=solo\|<series id>\|event&day=` | the top 100 and the caller's own place: a series' Pt. that day, the day's ranking score, or the event's (R5) |
+
+- **Storage** (`gs://hasu-archive-gp`): `users/<id>.json` (name, seasons played), `seasons/<key>/players/<id>.json` (clears, plays and
+  bests by day), `seasons/<key>/runs/<id>/<run>.json` (each run with its record, kept for re-checks), `days/<key>/<day>.json` (the day's
+  board: each player's best on each series, written with generation preconditions; apart from the runs, so the admin site lists the
+  boards alone), `moderation.json` (`hidden`: players
+  left off the rankings).
+- **Which stages are open**: a stage opens once the one before it is cleared (its first target) in a run the service saw, counted or
+  a rehearsal (approved by the user, 2026-12-27; data-not-from-the-dump). A counted run plays once a day per series where `PlayLimitCount` says so (103期: 1); without
+  that, clearing A-1 → A-4 by counted runs alone would take four days.
+- **Moderation**: the admin site's Grand Prix tab (`docs/monitoring.md`) shows each day's board and hides a player from the rankings
+  (`moderation.json`); players delete their own data from the banner.
+- **Limits**: 60 runs an hour a player, 20 sign-ins in 10 minutes an address (its real one: the last in X-Forwarded-For that isn't
+  Google's), a record up to 512 KB (the longest song at the most frames is 105 KB and replays in 89 ms), a counted run finished within its
+  song's length plus 3 hours of its start (loading, pauses, a locked phone). A token stops working once its player's data is deleted.
+- **The page** (`src/stage/gp/api.ts`, `page/grandPrix.ts`, `page/GrandPrixPanel.tsx`; phase 5): in the Live Grand Prix mode, a
+  banner with the Grand Prix's logo, days, status (Day n of N), sign-in, and each series' plays left and best Pt. today; the rankings
+  (個人ランキングスコア, each stage's Pt., the whole Grand Prix; 当日 and 前日) with "Your rank"; the start confirm with the game's words
+  (TPopupLiveGrandPrixStartConfirm). A stage of the Grand Prix on now has **Rehearsal** and **Play** (counted; the service's seed; it
+  can't be started over); the result shows the service's Pt. and what it added to the day's best. Signed out, or another Grand Prix,
+  is a rehearsal in this browser as before.
+- **Local run**: `GP_LOCAL_DIR=<folder> GP_DEV_SIGNIN=1 GP_ORIGINS=http://localhost:5173 GP_PREVIEW=803107@<today> node
+  --experimental-strip-types services/gp/server.mjs` (port 8080; `POST /auth/dev {name}` signs in from this machine only), and the page
+  with `VITE_GP_URL=http://localhost:8080`. `src/stage/tools/gp-flow.mjs <out> 390x844` does it all in Chrome: a counted run, its result
+  and the rankings, with pictures (2026-12-27: the service's replay gave the page's LOVE, 3,211,989,369).
+- Tests: `node --experimental-strip-types --test services/gp/server.test.mjs src/stage/gp/season.test.mjs` (CI too). One runs a whole
+  preview on a stepped clock: closed before it opens, a day's plays used and back the next day, a run started at 03:59 JST and sent at
+  04:01 counted for the day it started, a day nobody played, the event's score as the days' added, the last run started before the end and
+  sent after it (on 2027-01-01, over the year's turn), runs refused once it's over, its results, then the real one next.

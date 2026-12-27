@@ -16,6 +16,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
 | `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
+| `hasu-gp` and `gs://hasu-archive-gp` | The Live Grand Prix service (`services/gp/`, `https://hasu-gp-396219585185.us-central1.run.app`, `docs/grand-prix.md`): Discord sign-in, counted runs replayed on the stage engine, rankings. Its private bucket holds players, runs and the days' boards; its service account (`hasu-gp`) has `objectUser` on it, and so does `hasu-admin`. It never touches this bucket. |
 
 ```
 browser (Pages or localhost)
@@ -715,6 +716,42 @@ refresh those.
 To test against the bucket locally, keep `.env.local` as is and run `npm run dev`;
 `localhost` and `127.0.0.1` are allowed origins. To work offline from `public/assets/`, comment
 out `VITE_ASSET_BASE_URL` and restart Vite.
+
+### Offline: the service worker (`sw/sw.ts`, since #654, 2026-12-27)
+
+The installed app (`docs/standalone-app.md`) opens without a network. `vite-plugin-pwa` builds `sw/sw.ts` (Workbox,
+`injectManifest`) into `dist/sw.js`, last in the build, once the share pages and `public/`'s files are in `dist/`.
+- **Registered only when the site runs installed** (`src/app/pwa.ts`, from every page's entry, after its load):
+  `display-mode: standalone` or iOS's `navigator.standalone`. A browser tab registers nothing, so a shared link on a
+  phone doesn't download the precache alongside its first files. Once the installed app has registered the worker, it
+  also answers that browser's tabs of the site, the same way online. Not on the beta (its build has no worker until
+  phase 1), nor on the dev server.
+- **Precached:** the pages at the site's top (`index.html`, `live.html`, `gacha.html`, `cards.html`, `characters.html`,
+  and `offline.html`, a Vite input so its link gets `%BASE_URL%`), the manifests and icons, and `static/` (73 files,
+  5.4 MB on 2026-12-27). Not `data/`'s folders (500 MB), not the share pages. CI checks both builds: the site's has
+  `sw.js` without them in its list, and the beta's has none.
+- **Page loads go to the network first**, so online a deploy shows on the next load as before. Offline the precached
+  page answers: a share page (`card/<series>.html`, `gacha/<id>.html`) gets its template, whose app reads the path, and a
+  path that isn't one of ours gets `offline.html`.
+- **`data/` goes to the network first** too. What was read is kept for offline use, keyed without `dataUrl`'s
+  `?b=<build>`:
+  - the top-level indexes in `hasu-data`, also fetched when the worker installs (3.8 MB), so the front page's lists are
+    there offline from the start;
+  - the scenarios in `hasu-scenarios`, the last 60, about 1.2 MB each;
+  - the other folders' small files in `hasu-data-parts`, the last 400: cards, banners and the story's line lists.
+- **No network timeouts.** Online, a slow link waits for the network as it did before the worker, because a kept `data/`
+  file could be older than the page's code.
+- **Google Fonts** (the gacha and card pages) are kept, up to 600 files, enough for Noto Sans JP's slices. Nothing else
+  from another origin is touched: the signer, the CDN and `storage.googleapis.com` stay with `assetCache.ts`'s copies
+  and the HTTP cache. Offline, those files fail until phase 0.5 (downloads, and signing that fails soft).
+- **The first worker takes the open page at once** (`clientsClaim`), so what the first installed session reads is kept.
+  A new build's worker installs in the background and waits until the site's pages are closed, so an open page never
+  loses the code it was loaded with (no `skipWaiting`). An update prompt is phase 1. The worker adds no headers, so there
+  is no cross-origin isolation (`docs/choreo-viewer-performance.md`).
+- **Reload latest files** leaves the worker's caches alone. It empties only `assetCache.ts`'s `hasu-assets-v1`.
+- **To check it:** build with `VITE_BASE_PATH=/hasu-web-reader/`, then `npx vite preview` with the same variable. In
+  Chrome, emulate `display-mode: standalone` (DevTools Rendering panel, or CDP `Emulation.setEmulatedMedia`) and reload.
+  The worker registers. Then go offline in DevTools and reload.
 
 ### Protected prefixes (dev key)
 

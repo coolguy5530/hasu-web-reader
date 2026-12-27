@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
 import type { GachaIndex } from "./src/gacha/catalog";
 import { bannerShareText, escapeAttr, shareImageSize } from "./src/gacha/share";
 import { READER_PARAMS, THEME_BAR, THEME_KEY } from "./src/frontPage";
@@ -212,6 +213,25 @@ export default defineConfig(({ command, mode }) => {
           }
         },
       },
+      // the service worker (sw/sw.ts; docs/asset-server.md, "Offline: the service worker"), registered by the pages when
+      // the site runs installed (src/app/pwa.ts). Built last (closeBundleOrder), once the share pages and public/'s files
+      // are in dist/; its list is the pages at the top and the built code (precached) and data/'s top-level indexes
+      // (fetched into its data cache), never the rest of data/ (500 MB) or the share pages. Not in the beta's build yet
+      // (docs/standalone-app.md, phase 1: the installed beta).
+      VitePWA({
+        disable: beta,
+        strategies: "injectManifest",
+        srcDir: "sw",
+        filename: "sw.ts",
+        injectRegister: false,
+        manifest: false,
+        injectManifest: {
+          globPatterns: ["*.{html,webmanifest,png,ico}", "static/**/*.{js,css,wasm}", "data/*.json"],
+          // the largest file is data/catalog.json, 2.4 MB (2026-12-27)
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        },
+        integration: { closeBundleOrder: "post" },
+      }),
     ],
     build: {
       assetsDir: "static",
@@ -222,6 +242,8 @@ export default defineConfig(({ command, mode }) => {
           characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
           gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
           cards: fileURLToPath(new URL("./cards.html", import.meta.url)),
+          // the service worker's page for a page it has no copy of offline (sw/sw.ts); built for its %BASE_URL% link
+          offline: fileURLToPath(new URL("./offline.html", import.meta.url)),
           // the card collection and the calendar are beta only for now (the live site's first gacha release has the card
           // view, not the collection: the user, 2026-12-21); a dev server serves them either way
           ...(beta

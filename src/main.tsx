@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { installRemoteAssets } from "./remoteAssets";
+import { registerServiceWorker } from "./app/pwa";
 import { startLoadReport } from "./loadReport";
 import { betaEarly } from "./beta/early";
 import { READER_PARAMS } from "./frontPage";
@@ -13,6 +14,7 @@ if (__BETA__) {
   void import("./beta").then((m) => m.installBeta());
 }
 installRemoteAssets(true); // (and keep the story's files: assetCache.ts)
+registerServiceWorker(); // installed only (src/app/pwa.ts)
 
 // The site's address without a reader link (?story=, ?script=, ?line=, ?menu=, ?resume=, ?cast=) is the front page; a reader link,
 // the common case (shared links), opens the reader, whose code is in this bundle. The front page loads its own.

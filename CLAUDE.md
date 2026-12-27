@@ -156,6 +156,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   next to the archive video (`scripts/compare_archive.py`).
 - `docs/followups.md`: work asked for or put off that isn't on `main` yet, each with its GitHub issue; check
   it (and the open issues) before starting something new, and keep both current.
+- `docs/standalone-app.md`: the site as an installable app (#653): the PWA and its service worker, downloads on demand
+  and offline use, the beta app, the game shell, full English; the plan by phase.
 - `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
   archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no

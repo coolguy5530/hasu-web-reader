@@ -156,6 +156,8 @@ def main() -> None:
     ap.add_argument("--asset-version", help="default: latest in sekai-master-db-en-diff versions.json")
     ap.add_argument("--asset-hash")
     ap.add_argument("--no-deps", action="store_true", help="get: skip the dependency closure")
+    ap.add_argument("--recheck-jp", action="store_true",
+                    help="get: a bundle held from the JP CDN is asked of EN again, and replaced (and unmarked) once EN serves it")
     ap.add_argument("--region", choices=["auto", "en", "jp"], default="auto",
                     help="get: auto (default) asks the EN CDN and the JP one for what EN refuses (403: songs not yet on EN); "
                          "master: auto adds the JP tables' rows the EN ones lack")
@@ -216,37 +218,82 @@ def main() -> None:
     cdn = Cdn(a.asset_version, a.asset_hash, "jp" if a.region == "jp" else "en")
     print(f"asset version {cdn.asset_version}")
     jp: Cdn | None = cdn if a.region == "jp" else None
+    # the bundles held from the JP CDN (songs not yet on EN): bundles/.jp-sourced.json, so a later run can tell when EN
+    # has them (--recheck-jp, pjsk_mv_ingest.py re-exports those MVs from EN's)
+    registry_path = a.out / "bundles" / ".jp-sourced.json"
+    jp_sourced: set[str] = set(json.loads(registry_path.read_text())) if registry_path.exists() else set()
+    marked: set[str] = set()  # this run's changes, merged into the file as it is then (save_registry)
+    unmarked: set[str] = set()
+
+    def mark(name: str, jp_only: bool) -> None:
+        (marked if jp_only else unmarked).add(name)
+        (unmarked if jp_only else marked).discard(name)
+        (jp_sourced.add if jp_only else jp_sourced.discard)(name)
+
     todo = [n.rstrip("/") for n in a.args]  # mirror folder names (trailing "/") work as bundle names
     seen: set[str] = set()
-    while todo:
-        name = todo.pop(0)
-        if name in seen:
-            continue
-        seen.add(name)
-        dest = a.out / "bundles" / name
-        if dest.exists():
-            blob = dest.read_bytes()
-        else:
-            try:
-                blob = cdn.bundle(name)
-            except requests.HTTPError as e:
-                if a.region != "auto" or e.response.status_code != 403:
-                    print(f"  {name}: {e.response.status_code}")
-                    continue
-                # not on EN (yet): the JP CDN's
+    try:
+        while todo:
+            name = todo.pop(0)
+            if name in seen:
+                continue
+            seen.add(name)
+            dest = a.out / "bundles" / name
+            if dest.exists() and a.recheck_jp and name in jp_sourced and a.region != "jp":
                 try:
-                    jp = jp or Cdn(region="jp")
-                    blob = jp.bundle(name)
-                    print(f"  {name}: from the JP CDN ({jp.asset_version})")
-                except requests.HTTPError as e2:
-                    print(f"  {name}: {e.response.status_code} (EN), {e2.response.status_code} (JP)")
-                    continue
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(blob)
-            print(f"  {name}  {len(blob) / 1e6:.2f} MB")
-        if not a.no_deps:
-            todo += bundle_dependencies(blob)
+                    blob = cdn.bundle(name)
+                    dest.write_bytes(blob)
+                    mark(name, False)
+                    print(f"  {name}: now on EN, replaced  {len(blob) / 1e6:.2f} MB")
+                except requests.RequestException:
+                    blob = dest.read_bytes()  # still JP only (or EN didn't answer: asked again next time)
+            elif dest.exists():
+                blob = dest.read_bytes()
+            else:
+                try:
+                    blob = cdn.bundle(name)
+                    if a.region != "jp":
+                        mark(name, False)  # from EN: a stale mark (the file deleted and fetched again) goes
+                except requests.HTTPError as e:
+                    if a.region != "auto" or e.response.status_code != 403:
+                        print(f"  {name}: {e.response.status_code}")
+                        continue
+                    # not on EN (yet): the JP CDN's
+                    try:
+                        jp = jp or Cdn(region="jp")
+                        blob = jp.bundle(name)
+                        mark(name, True)
+                        print(f"  {name}: from the JP CDN ({jp.asset_version})")
+                    except requests.HTTPError as e2:
+                        print(f"  {name}: {e.response.status_code} (EN), {e2.response.status_code} (JP)")
+                        continue
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(blob)
+                if a.region == "jp":
+                    mark(name, True)
+                print(f"  {name}  {len(blob) / 1e6:.2f} MB")
+            if not a.no_deps:
+                todo += bundle_dependencies(blob)
+    finally:
+        # even when the run fails part-way: a JP bundle left unmarked would never be asked of EN again
+        save_registry(registry_path, marked, unmarked)
 
+
+def save_registry(path: Path, marked: set[str], unmarked: set[str]) -> None:
+    """This run's marks merged into the registry as it is now (another fetch on the shared store may have changed it
+    since it was read), under a lock, written whole (a temporary file renamed over it)."""
+    import fcntl
+    import os
+
+    if not marked and not unmarked and path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        now = set(json.loads(path.read_text())) if path.exists() else set()
+        tmp = path.with_name(path.name + ".tmp")
+        tmp.write_text(json.dumps(sorted((now | marked) - unmarked), indent=0))
+        os.replace(tmp, path)
 
 if __name__ == "__main__":
     main()
