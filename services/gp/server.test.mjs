@@ -184,15 +184,19 @@ test("CORS for the beta's origin only; writes are JSON", async (t) => {
 });
 
 test("delete my data takes the player off the boards", async (t) => {
-  const { call, data } = await serve(t);
+  const { call, data, dir } = await serve(t);
   const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
   const p = pick(data);
   const s = (await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).body;
   const { log } = await play(data, p, s.seed);
   await call("POST", "/run/finish", { season: SEASON, run: s.run, log }, token);
+  // the day's board apart from the runs (the admin site's Grand Prix tab lists days/ alone)
+  const board = join(dir, "days", SEASON, "2026-12-27.json");
+  assert.ok(JSON.parse(readFileSync(board, "utf8")).d1);
   assert.equal((await call("DELETE", "/me", null, token)).status, 200);
-  const board = await call("GET", `/ranking?season=${SEASON}&board=${p.gp.series[0].id}&day=2026-12-27`);
-  assert.equal(board.body.players, 0);
+  assert.deepEqual(JSON.parse(readFileSync(board, "utf8")), {});
+  const ranked = await call("GET", `/ranking?season=${SEASON}&board=${p.gp.series[0].id}&day=2026-12-27`);
+  assert.equal(ranked.body.players, 0);
   assert.equal((await call("GET", "/me", null, token)).status, 401);
   // the token outlives the data, not the player: it writes nothing more
   assert.equal((await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).status, 401);
