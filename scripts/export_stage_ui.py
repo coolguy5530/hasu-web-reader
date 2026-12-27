@@ -45,7 +45,11 @@ SCENES = {"live": "level5", "result": "level6"}
 POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu", "QuestLiveDeckHeader", "QuestLiveDeckCards"],
           "appeals": ["TPopupQuestLiveExSpecialAppeal", "QuestLiveExSpecialAppealItem", "QuestLiveExSpecialAppealCardButtonItem", "QuestLiveExSpecialAppealSwitchDeckButtonItem"],
           # the result's play report: the popup, its rows (PlayReportScrollView.cellPrefab), a section's mark and a graph's line
-          "report": ["TPopupPlayReport", "PlayReportScrollCell", "SectionView", "LineRenderer"]}
+          "report": ["TPopupPlayReport", "PlayReportScrollCell", "SectionView", "LineRenderer"],
+          # the Live Grand Prix (docs/grand-prix.md): its top with the select panels, the ranking popup and its rows, the start confirm
+          "grandprix": ["TPopupVirtualLoveLiveTop", "VirtualLoveLiveSelectStageCell", "VirtualLoveLiveSelectDifficultyCell"],
+          "gpranking": ["TPopupVirtualLoveLiveRanking", "VirtualLoveLiveSoloRankingCell", "VirtualLoveLiveHighScoreCell", "VirtualLoveLiveRankingSelectorCell"],
+          "gpconfirm": ["TPopupLiveGrandPrixStartConfirm"]}
 BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",
             "GridLayoutGroup", "ContentSizeFitter", "LayoutElement", "GraphicRaycaster", "CanvasScaler", "UniformModifier", "FreeModifier", "RawImage"}

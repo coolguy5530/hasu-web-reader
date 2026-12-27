@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """School Idol Stage's card pictures for the browser (docs/school-idol-stage.md).
 
-  uv run --group data scripts/export_stage_cards.py [--art-only] [--force] [art jacket frame chara]
+  uv run --group data scripts/export_stage_cards.py [--art-only] [--force] [art jacket frame chara logo]
 
 --art-only leaves the sheet; kinds named after it are the only one-by-one pictures made (all of them when none is); a picture already
 there is left unless --force. STAGE_CARDS_OUT writes elsewhere.
@@ -12,7 +12,8 @@ Writes public/assets/live/idol-stage/cards/:
 - art/<CardDatas id>.webp: the card's middle vertical picture, for the library's cards and the ones they add;
 - jacket/<JacketId>.webp: the songs';
 - frame/<name>.webp: each member's deck frame (image_deck_frame_{panel_base,main,side,icon,name}_<CharactersId>) and the free ones, and
-  chara/<CardSeriesId>.webp: a card's cut-out (image_deck_frame_chara_*), for the result's play report (TPopupPlayReport.BindUI).
+  chara/<CardSeriesId>.webp: a card's cut-out (image_deck_frame_chara_*), for the result's play report (TPopupPlayReport.BindUI);
+- logo/<GrandPrixId>.webp: each personal Live Grand Prix's logo (image_grand_prix_logo_*, TPopupVirtualLoveLiveTop._liveGrandPrixLogo).
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from unity_assets import BundleIndex
 
 OUT = Path(os.environ["STAGE_CARDS_OUT"]) if "STAGE_CARDS_OUT" in os.environ else ROOT / "public" / "assets" / "live" / "idol-stage" / "cards"
 # (the skill icons are the card pages', gacha/icon/skill/ by scripts/export_card_icons.py: one copy since 2026-12-26)
-KINDS = ("art", "jacket", "frame", "chara")
+KINDS = ("art", "jacket", "frame", "chara", "logo")
 INDEX = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
 
 
@@ -84,7 +85,7 @@ def single(kind: str, name: str, i: int) -> None:
         print("no", name)
         return
     o = sprite(name).read()
-    save_webp(whole(o) if kind in ("frame", "chara") else o.image, dest)
+    save_webp(whole(o) if kind in ("frame", "chara", "logo") else o.image, dest)
 
 
 def whole(o):
@@ -122,6 +123,7 @@ if __name__ == "__main__":
     work += [("frame", c, c) for c in INDEX.by_container if re.fullmatch(r"image_deck_frame_(panel_base|main|side|icon|name)_(\d{4}|free(_\d\d)?)", c)]
     series = {int(r["CardSeriesId"]) for c in cards if (r := rows("CardDatas").get(str(c))) and r["SpineId"] != "0"}
     work += [("chara", f"image_deck_frame_chara_{s:07d}", s) for s in sorted(series)]
+    work += [("logo", f"image_grand_prix_logo_{r['Id']}", int(r["Id"])) for r in rows("GrandPrix").values() if r["GrandPrixType"] == "1"]
     work = [w for w in work if w[0] in kinds]
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda w: single(*w), work))
