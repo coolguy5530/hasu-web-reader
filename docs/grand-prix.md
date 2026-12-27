@@ -102,15 +102,17 @@ rankings under their Discord display name (`global_name`, else the username; the
 - Personal Grand Prix only, on their anniversaries, one 期 a year in turn (2027 103期, 2028 104期, 2029 105期, then round again): every
   Grand Prix of that year's term on its own month and day, its times moved by whole years (`src/stage/gp/season.ts`). The first is
   103期第7回 on 2027-01-10.
-- **A preview on the beta** (`GP_PREVIEW` in `services/gp/env.yaml`, "<id>@<first day>"): one Grand Prix moved by whole days to start on
-  that day, its own season (`803107-p2026-12-27`), so testers can play one before the anniversaries begin. Since 2026-12-27 it's
-  103期第7回 from 2026-12-27 to 2027-01-01; it's over before the real one starts on 2027-01-10. Set it to "" to turn it off.
-- **The preview's clock** can be moved from the admin site's Grand Prix tab (`clock.json` in the bucket, read within 15 seconds), to see
-  its later days, a 04:00 JST rollover and its results without waiting: −1 day, +1 hour, +1 day, 2 minutes before the next 04:00, the last
-  day, its results, back to the real time. It moves the preview for every tester at once (its scores are its own); a real season always
-  runs on the real time (`seasonNow`, `src/stage/gp/season.ts`). The banner says when it's moved. A run keeps the day it started on, and
-  its finish window counts in real time. (The industry's usual tools for this, from a research handoff 2026-12-27: a fake clock in tests,
-  a re-dated copy, a moved clock on a test server or season; per-player clocks on shared rankings are avoided.)
+- **Test events** (since 2026-12-27; `events.json` in the bucket, scheduled from the admin site's Grand Prix tab, read within 15 seconds):
+  any personal Grand Prix moved by whole days to start on a first day picked in the tab, its own season and scores (`<id>-p<first day>`,
+  e.g. `803107-p2026-12-27`), each with **its own clock** to see its later days, a 04:00 JST rollover and its results without waiting
+  (−1 day, +1 hour, +1 day, 2 minutes before the next 04:00, the last day, its results, back to the real time; at most ±60 days). The
+  newest one that's up shows on the banner (marked Preview, and "Its clock is moved…" when it is); a real Grand Prix that's up always
+  comes first. One can be taken off the banner (its rankings stay readable) or deleted (its scores stay in the bucket), at most 10. A run
+  keeps the day it started on, and its finish window counts in real time (`testSeason`, `seasonNow`, `currentSeason` in
+  `src/stage/gp/season.ts`). The first was 103期第7回 from 2026-12-27 to 2027-01-01 (before 2026-12-28 it was `GP_PREVIEW`, now only
+  for local runs). The tab also lists the anniversaries the beta runs, from the service's `GET /schedule`. (The industry's usual tools,
+  from a research handoff 2026-12-27: a fake clock in tests, a re-dated copy, a moved clock on a test server or season; per-player clocks
+  on shared rankings are avoided.)
 - Discord sign-in; any card, max level; DR cards refused; the server replays each run on the engine to get its LOVE. Sign-in moves to
   PKCE for every client (the site, the installed PWA, later apps) in #663.
 - Tracking: #638 (phases 0–6). Every Grand Prix issue and PR carries the `grand-prix` label (since 2026-12-27; with `idol-stage`):
@@ -126,7 +128,8 @@ another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or 
 
 | Route | What |
 |---|---|
-| `GET /season` | the Grand Prix the banner shows: the preview, else the one announced, on or showing its results, else the next; its days and series |
+| `GET /season` | the Grand Prix the banner shows: a real one announced, on or showing its results, else the newest test event up, else the next; its days and series, and `shifted` (a test event's moved clock) |
+| `GET /schedule` | for the admin site: every personal Grand Prix, the anniversaries to come, the test events on their clocks, and which is on the banner |
 | `POST /auth/discord` | a Discord access token → the service's token and the player (`d<discord id>`, display name) |
 | `GET /me`, `DELETE /me` | the player and their part in the current season (clears, plays a day, bests a day); "delete my data": their runs, their season files and their places on every board |
 | `POST /run/start` | a counted run: checks the Grand Prix is on, the stage is its, the song is one the stage takes (`canPlay` with the Grand Prix's masterdata start), the deck (`buildSet`'s rules, no DR card), the stage is open (the one before cleared) and a play is left today (`PlayLimitCount`); uses the play and gives a seed |
@@ -138,7 +141,7 @@ another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or 
   bests by day), `seasons/<key>/runs/<id>/<run>.json` (each run with its record, kept for re-checks), `days/<key>/<day>.json` (the day's
   board: each player's best on each series, written with generation preconditions; apart from the runs, so the admin site lists the
   boards alone), `moderation.json` (`hidden`: players
-  left off the rankings).
+  left off the rankings), `events.json` (the test events).
 - **Which stages are open**: a stage opens once the one before it is cleared (its first target) in a run the service saw, counted or
   a rehearsal (approved by the user, 2026-12-27; data-not-from-the-dump). A counted run plays once a day per series where `PlayLimitCount` says so (103期: 1); without
   that, clearing A-1 → A-4 by counted runs alone would take four days.

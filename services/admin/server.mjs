@@ -27,8 +27,10 @@ import { createGpStore } from "../shared/gpStore.mjs";
 import { VIEWER_BGS, VIEWER_FAILS } from "../shared/viewerReport.mjs";
 import { SIGNIN_PAGE_HEADERS, isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 
-/** how far the Grand Prix preview's clock may be moved, either way (services/gp/server.mjs ignores more) */
+/** how far a Grand Prix test event's clock may be moved, either way (src/stage/gp/season.ts ignores more), and how many there may be
+ *  (services/gp/server.mjs reads that many) */
 const GP_CLOCK_MAX_MS = 60 * 86_400_000;
+const GP_TEST_EVENTS_MAX = 10;
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 const SIGNER = "hasu-asset-signer";
@@ -751,24 +753,54 @@ export function createAdminHandler({
       if (path === "/api/gp" || path.startsWith("/api/gp/")) {
         if (!gp) return send(res, 503, { error: "GP_BUCKET isn't set on this service" });
         if (req.method === "GET" && path === "/api/gp") return send(res, 200, await gp.overview());
-        // the preview's moved clock, and what the service shows with it (its /season)
-        if (req.method === "GET" && path === "/api/gp/clock") {
-          let season = null;
+        // the schedule as the service sees it (its /schedule: the anniversaries, the test events on their clocks, every Grand Prix)
+        if (req.method === "GET" && path === "/api/gp/schedule") {
+          let schedule = null;
           try {
-            const r = gpUrl ? await fetchImpl(`${gpUrl}/season`, { signal: AbortSignal.timeout(10_000) }) : null;
-            season = r?.ok ? await r.json() : null;
+            const r = gpUrl ? await fetchImpl(`${gpUrl}/schedule`, { signal: AbortSignal.timeout(10_000) }) : null;
+            schedule = r?.ok ? await r.json() : null;
           } catch {
             // (the service didn't answer: the tab says so)
           }
-          return send(res, 200, { clock: await gp.clock(), season });
+          return send(res, 200, { schedule, events: await gp.events() });
         }
-        if (req.method === "POST" && path === "/api/gp/clock") {
+        // test events (docs/grand-prix.md): add one, move its clock, take it off the banner or put it back, delete it
+        if (req.method === "POST" && path === "/api/gp/events") {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });
-          const { offsetMs } = await readJsonBody(req);
-          if (!Number.isInteger(offsetMs) || Math.abs(offsetMs) > GP_CLOCK_MAX_MS) return send(res, 400, { error: "offsetMs: whole ms, within 60 days" });
-          const moved = await gp.setClock(offsetMs, email, clock());
-          log("NOTICE", `grand prix preview clock moved by ${email}`, { event: "admin-gp-clock", email, offsetMs });
-          return send(res, 200, { clock: moved });
+          const b = await readJsonBody(req);
+          const keyOf = (e) => `${e.gp}-p${e.first}`;
+          const refuse = (status, error) => {
+            throw Object.assign(new Error(error), { status });
+          };
+          let events;
+          try {
+            events = await gp.editEvents((list) => {
+              if (b.action === "add") {
+                if (!Number.isInteger(b.gp) || b.gp < 800000 || b.gp > 899999) refuse(400, "a personal Grand Prix's id");
+                if (typeof b.first !== "string" || !/^\d{4}-\d\d-\d\d$/.test(b.first) || Number.isNaN(Date.parse(b.first))) refuse(400, "a first day, YYYY-MM-DD");
+                if (list.some((e) => keyOf(e) === keyOf(b))) refuse(409, "That test event is already scheduled.");
+                if (list.length >= GP_TEST_EVENTS_MAX) refuse(409, `At most ${GP_TEST_EVENTS_MAX} test events: delete one first.`);
+                return [...list, { gp: b.gp, first: b.first, offsetMs: 0, by: email, at: new Date(clock()).toISOString() }];
+              }
+              const one = list.find((e) => keyOf(e) === b.key);
+              if (!one) refuse(404, "No such test event.");
+              if (b.action === "delete") return list.filter((e) => e !== one);
+              if (b.action === "off") {
+                if (typeof b.off !== "boolean") refuse(400, "off: true or false");
+                return list.map((e) => (e === one ? { ...e, off: b.off } : e));
+              }
+              if (b.action === "clock") {
+                if (!Number.isInteger(b.offsetMs) || Math.abs(b.offsetMs) > GP_CLOCK_MAX_MS) refuse(400, "offsetMs: whole ms, within 60 days");
+                return list.map((e) => (e === one ? { ...e, offsetMs: b.offsetMs } : e));
+              }
+              refuse(400, "action: add, clock, off or delete");
+            });
+          } catch (e) {
+            if (e.status && e.status < 500) return send(res, e.status, { error: e.message });
+            throw e;
+          }
+          log("NOTICE", `grand prix test events: ${b.action} by ${email}`, { event: "admin-gp-events", email, action: b.action, key: b.key ?? `${b.gp}-p${b.first}`, offsetMs: b.offsetMs, off: b.off });
+          return send(res, 200, { events });
         }
         if (req.method === "POST" && path === "/api/gp/hidden") {
           if (!sameOriginJson(req)) return send(res, 403, { error: "bad request origin" });

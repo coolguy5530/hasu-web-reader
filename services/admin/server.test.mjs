@@ -464,7 +464,7 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   const gpHandler = createAdminHandler({
     project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
     gp: createGpStore(storage), gpUrl: "https://gp.example",
-    fetchImpl: async (url) => (assert.equal(url, "https://gp.example/season"), new Response(JSON.stringify({ now: 5, status: "open" }))),
+    fetchImpl: async (url) => (assert.equal(url, "https://gp.example/schedule"), new Response(JSON.stringify({ now: 5, tests: [] }))),
   });
   const call = (opts) => invokeWith(gpHandler, opts);
   const write = { ...session, ...json, origin: "https://admin.run.app" };
@@ -478,14 +478,24 @@ assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
   assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "../x", hidden: true } })).status, 400);
   assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: { ...write, origin: "https://evil.example.com" }, body: { user: "d1", hidden: false } })).status, 403);
   assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: false } })).json(), { hidden: [] });
-  // the preview's clock: what it is and what the service shows with it; moved within 60 days either way
-  const clockGot = (await call({ url: "/api/gp/clock", headers: session })).json();
-  assert.deepEqual(clockGot, { clock: { offsetMs: 0 }, season: { now: 5, status: "open" } });
-  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: write, body: { offsetMs: 61 * 86_400_000 } })).status, 400);
-  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: write, body: { offsetMs: 1.5 } })).status, 400);
-  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: { ...write, origin: "https://evil.example.com" }, body: { offsetMs: 1 } })).status, 403);
-  assert.equal((await call({ method: "POST", url: "/api/gp/clock", headers: write, body: { offsetMs: 86_400_000 } })).json().clock.offsetMs, 86_400_000);
-  assert.deepEqual(JSON.parse(readFileSync(join(dir, "clock.json"), "utf8")).offsetMs, 86_400_000);
+  // test events: the schedule as the service sees it, beside events.json; add, move a clock, take off, delete
+  assert.deepEqual((await call({ url: "/api/gp/schedule", headers: session })).json(), { schedule: { now: 5, tests: [] }, events: [] });
+  const ev = (body) => call({ method: "POST", url: "/api/gp/events", headers: write, body });
+  assert.equal((await ev({ action: "add", gp: 803107, first: "2026-12-27" })).status, 200);
+  assert.equal((await ev({ action: "add", gp: 803107, first: "2026-12-27" })).status, 409);
+  assert.equal((await ev({ action: "add", gp: 12, first: "2026-12-27" })).status, 400);
+  assert.equal((await ev({ action: "add", gp: 805112, first: "27 Dec" })).status, 400);
+  assert.equal((await ev({ action: "clock", key: "803107-p2026-12-27", offsetMs: 61 * 86_400_000 })).status, 400);
+  assert.equal((await ev({ action: "clock", key: "803107-p2026-12-27", offsetMs: 86_400_000 })).status, 200);
+  assert.equal((await ev({ action: "off", key: "803107-p2026-12-27", off: true })).status, 200);
+  assert.equal((await ev({ action: "clock", key: "nope", offsetMs: 1 })).status, 404);
+  assert.equal((await ev({ action: "explode", key: "803107-p2026-12-27" })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/events", headers: { ...write, origin: "https://evil.example.com" }, body: { action: "delete", key: "803107-p2026-12-27" } })).status, 403);
+  const saved = JSON.parse(readFileSync(join(dir, "events.json"), "utf8")).events;
+  assert.deepEqual(saved.map(({ gp, first, offsetMs, off }) => ({ gp, first, offsetMs, off })), [{ gp: 803107, first: "2026-12-27", offsetMs: 86_400_000, off: true }]);
+  assert.deepEqual((await ev({ action: "delete", key: "803107-p2026-12-27" })).json(), { events: [] });
+  for (let i = 0; i < 10; i++) await ev({ action: "add", gp: 803101 + i, first: "2026-12-27" });
+  assert.equal((await ev({ action: "add", gp: 805112, first: "2026-12-27" })).status, 409);
   rmSync(dir, { recursive: true, force: true });
   // a lost race with another edit (412) is read again and the edit made on what's there now
   let stored = { data: { hidden: ["x"] }, generation: "1" };
