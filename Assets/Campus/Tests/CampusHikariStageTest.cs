@@ -16,9 +16,11 @@ public class CampusHikariStageTest : CampusPlayModeTest
     {
         // Horizontal radii of the full meshes in Stage 33's FBX, rounded up. Include the
         // leaves, not just the planter collider. Both side walls end at or below z 2.38.
-        int count = 0;
+        // The leaning bushes reach over the wall's top edge on purpose, as the film's canopy does.
+        int count = 0, fringe = 0;
         foreach (var filter in stage.GetComponentsInChildren<MeshFilter>())
         {
+            if (filter.name == "Lean") { fringe++; continue; }
             var mesh = filter.sharedMesh.name;
             if (mesh != "Sakura_L2" && mesh != "Sakura_R2") continue;
             count++;
@@ -27,7 +29,8 @@ public class CampusHikariStageTest : CampusPlayModeTest
             Assert.Greater(new Vector2(p.x, p.z).magnitude - spread, 6.96f, "blossoms through the arc");
             Assert.Greater(p.z - spread, 2.38f, "blossoms through the side wall");
         }
-        Assert.AreEqual(11, count, "missing blossom sprays on the bank");
+        Assert.Greater(count, 15, "missing blossom sprays on the bank");
+        Assert.Greater(fringe, 12, "missing blossom over the wall's top");
     }
 
     [UnityTest, Timeout(1800000)]
@@ -80,9 +83,10 @@ public class CampusHikariStageTest : CampusPlayModeTest
         }
         Assert.AreEqual(90, Directory.GetFiles(clip.End(), "*.jpg").Length);
 
-        foreach (int side in new[] { -1, 1 })
+        // The two speakers on their stands (-140 degrees at 5.7 m, +97 at 5.4 m from the audience side).
+        foreach (var (x, z) in new[] { (-3.66f, 4.37f), (5.36f, 0.66f) })
         {
-            Assert.IsTrue(Physics.Raycast(At(5.15f * side, 2, 2.3f), Vector3.down, out var hit, 2));
+            Assert.IsTrue(Physics.Raycast(At(x, 2, z), Vector3.down, out var hit, 2));
             Assert.IsInstanceOf<BoxCollider>(hit.collider, "missing speaker collider");
         }
         Assert.IsTrue(Physics.Raycast(At(0, 3, -11.5f), Vector3.down, out var start, 4));

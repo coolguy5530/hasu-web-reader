@@ -30,7 +30,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
-| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off (2026-12-26) | #35, #53 |
+| M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off, the set rearranged to the film's (2026-12-26) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 | M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 merged (2026-12-26, #106): names that stay on their girl, steadier feet and faces; overlay 1.27% of the width as drawn, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
 
@@ -320,8 +320,11 @@ The character viewer’s `bg=067` selects `story_bg_image_067`, a 1940 × 1100 p
 the curved wall and the audience terraces. The walk already has their collision geometry.
 
 The [opening of the song](https://www.youtube.com/watch?v=U9hVPtge3_A) inspired the
-[approved arrangement](data-not-from-the-dump.md). `HikariStage` borrows the two broad sprays and material from
-Stage 33, the speaker pair from `__speaker_set.fbx` and floor lights from `__moivngspot2501_001.fbx`. The warm
+[approved arrangement](data-not-from-the-dump.md). `HikariStage` borrows Stage 33's cherry sprays and their
+material and rearranges them as the film's canopy (2026-12-26): a bank row, two middle rows and a crown behind the
+wall, and bushes rooted just behind the coping that hang over the wall and its wings, their pots cut away. Two
+small speakers on stands (Rurino's desk speaker, in black) and the floor spots (`__moivngspot2501_001.fbx`) stand
+where the film has them. The warm
 wash on the deck and wall is applied to this renderer’s own copy of the lightmap. The set stays in place as
 you walk. M16 adds the optional performance at this spot.
 

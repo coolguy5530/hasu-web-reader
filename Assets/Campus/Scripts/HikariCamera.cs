@@ -142,21 +142,24 @@ namespace HasuCampus
             new Take(new Key(269, 168, 2, 3, 32, 0, 0.75f),
                 new Key(309, 166.7f, 2.18f, 3, 32, 0, 0.75f)),
             // Back to the blossom line.
-            new Take(new Key(310, -4, -15, 4, 32, 0, 1.34f),
-                new Key(357, -1.55f, -15, 4, 32, 0, 1.34f)),
+            // Shot 6 turned 5 degrees up (the film shows no ground here). Shots 7-9 are fitted
+            // to the film's grass strip between the deck edge and the wall's foot (and the left
+            // speaker in 438): higher, looking down, narrower than before.
+            new Take(new Key(310, -4, -20, 4, 32, 0, 1.67f),
+                new Key(357, -1.55f, -20, 4, 32, 0, 1.67f)),
             // Fast pullback on the downbeat, slowing into the wide shot.
-            new Take(new Key(358, 0, 10, 6.9f, 8, 0, 0.92f),
-                new Key(362, 0, 10, 7.1f, 17, 0, 0.92f),
-                new Key(368, 0, 10, 7.35f, 22, 0, 0.92f),
-                new Key(378, 0, 10, 7.53f, 26, 0, 0.92f),
-                new Key(388, 0, 10, 7.73f, 29.5f, 0, 0.92f),
-                new Key(397, 0, 10, 7.9f, 32, 0, 0.92f)),
-            // Opposed tracks along the blossom canopy.
-            new Take(new Key(398, 7, -2, 3.6f, 32, 0, 1.34f, 0.77f),
-                new Key(438, 7, -2, 3.6f, 32, 0, 1.34f, -0.77f)),
+            new Take(new Key(358, 0, 14.3f, 8.07f, 6.5f, 0, 1.19f),
+                new Key(362, 0, 14.3f, 8.3f, 13.8f, 0, 1.19f),
+                new Key(368, 0, 14.3f, 8.6f, 17.8f, 0, 1.19f),
+                new Key(378, 0, 14.3f, 8.8f, 21, 0, 1.19f),
+                new Key(388, 0, 14.3f, 9.04f, 23.9f, 0, 1.19f),
+                new Key(397, 0, 14.3f, 9.24f, 25.9f, 0, 1.19f)),
+            // Along the blossom canopy, rolling a little clockwise.
+            new Take(new Key(398, 1.5f, 7.2f, 2.95f, 20.5f, -0.3f, 1.25f, -1.05f),
+                new Key(438, -1.5f, 6.9f, 2.8f, 20.5f, -1.3f, 1.25f, -1.47f)),
             // Return.
-            new Take(new Key(439, -16, -1, 3.6f, 32, 0, 1.34f, -0.81f),
-                new Key(472, -16, -1, 3.6f, 32, 0, 1.34f, 0.81f)),
+            new Take(new Key(439, -16, 5.2f, 3.1f, 23, 2.75f, 1.25f, 1.5f),
+                new Key(472, -16, 5.0f, 3.1f, 23, 3.65f, 1.25f, 1.95f)),
             // Two short pullbacks. Heights from the dancers' feet (tools/hikari/camera_lift.py):
             // the eye stood about 0.9-1.0 m too high here and in the next shot.
             new Take(new Key(473, -38, 17, 5.9f, 36, 0, 0.18f),

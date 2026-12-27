@@ -215,8 +215,7 @@ AUDIT_MARKS = {
          ('S', 1198, 114, 182, None, None, 0, 20.5), ('S', 1202, 164, 177, None, None, 10, 20.5),
          ('Z', 1200, 8, 166, None, None, -15, 21), ('Z', 1202, 30, 165, None, None, -15, 21),
          ('Z', 1205, 70, 156, None, None, -10, 22), ('Z', 1194, -58, 163, None, None, -15, 21)],
-    22: [('H', 1356, 44, 91, None, None, -90, 50),
-         ('H', 1358, 83, 112, None, None, -85, 46), ('H', 1361, 119, 116, None, None, -80, 44),
+    22: [('H', 1356, 44, 91, None, None, -90), ('G', 1356, 118, 144, None, None, -90),
          ('S', 1332, 634, 35, None, None, -90, 62), ('Z', 1329, 185, 47, None, None, None, 96), ('G', 1349, 65, 47, None, None, -90, 48),
          ('S', 1334, 632, 62, None, None, -90, 62), ('G', 1346, 12, 7, None, None, -65, 58),
          ('S', 1336, 630, 66, None, None, -90, 60), ('S', 1338, 629, 70, None, None, -90, 58),
@@ -338,7 +337,7 @@ AUDIT_MARKS = {
 # Detections a track or stitch() names wrongly in single frames, unnamed again
 # (member, first frame, last frame): Hime's sleeve once her face has left the
 # frame, a painted portrait in the gallery, eye points on an eyelid or a cheek.
-UNNAMED = [('H', 1195, 1196), ('S', 2104, 2108), ('Z', 1329, 1329), ('I', 2193, 2193)]
+UNNAMED = [('H', 1356, 1357), ('H', 1195, 1196), ('S', 2104, 2108), ('Z', 1329, 1329), ('I', 2193, 2193)]
 
 # The curated shots name everyone the film shows; an audit shot may leave a dancer unnamed.
 COMPLETE = set(MARKS)

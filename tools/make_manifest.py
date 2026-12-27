@@ -144,7 +144,7 @@ def main():
     wanted += [("ppadv159_schoolyard", "ppadv159_schoolyard")]
     # The amphitheater is part of Stage 38. Only its decorations come from other bundles.
     wanted += [(asset, asset) for asset in ("__sc_bg033_sakura.fbx", "__sc_bg033_sakura.mat",
-                                           "__speaker_set.fbx", "__moivngspot2501_001.fbx",
+                                           "__sc_ppadv000_ownrromrur_speaker.fbx", "__moivngspot2501_001.fbx",
                                            "__sc_bg039_props_flower.mat")]
     # The Buds' left-hand LiveMic props, liveitems 1171031 .. 1171052.
     wanted += [(mic, mic) for cid in (1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052)
