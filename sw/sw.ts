@@ -23,8 +23,9 @@
  * No timeouts on the network: online, a slow link waits for the network as it did before the worker (a kept `data/`
  * file could be older than the page's code). It adds no headers (no cross-origin isolation:
  * docs/choreo-viewer-performance.md). The first worker takes the open page at once (clientsClaim), so what the first
- * session reads is kept; a new build's worker waits until the site's pages are closed (no skipWaiting), so a page never
- * loses the code it was loaded with.
+ * session reads is kept; a new build's worker waits until the site's pages are closed, or until the page's
+ * "New version · Reload" asks it to take over (skip-waiting) and reloads, so a page never loses the code it was loaded
+ * with.
  */
 import { CacheableResponsePlugin } from "workbox-cacheable-response";
 import { clientsClaim, type WorkboxPlugin } from "workbox-core";
@@ -54,6 +55,10 @@ const DATA = `${SCOPE}data/`;
 
 navigationPreload.enable();
 clientsClaim();
+// the page's "New version · Reload" (src/app/pwa.ts): this build takes over now, and the page reloads onto it
+self.addEventListener("message", (event) => {
+  if ((event.data as { type?: string } | null)?.type === "skip-waiting") void self.skipWaiting();
+});
 
 /** `data/x.json?b=<build>` -> `data/x.json`: one copy whatever build asked for it */
 const withoutBuild: WorkboxPlugin = {

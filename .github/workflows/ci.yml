@@ -102,8 +102,11 @@ jobs:
           npm run build
           test -f dist/collection.html
           test -f dist/calendar.html
-          # no service worker on the beta until its installed app has a name and a way in (docs/standalone-app.md, phase 1)
-          test ! -e dist/sw.js
+          # the beta's own installed app (vite.config.ts betaApp): its worker, its name and its icons
+          test -f dist/sw.js
+          grep -q '"name": "Hasunosora Archive Beta"' dist/manifest.webmanifest
+          grep -q 'content="Hasu Beta"' dist/index.html
+          cmp -s public/apple-touch-icon-beta.png dist/apple-touch-icon.png
 
       - name: Typecheck and build
         env:

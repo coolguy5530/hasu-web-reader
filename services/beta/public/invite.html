@@ -12,6 +12,13 @@
   <p class="tag">Beta</p>
   <h1>Hasunosora Archive</h1>
   <p>%MESSAGE%</p>
+  <!-- the installed app has cookies of its own (an iPhone's Home Screen app doesn't share Safari's): the invite link is
+       pasted here, and the server reads the token from it (server.mjs inviteToken) -->
+  <form method="get" class="paste">
+    <label for="invite">Or paste your invite link</label>
+    <input id="invite" name="invite" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+    <button type="submit">Open</button>
+  </form>
 </main>
 </body>
 </html>

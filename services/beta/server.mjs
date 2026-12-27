@@ -40,7 +40,7 @@ const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
 const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 /** The signed-out page: our stylesheet and nothing else. */
 const INVITE_PAGE_HEADERS = {
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   ...COMMON,
@@ -96,6 +96,21 @@ export function siteObject(path) {
   }
   if (!p.startsWith("/") || p.includes("..") || p.includes("\\") || p.includes("\0") || p.includes("//")) return null;
   return SITE_PREFIX + (p.endsWith("/") ? `${p.slice(1)}index.html` : p.slice(1));
+}
+
+/**
+ * The token of `?invite=`: the token itself, or a whole invite link pasted into the signed-out page's box (an installed
+ * app has cookies of its own, so a tester pastes the link they were sent: docs/beta.md, "The installed beta").
+ */
+export function inviteToken(value) {
+  const v = (value ?? "").trim();
+  const m = /[?&]invite=([^&#\s]+)/.exec(v);
+  if (!m) return v;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
 }
 
 /** The page whose preview a signed-out request gets: gacha.html?g=<id> -> /gacha/<id>.html, else the path itself. */
@@ -215,7 +230,7 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
    */
   async function acceptInvite(req, res, url, signedIn) {
     const list = await testerList();
-    const tester = list.byToken.get(url.searchParams.get("invite"));
+    const tester = list.byToken.get(inviteToken(url.searchParams.get("invite")));
     if (!tester && !signedIn) {
       // nothing read yet (a bucket error since the start): the link may be fine, so don't call it dead
       if (!list.until) return invitePage(req, res, MESSAGES.unavailable, 503);

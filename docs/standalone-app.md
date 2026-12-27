@@ -116,7 +116,10 @@ Build:
   - The whole archive is about 40 GB, so downloads are per part or live (a part is about 65 MB).
   - Downloads run while the app is open. Chrome-only Background Fetch is out of v1.
 
-### Phase 1: beta and stable channels (#656; about 2 days; site, beta lane)
+### Phase 1: beta and stable channels (#656; built 2026-12-27)
+Built as planned (`docs/beta.md`, "The installed beta"): the beta's own name and icons, its service worker, the invite
+box, and "New version · Reload" on every page of both apps. The plan as written:
+
 How apps usually do this (general knowledge, not looked up on 2026-12-27):
 - **Channels:** stable plus a faster beta. Chrome, VS Code Insiders, Discord PTB, Play testing tracks and TestFlight all
   work this way.
@@ -190,7 +193,7 @@ Build:
 | --- | --- | --- |
 | 0: PWA | built 2026-12-27 (#654) | main |
 | 0.5: downloads and full offline use | built 2026-12-27 (#655) | main |
-| 1: beta and stable channels | about 2 days | main and the beta lane |
+| 1: beta and stable channels | built 2026-12-27 (#656) | main and the beta lane |
 | 2: game shell | 3–5 weeks | beta → main on the user's go |
 | 3: English | 2–4 weeks | spread across phases, then the audit |
 | Later: wrappers | 1–2 weeks if wanted | `hasu-archive-apps` |

@@ -11,7 +11,7 @@ import { isIOS, onInstallPromptChange, pendingInstallPrompt, runsInstalled, take
  *   Chrome, Firefox and Edge, which have it since iOS 16.4; not in an app's own browser, Discord's or Instagram's, which
  *   can't), on a Mac (Safari 17's Add to Dock) where that is.
  * - Nothing in Firefox on a computer (it can't install sites), nor once the site runs installed.
- * - Nothing on the beta yet: its installed app needs its own name and a way in for the invite (phase 1).
+ * - On the beta it installs the beta's own app, "Hasu Archive Beta" (vite.config.ts betaApp).
  */
 type InstallKind = "prompt" | "ios" | "mac" | null;
 
@@ -19,7 +19,7 @@ type InstallKind = "prompt" | "ios" | "mac" | null;
 const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Twitter|Discord|MicroMessenger|GSA\//;
 
 function installKind(): InstallKind {
-  if (typeof window === "undefined" || __BETA__) return null;
+  if (typeof window === "undefined") return null;
   if (runsInstalled()) return null;
   if (pendingInstallPrompt()) return "prompt";
   const ua = navigator.userAgent;
