@@ -69,6 +69,20 @@ The HTTP captures (2026-06) were taken after the service ended and have no Grand
 - English (#644, 2026-12-27): `translate_stage_text.py` reads `grandprix.json` (its sections, live stages and names); 17 clause patterns,
   four glossary words, the name rules (Live Grand Prix, #N, Solo, 104th 3rd Term) and the three screens' words; still 100 %.
 
+- Phase 2 (#645, 2026-12-27): Grand Prix stages play as rehearsals on the stage page (the Live Grand Prix mode, locks, DR refused,
+  song kinds 5 and 6) with `InitializeGrandPrix`'s result; the Pt. is `src/stage/gp/points.ts`. For kind 0 and 4 stages the game's
+  server gave the song list (`GrandPrixGetStageDataResponse.MusicList`), which no dump has: they offer every song of the kind.
+- Phase 3 (#646, 2026-12-27): every live keeps a record (`src/stage/replay.ts`): its seed (mulberry32) and its inputs after how many
+  frames (start, collect, use, special appeal, switch deck, mission skip, the auto switches: every input the page gives a live), each
+  frame's song time to 0.1 ms. What the live calls itself inside a frame (its auto play) isn't kept. `replay()` refuses a record
+  `problem()` finds wrong (frames under 2 ms, more frames than the song allows, acts out of order or malformed). The bloom flowers'
+  `gauge^1.5` became `gauge × √gauge`: `Math.pow` isn't promised to round alike in every engine; it equals it for 2.8 million
+  gauges. Records made in the real page replay to the same LOVE in Node, Chrome and macOS's JavaScriptCore (Safari's engine;
+  Playwright's WebKit is killed on this Mac): `src/stage/tools/replay-check.mjs`, records from `flow.mjs RECORD=…` (`PLAYER=`
+  random taps, `APPEAL=`). About 15–50 KB a record, 5 KB gzipped.
+- Known limits: the page knows its run's seed (the game's draws are on the client too), so a player could plan around coming draws,
+  as automated play could post top scores; a screen faster than 500 Hz would make frames the check refuses.
+
 ## Discord
 
 The Discord application for sign-in (made by the user, 2026-12-27): client id `1586668121438158973` (public). Its client secret goes
