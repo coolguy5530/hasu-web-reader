@@ -315,7 +315,7 @@ public class CampusCouncilTest : CampusPlayModeTest
         }
         yield return Track("held");
         // (a held pose: her tips swing smoothly with her breathing, not back and forth a frame at a time, as one at the
-        // seat panel's edge did at 37.7 mm/frame²; the rest stay under 0.2)
+        // seat panel's edge did at 37.7 mm/frame² in #79's first version; the rest stay under 0.2)
         Assert.Less(worstJerk, 2f, "a skirt or hair tip shakes");
         Vector3 Bone(HumanBodyBones bone) => rig.GetBoneTransform(bone).position;
         var hips = Bone(HumanBodyBones.Hips);
@@ -333,34 +333,19 @@ public class CampusCouncilTest : CampusPlayModeTest
         still.transform.LookAt(visitor.spot + Vector3.up * 0.3f);
         Shot(still, "sachi_under", 1280, 720);
         Object.Destroy(still.gameObject);
-        // Her seated loop is the story's, the cushion is ours: she sits on it, not in it. Measure under her bottom,
-        // the seat's back half, where her calves and shoes (tucked under its front) don't reach. Her skirt apart: its
-        // springs stop at the seat's panel (#79), not hanging under the seat as the game's chair-less seat had them.
-        float bottom = float.MaxValue, skirt = float.MaxValue;
-        string lowest = null, skirtAt = null;
-        var baked = new Mesh();
-        var forward = Vector3.ProjectOnPlane(Bone(HumanBodyBones.LeftLowerLeg) - visitor.spot, Vector3.up).normalized; // to her knee
-        var right = Vector3.Cross(Vector3.up, forward);
-        foreach (var skin in visitor.member.GetComponentsInChildren<SkinnedMeshRenderer>())
-        {
-            if (!skin.enabled || skin.sharedMesh == null) continue;
-            skin.BakeMesh(baked, true);
-            foreach (var v in baked.vertices)
-            {
-                var d = skin.transform.TransformPoint(v) - visitor.spot;
-                float ahead = Vector3.Dot(d, forward), aside = Vector3.Dot(d, right);
-                if (ahead <= -0.2f || ahead >= 0.05f || Mathf.Abs(aside) >= 0.2f) continue;
-                if (skin.name == "Skirt") { if (d.y < skirt) (skirt, skirtAt) = (d.y, $"{ahead:F2} ahead, {aside:F2} aside"); }
-                else if (d.y > 0.3f && d.y < bottom) (bottom, lowest) = (d.y, $"{skin.name} {ahead:F2} ahead, {aside:F2} aside");
-            }
-        }
-        Object.Destroy(baked);
+        // Her seated loop is the story's, the cushion is ours: she sits on it, not in it. Measured under her bottom as
+        // her seat is (SeatedCloth). Her skirt apart: its springs stop at that seat (#88), not hanging under ours as the
+        // game's chair-less seat had them.
+        Assert.IsNotNull(visitor.member.Seat, "her skirt has no seat");
+        float bottom = SeatedCloth.LowestUnderHer(visitor.member, SeatedCloth.Body).Value.y;
+        float skirt = SeatedCloth.LowestUnderHer(visitor.member, (r, _) => r.name == "Skirt", 1f).Value.y;
+        Assert.AreEqual(visitor.member.SeatHeight.Value, bottom, 0.01f, "her seat is where she sits");
         var backrest = room.transform.Find("seitokaichair01").GetComponentsInChildren<Renderer>()
             .Select(r => r.bounds).Aggregate((a, b) => { a.Encapsulate(b); return a; });
-        Debug.Log($"SACHI skirt's lowest under her {skirt:F3} ({skirtAt}); lowest under her on the seat {bottom:F3} ({lowest}), cushion top {CouncilRoom.SeatTop:F3}, backrest {backrest.min.y:F3} to {backrest.max.y:F3}");
+        Debug.Log($"SACHI skirt's lowest under her {skirt:F3}; lowest under her on the seat {bottom:F3}, cushion top {CouncilRoom.SeatTop:F3}, backrest {backrest.min.y:F3} to {backrest.max.y:F3}");
         Assert.That(CouncilRoom.SeatTop - bottom, Is.InRange(0f, 0.015f), "the cushion's top meets her seated loop");
         Assert.LessOrEqual(backrest.min.y, CouncilRoom.SeatTop, "no gap under the backrest");
-        // Its angle limits keep it from folding flat on the seat; the seat's panel holds it inside the cushion (#79)
+        // Its angle limits keep it from folding flat on the seat; the seat under her holds it inside the cushion (#88)
         Assert.Greater(skirt, CouncilRoom.SeatUnderside, "her skirt's back comes out under the seat");
         // Her skirt's front lies over her lap (#75): its chains' tips by her knees, not hanging at the hem (0.19 m) as
         // they did without the springs.

@@ -154,6 +154,7 @@ namespace HasuCampus
                 var m = go.AddComponent<CampusMember>();
                 m.Init(CampusBootstrap.CostumeOf(cids[i]), motions[Sit].l ?? motions[Sit].a, boot.Breathing, null, null, moves: false);
                 m.PlaceAt(seats[i].at, seats[i].yaw);
+                m.Sit(); // (her skirt's seat: SeatedCloth, #88)
                 go.name = NameOf(cids[i]);
                 guests.Add(m);
             }

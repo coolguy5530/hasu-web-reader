@@ -19,6 +19,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M3/M4 | Walk through the school entrances and along the corridors to all twelve rooms | Unity walk (2026-12-24) | #52 |
 | M3/M4 | Sachi seated in the council room; a member's room starts just inside its front door | Unity walk (2026-12-25) | #58 |
 | M3/M4 | Story costumes' hair and skirts (UTJ SpringBone) | Unity walk (2026-12-25) | #75 |
+| M3/M4 | Seated cloth: a seat under seated skirts | Unity walk, UTJ (2026-12-26); MagicaCloth not yet | #88 |
 | M5 | Lines with their motions and expressions | planned | #3 |
 | M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34): The Buds after Snowmelt's show calls its performance hook and plays its penlights and triggers (M17a, in review) | #6, #7 |
@@ -457,6 +458,15 @@ fails on any skirt or hair tip shaking like that. The skirt's own angle limits (
 applied after collisions) don't let it fold flat, so it stops inside the cushion (0.32 m, under 0.20 m before), and a
 corner of the back hem still shows behind it from a low angle. The user chose to stop there rather than loosen the
 game's limits. The site's side is hasu-web-reader#590.
+
+**Seated cloth (#88).** #79's panel became a shared step (the user's OK of the rule, 2026-12-26): `CampusMember.Sit()`
+puts a seat under a seated member's skirt, its height her body's lowest point under her bottom (Sachi 0.385 m, the tea
+club 8 to 9 cm under their hips), so no chair needs picking. The seat is a 0.6 m sphere, with no edge for a tip to
+flip across, falling away beyond her. On Sachi's UTJ skirt it holds as #79's did and steadier (worst jerk 0.1 mm/frame²).
+The tea club's MagicaCloth skirts also went through their folding chairs (7 to 19 cm). The sphere lifted three of the
+four (Ginko's to 2.5 cm, Rurino's 2.9, Sayaka's 4.5), but it flared their sides out from the narrow seats, left Kozue's
+at 9.9 cm and shook Rurino's. The game's backstop isn't what holds them (off, little changed). So MagicaCloth is off
+(`SeatedCloth.ForMagicaCloth`) until a seat shaped to the chair; `CampusSeatedClothTest` waits for it (ignored).
 
 **Doors, the halls' versions and the season / date (#4, Unity, `m4-places-seasons`; the user's choices, 2026-12-25).**
 The campus outside stays one season: stage 38 is December (The Buds, snow), unchanged (option A: no snow-off version; a
