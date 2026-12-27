@@ -16,6 +16,10 @@ import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panel
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
 import { InstallButton } from "./app/install";
+import { useLiveName } from "./i18n/liveNames";
+import { termLabel } from "./i18n/terms";
+import { AppTitle, titlePending } from "./app/AppTitle";
+import { appMode } from "./app/pwa";
 import { DownloadsButton } from "./downloads/DownloadsPanel";
 import { MembersRow } from "./home/members";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
@@ -157,6 +161,9 @@ export default function Home() {
   // Only onto the Lives tab: the wallpaper settles into its montage
   const [intro, setIntro] = useState(() => tab === "lives" && shouldPlayIntro());
   const [curtain, setCurtain] = useState(intro);
+  // app mode's title screen (the installed beta: src/app/pwa.ts appMode), once a session
+  const [title, setTitle] = useState(() => appMode() && titlePending());
+  const liveName = useLiveName();
   // the live the Fes×LIVE list points at (fine pointers: hover or focus), which the stage then shows
   const [preview, setPreview] = useState<string | null>(null);
   // the concert on stage (the montage's, or the one pointed at), which the list marks
@@ -346,6 +353,7 @@ export default function Home() {
       className="min-h-screen bg-ink pb-10 text-fg supports-[height:100dvh]:min-h-dvh"
       style={wide ? undefined : { paddingBottom: `calc(${BAR_PX + 1}px + env(safe-area-inset-bottom) + 2.5rem)` }}
     >
+      {title && <AppTitle onStart={() => setTitle(false)} />}
       {curtain && (
         // the entrance (a tap skips it): the game's home wallpaper, full screen, settling into the montage's frame
         // (dark until the wallpaper arrives, which then fades in: the page mustn't show through)
@@ -525,7 +533,7 @@ export default function Home() {
                                   {jstDate(l.liveStart)}
                                   {on && <span className="ml-2 font-medium text-action">On stage</span>}
                                 </span>
-                                <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
+                                <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{liveName(l.name)}</span>
                               </span>
                               <span className="hidden shrink-0 text-right text-xs tabular-nums text-muted sm:block">
                                 {l.viewer!.songs ? `${l.viewer!.songs} songs` : ""}
@@ -540,7 +548,7 @@ export default function Home() {
                                   sheetOpener.current = e.currentTarget;
                                   setSheet(id);
                                 }}
-                                aria-label={`Setlist of ${l.name}`}
+                                aria-label={`Setlist of ${liveName(l.name)}`}
                                 className="-mr-2.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-action md:hidden"
                               >
                                 <ListMusic size={20} aria-hidden />
@@ -566,7 +574,7 @@ export default function Home() {
               {/* on a wide screen the count and Continue reading share a row, so the card isn't stretched across the page */}
               <div className="space-y-4 px-5 md:px-0 lg:flex lg:items-center lg:justify-between lg:gap-8 lg:space-y-0">
                 <p className="text-sm text-muted">
-                  {story ? `${parts.length} parts, ${terms[0]}–${terms[terms.length - 1]}, voiced and in 3D, with the Fes×LIVEs where they happened` : "\u00a0"}
+                  {story ? `${parts.length} parts, ${termLabel(terms[0])}–${termLabel(terms[terms.length - 1])}, voiced and in 3D, with the Fes×LIVEs where they happened` : "\u00a0"}
                 </p>
                 {/* not for a part the index no longer has */}
                 {resume && (!story || resumedPart) && (

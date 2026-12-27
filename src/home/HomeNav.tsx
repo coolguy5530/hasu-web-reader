@@ -5,6 +5,8 @@ import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { sharePath } from "../gacha/share";
 import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
+import { SettingsSheet } from "../app/SettingsSheet";
+import { useUiLang } from "../i18n/lang";
 
 /**
  * Site-wide navigation (docs/ui.md "Navigation"): consistent, always-accessible tabs across the front page and every
@@ -227,6 +229,8 @@ const LINE_REST = { 1: lineTransform(12, 0), 2: lineTransform(-15, 0) };
 const LINE_CROSS = { 1: lineTransform(0, 45), 2: lineTransform(0, -45) };
 
 const MENU_ID = "home-menu";
+/** sheets the menu opens over itself (its settings, downloads, their confirmations): the menu stays open under them */
+const OVER_MENU = "[data-over-menu],[data-confirm-popup]";
 
 function MenuToggle({
   open,
@@ -582,11 +586,13 @@ const TILE = 168;
  * tile, a 168 x 70 band of #5e6c75 across its middle, the label in white Noto Sans JP Medium 26). The game's label is
  * 近日オープン予定 ("opening soon"); the game has closed, so the band says what's true here.
  */
-function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React.MouseEvent) => void }) {
+function IconGrid({ top, onCollection, onSettings }: { top: number; onCollection?: (e: React.MouseEvent) => void; onSettings?: () => void }) {
   return (
     <ul aria-label="More of the game's menu" className="absolute inset-x-0" style={{ top: u(top), height: u(ICONS_H) }}>
       {ICON_TILES.map((t) => {
         const live = t.name === "Collection";
+        // SubMenu (items, sound, settings and more): the site's settings (the language, downloads, installing)
+        const settings = t.name === "SubMenu" && onSettings;
         const face = (
           <>
             {/* ButtonShadow: mostly under the tile, its soft edge showing round it (SubMenu's is 20 % in the game: in light
@@ -647,6 +653,15 @@ function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React
               >
                 {face}
               </a>
+            ) : settings ? (
+              <button
+                type="button"
+                aria-label="Settings"
+                onClick={onSettings}
+                className="group absolute inset-0 rounded-[inherit] transition-[filter] duration-100 hover:brightness-[0.96] active:brightness-[0.784] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent"
+              >
+                {face}
+              </button>
             ) : (
               // not a link: no screen of the site behind it (not focusable, no hover or press)
               <span role="button" aria-label={`${t.label}: not archived`} aria-disabled="true" className="absolute inset-0 cursor-default rounded-[inherit]">
@@ -698,6 +713,7 @@ function MenuBox({
   title,
   pic,
   onClick,
+  caption,
   children,
 }: {
   top: number;
@@ -709,8 +725,11 @@ function MenuBox({
   title?: string;
   pic: { src: string; w: number; h: number };
   onClick?: (e: React.MouseEvent) => void;
+  /** in English, what the picture's own Japanese says (docs/standalone-app.md: captions beside the game's sprites) */
+  caption?: string;
   children?: ReactNode;
 }) {
+  const lang = useUiLang();
   return (
     <a
       href={href}
@@ -733,6 +752,16 @@ function MenuBox({
         className="pointer-events-none max-w-none transition-[filter] duration-100 group-hover:brightness-[0.96] group-active:brightness-[0.784]"
         style={{ width: u(pic.w), height: u(pic.h) }}
       />
+      {caption && lang === "en" && (
+        <span
+          data-caption
+          aria-hidden
+          className="pointer-events-none absolute rounded-full bg-black/60 font-medium text-white"
+          style={{ left: u(24), bottom: u(18), padding: `${u(6)} ${u(18)}`, fontSize: u(30), lineHeight: 1.1 }}
+        >
+          {caption}
+        </span>
+      )}
       {children}
     </a>
   );
@@ -764,6 +793,8 @@ export function GameMenu({
 }) {
   const [shown, setShown] = useState(open);
   const [launcher, setLauncher] = useState<Launcher | null>(null);
+  // the SubMenu tile's settings sheet (src/app/SettingsSheet.tsx)
+  const [settings, setSettings] = useState(false);
   const bgRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -856,15 +887,16 @@ export function GameMenu({
       });
       box.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
       const onKey = (e: globalThis.KeyboardEvent) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || document.querySelector(OVER_MENU)) return; // a sheet over the menu closes first
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose(true);
       };
       window.addEventListener("keydown", onKey, { capture: true });
-      // focus gone on into the page (Tab on from MENU): closed, where the focus went
+      // focus gone on into the page (Tab on from MENU): closed, where the focus went (not into a sheet over the menu)
       const onFocus = (e: FocusEvent) => {
         const to = e.target as Node;
+        if ((to as Element).closest?.(OVER_MENU)) return;
         if (!document.getElementById(MENU_ID)?.contains(to) && to !== returnFocus.current) onClose(false);
       };
       document.addEventListener("focusin", onFocus);
@@ -992,6 +1024,7 @@ export function GameMenu({
             h={BOX.h}
             href={`${BASE}live.html`}
             label="スクールアイドルコネクト: every Fes×LIVE and With×MEETS"
+            caption="School Idol Connect · Lives"
             pic={{ src: assetUrl(`${UI}/launcher_1_0.webp`), ...LAUNCHER_PIC }}
             onClick={onLeave}
           >
@@ -1008,6 +1041,7 @@ export function GameMenu({
             h={BOX.h}
             href={`${BASE}?menu=1`}
             label="活動記録: the story, every chapter"
+            caption="Activity Records · Story"
             pic={{ src: assetUrl(`${UI}/launcher_2_0.webp`), ...LAUNCHER_PIC }}
             onClick={onLeave}
           />
@@ -1030,9 +1064,10 @@ export function GameMenu({
             </MenuBox>
           )}
           {/* the Icons grid; Collection opens the 3D Viewer tab (in place on the front page) */}
-          <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} />
+          <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} onSettings={() => setSettings(true)} />
         </div>
       </div>
+      {settings && <SettingsSheet onClose={() => setSettings(false)} />}
     </div>,
     document.body,
   );
@@ -1109,7 +1144,7 @@ function MobileNavDrawer({
       });
       closeRef.current?.focus({ preventScroll: true });
       const onKey = (e: globalThis.KeyboardEvent) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || document.querySelector(OVER_MENU)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose(true);

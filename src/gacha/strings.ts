@@ -1,27 +1,15 @@
 import type { LimitedType, TicketSource } from "./catalog";
 import type { Kind } from "./listState";
 import { NAMES_EN } from "./listState";
+import { setUiLang, uiLang, type UiLang } from "../i18n/lang";
 
 /** The gacha page's words, Japanese (the game's) and English, flipped with the menu's EN / 日本語. */
 
-export type Lang = "ja" | "en";
-const LANG_KEY = "live-browser:lang"; // the site's lists share the choice
+export type Lang = UiLang;
 
-export function loadLang(): Lang {
-  try {
-    return localStorage.getItem(LANG_KEY) === "en" ? "en" : "ja";
-  } catch {
-    return "ja";
-  }
-}
-
-export function storeLang(lang: Lang): void {
-  try {
-    localStorage.setItem(LANG_KEY, lang);
-  } catch {
-    // storage blocked or full: the choice just lasts for this page
-  }
-}
+/** The site's UI language (src/i18n/lang.ts: English unless Japanese was chosen), which the gacha's EN / 日本語 sets. */
+export const loadLang = (): Lang => uiLang();
+export const storeLang = (lang: Lang): void => setUiLang(lang);
 
 export const STRINGS = {
   ja: {

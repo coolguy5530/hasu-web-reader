@@ -1551,7 +1551,7 @@ export default function App() {
 
       {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
       {showJapaneseSubtitle && (
-        <div className="font-jp">
+        <div className="font-jp" lang="ja">
           {currentTurn.speakerJp && (
             <div>
               <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
@@ -3350,7 +3350,7 @@ export default function App() {
                         </div>
 
                         {/* Right: Official Japanese Column */}
-                        <div className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
+                        <div lang="ja" className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
                               className="text-xs font-medium"

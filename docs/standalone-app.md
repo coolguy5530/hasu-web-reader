@@ -146,7 +146,19 @@ Build:
 - **Promotion rule:** unchanged. A feature reaches stable when the user says go and the Feedback tab has no open
   blocker.
 
-### Phase 2: the game shell, "app mode" (#657; 3–5 weeks; beta first on `beta-slice/app-shell`)
+### Phase 2: the game shell, "app mode" (#657; first part built 2026-12-27, beta only)
+Built so far, behind `__BETA__` on `main` (as Stage 30's screens are) rather than a slice, so it reaches everyone by
+dropping the gate:
+- **`appMode()`** (`src/app/pwa.ts`) is true for the installed beta, or the beta with `?app=1`.
+- **The title screen** (`src/app/AppTitle.tsx`) shows once a session: the game's home wallpaper, the site's name, "Tap to
+  start", and Downloads in its corner (the game's title menu held its cache clear). The game's own title art and music
+  aren't in the bucket; exporting them needs the user's OK.
+- **The menu's SubMenu tile** opens Settings (`src/app/SettingsSheet.tsx`) for everyone: the UI language, Downloads,
+  installing, and the build. The menu stays open under it (`OVER_MENU` in `HomeNav.tsx`).
+- **Left:** the rest of the plan below (screen transitions, Back through the history stack, more of the game's screens).
+
+The plan as written:
+
 - **Entry:** app mode turns on when the site runs installed (`display-mode: standalone`) or with `?app=1`. In a browser
   tab the site is unchanged, so shared links keep working.
 - **Screens**, read from the game's scenes in `data.unity3d` (layout, sprites, tweens, BGM), not eyeballed:
@@ -166,7 +178,25 @@ Build:
   - Known cost: BGM restarts between pages.
 - **Design risk:** the user rejected two game-home looks (#95). Show a mockup of the title, home and MENU before building.
 
-### Phase 3: full English (#658; 2–4 weeks; alongside Phases 0–2, then an audit)
+### Phase 3: full English (#658; first part built 2026-12-27)
+Built so far:
+- **The UI language** (`src/i18n/lang.ts`): one setting, English by default, stored under the key the live list and the
+  gacha used for their EN / 日本語 switch, so a choice made there carries over. Set in Settings or on those pages.
+- **The lives' names in English** (`src/i18n/liveNames.ts`, `public/data/live_names_en.json`): machine translation of
+  all 394, credited on the Credits page and with a row in `docs/data-not-from-the-dump.md`. `loadLiveIndex` waits for
+  them in English. Every list, the calendar, Up next and the viewer's title use them.
+- **Term labels** (`src/i18n/terms.ts`: 103期 → "103rd Term"). The menu's launcher pictures get English captions.
+- **Japanese originals beside their English are marked `lang="ja"`:** the reader's lines and lookup text, its script
+  column, the story menu's titles and descriptions, the songs' Japanese names.
+- **`scripts/english_audit.mjs`** opens nine screens in English and lists unmarked Japanese. On 2026-12-27 it was down
+  from about 1,600 strings to 47, all data still to translate:
+  - song and venue names;
+  - 102期 Shades of Stars (no English at all, 8 parts, 3,073 lines);
+  - the reader's background and BGM names.
+  Those come next, as credited machine translation.
+
+The plan as written:
+
 1. **A string table** in `src/i18n/` (`en`, `ja`), with a UI language setting that defaults to English. Fold the
    feature-specific English in. Story subtitles keep their EN / JP / both choice.
 2. **Masterdata names** (episodes, songs, cards, costumes, units, banners): one generated English table, with each

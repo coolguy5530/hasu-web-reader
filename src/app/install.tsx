@@ -35,6 +35,9 @@ const HINT: Record<"ios" | "mac", string> = {
   mac: "In Safari's menu bar: File › Add to Dock.",
 };
 
+/** Whether this browser can install the site now (a prompt, or Safari's menu), kept current. */
+export const useCanInstall = () => useSyncExternalStore(onInstallPromptChange, installKind, () => null) !== null;
+
 /** The button, the size of the light-mode toggle beside it; `className` places it in its row. */
 export function InstallButton({ className }: { className?: string }) {
   const kind = useSyncExternalStore(onInstallPromptChange, installKind, () => null);

@@ -143,3 +143,12 @@ function showUpdate(reg: ServiceWorkerRegistration) {
   bar.append(label, reload, close);
   document.body.append(bar);
 }
+
+/**
+ * App mode (docs/standalone-app.md, phase 2): the site as the game's app, its title screen first. The beta's testers
+ * first (the user, 2026-12-27): on the beta build when it runs installed, or anywhere on the beta with `?app=1`.
+ */
+export function appMode(): boolean {
+  if (!__BETA__ || typeof window === "undefined") return false;
+  return runsInstalled() || new URLSearchParams(location.search).get("app") === "1";
+}

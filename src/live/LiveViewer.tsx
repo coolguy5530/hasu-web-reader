@@ -50,6 +50,7 @@ import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, 
 import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
 import { isIOS, runsInstalled } from "../app/pwa";
+import { liveName, useLiveName } from "../i18n/liveNames";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -286,6 +287,8 @@ const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
+  // the live's name in the UI language (src/i18n/liveNames.ts); draws again when the English names arrive
+  const liveTitle = useLiveName();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const [browserOpen, setBrowserOpen] = useState(false);
   const browserOpenRef = useRef(false);
@@ -936,7 +939,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           const own = ix.lives.find((l) => l.viewer?.id === liveId);
           const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
           const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
-          if (live) setParts(list.map((l) => ({ name: l.name, id: l.viewer?.id ?? null, current: l === own })));
+          if (live) setParts(list.map((l) => ({ name: liveName(l.name), id: l.viewer?.id ?? null, current: l === own })));
         })
         .catch(() => {}); // no parts list without the index
     const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 15000 }) : null;
@@ -2093,11 +2096,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         >
           <LayoutGrid size={12} /> Archive
         </button>
-        <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
+        <span className="truncate text-slate-400">{index?.title ? liveTitle(index.title) : "Loading…"}</span>
         {currentSong && (
           <span className="hidden max-w-[240px] truncate rounded bg-action/15 px-2 py-0.5 text-action wide:inline">
             {byChapter ? "" : "♪ "}{currentSong.label}
-            {currentSong.sub && <span className="ml-1.5 font-jp text-action/70">{currentSong.sub}</span>}
+            {currentSong.sub && <span lang="ja" className="ml-1.5 font-jp text-action/70">{currentSong.sub}</span>}
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -2134,7 +2137,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           </button>
           <ShareButton
             liveId={liveId}
-            title={index?.title}
+            title={index?.title && liveTitle(index.title)}
             getTime={() => clockRef.current?.time ?? time}
           />
         </div>
@@ -2522,7 +2525,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               aria-valuenow={gate.done}
               aria-valuetext={gate.label}
             >
-              <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
+              <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ? liveTitle(index.title) : ""}</div>
               <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
                 <div
                   className="h-full rounded-full bg-action-gradient transition-[width] duration-300"
@@ -3046,7 +3049,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </button>
               <button onClick={() => seek(s.start)} className="min-w-0 flex-1 text-left leading-tight hover:text-white touch:py-2" title={s.sub || s.label}>
                 <span className="block truncate">{s.label}</span>
-                {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
+                {s.sub && <span lang="ja" className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
               </button>
               <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title={byChapter ? "Loop this chapter" : "Loop this song"}>
                 <Repeat size={13} />

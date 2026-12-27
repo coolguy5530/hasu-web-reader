@@ -7,6 +7,7 @@ import { LiveStatusLabel, liveStatusTip, type LiveIndexEntry } from "../live/Liv
 import { fromTheStart, type HomeCalendar } from "../home/calendar";
 import { alwaysOn, dayName, jstTime, period, shortDay, type CalendarBanner, type Day, type Term } from "./model";
 import { birthdayOf, gachaLink } from "./MonthGrid";
+import { useLiveName } from "../i18n/liveNames";
 
 /** What a day has, after the filters. */
 export interface DayItems {
@@ -45,6 +46,7 @@ export function AlwaysOn({ banners, className = "" }: { banners: CalendarBanner[
 }
 
 function LiveRow({ l, home }: { l: LiveIndexEntry; home: HomeCalendar | null }) {
+  const liveName = useLiveName();
   const body = (
     <>
       {l.thumbnail ? (
@@ -62,7 +64,7 @@ function LiveRow({ l, home }: { l: LiveIndexEntry; home: HomeCalendar | null }) 
         <span className="block text-xs text-muted">
           {(l.liveType ?? 1) === 1 ? "Fes×LIVE" : "With×MEETS"} · {jstTime(l.liveStart!)}
         </span>
-        <span className={`line-clamp-2 font-jp text-sm leading-snug ${l.viewer ? "group-hover:underline group-hover:underline-offset-4" : "text-muted"}`}>{l.name}</span>
+        <span className={`line-clamp-2 font-jp text-sm leading-snug ${l.viewer ? "group-hover:underline group-hover:underline-offset-4" : "text-muted"}`}>{liveName(l.name)}</span>
         <span className="block text-[11px]">
           <LiveStatusLabel live={l} />
         </span>
