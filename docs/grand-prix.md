@@ -185,6 +185,10 @@ another checkout. Redeploy it after a beta rebuild that changes `src/stage/` or 
 - **Which stages are open**: a stage opens once the one before it is cleared (its first target) in a run the service saw, counted or
   a rehearsal (approved by the user, 2026-12-27; data-not-from-the-dump). A counted run plays once a day per series where `PlayLimitCount` says so (103期: 1); without
   that, clearing A-1 → A-4 by counted runs alone would take four days.
+- **Runs while offline** (#672, #678, 2026-12-28): a run the service didn't answer for (no connection, a timeout, a 5xx) is kept in the
+  browser's or app's storage (`src/stage/gp/queue.ts`: per player, at most 20, for a week) and sent in order on load, on `online` and after
+  each refresh; one the service refuses for good is dropped. A rehearsal still opens the next stage; a counted run's finish counts if it
+  arrives within 3 hours of its start (it starts online, for its seed). The banner says how many wait. Checked with `gp-flow.mjs OFFLINE=1`.
 - **Moderation**: the admin site's Grand Prix tab (`docs/monitoring.md`) shows each day's board and hides a player from the rankings
   (`moderation.json`); players delete their own data from the banner.
 - **Limits**: 60 runs an hour a player, 20 sign-ins in 10 minutes an address (its real one: the last in X-Forwarded-For that isn't

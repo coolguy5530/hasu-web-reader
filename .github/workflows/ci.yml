@@ -82,6 +82,9 @@ jobs:
           if [ -f src/stage/gp/season.test.mjs ]; then
             node --experimental-strip-types --test src/stage/gp/season.test.mjs
           fi
+          if [ -f src/stage/gp/queue.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/gp/queue.test.mjs
+          fi
           if [ -f services/gp/server.test.mjs ]; then
             node --experimental-strip-types --test services/gp/server.test.mjs
           fi
