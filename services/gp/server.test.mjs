@@ -287,11 +287,11 @@ test("a whole Grand Prix on a stepped clock: its start, each day's plays and boa
   assert.deepEqual([(await status()).status, (await status()).season.key], ["notice", "803101-2027"]);
 });
 
-test("the preview's clock moves (clock.json); a real season's doesn't", async (t) => {
+test("a test event's clock moves (events.json); a real season's doesn't", async (t) => {
   let now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
   const { call, data, dir } = await serve(t, { clock: () => now });
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "clock.json"), JSON.stringify({ offsetMs: 24 * 3600_000 }));
+  writeFileSync(join(dir, "events.json"), JSON.stringify({ events: [{ gp: 803107, first: "2026-12-27", offsetMs: 24 * 3600_000 }] }));
   const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
   const s = (await call("GET", "/season")).body;
   assert.deepEqual([s.season.today, s.season.shifted], ["2026-12-28", 24 * 3600_000]);
@@ -300,11 +300,35 @@ test("the preview's clock moves (clock.json); a real season's doesn't", async (t
   assert.ok(!existsSync(join(dir, "days", SEASON, "2026-12-27.json")));
 });
 
-test("a clock.json past ±60 days is ignored", async (t) => {
+test("a clock past ±60 days is ignored", async (t) => {
   const now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
   const { call, dir } = await serve(t, { clock: () => now });
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "clock.json"), JSON.stringify({ offsetMs: 1e17 }));
+  writeFileSync(join(dir, "events.json"), JSON.stringify({ events: [{ gp: 803107, first: "2026-12-27", offsetMs: 1e17 }] }));
   const s = (await call("GET", "/season")).body;
   assert.deepEqual([s.season.today, s.season.shifted], ["2026-12-27", 0]);
+});
+
+test("test events scheduled in events.json: the newest up is shown, and /schedule lists them with the anniversaries", async (t) => {
+  const now = Date.parse("2026-12-28T03:00:00Z");
+  const { call, dir } = await serve(t, { clock: () => now });
+  mkdirSync(dir, { recursive: true });
+  const write = (events) => writeFileSync(join(dir, "events.json"), JSON.stringify({ events }));
+  write([{ gp: 805112, first: "2026-12-28" }]);
+  // (the local run's GP_PREVIEW is listed first; the scheduled one, newer, shows)
+  assert.equal((await call("GET", "/season")).body.season.key, "805112-p2026-12-28");
+  const sched = (await call("GET", "/schedule")).body;
+  assert.deepEqual(sched.tests.map((x) => [x.key, x.status, x.today]), [[SEASON, "open", "2026-12-28"], ["805112-p2026-12-28", "open", "2026-12-28"]]);
+  assert.equal(sched.shown, "805112-p2026-12-28");
+  assert.equal(sched.anniversaries[0].key, "803107-2027");
+  assert.ok(sched.grandPrix.some((g) => g.id === 806101 && g.ran.length === 2));
+});
+
+test("a test event taken off leaves the banner, its rankings readable", async (t) => {
+  const now = Date.parse("2026-12-28T03:00:00Z");
+  const { call, dir } = await serve(t, { clock: () => now });
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "events.json"), JSON.stringify({ events: [{ gp: 805112, first: "2026-12-28", off: true }] }));
+  assert.equal((await call("GET", "/season")).body.season.key, SEASON);
+  assert.equal((await call("GET", "/ranking?season=805112-p2026-12-28&board=solo&day=2026-12-28")).status, 200);
 });

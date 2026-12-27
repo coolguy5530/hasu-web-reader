@@ -1,7 +1,7 @@
 /**
  * When the site runs each Live Grand Prix (docs/grand-prix.md, "The site's run of them"; the user, 2026-12-27): every personal Grand Prix
  * on the anniversary of its own days, one 期 a year in turn from 2027 (103期, then 104期, 105期, and round again), and a day from 04:00
- * to 03:59 JST (R8). The beta can also run one now as a preview (GP_PREVIEW on the service). No DOM: the page and the service share it.
+ * to 03:59 JST (R8). Test events run one early, on dates and a clock the admin site sets (testSeason). No DOM: the page and the service share it.
  */
 import type { GrandPrix } from "../library.ts";
 
@@ -30,6 +30,9 @@ export interface Season {
   times: [number, number];
   /** its game days, in order */
   days: string[];
+  /** a test event's: its clock moved by this many ms, and whether it's taken off the banner (testSeason) */
+  offset?: number;
+  off?: boolean;
 }
 export type Status = "notice" | "open" | "results" | "next";
 
@@ -66,36 +69,55 @@ export function previewSeason(spec: string | undefined, all: GrandPrix[]): Seaso
   return season(gp, `${gp.id}-p${m[2]}`, (ms) => ms + by, true);
 }
 
-/** The time a season runs on: a preview's may be moved by `offset` ms, for testers to see its later days (the admin site's Grand Prix
- *  tab; docs/grand-prix.md); every other season runs on the real time */
-export const seasonNow = (s: Season, now: number, offset = 0): number => (s.preview ? now + offset : now);
+/** the most a test event's clock is moved, either way */
+export const CLOCK_MAX_MS = 60 * DAY;
 
 /**
- * The Grand Prix the banner shows at `now`: the preview while it's up (on its own moved time), else the one announced, running or showing
- * its results, else the next to come; with the time it runs on.
+ * A test event (events.json in the Grand Prix service's bucket, scheduled from the admin site's Grand Prix tab; docs/grand-prix.md): a Grand
+ * Prix moved by whole days so its first day is `first` (JST), its scores its own (`<id>-p<first>`), with its own clock moved by `offsetMs`
+ * (to see its later days and results without waiting). `off` takes it off the banner; its rankings stay readable.
  */
-export function currentSeason(all: GrandPrix[], now: number, preview?: string, offset = 0): { season: Season; status: Status; now: number } | null {
-  const year = new Date(now).getUTCFullYear();
-  const candidates = [previewSeason(preview, all), ...[year - 1, year, year + 1, year + 2].flatMap((y) => seasonsOf(y, all))]
-    .filter((s): s is Season => !!s);
-  const up = (s: Season) => {
-    const t = seasonNow(s, now, offset);
-    return s.info[0] <= t && t < Math.max(s.info[1], s.times[1]);
-  };
-  // a real Grand Prix that's up comes first: a preview, however its clock is moved, never hides one
-  const on = candidates.find((s) => !s.preview && up(s)) ?? candidates.find(up);
-  if (on) {
-    const t = seasonNow(on, now, offset);
-    return { season: on, status: t < on.times[0] ? "notice" : t < on.times[1] ? "open" : "results", now: t };
-  }
-  const next = candidates.filter((s) => s.info[0] > seasonNow(s, now, offset)).sort((a, b) => a.info[0] - b.info[0])[0];
-  return next ? { season: next, status: "next", now: seasonNow(next, now, offset) } : null;
+export interface TestEvent { gp: number; first: string; offsetMs?: number; off?: boolean }
+export function testSeason(e: TestEvent, all: GrandPrix[]): Season | null {
+  const s = previewSeason(`${e.gp}@${e.first}`, all);
+  const off = Number(e.offsetMs) || 0;
+  return s && { ...s, offset: Math.abs(off) <= CLOCK_MAX_MS ? off : 0, off: !!e.off };
 }
 
-/** a season by its key, at any time (the service checks a run's season with it) */
-export function seasonByKey(key: string, all: GrandPrix[], preview?: string): Season | null {
-  const p = previewSeason(preview, all);
-  if (p?.key === key) return p;
+/** The time a season runs on: a test event's may be moved (its `offset`); every other season runs on the real time */
+export const seasonNow = (s: Season, now: number): number => (s.preview ? now + (s.offset ?? 0) : now);
+
+/**
+ * The Grand Prix the banner shows at `now`: a real one announced, running or showing its results; else the newest test event that's up (on
+ * its own moved time); else the next to come; with the time it runs on. A test event never hides a real Grand Prix.
+ */
+export function currentSeason(all: GrandPrix[], now: number, tests: Season[] = []): { season: Season; status: Status; now: number } | null {
+  const year = new Date(now).getUTCFullYear();
+  const real = [year - 1, year, year + 1, year + 2].flatMap((y) => seasonsOf(y, all));
+  const shown = tests.filter((t) => !t.off);
+  const up = (s: Season) => {
+    const t = seasonNow(s, now);
+    return s.info[0] <= t && t < Math.max(s.info[1], s.times[1]);
+  };
+  const on = real.find(up) ?? [...shown].reverse().find(up);
+  if (on) {
+    const t = seasonNow(on, now);
+    return { season: on, status: t < on.times[0] ? "notice" : t < on.times[1] ? "open" : "results", now: t };
+  }
+  const next = [...shown, ...real].filter((s) => s.info[0] > seasonNow(s, now)).sort((a, b) => a.info[0] - b.info[0] || a.times[0] - b.times[0])[0];
+  return next ? { season: next, status: "next", now: seasonNow(next, now) } : null;
+}
+
+/** A season's status at `now`, on its own time */
+export function statusOf(s: Season, now: number): Status | "over" {
+  const t = seasonNow(s, now);
+  return t < s.info[0] ? "next" : t < s.times[0] ? "notice" : t < s.times[1] ? "open" : t < Math.max(s.info[1], s.times[1]) ? "results" : "over";
+}
+
+/** a season by its key, at any time (the service checks a run's season with it); test events too, off or not */
+export function seasonByKey(key: string, all: GrandPrix[], tests: Season[] = []): Season | null {
+  const t = tests.find((x) => x.key === key);
+  if (t) return t;
   const m = /^(\d+)-(\d{4})$/.exec(key);
   return m ? seasonsOf(Number(m[2]), all).find((s) => s.gp.id === Number(m[1])) ?? null : null;
 }
