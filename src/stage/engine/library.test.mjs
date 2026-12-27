@@ -89,6 +89,20 @@ test("every stage of every mode loads with a song it allows", () => {
   assert.equal(n, 3289);
 });
 
+test("a Live Grand Prix offers only the songs out by its start where it names none, and every stage keeps one", () => {
+  let fewer = 0;
+  for (const gp of json("grandprix.json").grandPrix)
+    for (const series of gp.series)
+      for (const s of series.stages) {
+        const from = gp.times[0];
+        const songs = lib.songs.filter((m) => canPlay(s, m, from));
+        assert.ok(songs.length, `${gp.id} ${s.id}: no song`);
+        assert.ok(songs.every((m) => m.since <= from || [1, 2].includes(s.songs[0])), `${gp.id} ${s.id}: a later song`);
+        if (songs.length < lib.songs.filter((m) => canPlay(s, m)).length) fewer++;
+      }
+  assert.ok(fewer > 0);
+});
+
 test("the rental decks follow the game's own deck rules", () => {
   for (const d of json("rental.json")) assert.equal(deckProblem(lib, d), null, d.name);
 });

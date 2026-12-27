@@ -193,7 +193,7 @@ def song(m: dict) -> dict:
             "singers": ids(m["SingerCharacterId"]), "type": int(m["MusicType"]), "beatPoint": int(m["BeatPointCoefficient"]),
             "apIncrement": int(m["ApIncrement"]), "songTime": int(m["SongTime"]), "playTime": int(m["PlayTime"]),
             "fever": int(m["FeverSectionNo"]), "maxAp": int(m["MaxAp"]), "sound": int(m["SoundId"]), "jacket": int(m["JacketId"]),
-            "timeline": timeline_seconds(m)}
+            "timeline": timeline_seconds(m), "since": m["StartTime"]}
 
 
 @cache
