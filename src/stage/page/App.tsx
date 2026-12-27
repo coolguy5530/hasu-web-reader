@@ -155,7 +155,8 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
   const [q, setQ] = useState("");
   const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
   const gp = useGrandPrix();
-  const clears = group && isLive(gp, group.grandPrix?.id) && gp.player ? gp.mine?.clears ?? [] : undefined;
+  // (the service's clears where it said them; this browser's bests if it didn't answer)
+  const clears = group && isLive(gp, group.grandPrix?.id) && gp.player ? gp.mine?.clears : undefined;
   const words = q.trim().toLowerCase();
   const list = groups.filter((g) => !words || matches(g.name, words) || (!!g.chara && (CAST_NAMES_EN[g.chara] ?? "").toLowerCase().includes(words)));
   const byTerm = (ts: number[]) => ts.map((t): [string, StageGroup[]] => [terms[t] ? `${terms[t]} term` : "After the 105th term", list.filter((g) => g.term === t)]);
@@ -274,7 +275,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   // a Live Grand Prix: no DR card, and a stage opens once the one before it is cleared (a link can lead past the list's lock)
-  const shut = group.grandPrix ? opener(group, stage, ranked && gp.player ? gp.mine?.clears ?? [] : undefined) : null;
+  const shut = group.grandPrix ? opener(group, stage, ranked && gp.player ? gp.mine?.clears : undefined) : null;
   const wrong = deckProblem(lib, deck) ?? (group.grandPrix && hasDrCard(lib, deck, support) ? "dr" : null) ?? (shut ? "locked" : null);
   const live = lib.sections.lives[stage.live];
   const best = bestLove(stage.id);
@@ -332,8 +333,8 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
           setRefused(e instanceof GpError ? e.message : "The Grand Prix didn’t answer. Try again.");
           return runClosed(), setStarting("");
         }
+        // (its play is used now: the live opens, though the page was left meanwhile)
         void refresh();
-        if (!from || here.current !== from) return runClosed(), setStarting("");
       }
       const submit = ask ? async (log: Parameters<typeof rehearse>[1], love: bigint) => {
         try {

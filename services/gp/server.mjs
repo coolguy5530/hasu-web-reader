@@ -19,9 +19,11 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const E = await import(existsSync(join(HERE, "engine.mjs")) ? "./engine.mjs" : "./engine.ts");
 
 export const TOKEN_SECONDS = 30 * 24 * 3600;
-/** how long after its start a run may be finished: its song, and time for the result and a slow phone */
-const FINISH_GRACE_MS = 15 * 60_000;
-const RUN_MAX_BODY = 2_000_000;
+/** how long after its start a run may be finished: its song, and time for loading on a slow phone, pauses, a locked phone, the wait
+ *  switch holding the song */
+const FINISH_GRACE_MS = 3 * 3600_000;
+/** a record's most: the longest song (145 s) at the most frames replay.ts allows is 105 KB, and replays in 89 ms (2026-12-27) */
+const RUN_MAX_BODY = 512_000;
 const STARTS_PER_HOUR = 60;
 const SIGNINS_PER_10_MIN = 20;
 const RANKING_TOP = 100;
@@ -83,7 +85,7 @@ function cleanDeck(d) {
   return { term: d.term, ace: d.ace, slots };
 }
 
-/** A limit of `n` a `ms` per key, counted in memory (one instance: deploy.sh) */
+/** A limit of `n` a `ms` per key, counted in memory (one instance: deploy.sh); keys with nothing recent are dropped as it grows */
 function limiter(n, ms, clock) {
   const hits = new Map();
   return (key) => {
@@ -92,9 +94,18 @@ function limiter(n, ms, clock) {
     if (recent.length >= n) return false;
     recent.push(now);
     hits.set(key, recent);
-    if (hits.size > 10_000) hits.clear();
+    if (hits.size > 10_000) for (const [k, ts] of hits) if (now - ts[ts.length - 1] >= ms) hits.delete(k);
     return true;
   };
+}
+
+/** The caller's address: the last one in X-Forwarded-For that isn't Google's or private (Cloud Run adds the real one at the end; what
+ *  comes before it is the caller's to write). A copy of services/asset-signer/karaokeFix.mjs's clientIp, which isn't in this image. */
+export function clientIp(headers, socketAddr = "") {
+  const list = String(headers["x-forwarded-for"] || "").split(",").map((x) => x.trim()).filter(Boolean);
+  const internal = (ip) => /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|35\.191\.|130\.211\.[0-3]\.|::1$|f[cd]|fe80:)/i.test(ip);
+  for (let i = list.length - 1; i >= 0; i--) if (!internal(list[i])) return list[i];
+  return list.at(-1) || socketAddr;
 }
 
 /** one thing at a time for each key (a player's runs and records): the service is one instance */
@@ -148,10 +159,16 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
     const m = /^Bearer (.+)$/.exec(String(req.headers.authorization || ""));
     return m ? readToken(m[1], secret, clock()) : null;
   }
-  function needUser(req) {
+  /** the signed-in player, whose data still exists (a token outlives "delete my data", the player doesn't) */
+  async function needUser(req) {
     const uid = user(req);
-    if (!uid) throw err(401, "sign in");
+    if (!uid || !(await getJson(userFile(uid), null))) throw err(401, "sign in");
     return uid;
+  }
+  /** the seasons a player has data in, for "delete my data" */
+  async function played(uid, key) {
+    const u = await getJson(userFile(uid), null);
+    if (u && !u.seasons?.includes(key)) await putJson(userFile(uid), { ...u, seasons: [...(u.seasons ?? []), key] });
   }
 
   async function signIn(profile) {
@@ -239,7 +256,10 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
       if (locked(player, stage)) throw err(403, "clear the stage before it first");
       const j = await judge(s, stage, song, deck, support, body.log);
-      if (j.stars > 0 && cleared(player, stage)) await putJson(playerFile(s.key, uid), player);
+      if (j.stars > 0 && cleared(player, stage)) {
+        await played(uid, s.key);
+        await putJson(playerFile(s.key, uid), player);
+      }
       log("INFO", "gp_rehearsal", { user: uid, season: s.key, stage: stage.id, love: String(j.love), stars: j.stars });
       return { love: String(j.love), pt: String(j.pt), stars: j.stars, rows: j.rows, best: "0", isBest: false, counted: false };
     });
@@ -258,10 +278,9 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       await putJson(runFile(s.key, uid, run), {
         run, user: uid, season: s.key, series: series.id, stage: stage.id, song: song.id, deck, support, seed, day, started: now,
       }, { ifGenerationMatch: "0" });
+      await played(uid, s.key);
       player.plays[day] = { ...player.plays[day], [series.id]: used + 1 };
       await putJson(playerFile(s.key, uid), player);
-      const u = await getJson(userFile(uid), null);
-      if (u && !u.seasons.includes(s.key)) await putJson(userFile(uid), { ...u, seasons: [...u.seasons, s.key] });
       log("INFO", "gp_run_started", { user: uid, season: s.key, stage: stage.id, song: song.id });
       return { run, seed };
     });
@@ -285,15 +304,18 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       const { love, stars, rows, pt } = await judge(s, stage, song, r.deck, r.support, log0);
       const claimed = typeof body.love === "string" ? body.love : null;
       if (claimed !== null && claimed !== String(love)) log("WARNING", "gp_run_differs", { user: uid, season: s.key, run: r.run, claimed, love: String(love) });
-      await putJson(runFile(s.key, uid, r.run), { ...r, finished: now, log: log0, love: String(love), pt: String(pt), stars, claimed }, { ifGenerationMatch: got.generation });
+      // the player's file and the board first, the run marked in last: each write only ever raises a best, so a finish that failed
+      // part way can be sent again
 
       const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
       let changed = stars > 0 && cleared(player, stage);
-      const before = BigInt(player.best[r.day]?.[r.series]?.pt ?? 0);
-      const entry = { pt: String(pt), love: String(love), stage: stage.id, song: song.id, at: now, run: r.run };
+      const had = player.best[r.day]?.[r.series];
+      // (sent again after a failure part way: the best it was over is the one kept with it)
+      const before = BigInt(had?.run === r.run ? had.before ?? 0 : had?.pt ?? 0);
       const isBest = pt > before;
-      if (isBest) {
-        player.best[r.day] = { ...player.best[r.day], [r.series]: entry };
+      const entry = { pt: String(pt), love: String(love), stage: stage.id, song: song.id, at: had?.run === r.run ? had.at : now, run: r.run };
+      if (isBest && had?.run !== r.run) {
+        player.best[r.day] = { ...player.best[r.day], [r.series]: { ...entry, before: String(before) } };
         changed = true;
       }
       if (changed) await putJson(playerFile(s.key, uid), player);
@@ -301,12 +323,13 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
         const name = (await getJson(userFile(uid), null))?.name ?? "Player";
         await changeDay(s.key, r.day, (board) => {
           const e = (board[uid] ??= { name, series: {} });
-          e.name = name;
           if (BigInt(e.series[r.series]?.pt ?? 0) >= pt) return false;
+          e.name = name;
           e.series[r.series] = entry;
           return true;
         });
       }
+      await putJson(runFile(s.key, uid, r.run), { ...r, finished: now, log: log0, love: String(love), pt: String(pt), stars, claimed }, { ifGenerationMatch: got.generation });
       log("INFO", "gp_run_finished", { user: uid, season: s.key, stage: stage.id, love: String(love), pt: String(pt), best: isBest });
       // (best: the day's best on the series before this run, which the result's "what it added" is counted from)
       return { love: String(love), pt: String(pt), stars, rows, best: String(before), isBest, counted: true };
@@ -382,7 +405,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
         return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now) : null });
       }
       if (req.method === "POST" && path === "/auth/discord") {
-        const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0];
+        const ip = clientIp(req.headers, req.socket.remoteAddress);
         if (!signinLimit(ip)) throw err(429, "too many sign-ins: try again later");
         const { accessToken } = await readJsonBody(req);
         if (typeof accessToken !== "string" || accessToken.length > 200) throw err(400, "no token");
@@ -396,11 +419,11 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
         const n = String(name || "dev").replace(/[^\w ]/g, "").slice(0, 20) || "dev";
         return send(res, 200, await signIn({ id: `dev-${n}`, name: n }));
       }
-      if (req.method === "GET" && path === "/me") return send(res, 200, await me(needUser(req)));
-      if (req.method === "DELETE" && path === "/me") return await forgetMe(needUser(req)), send(res, 200, { deleted: true });
-      if (req.method === "POST" && path === "/run/start") return send(res, 200, await start(needUser(req), await readJsonBody(req)));
-      if (req.method === "POST" && path === "/run/rehearsal") return send(res, 200, await rehearsal(needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
-      if (req.method === "POST" && path === "/run/finish") return send(res, 200, await finish(needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
+      if (req.method === "GET" && path === "/me") return send(res, 200, await me(await needUser(req)));
+      if (req.method === "DELETE" && path === "/me") return await forgetMe(await needUser(req)), send(res, 200, { deleted: true });
+      if (req.method === "POST" && path === "/run/start") return send(res, 200, await start(await needUser(req), await readJsonBody(req)));
+      if (req.method === "POST" && path === "/run/rehearsal") return send(res, 200, await rehearsal(await needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
+      if (req.method === "POST" && path === "/run/finish") return send(res, 200, await finish(await needUser(req), await readJsonBody(req, RUN_MAX_BODY)));
       if (req.method === "GET" && path === "/ranking") {
         const s = season(url.searchParams.get("season"));
         return send(res, 200, await ranking(s, url.searchParams.get("board") ?? "solo", url.searchParams.get("day") ?? "", user(req)));

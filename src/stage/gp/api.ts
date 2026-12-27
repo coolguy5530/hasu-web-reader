@@ -56,13 +56,21 @@ export function signIn(): void {
   location.assign(`https://discord.com/oauth2/authorize?${q}`);
 }
 
-/** Back from Discord: its token for the service's, and the page's address as it was. Null if this isn't a return from Discord. */
-export async function finishSignIn(): Promise<Player | null> {
+/** A return from Discord, taken off the address as this loads, so the page reads its place from the address it was at (App reads it
+ *  on its first render) */
+const returned = (() => {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (!hash.has("access_token") && !hash.has("error")) return null;
   const kept = JSON.parse(sessionStorage.getItem(STATE) ?? "null") as { state: string; then: string } | null;
   sessionStorage.removeItem(STATE);
   history.replaceState(history.state, "", kept?.then ?? location.pathname + location.search);
+  return { hash, kept };
+})();
+
+/** Back from Discord: its token for the service's. Null if this isn't a return from Discord. */
+export async function finishSignIn(): Promise<Player | null> {
+  if (!returned) return null;
+  const { hash, kept } = returned;
   if (!kept || hash.get("state") !== kept.state || !hash.get("access_token")) throw new Error(hash.get("error_description") ?? "sign-in didn't finish");
   const got = await call<{ token: string; user: Player }>("POST", "/auth/discord", { accessToken: hash.get("access_token") });
   localStorage.setItem(TOKEN, got.token);
@@ -75,12 +83,14 @@ export class GpError extends Error {
     super(message);
   }
 }
-async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** `wait`: how long before it's given up (a run's record goes up from a phone on a slow link, and the result waits for it) */
+async function call<T>(method: string, path: string, body?: unknown, wait = 20_000): Promise<T> {
   const token = localStorage.getItem(TOKEN);
   const res = await fetch(GP_URL + path, {
     method,
     headers: { ...(body ? { "Content-Type": "application/json" } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(wait),
   });
   const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
   if (res.status === 401 && token) signOut();
@@ -93,7 +103,7 @@ export const me = () => call<{ user: Player; season: string | null; player: Play
 export const forgetMe = () => call<{ deleted: true }>("DELETE", "/me").then(() => signOut());
 export const startRun = (ask: RunAsk) => call<{ run: string; seed: number }>("POST", "/run/start", ask);
 export const finishRun = (seasonKey: string, run: string, log: RunLog, love: bigint) =>
-  call<RunResult>("POST", "/run/finish", { season: seasonKey, run, log, love: String(love) });
-export const rehearse = (ask: RunAsk, log: RunLog) => call<RunResult>("POST", "/run/rehearsal", { ...ask, log });
+  call<RunResult>("POST", "/run/finish", { season: seasonKey, run, log, love: String(love) }, 45_000);
+export const rehearse = (ask: RunAsk, log: RunLog) => call<RunResult>("POST", "/run/rehearsal", { ...ask, log }, 45_000);
 export const ranking = (seasonKey: string, board: string, day?: string) =>
   call<Ranking>("GET", `/ranking?${new URLSearchParams({ season: seasonKey, board, ...(day ? { day } : {}) })}`);

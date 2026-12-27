@@ -3,13 +3,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Live } from "../../src/stage/engine/live.ts";
 import { buildSet, canPlay } from "../../src/stage/library.ts";
 import { record, seededRng } from "../../src/stage/replay.ts";
-import { createApp, loadData, readToken, signToken } from "./server.mjs";
+import { clientIp, createApp, loadData, readToken, signToken } from "./server.mjs";
 import { createDirStore } from "./store.mjs";
 
 const DATA = new URL("../../public/data/idol-stage/", import.meta.url).pathname;
@@ -194,4 +194,26 @@ test("delete my data takes the player off the boards", async (t) => {
   const board = await call("GET", `/ranking?season=${SEASON}&board=${p.gp.series[0].id}&day=2026-12-27`);
   assert.equal(board.body.players, 0);
   assert.equal((await call("GET", "/me", null, token)).status, 401);
+  // the token outlives the data, not the player: it writes nothing more
+  assert.equal((await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).status, 401);
+});
+
+test("delete my data takes a season of rehearsals only too", async (t) => {
+  const { call, data, dir } = await serve(t);
+  const token = (await call("POST", "/auth/discord", { accessToken: "b" })).body.token;
+  const p = pick(data);
+  for (let seed = 1; seed < 6; seed++) {
+    const { log } = await play(data, p, seed);
+    if ((await call("POST", "/run/rehearsal", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck, log }, token)).body.stars > 0) break;
+  }
+  const file = join(dir, "seasons", SEASON, "players", "d2.json");
+  assert.ok(existsSync(file), "a clear was kept");
+  await call("DELETE", "/me", null, token);
+  assert.ok(!existsSync(file));
+});
+
+test("the caller's address is the last one Cloud Run added, not one it was sent", () => {
+  assert.equal(clientIp({ "x-forwarded-for": "1.2.3.4, 203.0.113.9" }), "203.0.113.9");
+  assert.equal(clientIp({ "x-forwarded-for": "203.0.113.9, 169.254.1.1" }), "203.0.113.9");
+  assert.equal(clientIp({}, "::1"), "::1");
 });
