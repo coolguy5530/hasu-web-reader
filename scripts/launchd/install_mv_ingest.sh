@@ -12,7 +12,8 @@ if [ ! -d "$wt" ]; then
 else
   # (a worktree made before 2026-12-27 runs pjsk-mv-spike, whose ingest updates itself to that branch: move it to main once;
   # the version tables an upload regenerated are the only changes the job makes there)
-  git -C "$wt" checkout -q -- src/assetVersions.ts src/assetVersionsBeta.ts src/assetVersionsGacha.ts 2>/dev/null || true
+  tables=$(git -C "$wt" ls-files -- 'src/assetVersions*.ts')
+  [ -z "$tables" ] || git -C "$wt" checkout -q HEAD -- $tables
   git -C "$wt" checkout -q --detach origin/main
 fi
 [ -e "$wt/public/assets" ] || ln -s "$repo/public/assets" "$wt/public/assets"
