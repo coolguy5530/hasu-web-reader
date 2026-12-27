@@ -20,7 +20,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M3/M4 | Sachi seated in the council room; a member's room starts just inside its front door | Unity walk (2026-12-25) | #58 |
 | M3/M4 | Story costumes' hair and skirts (UTJ SpringBone) | Unity walk (2026-12-25) | #75 |
 | M3/M4 | Seated cloth: a seat under seated skirts | Unity walk, UTJ (2026-12-26); MagicaCloth not yet | #88 |
-| M5 | Lines with their motions and expressions | planned | #3 |
+| M5 | Lines with their motions and expressions | scoped (2026-12-27, "M5" below): talks with you play each line's story motion and expression; voice and lip flap are M5b | #3 |
 | M6 | A living campus: members walking on a day's schedule | Unity walk (2026-12-25, #50): NavMesh walking on a 4-slot, 48-minute school day, pair meetings with the story's exchanges at that place, LOD; the browser's version not yet (it needs the new `data/campus/` copied over from a hasu-web-reader session) | #5 |
 | M7 | Performances on the campus; The Buds' crowd | in progress: The Buds' crowd (#7, Unity `CampusCrowd`: off while roaming, `B`/HUD opt-in, walk-through, off by default on phones; user's decisions 2026-12-25); performances (#6 / #34): The Buds after Snowmelt's show calls its performance hook and plays its penlights and triggers (M17a, in review) | #6, #7 |
 | M8 | Story quests: the chapters as quests with waypoints, chapter 1 first | scoped | #11 |
@@ -728,6 +728,64 @@ in the dump as rhythm-game `.bytes`, still scrambled after the AES step (hasu-we
 decoding them from the game's code (`dump.cs`) comes before anything. Then the game's own note look, judgement windows
 and options (its UI prefabs, `RhythmGameOptionSlider`), the song from the lives' `audio.m4a` (or the game's song files),
 the performance by the choreo viewer's engine, and touch latency measured on phones.
+
+## M5: lines with their story motion and expression (#3)
+
+Scoped 2026-12-27. A talk's lines are text only today: each line's motion id is in the data (`CampusTalks.Line.motion`)
+but nothing plays it, and the face stays on the walk's live rig.
+
+The user's decisions (2026-12-27):
+- **Motion and face first.** Voice and the A/B lip flap are M5b. The game flaps only while a voice is audible, and
+  the story's voices are WebM, which Unity can't play, so they'd be converted to Ogg in `Local/`.
+- **Two composed pieces approved, each with a row:**
+  - after a talk she goes back to her standing loop (in the story she keeps the last motion's `@l`);
+  - during a talk, and only then, her face is driven by the story's expression system (`Tecotec.EmotionHandler`, as
+    the story itself does), with the live rig outside talks.
+- **Talks with you only.** The members' own chats (CampusLiving) come after.
+
+How the game does it, from hasu-web-reader's `docs/story-reader.md` ("Story motions", "Expressions"), `storyMotion.ts`
+and `storyEmotion.ts`:
+- **Motions.** A motion crossfades in over 0.5 s (`ModelHandler.Play`). playType 2 plays `@a` then loops `@l`, playType
+  1 plays `@l` only, and playType 0 plays `@i @a @l`. Breathing is 0.2 unless the command gives a weight.
+- **Expressions.** An emotion sets every key linearly over `TransitionTime` (0.2 s), unless the command gives a time or
+  the emotion has `UnuseTransition`.
+- **Same face.** Live costumes carry the story emotions' blendshapes (checked on three costumes), so the walk's
+  costumes can wear them.
+
+The plan, in one PR:
+1. **Data.** `tools/make_campus_npcs.py` writes a 5th element on each line: `cues`, per walk character on it (her, and
+   the player too in npcs-&lt;cid&gt;.json). Each cue carries:
+   - the motion: `m`, `p` (playType), `s` (starts on this line: `motionStartTurn`), `b` and `n`;
+   - the expression: `e` and `et`;
+   - `ec`, an unusual emotion file;
+   - `ev`, the timed intra-line events.
+
+   npcs.json lines gain her cid as the 4th element. The beta browser reads `line[3] ?? npc.cid` and ignores the 5th.
+   Don't run `--site`: a hasu-web-reader session copies the data over.
+2. **Bundles.** `tools/make_manifest.py` adds every cue motion: about 490 groups, which aren't in the manifest today.
+3. **Unity.**
+   - `CampusTalks.Line.Cues`.
+   - `StoryEmotion`: a port of `storyEmotion.ts` with its RVAs, using FaceRig's file map and blendshape resolver.
+   - `CampusMember`: a story-face mode, `Act` with an optional `@i`, and a per-act breathing weight.
+   - `CampusHud.LineShown`.
+   - `TalkStaging`, which on each line does three things:
+     - starts a motion that begins there, and enters `@l` for one already under way;
+     - plays the expression;
+     - fires timed events at their offsets, applying the rest at once when you advance early.
+
+     At the end it runs `EndAct` back to standing, hands the face back, and releases the bundles after the blend.
+
+   Seated Sachi is unchanged.
+4. **Checks.**
+   - EditMode: `StoryEmotion` against Kaho's emotion JSON (0.2 s transitions, `UnuseTransition`, the 5.3 s blink),
+     cue parsing, and every cue motion in the manifest.
+   - PlayMode: `CampusTalkMotionTest`, walking as Kaho and talking to Ginko. Each line puts the speaker in its clip
+     with the emotion's weights, the listener follows her own cues, and the end goes back to standing and the live
+     face.
+   - A before-and-after clip for the PR.
+
+Follow-ups, each an issue when M5 lands: M5b (voice and lip flap), the members' own chats, blush and tears, and the
+browser's M5 (a hasu-web-reader session).
 
 ## M12: a Unity version (#14)
 
