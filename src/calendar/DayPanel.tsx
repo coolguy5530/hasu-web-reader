@@ -5,8 +5,8 @@ import { MemberBadge } from "../components/MemberBadge";
 import { MEMBER_NAMES_EN } from "../live/memberColors";
 import { LiveStatusLabel, liveStatusTip, type LiveIndexEntry } from "../live/LiveBrowser";
 import { fromTheStart, type HomeCalendar } from "../home/calendar";
-import { alwaysOn, dayName, jstTime, period, shortDay, type CalendarBanner, type Day, type Term } from "./model";
-import { birthdayOf, gachaLink } from "./MonthGrid";
+import { alwaysOn, birthdayOf, dayName, jstTime, period, shortDay, type CalendarBanner, type Day, type Term } from "./model";
+import { gachaLink } from "./MonthGrid";
 
 /** What a day has, after the filters. */
 export interface DayItems {
