@@ -31,7 +31,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off (2026-12-26) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
-| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 in review: names that stay on their girl, steadier feet and faces; overlay 1.2% of the width, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
+| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 merged (2026-12-26, #106): names that stay on their girl, steadier feet and faces; overlay 1.27% of the width as drawn, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
 
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
 
@@ -100,8 +100,8 @@ PR 4, the overlay (two rounds of subagent diagnosis over the worst takes, by err
 - Joint offsets only where the detector marks a surface (eyes, shoulders, hips), shared and mirrored, a centimetre
   or two; the face rides on the head as the torso is lengthened, as in Unity.
 - A low foot is planted only where the film's own ankle holds still, and a step follows the film's foot path.
-- In Unity: 1.17% of the width over every named frame (1.02% against the steadied joints), from 1.52%; planted feet
-  slide in 0.3% of foot-frames. The fit alone is at 0.86–0.89%: the film's hip and knee marks (14 and 12 px) are
+- In Unity, Unity's bones as drawn: 1.27% of the width over every named frame (1.11% against the steadied joints),
+  from 1.52%; planted feet slide in 0.3% of foot-frames. The fit alone is at 0.86–0.89%: the film's hip and knee marks (14 and 12 px) are
   the bulk, and lighter priors or more iterations no longer move it.
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
