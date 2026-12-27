@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, Film, X } from "lucide-react";
-import type { LiveStage } from "./LiveStage";
-import { fmtSec } from "./format";
+import type { ExportStage } from "./captureStage";
+import { fmtSec , parseTimeInput } from "./format";
 import { downloadBlob } from "./screenshot";
 import { lastSubMode, type SubMode, type Subtitles } from "./subtitles";
 import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
+import type { MixMode } from "./mix";
 import {
   AUDIO_BITRATE,
   SIZE_TARGET_BYTES,
@@ -38,15 +39,6 @@ const IN_MEMORY_LIMIT_BYTES = 1.5e9;
 const FLOOR_SHARE = 0.28;
 const SOFT_SHARE = 0.35;
 
-function parseTimeInput(text: string): number {
-  const parts = text.trim().split(":").map(Number);
-  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
-  if (parts.length === 1) return parts[0];
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return NaN;
-}
-
 function formatTimeInput(sec: number): string {
   const s = Math.max(0, Math.round(sec * 10) / 10);
   const h = Math.floor(s / 3600);
@@ -72,15 +64,17 @@ export default function VideoExportDialog({
   subMode,
   karaoke,
   karaokeMode,
+  mixMode,
   fileName,
   ready,
   onBeginExport,
   onEndExport,
   onStatus,
+  myCamera = null,
 }: {
   open: boolean;
   onClose: () => void;
-  stage: LiveStage | null;
+  stage: ExportStage | null;
   portrait: boolean;
   phone: boolean;
   duration: number;
@@ -89,10 +83,13 @@ export default function VideoExportDialog({
   loopB: number | null;
   currentSong: { start: number; end: number; label: string } | null;
   audioUrl: string | null;
+  /** My camera is the view: the span of its clips (the render films through them). */
+  myCamera?: { start: number; end: number } | null;
   subs: Subtitles | null;
   subMode: SubMode;
   karaoke?: KaraokeFile | null;
   karaokeMode?: KaraokeMode;
+  mixMode?: MixMode;
   fileName: (from: number, to: number) => string;
   ready: (t: number) => boolean;
   onBeginExport: () => void;
@@ -117,6 +114,7 @@ export default function VideoExportDialog({
   const [fitTarget, setFitTarget] = useState(false);
   const [burnSubs, setBurnSubs] = useState(false);
   const [burnKaraoke, setBurnKaraoke] = useState(false);
+  const [burnMix, setBurnMix] = useState(false);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<VideoExportProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +130,7 @@ export default function VideoExportDialog({
     setProgress(null);
     setBurnSubs(!!subs && subMode !== "off");
     setBurnKaraoke(!!karaoke && !!karaokeMode && karaokeMode !== "off");
+    setBurnMix(!!karaoke && !!mixMode && mixMode !== "off");
     const maxEnd = duration > 0 ? duration : currentTime + 15;
     if (loopA !== null && loopB !== null && loopB > loopA) {
       setStartText(formatTimeInput(loopA));
@@ -144,7 +143,7 @@ export default function VideoExportDialog({
       setStartText(formatTimeInput(s));
       setEndText(formatTimeInput(Math.min(maxEnd, s + 15)));
     }
-  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode, karaoke, karaokeMode]);
+  }, [open, loopA, loopB, currentSong, currentTime, duration, subs, subMode, karaoke, karaokeMode, mixMode]);
 
   const [width, height] = sizes[Math.min(sizeIdx, sizes.length - 1)];
 
@@ -254,6 +253,8 @@ export default function VideoExportDialog({
         subMode: burnSubs ? (subMode !== "off" ? subMode : lastSubMode()) : "off",
         karaoke,
         karaokeMode: burnKaraoke ? (karaokeMode && karaokeMode !== "off" ? karaokeMode : lastKaraokeMode()) : "off",
+        // calls off on screen: calls and MIX both
+        mixMode: burnMix ? (mixMode && mixMode !== "off" ? mixMode : "mix") : "off",
         ready,
         previewCanvas: () => previewRef.current,
         fileHandle,
@@ -429,6 +430,18 @@ export default function VideoExportDialog({
                   Current song · {currentSong.label}
                 </button>
               )}
+              {myCamera && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStartText(formatTimeInput(myCamera.start));
+                    setEndText(formatTimeInput(myCamera.end));
+                  }}
+                  className="rounded bg-action/15 px-2 py-1 text-[11px] text-action ring-1 ring-action/40 hover:bg-action/25"
+                >
+                  My camera · {fmtSec(myCamera.end - myCamera.start)}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -474,6 +487,17 @@ export default function VideoExportDialog({
                     className="game-check"
                   />
                   Burn lyrics
+                </label>
+              )}
+              {karaoke && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={burnMix}
+                    onChange={(e) => setBurnMix(e.target.checked)}
+                    className="game-check"
+                  />
+                  Burn calls
                 </label>
               )}
               <label className="flex cursor-pointer items-center gap-1.5 text-slate-300">
