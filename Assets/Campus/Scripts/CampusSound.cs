@@ -15,7 +15,7 @@ namespace HasuCampus
     {
         static readonly Dictionary<string, AudioClip> Clips = new Dictionary<string, AudioClip>();
 
-        public static string PathOf(string id) => Path.Combine(Application.dataPath, "..", "Local", "sound", id + ".ogg");
+        public static string PathOf(string id) => HasuPaths.Local("sound", id + ".ogg");
 
         /// <summary>Load sound effects by id (each once), before they're played.</summary>
         public static IEnumerator Load(params string[] ids)

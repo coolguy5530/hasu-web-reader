@@ -170,7 +170,7 @@ namespace HasuCampus
         void Background((string id, Vector3 position, Vector2 size)? b)
         {
             if (b == null) return;
-            var path = System.IO.Path.Combine(Application.dataPath, "..", "Local", "story_bg", b.Value.id + ".png");
+            var path = HasuPaths.Local("story_bg", b.Value.id + ".png");
             if (!System.IO.File.Exists(path)) { Debug.LogWarning($"[campus] no {path}: run tools/make_ui_assets.py"); return; }
             bgTexture = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = b.Value.id };
             if (!bgTexture.LoadImage(System.IO.File.ReadAllBytes(path))) return;

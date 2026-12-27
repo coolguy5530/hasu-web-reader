@@ -326,7 +326,7 @@ namespace HasuCampus
             /// </summary>
             public static Texture2D Local(string rel, TextureFormat format)
             {
-                var path = Path.Combine(Application.dataPath, "..", "Local", rel);
+                var path = HasuPaths.Local(rel);
                 if (!File.Exists(path)) { Debug.LogWarning($"[campus] no {path}: run tools/make_ui_assets.py"); return null; }
                 var t = new Texture2D(2, 2, format, false) { name = Path.GetFileName(rel) };
                 if (t.LoadImage(File.ReadAllBytes(path), markNonReadable: true)) return t;

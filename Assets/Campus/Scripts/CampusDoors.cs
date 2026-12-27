@@ -143,6 +143,7 @@ namespace HasuCampus
                 specs.Add(new Spec { to = def.parent, kind = DoorKind.Exit, at = ExitAt(def, spawn) });
             foreach (var spec in specs)
             {
+                if (!CampusPlaces.CanVisit(spec.to)) continue;
                 Vector3 pos;
                 if (logicalPlace == CampusBootstrap.Campus && CampusResolved.TryGetValue(spec.to, out var kept)) pos = kept;
                 else

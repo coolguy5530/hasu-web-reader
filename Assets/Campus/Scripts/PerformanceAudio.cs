@@ -56,13 +56,14 @@ namespace HasuCampus
             request = UnityWebRequestMultimedia.GetAudioClip(new Uri(Path.GetFullPath(path)).AbsoluteUri, type);
             if (Streams) ((DownloadHandlerAudioClip)request.downloadHandler).streamAudio = true;
             request.SendWebRequest();
-            deadline = Time.realtimeSinceStartup + 30;
         }
 
         public (float position, float length) Read()
         {
             if (!source)
             {
+                // (from the first read: the session doesn't read while the show prepares, which may take longer than this)
+                if (deadline == 0) deadline = Time.realtimeSinceStartup + 30;
                 if (Time.realtimeSinceStartup > deadline) throw new IOException("Timed out preparing the track");
                 if (!loaded)
                 {

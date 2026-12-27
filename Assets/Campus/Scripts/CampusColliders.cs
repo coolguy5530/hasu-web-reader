@@ -19,7 +19,7 @@ namespace HasuCampus
         /// <summary>The layer of the camera's collider (Unity's built-in Ignore Raycast).</summary>
         public const int CameraLayer = 2;
 
-        public static string FilePath(string stage) => Path.Combine(Application.dataPath, "..", "Local", $"collision_{stage}.bin");
+        public static string FilePath(string stage) => HasuPaths.Local($"collision_{stage}.bin");
 
         public static GameObject Load(string stage, bool forCamera, out string report)
         {

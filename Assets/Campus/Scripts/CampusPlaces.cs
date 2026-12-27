@@ -145,6 +145,13 @@ namespace HasuCampus
 
         public static IReadOnlyList<MenuEntry> Menu => MenuEntries;
 
+        /// <summary>
+        /// Whether a place's data is here: the lake's minigames need Local/lake.bin (from the private mirror backup,
+        /// tools/make_lake.py; the Mac app has none), so without it they have no door or menu entry.
+        /// </summary>
+        public static bool CanVisit(string logicalId) =>
+            logicalId != FishParty.PlaceId && logicalId != RaftParty.PlaceId || System.IO.File.Exists(LakePlace.PathOf);
+
         /// <summary>A concrete place (a stage number, a room's id, a ppadv id), or null.</summary>
         public static PlaceDef Of(string assetId) => assetId != null && ById.TryGetValue(assetId, out var def) ? def : null;
 

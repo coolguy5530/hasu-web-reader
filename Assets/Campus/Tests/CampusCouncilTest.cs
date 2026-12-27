@@ -183,7 +183,8 @@ public class CampusCouncilTest : CampusPlayModeTest
         Assert.AreEqual("Enter the school", boot.Prompt);
         Shot(cam, "unity_council_return", 1280, 720);
         boot.ShowPlaces();
-        Assert.AreEqual(2 + CampusPlaces.Menu.Count + CampusRooms.All.Length + 3, boot.Menu.Count); // the season, the campus, the M4 places, the rooms, the two halls and the council room
+        // the season, the campus, the M4 places whose data is here (the lake's need Local/lake.bin), the rooms, the two halls and the council room
+        Assert.AreEqual(2 + CampusPlaces.Menu.Count(e => CampusPlaces.CanVisit(e.logicalId)) + CampusRooms.All.Length + 3, boot.Menu.Count);
         boot.Menu.Select(boot.Menu.Count - 1);
         if (CampusPictures.HudShots)
             for (int i = 0; i < 48; i++) yield return null;

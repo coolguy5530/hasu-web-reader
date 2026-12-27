@@ -321,7 +321,7 @@ namespace HasuCampus
         /// <summary>Local/fonts/&lt;name&gt;.ttf if it's there, else null.</summary>
         static string LocalFont(string name)
         {
-            var path = Path.Combine(Application.dataPath, "..", "Local", "fonts", name + ".ttf");
+            var path = HasuPaths.Local("fonts", name + ".ttf");
             return File.Exists(path) ? path : null;
         }
 

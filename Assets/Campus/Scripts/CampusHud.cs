@@ -190,7 +190,7 @@ namespace HasuCampus
             Panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
             Panel.referenceResolution = new Vector2Int(1920, 1080);
             Panel.screenMatchMode = PanelScreenMatchMode.Expand;
-            Panel.clearColor = true;
+            Panel.clearColor = false; // (LateUpdate: true while it draws into a texture)
             Panel.colorClearValue = Color.clear;
             var go = new GameObject("HUD");
             go.transform.SetParent(transform, false);
@@ -553,8 +553,11 @@ namespace HasuCampus
         // eleven labels on top of one another. These are hints. E and the button use Here.
         void LateUpdate()
         {
+            // (cleared only when drawn into a texture, the tests' HUD pictures: on the screen the clear wiped the camera's
+            // view, so a player showed the HUD on black, 2026-12-26)
+            if (Panel) Panel.clearColor = Panel.targetTexture != null;
             if (!boot) return;
-            var doors = !boot.Busy && boot.Player != null && !Talking && !MenuOpen &&
+            var doors =!boot.Busy && boot.Player != null && !Talking && !MenuOpen &&
                 !fullMap && boot.Menu != null && !boot.Menu.Open ? boot.Doors : null;
             if (!walkCamera && doors != null) walkCamera = Camera.main;
             var exits = boot.StairSigns;

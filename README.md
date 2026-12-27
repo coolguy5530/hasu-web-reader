@@ -209,6 +209,84 @@ fails). Hikari has one song and no crowd, so there's no picker and no Replay. Wi
 eight load, as before, and its `End` takes down the dancers (their bundles and the character light) and then the field.
 It hides no members: the eight's walking copies stay as they were, and hiding them (M17's D8) waits for the user.
 
+## Building the Mac app
+
+A macOS app to run and test locally, without Unity open (the user, 2026-12-26; hosting and sharing it come later).
+After the setup above (all of it but `make_lake.py`, `--rodin` and the Hikari / Hana Sakeba files, which the app leaves
+out), with the sandbox off as for any Unity run:
+
+    node tools/build_mac.mjs
+    open out/build/HasuCampus.app
+
+`HasuCampus.BuildMac.Build` (also the menu **Campus ▸ Build the Mac app**) builds `Assets/Campus/Campus.unity` as a
+Universal macOS player (Apple silicon and Intel, Mono) in `out/build/HasuCampus.app`. A player has only the shaders
+something in the build uses, so it adds two kinds to Graphics settings' Always Included Shaders: the shaders the
+scripts find by name, and the one Unity built-in shader the game's materials use, `Unlit/Texture` (227 materials).
+Without it the dorm corridor's door frames and lamps drew magenta. `build_mac.mjs` first clears Bee's player-build
+graph, since Bee otherwise keeps the Burst step's result from the last build.
+
+`tools/package_mac.py` then copies the game data the walk reads into the app's `Contents/Resources/Data/StreamingAssets/`:
+- the bundles, with a manifest naming them relative to it;
+- `Local/` and `data/campus/`;
+- the asset store's crowd, faces, props, emotions and live costumes' avatars;
+- from the site: The Buds' recording, the scenes the minigames play, `live_costumes.json` and `stageCameras.json`;
+- The Buds' songs, from `~/.cache/hasu-campus/live/`.
+
+That's about 2.8 GB. A player reads only that copy and ignores `HASU_WEB_READER` and the other variables
+(`HasuPaths.Packaged`).
+
+The bundles are the game's iOS builds, and a macOS player refuses them: "created for another build target that is not
+compatible with this platform. File's Build target is: 9". The editor doesn't check. So the app gets copies re-marked
+StandaloneOSX, with the user's OK (2026-12-26):
+- Each serialized file's target platform goes from 9 to 2. Everything else stays byte for byte: UnityPy re-reads
+  every object unchanged.
+- They're packed again with LZ4 and without the game's 2-byte prefix.
+- Apple silicon draws their Metal shaders and ASTC textures as the editor does.
+
+The copies are kept in `out/mac-bundles/` and redone only when their source changes (about 40 s for all 8,603). The dump
+itself is never written. Everything else is cloned on APFS, so it takes no extra space.
+
+**Santa** (this Mac's, in Lockdown mode, 2026-12-26) kills ad-hoc-signed binaries it has no rule for. It blocks two
+of them:
+- **The app's executable**. Unity re-signs its copy of the player template's `UnityPlayer` with the bundle sealed in,
+  so that hash changes with every build. `package_mac.py` therefore puts the template's own binary back as the
+  executable: the same code, signed on its own, SHA-256 `60a542bd…925d` for 2022.3.62f2. One approval of that hash
+  covers every build. Until it's approved the app exits at once (137). Swapping it in and adding StreamingAssets
+  after Unity signed the app breaks the bundle's seal (`codesign --verify --deep` fails). That doesn't matter here, as
+  the app isn't quarantined. A copy for other Macs needs signing again (#114), which changes the hash.
+- **Unity's own `MonoBleedingEdge/bin/mono`**, which Burst's AOT step runs. While mono is blocked, `build_mac.mjs`
+  builds with `--burst-disable-compilation`, so MagicaCloth's jobs run as plain C#, which is slower.
+
+Unity itself is allowed, by its team ID. `santactl fileinfo <path>` tells whether a binary will run.
+
+The app is game data: it stays in the git-ignored `out/`, never committed or uploaded. Left out, and the packaging
+fails if one gets in:
+- the 蓮を散歩 mirror's lake (`lake.bin`), so fishing and rafting have no door or menu entry;
+- the movies' songs, credits and the Hikari dance track (`hikari*`, `hanasakeba*`), so Hikari and Hana Sakeba say what's
+  missing as they do without them in the editor;
+- FOT-RODIN, so the minigames' HUD falls back to the game's other faces.
+
+To check a build, `node tools/smoke_mac.mjs` waits for the heavy lock, then runs the app with `-campus-smoke <dir>`
+(`CampusSmoke`) and none of the walk's variables set. It walks from the gate, goes to the dorm hall and back, and plays
+eight seconds of Otome Anthology from the front block. It writes every frame of the screen, HUD included, as a JPEG at
+30 fps, then quits. It exits 1, with `CAMPUS smoke failed` in `out/smoke.log`, in three cases:
+- a step fails;
+- the song's clock (its audio's) falls behind real time;
+- a frame is more than 0.2% Unity's error magenta.
+
+ffmpeg joins the frames into `out/smoke.mp4`. It also logs the cameras and the pipeline, and draws the main camera once
+into a texture (`out/smoke-main-camera.jpg`), to tell a broken view from a broken way to the screen.
+
+Two problems it caught (2026-12-26):
+- **The HUD's panel cleared the screen**, wiping the 3D view: it cleared for the tests' HUD pictures. It now clears
+  only while it draws into a texture.
+- **A song timed out** when its performers took more than 30 s to load. `PerformanceAudio`'s deadline now starts at
+  its first read.
+
+Like the editor, the app needs its own Metal shader cache warmed from Terminal.app (it's kept per app), and again
+after a build adds a shader. From a Claude session before that, it crashes or hangs on a shader not yet cached, with
+`monolithic_metal.pcm … Operation not permitted` in the log.
+
 ## What's in it (2026-12-22)
 
 - Stage 38 as the game ships it (its own shaders, the sky's included), drawn with the game's Fes×LIVE URP settings

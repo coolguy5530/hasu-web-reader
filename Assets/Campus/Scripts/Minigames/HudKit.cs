@@ -39,7 +39,7 @@ namespace HasuCampus
         public static Texture2D Sprite(string name)
         {
             if (Textures.TryGetValue(name, out var t)) return t;
-            var path = Path.Combine(Application.dataPath, "..", "Local", "hud", name + ".png");
+            var path = HasuPaths.Local("hud", name + ".png");
             if (File.Exists(path))
             {
                 t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { name = name, wrapMode = TextureWrapMode.Clamp };
@@ -60,7 +60,7 @@ namespace HasuCampus
             if (borders == null)
             {
                 borders = new Dictionary<string, (int, int, int, int)>();
-                var path = Path.Combine(Application.dataPath, "..", "Local", "hud", "borders.json");
+                var path = HasuPaths.Local("hud", "borders.json");
                 if (File.Exists(path))
                     foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path),
                                  @"""([^""]+)"":\s*\[\s*(\d+),\s*(\d+),\s*(\d+),\s*(\d+)\s*\]"))

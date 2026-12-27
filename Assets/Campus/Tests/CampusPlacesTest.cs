@@ -169,7 +169,8 @@ public class CampusPlacesTest : CampusPlayModeTest
         int snowBefore = CountActiveSnow(boot.PlaceScene);
         Log($"ready on stage 38: {baselineBundles} bundles, doors {string.Join(", ", boot.Doors.Select(d => $"{d.destination} {d.at:F2}"))}, {snowBefore} snow renderers");
         Assert.AreEqual(CampusBootstrap.Campus, boot.Place);
-        Assert.AreEqual(7, boot.ActiveDoors.Count, "the campus's M4 discs (and the lake's, M10c and M10d)");
+        int lake = CampusPlaces.CanVisit(FishParty.PlaceId) ? 2 : 0; // (the lake's discs only with Local/lake.bin)
+        Assert.AreEqual(5 + lake, boot.ActiveDoors.Count, "the campus's M4 discs (and the lake's, M10c and M10d)");
 
         // 1. The season / date: stage 38 stays December night (its snow too); the halls' versions follow their concerts.
         Assert.AreEqual(CampusSeason.Season.WinterDec, boot.Season);
@@ -199,7 +200,7 @@ public class CampusPlacesTest : CampusPlayModeTest
         if (ui) yield return CampusPictures.ShotOverFrames(cam, "unity_m4_season_menu", 1280, 720, 3, ui);
         boot.Menu.Hide();
         boot.ShowPlaces();
-        Assert.AreEqual(2 + CampusPlaces.Menu.Count + CampusRooms.All.Length + CampusRooms.Story.Count(r => r.available()), boot.Menu.Count, "the places list");
+        Assert.AreEqual(2 + CampusPlaces.Menu.Count(e => CampusPlaces.CanVisit(e.logicalId)) + CampusRooms.All.Length + CampusRooms.Story.Count(r => r.available()), boot.Menu.Count, "the places list");
         if (ui) yield return CampusPictures.ShotOverFrames(cam, "unity_m4_places_menu", 1280, 720, 3, ui);
         boot.Menu.Hide();
         var clip = ClipRecorder.Begin("m4-places", cam, ui, pause: () => boot.Busy);
@@ -369,7 +370,8 @@ public class CampusPlacesTest : CampusPlayModeTest
             }
         }
         var seen = new HashSet<string> { CampusBootstrap.Campus };
-        foreach (var entry in CampusPlaces.Menu)
+        // (the places whose data is here: the lake's need Local/lake.bin)
+        foreach (var entry in CampusPlaces.Menu.Where(e => CampusPlaces.CanVisit(e.logicalId)))
             foreach (var info in CampusSeason.All)
             {
                 var asset = CampusSeason.Resolve(entry.logicalId, info.season);

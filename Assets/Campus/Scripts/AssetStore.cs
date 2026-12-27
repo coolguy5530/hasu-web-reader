@@ -11,6 +11,6 @@ namespace HasuCampus
     {
         /// <summary>HASU_ASSET_STORE, else the hasu-web-reader checkout's public/assets (HasuPaths.Checkout, as tools/make_manifest.py finds it).</summary>
         public static string Root =>
-            Environment.GetEnvironmentVariable("HASU_ASSET_STORE") ?? Path.Combine(HasuPaths.Checkout, "public", "assets");
+            (HasuPaths.Packaged ? null : Environment.GetEnvironmentVariable("HASU_ASSET_STORE")) ?? Path.Combine(HasuPaths.Checkout, "public", "assets");
     }
 }

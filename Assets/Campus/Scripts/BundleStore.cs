@@ -30,15 +30,27 @@ namespace HasuCampus
         /// </summary>
         static readonly Dictionary<string, AssetBundleCreateRequest> Pending = new Dictionary<string, AssetBundleCreateRequest>();
 
-        /// <summary>The manifest's path: HASU_CAMPUS_MANIFEST, else campus_manifest.json beside Assets/.</summary>
+        /// <summary>The manifest's path: HASU_CAMPUS_MANIFEST, else campus_manifest.json beside Assets/ (HasuPaths.Project).</summary>
         public static string ManifestPath =>
-            Environment.GetEnvironmentVariable("HASU_CAMPUS_MANIFEST") ?? Path.Combine(Application.dataPath, "..", "campus_manifest.json");
+            (HasuPaths.Packaged ? null : Environment.GetEnvironmentVariable("HASU_CAMPUS_MANIFEST"))
+            ?? Path.Combine(HasuPaths.Project, "campus_manifest.json");
 
         static Manifest Load()
         {
             if (manifest != null) return manifest;
             if (!File.Exists(ManifestPath)) throw new FileNotFoundException("no bundle manifest: run tools/make_manifest.py", ManifestPath);
-            return manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(ManifestPath));
+            manifest = JsonUtility.FromJson<Manifest>(File.ReadAllText(ManifestPath));
+            // (a player's names its bundles relative to its StreamingAssets, and has no out/ of its own)
+            if (HasuPaths.Packaged)
+            {
+                foreach (var g in manifest.groups)
+                {
+                    g.main = HasuPaths.Unpack(g.main);
+                    for (int i = 0; i < g.files.Length; i++) g.files[i] = HasuPaths.Unpack(g.files[i]);
+                }
+                manifest.outDir = Path.Combine(HasuPaths.Writable, "out");
+            }
+            return manifest;
         }
 
         /// <summary>Where probes write their pictures and logs.</summary>

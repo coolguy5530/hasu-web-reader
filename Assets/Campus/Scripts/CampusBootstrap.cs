@@ -691,6 +691,7 @@ namespace HasuCampus
             };
             foreach (var entry in CampusPlaces.Menu)
             {
+                if (!CampusPlaces.CanVisit(entry.logicalId)) continue;
                 var logical = entry.logicalId;
                 var resolved = CampusSeason.Resolve(logical, Season);
                 var def = CampusPlaces.Of(resolved);

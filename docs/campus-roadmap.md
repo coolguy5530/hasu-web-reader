@@ -27,7 +27,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | done in Unity (2026-12-25): tea (#61), boxes (#74), fishing (#80), rafting (#40), on one minigame interface (#36); rules borrowed, rows approved; their HUDs redone in UI Toolkit in the game's rhythm-game look, with the text guide's words and key caps first across the campus (#70) | #12 (#36–#40) |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23) | #14 |
+| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23); a local Mac app (2026-12-26, `campus/mac-build`: `tools/build_mac.mjs`, the private pieces left out; hosting it later, #114) | #14 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off, the set rearranged to the film's, with the lower canopy of shots 7-9 on the show's clock and arranged shot by shot (2026-12-26), the film's clear sky, wall, step and blossom colour during the show (2026-12-27) | #35, #53 |
@@ -688,6 +688,19 @@ own, found by scanning every motion's @l for swinging legs: Kaho's 歩く (`mot_
 (`01284`, `01287`) and Kaho's 走る (`07380`). The Unity version now walks on `40420@l` and runs on `01280@l`: both walk
 in place, so her speed is how fast the planted foot slides back (0.58 and 2.87 m/s on Kaho; the run was 1.53 m/s).
 The browser still uses the old windows: moving it over is for a hasu-web-reader session.
+
+**A Mac app** (2026-12-26). The user asked how to release the Unity version on the site. A WebGL build can't be made:
+the walk loads the game's iOS bundles (8,603 files, 1.8 GB), which a WebGL player can't load, and their shaders come
+only compiled. So the user picked a macOS app, built for now to run and test locally, with hosting and sharing it
+decided later. Left out are the private pieces: the mirror's lake, the movies' songs and the Hikari dance, and
+FOT-RODIN. `tools/build_mac.mjs` builds it, and `tools/package_mac.py` puts the game data it reads into its
+StreamingAssets. A player reads only that copy (`HasuPaths.Packaged`).
+
+A macOS player refuses iOS bundles (the editor doesn't check). With the user's OK, the app's copies are re-marked
+StandaloneOSX, with only the target-platform field changed. `tools/smoke_mac.mjs` checks a build: the gate, the dorm hall
+and a Buds song, recorded. It caught a HUD that cleared the screen, a song deadline that ran out during a slow load, and
+the built-in `Unlit/Texture` missing from the build. Running it needs two approvals from this Mac's Santa, for the
+player template's binary and for Unity's mono. README, "Building the Mac app".
 
 ## M13: scenes in place with the story's cameras (#15)
 

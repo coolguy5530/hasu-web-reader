@@ -16,7 +16,7 @@ namespace HasuCampus
     /// </summary>
     public static class LakePlace
     {
-        public static string PathOf => Path.Combine(Application.dataPath, "..", "Local", "lake.bin");
+        public static string PathOf => HasuPaths.Local("lake.bin");
         /// <summary>The lake's surface (its water mesh, flat at this height).</summary>
         public const float WaterY = -19.4f;
 
