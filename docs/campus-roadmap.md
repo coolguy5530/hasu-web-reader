@@ -28,7 +28,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #13 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #15 |
 | M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | in progress (this repo): faces (#1), talking, minimap, members near you, character menu (2026-12-23); walk and run on the story's own loops (no seam, run 2.87 m/s; 2026-12-23); a local Mac app: **done**, #115 (2026-12-27: `tools/build_mac.mjs`, the bundles re-marked for macOS, the private pieces left out; hosting it later, #114) | #14 |
-| M12w | The Unity walk in a browser, as a WebGL build (instead of rebuilding its features in the site's three.js campus) | spike (2026-12-27, branch `m12-webgl-spike`): the game's Android bundles, re-marked WebGL, load and a costume spawns; stage 38's scene never opens (#119) | #119 |
+| M12w | The Unity walk in a browser, as a WebGL build (instead of rebuilding its features in the site's three.js campus) | spike (2026-12-27, branch `m12-webgl-spike`): the game's Android bundles, re-marked WebGL, load; stage 38 opens with its assets preloaded (#119, fixed) but draws wrong (#123) | #119, #123 |
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off, the set rearranged to the film's, with the lower canopy of shots 7-9 on the show's clock and arranged shot by shot (2026-12-26), the film's clear sky, dark hills, wall, step and blossom colour during the show (2026-12-27) | #35, #53 |
@@ -158,7 +158,7 @@ Where M18's overlay stopped (the user, 2026-12-26: accept about 1.2% for this pa
 - Members the detector misses in big close-ups and turned away have no landmarks; they keep a carried mark.
 - The members' overlay camera draws over set pieces in front of them, only where the film still cheats (one take).
 
-## M12w — The Unity walk on WebGL (spike, #119)
+## M12w — The Unity walk on WebGL (spike, #119, #123)
 
 The user asked (2026-12-27) to put the current campus in a browser, and to scope a Unity WebGL build instead of
 porting the Unity features to hasu-web-reader's three.js campus (still the M1 walk, ~1,500 lines against ~16,500).
@@ -178,7 +178,8 @@ The spike's code is on branch `m12-webgl-spike`, not merged:
 | Mapping the walk's assets to Android | All 582 groups. A bundle's file names (CAB-…, BuildPlayer-… for scenes) are the same on both platforms, so the iOS closures carry over. The Android files are found from their headers alone in about 1.5 min. |
 | Android bundles in a WebGL player | Refused as they are ("File's Build target is: 13"). Re-marked to WebGL (20) with UnityPy, as `package_mac.py` re-marks iOS for macOS, all 312 of stage 38's and Kaho's load in 5.3 s with no failures. |
 | A costume | Spawns in 1.6 s, at 65 MB and 16.7 ms a frame. No shader reports unsupported. The ASTC 6×6 textures are taken on Apple silicon. It draws grey with magenta eyes, with no shader errors, likely because stage 38's lighting isn't there; unverified. |
-| Stage 38's scene | Never opens (#119): async stops at 90 % (activation), sync hangs the page. It opens in the editor and in the Mac app (#115), so the cause is WebGL itself or the Android copy of the scene. |
+| Stage 38's scene | Every game scene stalled in the player while its objects integrated (`TimeSliceAwakeFromLoadQueue`, found with `tools/webgl_probe_stack.mjs`), with Android or iOS bundles alike (#119). Loading the dependency bundles' assets first (`LoadAllAssets`) opens it in 6.1 s: 309 materials, none unsupported, no errors, 157 MB, 16.7 ms a frame. |
+| How it looks | Wrong (#123): magenta light streaks and lens-flare discs, colours off, Kaho's face dark with magenta eyes. No shader errors in the console. [Editor above, WebGL below](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-m12w-webgl-stage38.jpg). |
 | The player | 12.8 MB with Brotli (9.6 MB wasm), built in about 3 min. Unity's toolchain needed Santa approvals for this Mac (Lockdown), below. |
 
 **Building it on this Mac.** Santa is in Lockdown mode, and the WebGL module's Emscripten tools are unsigned. Of its 132
@@ -188,7 +189,10 @@ calls, and for the editor's il2cpp, got it through. The editor with the module i
 `run_unity.mjs`.
 
 **Before a full port**, each of these is its own question:
-- #119, the scene. Until it opens, nothing past the costume can be judged: lighting, toon shading, the walk.
+- #123, the look. Until stage 38 and a member draw as in the editor, nothing else can be judged: the walk, the
+  places, the shows.
+- The walk's loading. `BundleStore` would load a place's dependency assets at once before its scene (#119's
+  workaround), which costs memory up front.
 - Textures. Apple-silicon Chrome takes ASTC. Most Windows and Linux desktops don't, and Unity then decompresses to
   RGBA32 at four to eight times the memory.
 - Loading. `BundleStore` and `HasuPaths` read files; a player reads URLs. That includes `data/campus`, the collision
@@ -203,7 +207,7 @@ calls, and for the editor's il2cpp, got it through. The editor with the module i
   uncommitted.
 - The private pieces (the mirror's lake, Hikari's media) load only from a local URL when present, as the user chose.
 
-If #119 can't be solved, the fallback is the three.js port (inventoried on 2026-12-27, before the spike): a
+If #123 can't be solved, the fallback is the three.js port (inventoried on 2026-12-27, before the spike): a
 recast-navigation navmesh, the site's `characters/performance.ts` for the shows, and `room.ts` for rooms and sets.
 
 ## M17 — Walk to a Fes×LIVE and start it there (#34)
