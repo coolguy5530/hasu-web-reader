@@ -348,13 +348,13 @@ Bloom Garden Party (`fes-20260330`) has extra files from older work
 ### Project Sekai models (`pjsk/`)
 
 `pjsk/models.json` (the model list) and `pjsk/3d/model/<NN><name>/` (e.g. `01ichika/`), for the
-reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md; the front page's stamp opens it). Public since
+reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md). Public since
 2026-12-13; it was dev-key only before. Each model folder has `<id>.glb` and, since 2026-12-15, `<id>_avatar.json`
 (its Unity-built humanoid Avatar, `scripts/export_pjsk_avatars.py`), which the live viewer's stand-ins solve the stream
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
-`pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the front page's Project SEKAI tab icons (beta): `chr_ts_<1-26>_g2.webp`,
+`pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the icons of the front page's Project SEKAI view (the song list the stamp opens, since 2026-12-27 on the site): `chr_ts_<1-26>_g2.webp`,
 the game's round character icons, `unit_<unit>.webp`, its square unit icons, and from 2026-12-21 `tab_<unit>_<on|off>.webp`
 (the music select's unit tabs) and `jacket_empty.webp` (its empty jacket), cut from the app's CommonAtlas. They are built into the app rather
 than on the CDN, so `scripts/export_pjsk_ui_icons.py` reads them from the app's asset pack (docs/pjsk-mv.md).
@@ -490,7 +490,7 @@ as they're next uploaded, so the bucket holds both), and JSON and a live's motio
 `Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
 raw, 6.74 GB stored; gzip -9 is
 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
-Python tools plain chunks). The beta MV player's `.bin` data (`pjsk/mv/<id>/{motion,face,camera,stage}/`) is stored the same way since
+Python tools plain chunks). The MV player's `.bin` data (`pjsk/mv/<id>/{motion,face,camera,stage,penlight}/`) is stored the same way since
 2026-12-21: 3,925 files, 1.26 → 0.78 GB (gzip -9 keeps 0.63 of it). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
 or name), so the bucket's MD5 of a chunk is the MD5 of `gzip_chunk` of the store's file, not of the file itself: check a
 live's chunks in the store against the bucket with `uv run scripts/check_store.py live/<id>` (below), not with
@@ -544,7 +544,7 @@ The bucket is the source of truth for exported assets. Export into `public/asset
 scripts/upload_assets_gcs.sh 3d/costume/3d_costume_1001103101   # any path under public/assets/
 scripts/upload_assets_gcs.sh live/fes-20251228
 scripts/update_store_manifest.sh
-# then commit data_cache/asset_store_manifest.txt, src/assetVersions.ts and src/assetVersionsBeta.ts, and deploy
+# then commit data_cache/asset_store_manifest.txt and the src/assetVersions*.ts tables, and deploy
 ```
 
 `upload_assets_gcs.sh`:
@@ -575,8 +575,8 @@ scripts/update_store_manifest.sh
 `npm run build-scenarios` checks references against the manifest, not against your local cache, so
 **re-run it after every upload** or the build will report assets as missing.
 
-**After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsGacha.ts` for `gacha/`, its own table registered by the gacha's pages since PR #265; `src/assetVersionsBeta.ts` for the beta lane's
-folders) and deploy the site**, or viewers
+**After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsGacha.ts` for `gacha/`, its own table registered by the gacha's pages since PR #265; `src/assetVersionsMv.ts` for `pjsk/mv/` and
+`pjsk/ui/`, the MV player's own since 2026-12-27; `src/assetVersionsBeta.ts` for the beta lane's folders) and deploy the site**, or viewers
 can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
 purge it, "Cloud CDN" below). Upload only what changed:
 re-uploading unchanged JSON still bumps its directory's version (gcloud's gzip header holds a
@@ -642,8 +642,10 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  puts the beta lane's folders (`pjsk/mv/`, `pjsk/ui/`, `live/sifas-*`, `live/idol-stage/`) in
-  `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`) in
+  `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
+  (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
+  register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache

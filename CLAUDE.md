@@ -88,9 +88,10 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   break those. Put the grid in the PR (docs bucket, `scripts/upload_docs_media.sh`). The video checks
   the result; it isn't where behaviour comes from (still the dump and the game's code, above).
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
-- **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, Project
-  Sekai videos, the campus walk. SIFAS motion, otaku mode, the MVs and the campus walk are slices of the beta
-  (`docs/beta.md`), never `main`. (The Project Sekai cast swap is not a side quest: it's on `main`.)
+- **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, the
+  campus walk. SIFAS motion, otaku mode and the campus walk are slices of the beta (`docs/beta.md`), never `main`. (The
+  Project Sekai cast swap is on `main`, and so is the Project Sekai MV player since 2026-12-27, the user's go: no tab,
+  the front page's stamp opens its song list.)
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): the `beta` branch is rebuilt, never
   committed to: `main` plus the slice branches `beta-slice/<name>` (`services/beta/rebuild.sh`, since 2026-12-23). Make a
   beta change on a branch off `beta`, open its PR with base `beta`, and land it with `services/beta/land.sh <PR>`
@@ -138,8 +139,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
   animation played from the game's timelines, its sound and loading.
-- `docs/pjsk-mv.md` (on `beta-slice/pjsk-mv`, a side quest): the Project Sekai 3D MV section: the game's MV bundles,
-  what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
+- `docs/pjsk-mv.md`: the Project Sekai MV player (`live.html?mv=<id>`, opened from the front page's stamp): the game's
+  MV bundles, what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
 - `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
   skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.

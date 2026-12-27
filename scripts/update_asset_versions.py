@@ -14,10 +14,10 @@ files makes returning users re-download that directory: upload only what changed
 in the private dumps.
 
 Run after any write to the bucket (upload_assets_gcs.sh and update_store_manifest.sh run it; a direct
-`gcloud storage cp` or fetch_alst.py doesn't), then commit src/assetVersions.ts and src/assetVersionsBeta.ts, and deploy:
+`gcloud storage cp` or fetch_alst.py doesn't), then commit the four src/assetVersions*.ts tables, and deploy:
     uv run scripts/update_asset_versions.py
 
-The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: its gacha, MVs and SIFAS dances; docs/beta.md) go in
+The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: School Idol Stage and the SIFAS dances; docs/beta.md) go in
 src/assetVersionsBeta.ts, which only the beta build (and dev servers) read (assetPaths.ts), so main's pages don't carry their
 2,191+ entries (19 KB gzipped, +75%, for features main doesn't have; #310). Every branch writes both files the same way,
 so a feature branch's upload can't drop the other's. A feature that goes to main comes off those lists.
@@ -27,6 +27,10 @@ which only its pages (gacha.html, cards.html, card/<series>.html, and on the bet
 (assetPaths.ts addAssetVersions): 789 entries, 538 of them card voices' folders, would put +7.3 KB gzipped (+28%) on every
 page's table. The front page's gacha button pictures (gacha/launcher) and the skill icons, which School Idol Stage draws
 too (gacha/icon/skill, the one copy since 2026-12-26), stay in the shared one.
+
+The Project SEKAI MV player's folders (pjsk/mv/, pjsk/ui/; on the site since 2026-12-27, behind the front page's stamp)
+go in src/assetVersionsMv.ts the same way, registered by the MV player and its song list (src/mv/versions.ts): 2,545
+entries would have nearly doubled every page's table (+96 KB before compression).
 """
 
 from __future__ import annotations
@@ -43,6 +47,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "src" / "assetVersions.ts"
 OUT_BETA = ROOT / "src" / "assetVersionsBeta.ts"
 OUT_GACHA = ROOT / "src" / "assetVersionsGacha.ts"
+OUT_MV = ROOT / "src" / "assetVersionsMv.ts"
 BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 # the signer's public prefixes (services/asset-signer DEFAULT_PREFIXES)
 PREFIXES = ("3d", "assets", "bgm", "live", "pjsk", "sound", "story")
@@ -52,7 +57,9 @@ BETA_PREFIXES: tuple[str, ...] = ()
 # the gacha's own table (OUT_GACHA): every gacha/ folder but those the shared table keeps (the front page's)
 GACHA_PREFIX = "gacha"
 GACHA_SHARED = ("gacha/launcher", "gacha/icon/skill")
-BETA_FOLDERS = ("live/idol-stage/", "pjsk/mv/", "pjsk/ui/", "live/sifas-")
+BETA_FOLDERS = ("live/idol-stage/", "live/sifas-")
+# the MV player's own table (OUT_MV)
+MV_FOLDERS = ("pjsk/mv/", "pjsk/ui/")
 
 
 def is_beta(d: str) -> bool:
@@ -105,17 +112,22 @@ def main() -> None:
     main_v: dict[str, str] = {}
     beta_v: dict[str, str] = {}
     gacha_v: dict[str, str] = {}
+    mv_v: dict[str, str] = {}
     for d, v in versions.items():
         top = d.split("/", 1)[0]
         if top == GACHA_PREFIX and d not in GACHA_SHARED:
             gacha_v[d] = v
+        elif f"{d}/".startswith(MV_FOLDERS):
+            mv_v[d] = v
         else:
             (beta_v if is_beta(d) else main_v)[d] = v
     OUT.write_text(module("ASSET_VERSIONS", main_v, "A content hash per bucket directory, appended to asset URLs as ?v= (remoteAssets.ts)."))
     OUT_BETA.write_text(module("BETA_ASSET_VERSIONS", beta_v, "The beta lane's folders, read only by the beta build (assetPaths.ts; #310)."))
     OUT_GACHA.write_text(module("GACHA_ASSET_VERSIONS", gacha_v, "The gacha's folders, registered by its pages only (assetPaths.ts addAssetVersions)."))
+    OUT_MV.write_text(module("MV_ASSET_VERSIONS", mv_v, "The MV player's folders, registered by it and its song list only (src/mv/versions.ts)."))
     print(f"{len(objects)} objects in {len(versions)} directories -> {OUT.relative_to(ROOT)} ({len(main_v)}), "
-          f"{OUT_BETA.relative_to(ROOT)} ({len(beta_v)}, the beta build's), {OUT_GACHA.relative_to(ROOT)} ({len(gacha_v)}, the gacha's pages')")
+          f"{OUT_BETA.relative_to(ROOT)} ({len(beta_v)}, the beta build's), {OUT_GACHA.relative_to(ROOT)} ({len(gacha_v)}, the gacha's pages'), "
+          f"{OUT_MV.relative_to(ROOT)} ({len(mv_v)}, the MV player's)")
 
 
 if __name__ == "__main__":

@@ -528,17 +528,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   blocks sign-in in the embedded webviews some chat apps open links in), #246, merged and deployed with the
   user's go-ahead.
 
-## Project Sekai MVs (`live.html?mv=`, planned; `docs/pjsk-mv.md`)
+## Project Sekai MVs (`live.html?mv=`; `docs/pjsk-mv.md`)
 
-- **The MV section** (plan approved 2026-12-16): pjsk-hasu's player merged in as a live-archive tab, on MV data we
-  export from the game's bundles (no Cleista). Phase 1, the exporter spike, is done (`docs/pjsk-mv.md`): 227 of 245
-  MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses with the formation kept apart (about 0.6 MB
-  a position). Phase 2's export ran over all 228 MVs on 2026-12-16 (170 songs, 58 cut-ins; dances, camera, faces, vocals; none failed).
-  Still open in phase 2: the checks against Unity and the official MV videos, and packaging for the site. Then
-  the player port, the stage and effects, the upload **(ask)**, and a recurring job that ingests new MVs as
-  they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
-  unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
-  (**ask** before pushing there).
+- **The MV section** is on the site since 2026-12-27 (the user's go): the player and its song list behind the front
+  page's stamp, no tab. Left:
+  - **The daily ingest still runs `pjsk-mv-spike`** (#639) (2026-12-27): point it at `main` (**ask**: the standing job
+    writes to the bucket unattended).
+  - pjsk-hasu is redirected and archived last (**ask** before pushing there).
 - **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
   light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
   orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's

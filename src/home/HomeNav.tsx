@@ -9,8 +9,9 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
 /**
  * Site-wide navigation (docs/ui.md "Navigation"): consistent, always-accessible tabs across the front page and every
  * subpage, with the game's MENU button opening the game's home menu.
- * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer (plus SEKAI on the beta) switch the page below in
- *   place (`?tab=`), while Gacha and Cards open their own pages.
+ * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer switch the page below in place (`?tab=`), while Gacha
+ *   and Cards open their own pages. Project SEKAI's MVs (`?tab=sekai`) are a view of it too, with no tab: the footer's
+ *   stamp opens them (an easter egg, the user, 2026-12-27).
  * - On every other page, `useSiteNav` mounts the wide top header on `md` and up (every tab linking straight to its
  *   section with `aria-current="page"`); on a phone (below `md`), the bottom tab bar stays on the front page only so
  *   subpages keep their full vertical height, and a hamburger button in each subpage's existing header opens a slide-out
@@ -23,7 +24,7 @@ import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
  * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection:
  * the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
- * tweens and MENU's own clips. The beta has one more tab, SEKAI (docs/beta.md).
+ * tweens and MENU's own clips.
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
  * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
@@ -36,18 +37,18 @@ const ALL_TABS = [
   { id: "story", label: "Story", href: `${BASE}?tab=story` },
   // the character viewer (characters.html); the id stays "characters" so ?tab=characters links (and the icon) keep working
   { id: "characters", label: "3D Viewer", href: `${BASE}?tab=characters` },
-  // Project SEKAI's MVs (the MV player, live.html?mv=); short so it fits a fifth of a 360 px phone
+  // Project SEKAI's MVs (the MV player, live.html?mv=): a view with no tab, which the footer's stamp opens
   { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs", href: `${BASE}?tab=sekai` },
 ] as const;
 type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
-/** The MV player is on the beta only (docs/beta.md), and so is its tab */
-const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "sekai");
+/** The tabs on screen: SEKAI has none, the footer's stamp opens it (the user, 2026-12-27) */
+const HOME_TABS: readonly TabDef[] = ALL_TABS.filter((t) => t.id !== "sekai");
 /**
  * The phone's bar has four slots around MENU, the tabs left of it and the Gacha and Cards links right of it: the 3D Viewer
- * is the menu's Collection tile there, and SEKAI gave its slot to the card view's link (the user, 2026-12-21)
+ * is the menu's Collection tile there
  */
-const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
+const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters");
 /**
  * After the tabs, the pages of their own: the gacha opens at its This day section (src/gacha/GachaPage.tsx; an old
  * `?tab=gacha` link goes there too, src/main.tsx)
@@ -59,7 +60,7 @@ const LINKS = [
 /** Any top-level section highlighted in the site navigation (tabs and linked pages alike). */
 export type SiteSection = HomeTab | (typeof LINKS)[number]["id"];
 
-const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
+const isTab = (v: string | null): v is HomeTab => ALL_TABS.some((t) => t.id === v);
 
 /**
  * The open tab, kept in the address (`?tab=`) so a shared link or a reload opens it; replaced, not pushed, so Back leaves
@@ -82,7 +83,7 @@ export function useHomeTab(): [HomeTab, (t: HomeTab) => void] {
 
 export const tabId = (t: HomeTab) => `home-tab-${t}`;
 export const panelId = (t: HomeTab) => `home-panel-${t}`;
-/** Whether a tab of that id is on screen (the beta's phone bar has no 3D Viewer or SEKAI tab) */
+/** Whether a tab of that id is on screen (the phone's bar has no 3D Viewer tab; SEKAI has none anywhere) */
 export const hasTabButton = (t: HomeTab, wide: boolean) => (wide ? HOME_TABS : BAR_TABS).some((x) => x.id === t);
 /** A tab's name, for its panel when the tab isn't on screen */
 export const tabName = (t: HomeTab) => {

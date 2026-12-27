@@ -237,7 +237,8 @@ module is only on the beta lane, so `src/Home.tsx` looks it up with `import.meta
 it, and This week's mini calendar the same way). On the front page they switch the page in place (the user's
 pick over tabs that link straight to the viewers). Since 2026-12-25 (the user's ask: consistent and always accessible across the site like Cleista, with the mobile bar kept to the front page and subpages putting the tabs behind a hamburger drawer so they keep full vertical height) `useSiteNav` mounts the wide top header and `MENU` (`md` and up) on every subpage — `cards.html` / `card/<series>.html`, `gacha.html` / `gacha/<id>.html`, `live.html` (both the archive list and the choreo viewer), `characters.html`, the story reader (`/?story=`), `/?credits=1`, and the beta's `calendar.html` and `collection.html` — hiding only in full screen or Hide UI, with every tab linking straight to its section and the current section lit (`Lives` on `live.html`, `Story` on the reader, `Gacha` on `gacha.html`, `Cards` on `cards.html` / `collection.html`, `3D Viewer` on `characters.html`; `aria-current="page"`). On phones (below `md`) the bottom bar stays on the front page only; on every subpage a hamburger button (`homeOrMenu` / `mobileMenuButton`, replacing `HomeLink` in each page's existing header — and inside Gacha's left banner drawer) opens a slide-out navigation drawer (`MobileNavDrawer`, `z-[60]`) listing every section with the game's tab icons, the current section highlighted, and a Credits link. On wide subpages the header's title links home (`<a>`, keeping each page's own `<h1>`), each page's own sticky bar sits under the header (`HEADER_OUTER_PX`, 57 px) and full-viewport screens (`gacha.html`, `live.html`, `collection.html`, `characters.html`) size to the room left under the header, while `WideHeader` / `PhoneTabBar` sit at `z-[48]` above `GameMenu` (`z-[45]`) and page subheaders (`z-20`–`z-[35]`) and below modals and full-screen overlays (`z-50`+). What
 each front-page tab holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
-menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
+menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row. SEKAI, a view with no tab since 2026-12-27
+(the footer's 「セカイにようこそ～」 stamp opens it, `?tab=sekai`, in place; before that a beta tab): the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. The game home menu's buttons, the lives' スクールアイドルコネクト
@@ -290,7 +291,7 @@ labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
 (`?tab=lives|story|characters`, and on the beta `sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
 (the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
 (WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
-scrolled past the panel's top goes back up to it. The SEKAI tab's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
+scrolled past the panel's top goes back up to it (the stamp opening SEKAI too). The SEKAI panel's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
 keeps the id `characters` (`?tab=characters`, and its icon's file name), so links from before the rename work.
 
 **MENU** is the game's footer button (HeadFootCanvas/SafeArea/Footer's `ui_footer_menubtn`, in the client's built-in
@@ -439,7 +440,7 @@ the focus outline and the state marks in `#73a1ff` (2.4:1), the filled controls'
 (home-menu buttons, gacha launchers with their glow, unit logos, the SEKAI stamp) and the montage's video controls are
 unchanged; the entrance stays dark, its curtain until the wallpaper arrives and its scrim under the white title
 (`data-theme="dark"` on it brings the dark tokens back). The sun / moon and MENU are one group at the wide header's right,
-so the beta's five tabs still fit at 768 px.
+so five tabs still fit at 768 px.
 
 ## Archive list (`src/live/LiveBrowser.tsx`)
 
