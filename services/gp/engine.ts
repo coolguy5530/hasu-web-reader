@@ -3,5 +3,5 @@
 export { buildSet, canPlay, deckProblem, hasDrCard } from "../../src/stage/library.ts";
 export { problem, replay } from "../../src/stage/replay.ts";
 export { bonusRows, grandPrixPoints } from "../../src/stage/gp/points.ts";
-export { currentSeason, gameDay, seasonByKey } from "../../src/stage/gp/season.ts";
+export { currentSeason, dayStart, gameDay, seasonByKey, seasonNow } from "../../src/stage/gp/season.ts";
 export { dayScores, scoreRanking, stageRanking } from "../../src/stage/gp/ranking.ts";

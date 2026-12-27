@@ -66,18 +66,29 @@ export function previewSeason(spec: string | undefined, all: GrandPrix[]): Seaso
   return season(gp, `${gp.id}-p${m[2]}`, (ms) => ms + by, true);
 }
 
+/** The time a season runs on: a preview's may be moved by `offset` ms, for testers to see its later days (the admin site's Grand Prix
+ *  tab; docs/grand-prix.md); every other season runs on the real time */
+export const seasonNow = (s: Season, now: number, offset = 0): number => (s.preview ? now + offset : now);
+
 /**
- * The Grand Prix the banner shows at `now`: the preview while it's up, else the one announced, running or showing its results, else
- * the next to come.
+ * The Grand Prix the banner shows at `now`: the preview while it's up (on its own moved time), else the one announced, running or showing
+ * its results, else the next to come; with the time it runs on.
  */
-export function currentSeason(all: GrandPrix[], now: number, preview?: string): { season: Season; status: Status } | null {
+export function currentSeason(all: GrandPrix[], now: number, preview?: string, offset = 0): { season: Season; status: Status; now: number } | null {
   const year = new Date(now).getUTCFullYear();
   const candidates = [previewSeason(preview, all), ...[year - 1, year, year + 1, year + 2].flatMap((y) => seasonsOf(y, all))]
     .filter((s): s is Season => !!s);
-  const on = candidates.find((s) => s.info[0] <= now && now < Math.max(s.info[1], s.times[1]));
-  if (on) return { season: on, status: now < on.times[0] ? "notice" : now < on.times[1] ? "open" : "results" };
-  const next = candidates.filter((s) => s.info[0] > now).sort((a, b) => a.info[0] - b.info[0])[0];
-  return next ? { season: next, status: "next" } : null;
+  const up = (s: Season) => {
+    const t = seasonNow(s, now, offset);
+    return s.info[0] <= t && t < Math.max(s.info[1], s.times[1]);
+  };
+  const on = candidates.find(up);
+  if (on) {
+    const t = seasonNow(on, now, offset);
+    return { season: on, status: t < on.times[0] ? "notice" : t < on.times[1] ? "open" : "results", now: t };
+  }
+  const next = candidates.filter((s) => s.info[0] > seasonNow(s, now, offset)).sort((a, b) => a.info[0] - b.info[0])[0];
+  return next ? { season: next, status: "next", now: seasonNow(next, now, offset) } : null;
 }
 
 /** a season by its key, at any time (the service checks a run's season with it) */

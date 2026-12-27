@@ -145,13 +145,16 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   const getJson = async (name, empty) => (await store.getJson(name))?.data ?? empty;
   const putJson = (name, value, opts) => store.put(name, JSON.stringify(value), "application/json", opts);
   const hidden = () => cached("moderation", async () => new Set((await getJson("moderation.json", {})).hidden ?? []));
+  /** how far a preview's time is moved (clock.json, set from the admin site's Grand Prix tab), read within 15 seconds; no other season's */
+  const offset = () => cached("clock", async () => Number((await getJson("clock.json", {})).offsetMs) || 0);
+  const timeOf = async (s) => E.seasonNow(s, clock(), await offset());
 
   function season(key) {
     const s = E.seasonByKey(String(key ?? ""), data.grandPrix, preview);
     if (!s) throw err(404, "no such Grand Prix");
     return s;
   }
-  const seasonInfo = (s, now) => ({
+  const seasonInfo = (s, now, shifted = 0) => ({ shifted,
     key: s.key, id: s.gp.id, name: s.gp.name, term: s.gp.term, preview: s.preview, info: s.info, times: s.times, days: s.days,
     today: now >= s.times[0] && now < s.times[1] ? E.gameDay(now) : null,
     series: s.gp.series.map((x) => ({ id: x.id, name: x.name, plays: x.plays })),
@@ -208,9 +211,9 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   }
 
   /** What a run asks to play, checked: the Grand Prix on now, its stage, a song the stage takes, a deck of the song's term without DR cards */
-  function asked(uid, body) {
-    const now = clock();
+  async function asked(uid, body) {
     const s = season(body.season);
+    const now = await timeOf(s);
     if (now < s.times[0] || now >= s.times[1]) throw err(409, "this Grand Prix isn't on");
     const series = s.gp.series.find((x) => x.stages.some((st) => st.id === body.stage));
     if (!series) throw err(400, "no such stage in this Grand Prix");
@@ -226,7 +229,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       throw err(400, `the deck: ${e.message}`);
     }
     if (!startLimit(uid)) throw err(429, "too many runs: try again later");
-    return { now, s, series, stage, song, deck, support };
+    return { now, real: clock(), s, series, stage, song, deck, support };
   }
   const locked = (player, stage) => stage.after && !player.clears.includes(stage.after);
   /** a record replayed on the set the service builds itself: the live, its LOVE, the stars and the Pt. */
@@ -252,7 +255,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
    * stages it clears (they open the next, as counted runs' do)
    */
   async function rehearsal(uid, body) {
-    const { s, stage, song, deck, support } = asked(uid, body);
+    const { s, stage, song, deck, support } = await asked(uid, body);
     return byUser(uid, async () => {
       const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
       if (locked(player, stage)) throw err(403, "clear the stage before it first");
@@ -267,7 +270,8 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   }
 
   async function start(uid, body) {
-    const { now, s, series, stage, song, deck, support } = asked(uid, body);
+    // (the day is the season's, on its own time; the start is real time, for the finish's window)
+    const { now, real, s, series, stage, song, deck, support } = await asked(uid, body);
     return byUser(uid, async () => {
       const player = await getJson(playerFile(s.key, uid), { clears: [], plays: {}, best: {} });
       if (locked(player, stage)) throw err(403, "clear the stage before it first");
@@ -277,7 +281,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       const run = randomBytes(12).toString("base64url");
       const seed = randomBytes(4).readUInt32LE(0);
       await putJson(runFile(s.key, uid, run), {
-        run, user: uid, season: s.key, series: series.id, stage: stage.id, song: song.id, deck, support, seed, day, started: now,
+        run, user: uid, season: s.key, series: series.id, stage: stage.id, song: song.id, deck, support, seed, day, started: real,
       }, { ifGenerationMatch: "0" });
       await played(uid, s.key);
       player.plays[day] = { ...player.plays[day], [series.id]: used + 1 };
@@ -343,7 +347,8 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
     const series = s.gp.series.map((x) => String(x.id));
     let ranked;
     if (which === "event") {
-      const days = s.days.filter((d) => d <= E.gameDay(clock()));
+      const today = E.gameDay(await timeOf(s));
+      const days = s.days.filter((d) => d <= today);
       ranked = E.scoreRanking(await Promise.all(days.map(async (d) => E.dayScores(await board(s.key, d), series, data.dailyPoints, hide))));
     } else {
       if (!s.days.includes(day)) throw err(400, "not one of its days");
@@ -357,7 +362,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
   async function me(uid) {
     const u = await getJson(userFile(uid), null);
     if (!u) throw err(401, "sign in");
-    const cur = E.currentSeason(data.grandPrix, clock(), preview);
+    const cur = E.currentSeason(data.grandPrix, clock(), preview, await offset());
     const player = cur ? await getJson(playerFile(cur.season.key, uid), { clears: [], plays: {}, best: {} }) : null;
     return { user: { id: u.id, name: u.name }, season: cur?.season.key ?? null, player };
   }
@@ -400,9 +405,10 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       // a write is JSON with a bearer token: no form can send one, and no cookie is ever read
       if (req.method === "POST" && !String(req.headers["content-type"] || "").startsWith("application/json")) throw err(415, "JSON only");
       if (req.method === "GET" && path === "/season") {
-        const now = clock();
-        const cur = E.currentSeason(data.grandPrix, now, preview);
-        return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now) : null });
+        const off = await offset();
+        const cur = E.currentSeason(data.grandPrix, clock(), preview, off);
+        const now = cur?.now ?? clock();
+        return send(res, 200, { now, status: cur?.status ?? null, season: cur ? seasonInfo(cur.season, now, cur.season.preview ? off : 0) : null });
       }
       if (req.method === "POST" && path === "/auth/discord") {
         const ip = clientIp(req.headers, req.socket.remoteAddress);

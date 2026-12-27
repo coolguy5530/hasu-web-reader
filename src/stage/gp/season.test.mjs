@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { currentSeason, dayStart, gameDay, previewSeason, seasonByKey, seasonsOf, termOf } from "./season.ts";
+import { currentSeason, dayStart, gameDay, previewSeason, seasonByKey, seasonNow, seasonsOf, termOf } from "./season.ts";
 import { dailyPoint, dayScores, scoreRanking, stageRanking } from "./ranking.ts";
 
 const data = JSON.parse(readFileSync(new URL("../../../public/data/idol-stage/grandprix.json", import.meta.url)));
@@ -73,4 +73,18 @@ test("a series ranks by best Pt., the first there ahead on a tie; a day adds the
   assert.equal(day.get("a").score, 2_980_000 + 3_000_000); // third on 1, first on 2
   // over two such days: C 2 × (3,000,000 + 2,990,000), A 2 × (2,980,000 + 3,000,000), B 2 × 2,990,000
   assert.deepEqual(scoreRanking([day, day]).map((r) => [r.user, r.value]), [["c", "11980000"], ["a", "11960000"], ["b", "5980000"]]);
+});
+
+test("a moved clock moves only a preview", () => {
+  const day = 24 * 3600_000;
+  const p = previewSeason("803107@2026-12-27", all);
+  const real = seasonsOf(2027, all).find((s) => s.gp.id === 803107);
+  assert.equal(seasonNow(p, 1000, day), 1000 + day);
+  assert.equal(seasonNow(real, 1000, day), 1000);
+  // two days into the preview, moved past its end: its results
+  const t = at("2026-12-28T03:00:00Z");
+  assert.equal(currentSeason(all, t, "803107@2026-12-27", 6 * day).status, "results");
+  // the real one, on 2027-01-10, is open whatever the offset
+  const r = currentSeason(all, at("2027-01-10T02:00:00Z"), undefined, 30 * day);
+  assert.deepEqual([r.season.key, r.status, r.now], ["803107-2027", "open", at("2027-01-10T02:00:00Z")]);
 });

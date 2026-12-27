@@ -20,6 +20,12 @@ const ordinal = (r: number) => `${r}${r % 100 >= 11 && r % 100 <= 13 ? "th" : ["
 /** a span of game days, as the game counted them (a day from 04:00 JST: docs/grand-prix.md, R8) */
 export const daysText = (from: number, to: number) =>
   new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", day: "numeric", month: "short", year: "numeric" }).formatRange(new Date(from - 4 * 3600_000), new Date(to - 4 * 3600_000));
+/** a moved clock, as "ahead 1 day 3 h" */
+const shiftText = (ms: number) => {
+  const h = Math.round(Math.abs(ms) / 3600_000);
+  const d = Math.floor(h / 24);
+  return `${ms < 0 ? "back" : "ahead"} ${[d && `${d} day${d > 1 ? "s" : ""}`, h % 24 && `${h % 24} h`].filter(Boolean).join(" ") || "under an hour"}`;
+};
 /** the series' name in English ("Stage A") */
 const seriesName = (name: string) => say(name, name.replace("ステージ", "Stage "));
 
@@ -46,6 +52,7 @@ export function GrandPrixBanner({ g, onOpen }: { g: GpState; onOpen: (id: number
           <p className="text-base font-medium"><Words ja={s.name} /> {s.preview && <span className="ml-1 rounded bg-action-gradient px-1.5 py-0.5 align-middle text-[11px] font-medium text-white">Preview</span>}</p>
           <p className="mt-0.5 text-xs text-muted">{daysText(s.times[0], s.times[1])} · {statusText(g, s)}</p>
           {s.preview && <p className="mt-1 text-xs text-muted">Played early for the beta. The real one runs on its anniversary, and these scores stay with the preview.</p>}
+          {s.shifted !== 0 && <p className="mt-1 text-xs text-[#f5c542]">Its clock is moved {shiftText(s.shifted)} for testing.</p>}
           {g.player ? (
             <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
               <span>Signed in as <span className="text-fg">{g.player.name}</span></span>
