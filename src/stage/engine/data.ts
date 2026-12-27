@@ -73,6 +73,9 @@ export interface StageSet {
     apIncrement: number; songTime: number; playTime: number; fever: number; maxAp: number; sound: number; jacket?: number;
     /** the song's timeline in seconds: the live ends with it, or with the chart if that's first */
     timeline: number;
+    /** when it was out at the earliest (UTC): Musics.StartTime or its term's start (Generations.StartTime), whichever is later;
+     *  the dump dates a song no closer than its term */
+    since?: string;
   };
   stage: {
     id: number; name: string; place: string; bg: number; mental: number; voltage: number;

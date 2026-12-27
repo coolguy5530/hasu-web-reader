@@ -239,7 +239,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
   onPlay: (l: { set: StageSet; cast: StageCast; result: PlayOptions["result"] }) => void;
 }) {
-  const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s)), [lib, stage]);
+  const allowed = useMemo(() => lib.songs.filter((s) => canPlay(stage, s, group.grandPrix?.times[0])), [lib, stage, group]);
   const song = allowed.find((s) => s.id === asked) ?? allowed[0];
   const [saved, setSaved] = useState(savedDecks);
   const [, redraw] = useState(0);

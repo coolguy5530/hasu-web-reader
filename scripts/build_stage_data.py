@@ -188,12 +188,19 @@ def timeline_seconds(m: dict) -> float:
     return end
 
 
+@cache
+def term_start(term: str) -> str:
+    return next(g["StartTime"] for g in table("Generations") if g["Id"] == term)
+
+
 def song(m: dict) -> dict:
+    # since: when it was out at the earliest. The dump's masterdata is the game's last, which dates nearly every song from launch
+    # (Musics.StartTime 2022-12-31 15:00 for 231 of 236); its term's start (Generations.StartTime) is later for every song past 103期
     return {"id": int(m["Id"]), "title": m["Title"], "term": int(m["GenerationsId"]), "center": int(m["CenterCharacterId"]),
             "singers": ids(m["SingerCharacterId"]), "type": int(m["MusicType"]), "beatPoint": int(m["BeatPointCoefficient"]),
             "apIncrement": int(m["ApIncrement"]), "songTime": int(m["SongTime"]), "playTime": int(m["PlayTime"]),
             "fever": int(m["FeverSectionNo"]), "maxAp": int(m["MaxAp"]), "sound": int(m["SoundId"]), "jacket": int(m["JacketId"]),
-            "timeline": timeline_seconds(m)}
+            "timeline": timeline_seconds(m), "since": max(m["StartTime"], term_start(m["GenerationsId"]))}
 
 
 @cache
