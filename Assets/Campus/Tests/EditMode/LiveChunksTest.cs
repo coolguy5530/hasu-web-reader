@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using HasuCampus;
@@ -10,6 +11,7 @@ using UnityEngine;
 /// hasu-web-reader's live viewer code samples from the same chunks (out/live-reference/&lt;live&gt;.json, written by
 /// `node --experimental-transform-types tools/live_reference.mjs`, which runs its src/live parsers and stores under node;
 /// git-ignored like everything made from the recordings). Inconclusive without the reference or the local live store.
+/// The Buds after Snowmelt (M17a) and the 1st music hall's four (M17d, each from its own reference).
 ///   node tools/run_unity.mjs -runTests -testPlatform EditMode -testFilter LiveChunksTest \
 ///     -testResults "$PWD/out/live-chunks.xml" -logFile "$PWD/out/live-chunks.log"
 /// </summary>
@@ -17,11 +19,11 @@ public class LiveChunksTest
 {
     const string Live = BudsShow.LiveId;
 
-    static JObject Reference()
+    static JObject Reference(string live = Live)
     {
-        var file = Path.Combine(Application.dataPath, "..", "out", "live-reference", Live + ".json");
-        if (!File.Exists(file)) Assert.Inconclusive($"No reference at {file}: run node --experimental-transform-types tools/live_reference.mjs");
-        if (!File.Exists(Path.Combine(LiveRecording.StoreDirectory(Live), "index.json"))) Assert.Inconclusive("No local live store");
+        var file = Path.Combine(Application.dataPath, "..", "out", "live-reference", live + ".json");
+        if (!File.Exists(file)) Assert.Inconclusive($"No reference at {file}: run node --experimental-transform-types tools/live_reference.mjs {live}");
+        if (!File.Exists(Path.Combine(LiveRecording.StoreDirectory(live), "index.json"))) Assert.Inconclusive("No local live store");
         return JObject.Parse(File.ReadAllText(file));
     }
 
@@ -32,11 +34,15 @@ public class LiveChunksTest
         for (int i = 0; i < e.Length; i++) Assert.AreEqual(e[i], actual[i], tolerance, $"{what}[{i}]");
     }
 
-    [Test]
-    public void ChunksAndSamplesMatchTheBrowser()
+    [TestCase(Live)]
+    [TestCase("fes-20231030")]
+    [TestCase("fes-20231030-2")]
+    [TestCase("fes-20231228")]
+    [TestCase("fes-20240229")]
+    public void ChunksAndSamplesMatchTheBrowser(string live)
     {
-        var reference = Reference();
-        var rec = LiveRecording.Load(Live);
+        var reference = Reference(live);
+        var rec = LiveRecording.Load(live);
         var song = reference["song"];
         var window = rec.ReadChunks((float)song["start"], (float)song["end"]);
 
@@ -106,7 +112,7 @@ public class LiveChunksTest
                 rows++;
             }
         }
-        Debug.Log($"CAMPUS live chunks: {rows} samples against the browser's ({posed} posed, {helpers} with helper bones, {blinks} mid-blink), " +
+        Debug.Log($"CAMPUS live chunks {live}: {rows} samples against the browser's ({posed} posed, {helpers} with helper bones, {blinks} mid-blink), " +
                   $"{chunksChecked} chunk tracks, reference {reference["source"]?["sha"]}");
         Assert.Greater(posed, 10);
         Assert.Greater(helpers, 10);
@@ -151,6 +157,57 @@ public class LiveChunksTest
         Assert.IsTrue(mic.ShownAt(900));
         Assert.IsFalse(mic.ShownAt(0.1f));
         Assert.Greater(rec.AudienceReactions.Count, 0);
+    }
+
+    /// <summary>
+    /// The 1st music hall's four (M17d): each on the hall's version it was held in (第2部 on 18: its timelines name a
+    /// stage 20 the game hasn't), their songs, the gaps in the 10月度 recordings, the 2023 ones keeping their twist; and
+    /// a minute of each one's muscles centred on rest (2月度 packed them as (value + 1) × 10000, which the exporter
+    /// already re-packed as everyone's × 1000; read the other way its members fold over).
+    /// </summary>
+    [Test]
+    public void HallConcertRecordings()
+    {
+        var expect = new (string id, string stage, int songs, int gaps, bool twist)[]
+        {
+            ("fes-20231030", "3d_stage_19", 6, 2, false), ("fes-20231030-2", "3d_stage_18", 3, 1, false),
+            ("fes-20231228", "3d_stage_22", 5, 0, false), ("fes-20240229", "3d_stage_25", 6, 0, true),
+        };
+        foreach (var (id, stage, songs, gaps, twist) in expect)
+        {
+            if (!File.Exists(Path.Combine(LiveRecording.StoreDirectory(id), "index.json"))) Assert.Inconclusive($"No {id} in the local live store");
+            var rec = LiveRecording.Load(id);
+            Assert.AreEqual(stage, rec.Stage, id);
+            Assert.AreEqual(songs, rec.Songs.Count(), $"{id}: songs");
+            Assert.AreEqual(gaps, rec.Gaps.Count, $"{id}: gaps");
+            Assert.AreEqual(twist, rec.TwistDistribution, $"{id}: twist distribution");
+            foreach (var g in rec.Gaps)
+            {
+                Assert.IsTrue(rec.InGap((g.from + g.to) / 2) && !rec.InGap(g.from - 0.01f) && !rec.InGap(g.to), $"{id}: the gap {g.from}–{g.to}");
+                Assert.IsFalse(rec.Songs.Any(s => rec.GapDuring(s.start, s.end)), $"{id}: no song in a gap");
+            }
+            var song = rec.Songs.Last();
+            var window = rec.ReadChunks(song.start, song.start + 60);
+            var muscles = new float[LiveChunks.Muscles];
+            var values = new List<float>();
+            foreach (var m in rec.Members)
+                for (float t = song.start; t < song.start + 60; t += 0.5f)
+                    if (window.SampleMotion(m.cid, t, muscles, out _, out _, out _)) values.AddRange(muscles);
+            values.Sort();
+            float median = values.Count > 0 ? values[values.Count / 2] : float.NaN;
+            int wild = values.Count(v => Mathf.Abs(v) > 5);
+            Debug.Log($"CAMPUS live {id}: {values.Count} muscle values over a minute of {song.titleEn ?? song.label}, median {median:F3}, " +
+                      $"from {values.FirstOrDefault():F2} to {values.LastOrDefault():F2}");
+            Assert.Greater(values.Count, 1000, $"{id}: muscles sampled");
+            // (as everyone's: centred on 0, a few fingers and arms past ±1, none near the ±10 a (value + 1) × 10000 packing read as × 1000 gives)
+            Assert.Less(Mathf.Abs(median), 0.2f, $"{id}: muscles centred on rest");
+            Assert.AreEqual(0, wild, $"{id}: no muscle past ±5");
+        }
+        // 第2部's Nonfiction Hero Show: Tsuzuri, Megumi, Kaho, Sayaka and Rurino on stage at some moment of it
+        var second = LiveRecording.Load("fes-20231030-2");
+        var hero = second.Songs.First();
+        Assert.AreEqual("Nonfiction Hero Show", hero.titleEn);
+        CollectionAssert.AreEquivalent(new[] { 1022, 1023, 1031, 1032, 1033 }, second.OnStageDuring(hero.start, hero.end).Select(m => m.cid));
     }
 
     [Test]

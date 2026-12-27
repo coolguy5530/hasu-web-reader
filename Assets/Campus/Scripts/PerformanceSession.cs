@@ -31,7 +31,7 @@ namespace HasuCampus
         /// <summary>The concert bar's words: the song's title (else the show's), its subtitle and its note.</summary>
         public string Title => Song?.Title ?? Show?.Title;
         public string Subtitle => Song?.Subtitle;
-        public string Note => Song?.Note;
+        public string Note => Song?.NoteAt(Seconds);
         public bool HasNextSong => Active && SongIndex + 1 < Show.Songs.Count;
         /// <summary>Replay and Next song are offered (the bar's buttons, R and N) where the show has more than one song.</summary>
         public bool OffersSongs => Active && Show.Songs.Count > 1;
@@ -50,6 +50,8 @@ namespace HasuCampus
 
         /// <summary>How long a show may prepare (real seconds) before it counts as failed.</summary>
         public float PrepareTimeout = 120;
+        /// <summary>After Leave has given the walk back (the song's end, Leave, Esc, a failure): the 1st hall's version goes back too.</summary>
+        public event Action Left;
 
         IPerformanceTrack track;
         Camera cam;
@@ -92,7 +94,7 @@ namespace HasuCampus
             if (show.Songs.Count == 1)
             {
                 Host.HidePicker();
-                return Begin(venue, show, 0);
+                return StartPicked(venue, show, 0);
             }
             var items = new List<CampusMenu.Item>();
             for (int i = 0; i < show.Songs.Count; i++)
@@ -105,11 +107,22 @@ namespace HasuCampus
                     label = song.Title,
                     sub = song.Subtitle == null ? length : length == null ? song.Subtitle : $"{song.Subtitle}  ·  {length}",
                     chip = song.Note,
-                    pick = () => { Host.HidePicker(); Begin(venue, show, n); },
+                    pick = () => { Host.HidePicker(); StartPicked(venue, show, n); },
                 });
             }
             Host.ShowPicker(show.Title, items);
             return true;
+        }
+
+        // A song picked at a venue: the venue's own way to start it, if it has one, else Begin.
+        bool StartPicked(PerformanceVenues.Venue venue, IPerformanceShow show, int song) =>
+            venue.Start != null && venue.Start(show, song) || Begin(venue, show, song);
+
+        /// <summary>A song that won't start (its audio missing, say): the error shown for 4 s, the walk untouched.</summary>
+        public void Refuse(IPerformanceShow show, Exception error)
+        {
+            if (Active) return;
+            Fail(show, error);
         }
 
         /// <summary>Start a song of a show: false (and the error shown) if it couldn't.</summary>
@@ -336,6 +349,8 @@ namespace HasuCampus
             walked = false;
             crowd = false;
             Seconds = Duration = 0;
+            try { Left?.Invoke(); }
+            catch (Exception e) { Debug.LogWarning("[campus] after the show: " + e); }
         }
 
         void OnDisable() => Leave();

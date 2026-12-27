@@ -64,14 +64,16 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      combo digits, its judgement words (PERFECT, GOOD, MISS), its ring gauges and clock icon, its rank hexagon, its RESULT
      letters, its speech bubble and its glossy square button (the key caps), with their nine-slice borders in
      `borders.json`. Never committed (game data), like the fonts.
-   - `uv run --with numpy python -I tools/make_live_audio.py`: each song of The Buds after Snowmelt (M17a) cut from the
-     show's `audio.m4a` in the local live store into `~/.cache/hasu-campus/live/fes-20251228/<timeline>.ogg` (ffmpeg;
-     never committed or uploaded), with a 20 s reference of each song's start decoded straight from the show's audio
-     beside it (`.ref.f32`, for `CampusBudsTest`). Without a song's Ogg, that song refuses to start.
-   - For the checks only: `node --experimental-transform-types tools/live_reference.mjs` runs hasu-web-reader's own live
-     viewer parsers and solver (its `src/live` at `origin/main`, read with `git show`, copied to a scratch folder) on the
-     same chunks and writes what they give to `out/live-reference/fes-20251228.json` (git-ignored), which
-     `LiveChunksTest` and `CampusBudsTest` compare against.
+   - `uv run --with numpy python -I tools/make_live_audio.py fes-20251228 fes-20231030 fes-20231030-2 fes-20231228 fes-20240229`:
+     each song of The Buds after Snowmelt (M17a) and of the 1st music hall's four concerts (M17d) cut from the show's
+     `audio.m4a` in the local live store into `~/.cache/hasu-campus/live/<live>/<timeline>.ogg` (ffmpeg; never committed
+     or uploaded), with a 20 s reference of each song's start decoded straight from the show's audio beside it
+     (`.ref.f32`, for `CampusBudsTest` and `CampusHallConcertTest`). Without a song's Ogg, that song refuses to start.
+   - For the checks only: `node --experimental-transform-types tools/live_reference.mjs <live>` (once for each of the five
+     above) runs hasu-web-reader's own live viewer parsers and solver (its `src/live` at `origin/main`, read with
+     `git show`, copied to a scratch folder) on the same chunks and writes what they give to
+     `out/live-reference/<live>.json` (git-ignored), which `LiveChunksTest`, `CampusBudsTest` and
+     `CampusHallConcertTest` compare against.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -190,6 +192,24 @@ where you leave it. **G** (or the bar's button) leaves the camera to walk among 
 the end of the song or **Esc** puts her back where she stood. **N** and **R** play the next song or this one again.
 The stage keeps the venue's own lighting: the songs' lighting timelines come in M17b, and the bar's chip says so. Run
 `tools/make_manifest.py` again for the concert's costumes and props, and `tools/make_live_audio.py` for its songs.
+
+**The 1st music hall's concerts** (M17d, #67): the four 103期 Fes×LIVEs held in the hall, each from its recording in
+the version of the hall it was held in: 10月度 第1部 (2023-10-30, the Halloween hall, 19: Runway, Trick & Cute,
+Identity, Take It Over, Sugao no Pixel, Dream Believers), 10月度 第2部 (the same day, the autumn hall, 18: Nonfiction
+Hero Show, KNOT, Senpen Banka; its timelines name a stage 20 that isn't in the game, so 18, as the browser's viewer),
+12月度 (2023-12-28, the projection-mapping hall, 22: On your mark, Identity, Sparkly Spot, Reflection in the mirror,
+Link to the FUTURE) and 2月度 (2024-02-29, the winter hall, 25: Overture, Happy Shijou Shugi!, Pleasure Feather,
+Colorfulness, Trick & Cute, Dream Believers). In any version of the hall, walk down off the stage onto the floor in
+front of it, where the hall's own audience figures stand, and press **E** or **Start performance**: the list has all
+four. One held in another version reloads the hall in that version (you stay where you stood, and the season / date
+setting stays as it was), and the season's version comes back when the song ends or you leave. The views, **V**, **G**,
+**N**, **R** and **Esc** are as at The Buds' stage. None of the four has song lighting or crowd tracks in the data, so
+the hall keeps its own materials, its audience figures stand still, and the bar's chip says so. The 2023 recordings
+carry each limb's twist as the game showed it; their performers are posed through their costume's Avatar rebuilt to keep
+it (`LivePerformer.TwistKept`), as the browser's solver skips Unity's twist distribution for them (for these four it
+changes nothing: their costumes keep 1, 0, 1, 0 and their forearms and shins carry no roll). Where a recording
+has a gap the performers hold their last frame under "No recording here" (no song has one). Run
+`tools/make_manifest.py` again for the concerts' costumes and props, and `tools/make_live_audio.py` for their songs.
 
 **Performances in general** (M17.0, #63): Hikari is the first show on a shared framework that M17's recorded
 concerts plug into. A place registers its venues as it loads (`PerformanceVenues`: a place, a volume to stand in and
@@ -567,6 +587,18 @@ Esc giving back her spot, outfit and schedule; its pictures are `out/unity_buds_
 Arena camera's view without the show) and its clip `buds-otome`. Its `AudioOnTheShowsClock` checks Unity's decode of the
 song's Ogg against the show's audio (within one motion frame), the session's clock on the audio's samples, a failure
 mid-song, missing audio and Leave.
+`CampusHallConcertTest` (M17d) plays the 1st music hall's four through the real walk from December's hall: the four in
+every version's list, Start performance only on the floor in front of the stage, three of them reloading the hall in
+their own version and the December hall back after (the season unchanged), one song of each on a fixed clock with every
+performer's hips, head, elbows and wrists at five fixed times against the browser's LiveStage (within 2 cm) and her
+arms' and legs' bones turned within 1° of its (the 2023 ones against Unity's twist distribution too), faces and lips
+moving, feet on the stage, the Arena and Stand cameras, walking among the audience, and the walk given back each time;
+pictures `out/unity_hall1_*.png` (`_twist_kept` / `_twist_distributed`: a forearm as posed and as the costume's own
+Avatar would twist it) and a clip a concert (`hall1-<live>`). `GapsHoldThePose` holds the performers over 10月度 第1部's
+gap under "No recording here" (`hall1-gap`); `AudioOnTheShowsClock` checks each concert's song's Ogg against the show's
+audio, the clock, a failure mid-song in another version and missing audio (refused before the hall reloads).
+`LiveChunksTest` reads the four's chunks against the browser's too, and checks their stages, gaps, twist setting and
+2月度's re-packed muscles.
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
@@ -630,7 +662,7 @@ record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` 
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
 `hanasakeba` (CampusHanaSakebaTest),
 `performance-framework` (CampusPerformanceSessionTest),
-`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest),
+`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `hall1-<live>` and `hall1-gap` (CampusHallConcertTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest),
 `tea` (CampusTeaTest), `boxes` (CampusBoxesTest), `fishing` (CampusFishingTest) and `rafting` (CampusRaftingTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 

@@ -13,13 +13,19 @@ namespace HasuCampus
         /// <summary>The note for a concert whose song lighting isn't in the data (the user, 2026-12-25: no made-up cues).</summary>
         public const string NoSongLighting = "No song lighting in the data";
 
+        /// <summary>The note while the recording has nothing (its gaps: the performers hold their last frame, as the browser's viewer does).</summary>
+        public const string NoRecording = "No recording here";
+
         public string Title;
         /// <summary>Under the title (the concert and its date, say), or null.</summary>
         public string Subtitle;
-        /// <summary>A chip under the bar (NoSongLighting, a gap in the recording), or null.</summary>
+        /// <summary>A chip under the bar and in the picker (NoSongLighting), or null.</summary>
         public string Note;
         /// <summary>Where the song starts in the show's track (s), and how long it is (0: to the end of the track).</summary>
         public float Start, Length;
+
+        /// <summary>The bar's chip at a time in the song (s): its Note, or another while it lasts (NoRecording over a gap).</summary>
+        public virtual string NoteAt(float seconds) => Note;
     }
 
     /// <summary>
@@ -73,7 +79,7 @@ namespace HasuCampus
         IReadOnlyList<PerformanceSong> Songs { get; }
         /// <summary>Members (character ids) whose walking copies the living campus hides during a song (its performers).</summary>
         IReadOnlyCollection<int> HiddenMembers(PerformanceSong song);
-        /// <summary>Whether The Buds' crowd shows while it plays (CampusCrowd.SetPerformanceActive).</summary>
+        /// <summary>Whether the campus's crowd shows while it plays (CampusCrowd.SetPerformanceActive: The Buds').</summary>
         bool Crowd { get; }
         /// <summary>Still loading what Begin started (Hikari's dancers): the clock waits, up to PerformanceSession.PrepareTimeout.</summary>
         bool Preparing { get; }

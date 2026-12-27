@@ -7,7 +7,8 @@ namespace HasuCampus
 {
     /// <summary>
     /// Where shows can start: each venue is a place (CampusBootstrap.Place), a volume she must stand in, and its shows.
-    /// A place registers its venues when it loads (the campus: Hikari at the amphitheater) and they go when it's unloaded.
+    /// A place registers its venues when it loads (the campus: Hikari at the amphitheater and The Buds at their stage; the
+    /// 1st music hall: its four concerts) and they go when it's unloaded.
     /// </summary>
     public sealed class PerformanceVenues
     {
@@ -18,6 +19,11 @@ namespace HasuCampus
             public readonly List<IPerformanceShow> Shows = new List<IPerformanceShow>();
             /// <summary>What the venue belongs to (its stage): once that's destroyed, the venue is out of reach.</summary>
             public Object Owner;
+            /// <summary>
+            /// How a song picked here starts, where the session's own Begin isn't enough (the 1st music hall: a concert of
+            /// another of the hall's versions reloads the hall in its version first, D7): true if it took the song over.
+            /// </summary>
+            public Func<IPerformanceShow, int, bool> Start;
             internal bool Alive => ReferenceEquals(Owner, null) || Owner;
         }
 

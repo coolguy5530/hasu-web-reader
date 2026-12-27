@@ -26,8 +26,10 @@ namespace HasuCampus
     /// viewer's Outfit list names them), and she walks on in the one picked. F opens it anywhere in her room.
     ///
     /// Performances (M16, M17): a place registers its venues when it loads (Performances.Venues: the campus, Hikari at
-    /// the amphitheater and The Buds after Snowmelt at its stage); in reach of one, E (Start performance) hands the walk to the PerformanceSession, which gives it
-    /// back as it was. This is its host (IPerformanceHost): the camera, her, the living campus, the crowd and the menu.
+    /// the amphitheater and The Buds after Snowmelt at its stage; each version of the 1st music hall, its four concerts);
+    /// in reach of one, E (Start performance) hands the walk to the PerformanceSession, which gives it back as it was.
+    /// This is its host (IPerformanceHost): the camera, her, the living campus, the crowd and the menu. A hall concert of
+    /// another version of the hall reloads the hall in its version first and the season's back after (D7).
     ///
     /// Space: the browser's stage space is glTF's (x mirrored), so a point (x, y, z) there is (−x, y, z) here and a
     /// facing of `yaw` degrees there is −yaw here.
@@ -62,7 +64,11 @@ namespace HasuCampus
         /// <summary>Hana Sakeba's show on the field stage (M18), or null without one.</summary>
         public HanaSakebaPerformance HanaSakeba => Performances != null ? Performances.Venues.Find<HanaSakebaPerformance>() : null;
         /// <summary>The Buds after Snowmelt at its stage (M17a), from the venues, or null without its recording.</summary>
-        public BudsShow Buds => Performances != null ? Performances.Venues.Find<BudsShow>() : null;
+        public LiveShow Buds => Concert(BudsShow.LiveId);
+        /// <summary>A recorded concert at a venue of the place she's in (M17a, M17d), by its id, or null.</summary>
+        public LiveShow Concert(string liveId) => Performances?.Venues.All
+            .Where(v => v.Place == Place && v.Alive)
+            .SelectMany(v => v.Shows).OfType<LiveShow>().FirstOrDefault(s => s && s.LiveId == liveId);
         public bool Performing => Performances != null && Performances.Active;
         public CampusCrowd Crowd { get; private set; }
         FieldStage.Set savedSet;
@@ -248,6 +254,7 @@ namespace HasuCampus
             Hud.boot = this;
             Performances = gameObject.AddComponent<PerformanceSession>();
             Performances.Host = this;
+            Performances.Left += HallVersionBack;
             yield return LoadPlace(Campus, Campus);
             if (state == State.Failed) yield break;
             Talks = CampusTalks.For(PlayerCid);
@@ -417,6 +424,9 @@ namespace HasuCampus
                     if (def.isMemberRoom) { Fail(report); yield break; }
                     failed = report;
                 }
+                // the 1st music hall's four concerts, in each of its versions (M17d)
+                if (failed == null && HallConcerts.IsVersion(assetId))
+                    HallConcerts.Register(Performances.Venues, scene, assetId, Performances, StartInHallVersion);
                 if (report != null && failed == null) Debug.Log("[campus] " + report);
             }
 
@@ -504,11 +514,15 @@ namespace HasuCampus
         /// </summary>
         public IEnumerator GoTo(string id, bool throughDoor = false) => Go(id, throughDoor, false);
 
-        IEnumerator Go(string id, bool throughDoor, bool reload)
+        /// <summary>
+        /// Go to a place (Go above); `version`, a version of it other than the season's (the 1st hall's concerts, D7: the
+        /// season stays); `at`, where she stands and the camera looks from there instead of where she'd come in.
+        /// </summary>
+        IEnumerator Go(string id, bool throughDoor, bool reload, string version = null, WalkPose? at = null)
         {
             if (Busy || state != State.Ready || string.IsNullOrEmpty(id)) yield break;
             if (CampusRooms.Of(id) is CampusRooms.StoryRoom target && !available.Contains(target)) yield break;
-            var assetId = CampusSeason.Resolve(id, Season);
+            var assetId = version ?? CampusSeason.Resolve(id, Season);
             if (CampusPlaces.Of(assetId) == null || (!reload && (id == Place || id == LogicalPlace) && assetId == Place)) yield break;
             moving = true;
             state = State.Loading;
@@ -546,7 +560,8 @@ namespace HasuCampus
             // A physical exit returns to the matching threshold. Fast travel to the
             // campus keeps its old behaviour, restoring the spot where she left it.
             var threshold = throughDoor && Place == assetId ? Doors.FirstOrDefault(d => d.destination == from) : null;
-            if (threshold != null)
+            if (at is WalkPose stand && Place == assetId) ((IPerformanceHost)this).Pose = stand;
+            else if (threshold != null)
             {
                 Player.PlaceAt(threshold.outside, threshold.yaw);
                 Follow.yaw = threshold.yaw;
@@ -593,6 +608,63 @@ namespace HasuCampus
             Debug.Log($"[campus] season set to {CampusSeason.Label(season)} ({LogicalPlace} → {resolved})");
             if (resolved != Place && CampusPlaces.Of(resolved) != null) StartCoroutine(Go(LogicalPlace, false, true));
             else if (Menu != null && Menu.Open) ShowSeasons();
+        }
+
+        /// <summary>Whether the hall she's in is a concert's version, not the season's (D7): the season's goes back when it ends.</summary>
+        public bool InConcertVersion { get; private set; }
+
+        /// <summary>
+        /// A hall concert picked (the venue's Start, D7): one held in another version of the hall reloads the hall in that
+        /// version, she standing where she stood, and starts there; false (the session's own Begin) in its own version.
+        /// Missing audio refuses it before anything reloads.
+        /// </summary>
+        bool StartInHallVersion(IPerformanceShow show, int song)
+        {
+            if (!(show is LiveShow live) || live.Stage == Place || !HallConcerts.IsVersion(live.Stage)) return false;
+            if (Busy || state != State.Ready) return false; // (the session's Begin refuses or plays it here)
+            var s = live.Songs[song];
+            if (!live.HasAudio(s))
+            {
+                Performances.Refuse(show, new FileNotFoundException("Missing the song's audio", s.AudioPath));
+                return true;
+            }
+            StartCoroutine(BeginInVersion(live.Stage, live.LiveId, song));
+            return true;
+        }
+
+        IEnumerator BeginInVersion(string version, string liveId, int song)
+        {
+            var pose = ((IPerformanceHost)this).Pose;
+            Debug.Log($"[campus] {liveId} was held in {version}: the hall reloads in that version (the season stays {CampusSeason.Label(Season)})");
+            yield return Go(LogicalPlace, false, true, version, pose);
+            if (Place != version) yield break; // (it didn't load: she's back on the campus)
+            InConcertVersion = true;
+            // (the follow camera back on her first: the session keeps the camera's pose to give back)
+            yield return null;
+            yield return null;
+            if (Busy || Place != version) { HallVersionBack(); yield break; }
+            var show = Concert(liveId);
+            var venue = show != null ? Performances.Venues.All.FirstOrDefault(v => v.Place == Place && v.Shows.Contains(show)) : null;
+            if (venue == null || !Performances.Begin(venue, show, song)) HallVersionBack();
+        }
+
+        // The song's over, or never began: the season's version of the hall again, she where she stood (once the walk is
+        // free: putting her outfit back, say, keeps it busy a moment).
+        void HallVersionBack()
+        {
+            if (!InConcertVersion || !this || !isActiveAndEnabled) return;
+            StartCoroutine(VersionBack());
+        }
+
+        IEnumerator VersionBack()
+        {
+            for (int i = 0; i < 6000 && InConcertVersion && (Busy || state != State.Ready); i++) yield return null;
+            if (!InConcertVersion || Busy || state != State.Ready) yield break;
+            InConcertVersion = false;
+            if (!HallConcerts.IsVersion(Place)) yield break; // (she's somewhere else by now)
+            var back = CampusSeason.Resolve(LogicalPlace, Season);
+            if (back != Place && CampusPlaces.Of(back) != null)
+                yield return Go(LogicalPlace, false, true, back, ((IPerformanceHost)this).Pose);
         }
 
         /// <summary>The season / date picker (T, or the top entry in Places).</summary>
@@ -1266,6 +1338,9 @@ namespace HasuCampus
         void Update()
         {
             if (state != State.Ready || Player == null) return;
+            // (the M4 discs are the walk's, not the venue's: out of sight while a show plays, the hall's way out on its stage)
+            foreach (var d in activeDoors)
+                if (d.marker && d.marker.activeSelf == Performing) d.marker.SetActive(!Performing);
             if (Performing)
             {
                 // (Esc, and R and N where a show has several songs, are the session's: PerformanceSession.Update)

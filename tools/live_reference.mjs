@@ -14,7 +14,13 @@
  * - lip: LipStore.sample (the six mouth values);
  * - face: expressionAt and switchBlink (with the costume's ableBlink, face.ts's slot rule);
  * - pose: LiveStage's placement (stageRoot, stageRotation) and HumanoidSolver at the 5 fixed times of a song: each
- *   performer's hips and head in Unity world space (the costume root at the origin, as LiveStage draws it).
+ *   performer's hips and head in Unity world space (the costume root at the origin, as LiveStage draws it), and her
+ *   limbs (M17d, #67): each arm's and leg's bones' world positions and rotations, as the solver poses them for the
+ *   recording (index.json twistDistribution) and, for a recording without twist distribution (the 2023 SyncMotionData
+ *   lives), as they'd be with Unity's distribution (`twisted`: what the costume's own Avatar does to the same muscles;
+ *   `half`: an Avatar keeping half of each limb's roll, as 17 of the game's do).
+ *
+ * The song checked is LIVE_REF_SONG (a timeline id), else the live's own in SONGS below (one per concert the walk plays).
  *
  * Usage: node --experimental-transform-types tools/live_reference.mjs [live] [--ref origin/main]
  */
@@ -68,8 +74,18 @@ const fill = (cache, i, file) => {
 const chunkFile = (dir, i) => join(base, dir, `chunk_${String(i).padStart(4, "0")}.bin`);
 const expressions = JSON.parse(readFileSync(join(base, "expressions.json"), "utf8"));
 
-// The song (index timelines, kind song) whose fixed times are checked: Otome Anthology by default
-const songTimeline = process.env.LIVE_REF_SONG ?? "3d_timeline_0050162381";
+// The song (index timelines, kind song) whose fixed times are checked, one per concert: The Buds' Otome Anthology (M17a);
+// in the 1st music hall (M17d) 10月度 第1部's Runway, 第2部's Nonfiction Hero Show, 12月度's On your mark and 2月度's
+// Trick & Cute (each with every performer on stage at its fixed times)
+const SONGS = {
+  "fes-20251228": "3d_timeline_0050162381",
+  "fes-20231030": "3d_timeline_0031971191",
+  "fes-20231030-2": "3d_timeline_0031832201",
+  "fes-20231228": "3d_timeline_3031016221",
+  "fes-20240229": "3d_timeline_3031136251",
+};
+const songTimeline = process.env.LIVE_REF_SONG ?? SONGS[live];
+if (!songTimeline) throw new Error(`no song for ${live}: set LIVE_REF_SONG`);
 const tls = index.timelines;
 const k = tls.findIndex((t) => t.timeline === songTimeline);
 if (k < 0) throw new Error(`no ${songTimeline} in ${live}`);
@@ -151,11 +167,38 @@ for (let i = Math.max(0, first); i <= last; i++) {
   const c = motionStore.chunks.get(i);
   if (c) out.chunkFrames[i] = Object.fromEntries([...c.entries()].map(([cid, tr]) => [cid, tr.times.length]));
 }
+// LiveStage.entryAt: her costume period at t (0.5 s early, else the first)
+const costumeAt = (m, t) => {
+  let c = null;
+  for (const e of m.costumes) if (t >= e.from - 0.5) c = e;
+  return c ?? m.costumes[0];
+};
+const LIMBS = ["LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm", "RightHand",
+  "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"];
+const avatars = new Map();
+const avatarOf = (costume) => {
+  if (!avatars.has(costume)) {
+    const av = JSON.parse(readFileSync(join(store, "live", "costume", costume, `${costume}_avatar.json`), "utf8"));
+    avatars.set(costume, {
+      av,
+      solver: new humanoid.HumanoidSolver(av, index.twistDistribution !== false),
+      // (the same muscles through Unity's twist distribution: what the costume's own Avatar would show)
+      twisted: index.twistDistribution === false ? new humanoid.HumanoidSolver(av, true) : null,
+      // (and through an Avatar keeping half of each limb's roll, as 17 of the game's do: Unity's distribution at work
+      // where these muscles have a roll to pass on, for a check that the walk's Avatar rebuild takes the shares)
+      half: index.twistDistribution === false ? new humanoid.HumanoidSolver({ ...av, twist: [0.5, 0.5, 0.5, 0.5] }, true) : null,
+    });
+  }
+  return avatars.get(costume);
+};
+const limbs = (av, solver, pose) => {
+  const { gt, gr } = solver.globalTransforms(pose);
+  return Object.fromEntries(LIMBS.filter((b) => av.bones[b] !== undefined).map((b) => [b, { pos: arr(gt[av.bones[b]]), rot: arr(gr[av.bones[b]]) }]));
+};
 for (const m of performers) {
   const cid = m.characterId;
-  const costume = m.costumes[0];
-  const av = JSON.parse(readFileSync(join(store, "live", "costume", costume.costume, `${costume.costume}_avatar.json`), "utf8"));
-  const solver = new humanoid.HumanoidSolver(av, index.twistDistribution !== false);
+  const costume = costumeAt(m, song.start);
+  const { av } = avatarOf(costume.costume);
   const able = ableBlinkOf(faceJson(costume.costume));
   const rows = [];
   for (const t of sorted) {
@@ -177,14 +220,19 @@ for (const m of performers) {
       poses.push({ t, visible: false });
       continue;
     }
-    const scale = av.scale;
-    const p = humanoid.qrot(costume.rootRotation ?? [0, 0, 0, 1], [s.pos[0] * scale, s.pos[1] * scale, s.pos[2] * scale]);
-    const root = costume.root ?? motion.LEGACY_ROOT;
+    const worn = costumeAt(m, t);
+    const { av: wav, solver, twisted, half } = avatarOf(worn.costume);
+    const scale = wav.scale;
+    const p = humanoid.qrot(worn.rootRotation ?? [0, 0, 0, 1], [s.pos[0] * scale, s.pos[1] * scale, s.pos[2] * scale]);
+    const root = worn.root ?? motion.LEGACY_ROOT;
     const rootT = [root[0] + p[0], root[1] + p[1], root[2] + p[2]];
-    const rootQ = humanoid.qmul(costume.rootRotation ?? [0, 0, 0, 1], s.rot);
+    const rootQ = humanoid.qmul(worn.rootRotation ?? [0, 0, 0, 1], s.rot);
     const pose = solver.solve(s.muscles, rootT, rootQ);
     const gt = solver.globalPositions(pose);
-    poses.push({ t, visible: true, body: arr(rootT), hips: arr(gt[av.bones.Hips]), head: arr(gt[av.bones.Head]) });
+    const row = { t, visible: true, costume: worn.costume, body: arr(rootT), hips: arr(gt[wav.bones.Hips]), head: arr(gt[wav.bones.Head]), limbs: limbs(wav, solver, pose) };
+    if (twisted) row.twisted = limbs(wav, twisted, twisted.solve(s.muscles, rootT, rootQ));
+    if (half) row.half = limbs(wav, half, half.solve(s.muscles, rootT, rootQ));
+    poses.push(row);
   }
   out.members[cid] = { name: m.name, costume: costume.costume, humanScale: av.scale, subBones: av.subBones, rows, poses };
 }
@@ -206,3 +254,4 @@ writeFileSync(file, JSON.stringify(out));
 console.log(`${file}: ${performers.map((m) => m.name).join(", ")}; ${sorted.length} times, ${gaps.length} gaps, from ${ref} ${sha.slice(0, 10)}`);
 for (const [cid, m] of Object.entries(out.members))
   for (const p of m.poses) if (p.visible) console.log(`  ${m.name} ${p.t.toFixed(3)}: hips ${p.hips.map((v) => v.toFixed(4))} head ${p.head.map((v) => v.toFixed(4))}`);
+

@@ -106,7 +106,14 @@ namespace HasuCampus
         public string Stage { get; private set; }
         public float ChunkSeconds { get; private set; } = 60;
         public float Duration { get; private set; }
+        /// <summary>
+        /// Whether Unity's twist distribution applies to the muscles (index.json twistDistribution): false for the 2023
+        /// SyncMotionData recordings, whose rotations already place each limb's twist (LivePerformer poses them through an
+        /// Avatar that keeps it, as the browser's humanoid.ts skips its distribution).
+        /// </summary>
         public bool TwistDistribution { get; private set; } = true;
+        /// <summary>Stretches of the show the archive's recording lacks (index.json gaps: [from, to), show time).</summary>
+        public readonly List<(float from, float to)> Gaps = new List<(float, float)>();
         public readonly List<Member> Members = new List<Member>();
         public readonly List<Segment> Segments = new List<Segment>();
         /// <summary>The operator's crowd reactions (AudienceReactionReceiver): (t, pattern), on the timelines' clock.</summary>
@@ -159,6 +166,8 @@ namespace HasuCampus
                     titleJa = (string)t["titleJa"], titleEn = (string)t["titleEn"],
                 });
             }
+            if (index["gaps"] is JArray gaps)
+                foreach (var g in gaps) rec.Gaps.Add(((float)g[0], (float)g[1]));
             if (index["audienceReactions"] is JArray reactions)
                 foreach (var a in reactions) rec.AudienceReactions.Add(((float)a[0], (int)a[1]));
             rec.ReadExpressions(Path.Combine(dir, "expressions.json"));
@@ -208,6 +217,12 @@ namespace HasuCampus
         public LiveFaceTiming.Track Expressions(int cid) => expressions.TryGetValue(cid, out var e) ? e : null;
         public IReadOnlyList<Item> Items(int cid) => items.TryGetValue(cid, out var l) ? l : (IReadOnlyList<Item>)Array.Empty<Item>();
 
+        /// <summary>Whether t falls in a stretch the recording lacks (Gaps).</summary>
+        public bool InGap(float t) => Gaps.Exists(g => t >= g.from && t < g.to);
+
+        /// <summary>Whether any of [from, to) falls in a gap.</summary>
+        public bool GapDuring(float from, float to) => Gaps.Exists(g => g.from < to && g.to > from);
+
         /// <summary>The songs (segments of kind song) in show order.</summary>
         public IEnumerable<Segment> Songs => Segments.Where(s => s.kind == "song");
 
@@ -226,7 +241,7 @@ namespace HasuCampus
         public (int first, int last) ChunkRange(float from, float to) =>
             (Math.Max(0, (int)Math.Floor(from / ChunkSeconds) - 1), (int)Math.Floor(to / ChunkSeconds) + 1);
 
-        /// <summary>The chunks of ChunkRange, read now (BudsShow reads the same a chunk a frame).</summary>
+        /// <summary>The chunks of ChunkRange, read now (LiveShow reads the same a chunk a frame).</summary>
         public LiveChunks.Window ReadChunks(float from, float to)
         {
             var window = new LiveChunks.Window(ChunkSeconds);

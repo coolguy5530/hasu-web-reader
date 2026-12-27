@@ -23,6 +23,16 @@ namespace HasuCampus
     /// the bound bone's world position and rotation, not its scale, as the game's ItemSyncTransform, the prefab keeping
     /// its root's own grip offset). She's drawn only while the stream has her on stage (VisibleCommunicator) and has
     /// frames for her.
+    ///
+    /// The 2023 recordings (index.json twistDistribution false, M17d) carried each bone's rotation (SyncMotionData) rather
+    /// than muscles, the twist of each limb already where the game showed it; the exporter turned them into muscles bone
+    /// by bone. Unity's HumanPoseHandler hands part of a limb's roll on to its child by the Avatar's twist settings
+    /// (HumanDescription upperArmTwist, lowerArmTwist, upperLegTwist, lowerLegTwist: the share each keeps; most of the
+    /// game's Avatars keep 1, 0, 1, 0, so a forearm's roll would go to the hand), which would wring those forearms and
+    /// shins. So such a performer is posed through her costume's own Avatar rebuilt from its HumanDescription with every
+    /// share 1 (AvatarBuilder.BuildHumanAvatar): each bone keeps its own roll, as the browser's solver skips its twist
+    /// distribution for these recordings (humanoid.ts, distributeTwist false). The game's 5.1.0 MotionController poses
+    /// with the Animator's own Avatar; the 2023 client that played SyncMotionData isn't in the dump.
     /// </summary>
     public sealed class LivePerformer : IDisposable
     {
@@ -40,6 +50,9 @@ namespace HasuCampus
         public int PropsShown { get; private set; }
 
         readonly HumanPoseHandler handler;
+        /// <summary>The Avatar she's posed through: her costume's own, or its twist-keeping rebuild (TwistKept).</summary>
+        public readonly Avatar PoseAvatar;
+        readonly Avatar rebuilt;
         HumanPose pose;
         readonly float[] muscles = new float[LiveChunks.Muscles];
         readonly SubBones helpers;
@@ -84,8 +97,24 @@ namespace HasuCampus
             face = FaceRig.Load(costume.id, model);
             if (face != null) ableBlink = (n, l) => face.AbleBlink(n) && face.AbleBlink(l);
             (subMove, subRotate) = HelperBones(costume.id, model);
-            handler = new HumanPoseHandler(Body.avatar, Body.transform);
-            handler.GetHumanPose(ref pose);
+            if (!twistDistribution)
+            {
+                // (an Avatar Unity won't rebuild leaves her on her own: the game's costumes keep 1, 0, 1, 0, which changes
+                // nothing where a recording's forearms and shins carry no roll, as the 1st hall's four)
+                try { rebuilt = TwistKept(Body); }
+                catch (Exception e) { Debug.LogWarning($"[campus] {model.name}: posed through her own Avatar, its twist distributed: {e.Message}"); }
+            }
+            PoseAvatar = rebuilt ? rebuilt : Body.avatar;
+            try
+            {
+                handler = new HumanPoseHandler(PoseAvatar, Body.transform);
+                handler.GetHumanPose(ref pose);
+            }
+            catch
+            {
+                if (rebuilt) Object.Destroy(rebuilt);
+                throw;
+            }
             foreach (var item in recording.Items(member.cid))
             {
                 if (item.bone is not HumanBodyBones b || !itemPrefabs.TryGetValue(item.item, out var prefab) || !prefab) continue;
@@ -97,9 +126,34 @@ namespace HasuCampus
                 holder.gameObject.SetActive(false);
                 props.Add((item, bone, holder));
             }
-            Debug.Log($"[campus] live {model.name}: Animator {Body.name} at {Body.transform.position:F2}, " +
+            Debug.Log($"[campus] live {model.name}: Animator {Body.name} at {Body.transform.position:F2}{(rebuilt ? ", posed through its Avatar keeping each limb's twist" : "")}, " +
                       $"{subMove.Count(t => t) + subRotate.Count(t => t)} of {subMove.Length + subRotate.Length} recorded helper bones bound, " +
                       $"{helpers?.Report ?? "no helper rules"}; face {(face == null ? "none" : $"{face.Found} of {face.Named} shapes")}; {props.Count} props");
+        }
+
+        /// <summary>
+        /// A humanoid Animator's Avatar rebuilt from its own HumanDescription with each twist share given (1: every limb
+        /// bone keeps its own roll; the default, its own settings, rebuilds it as it is). Throws if Unity can't build it.
+        /// </summary>
+        public static Avatar TwistKept(Animator body, float? share = 1)
+        {
+            var description = body.avatar.humanDescription;
+            if (share is float k)
+                description.upperArmTwist = description.lowerArmTwist = description.upperLegTwist = description.lowerLegTwist = k;
+            // (the description names the skeleton's root as the model was imported; the instance's may differ)
+            var go = body.gameObject;
+            string name = go.name;
+            if (description.skeleton != null && description.skeleton.Length > 0) go.name = description.skeleton[0].name;
+            Avatar avatar;
+            try { avatar = AvatarBuilder.BuildHumanAvatar(go, description); }
+            finally { go.name = name; }
+            if (avatar == null || !avatar.isValid || !avatar.isHuman)
+            {
+                if (avatar) Object.Destroy(avatar);
+                throw new InvalidOperationException($"{name}: its Avatar couldn't be rebuilt from its HumanDescription");
+            }
+            avatar.name = body.avatar.name + (share is float s ? $" (twist kept {s})" : " (rebuilt)");
+            return avatar;
         }
 
         /// <summary>The helper bones the stream carries, by the costume's avatar JSON (subBones, packet order).</summary>
@@ -202,12 +256,16 @@ namespace HasuCampus
             if (Model && Model.activeSelf) Model.SetActive(false);
         }
 
+        /// <summary>The pose set at the last Draw (body position and rotation, the 95 muscles).</summary>
+        public HumanPose Pose => pose;
+
         /// <summary>A human bone's world position now (for checks against the browser's).</summary>
         public Vector3 Bone(HumanBodyBones bone) => Body.GetBoneTransform(bone).position;
 
         public void Dispose()
         {
             handler?.Dispose();
+            if (rebuilt) Object.Destroy(rebuilt);
             if (Model) Object.Destroy(Model);
         }
     }

@@ -31,7 +31,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M14 | Bloom Garden Party on the sports field, with three sets to cycle through | Unity walk (2026-12-23) | #19 |
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off, the set rearranged to the film's, with the lower canopy of shots 7-9 on the show's clock and arranged shot by shot (2026-12-26), the film's clear sky, dark hills, wall, step and blossom colour during the show (2026-12-27) | #35, #53 |
-| M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
+| M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; M17d in review (2026-12-26, #85): the 1st music hall's four concerts; scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
 | M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 merged (2026-12-26, #106): names that stay on their girl, steadier feet and faces; overlay 1.27% of the width as drawn, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
 
 ## M18 — Hana Sakeba Yume Kakeru on the field stage (#86)
@@ -165,7 +165,9 @@ the crowd; concerts without song lighting play with the venue's materials and a 
 and not yet confirmed: the hall picker lists every concert in the hall and reloads its version; walking copies of
 the performers hidden during a show; a player who's a performer watches hidden; missing audio refuses to start;
 songs only in the picker at first; our own beam cylinders. (On #76, 2026-12-25, the user confirmed the hidden walking
-copies and songs only, and changed the performer player: she stays in the crowd as herself; M17a below.)
+copies and songs only, and changed the performer player: she stays in the crowd as herself; M17a below. On #85, 2026-12-25,
+the user confirmed the hall picker listing every concert and reloading its version (D7), and, corrected, the 1st hall's
+own audience figures left standing still with no crowd tracks (D10); M17d below.)
 
 | Step | Scope | Waits for | Size | Issue |
 | --- | --- | --- | --- | --- |
@@ -173,7 +175,7 @@ copies and songs only, and changed the performer player: she stays in the crowd 
 | M17a | The Buds on stage 38: performers, faces, props, audio, cameras, crowd; venue materials: **done**, #76 (all six songs) | M17.0 | L | #64 |
 | M17b | Original lighting and timelines, after a one-session spike | M17a | L–XL | #65 |
 | M17c | 2nd music hall, eight concerts (37 and 39 with original lighting) | M17b | L | #66 |
-| M17d | 1st music hall, four MRS concerts, the 2023 twist fix, gaps shown | M17a | M | #67 |
+| M17d | 1st music hall, four MRS concerts, the 2023 twist fix, gaps shown: **in review**, #85 | M17a | M | #67 |
 | M17e | The off-campus venues, through a Places entry loading the game's own stage scenes | M17a | M | #68 |
 | M17f | With×MEETS streams in their rooms (#6): **on hold** (the user, 2026-12-25) | M17a | M–L | #69 |
 
@@ -196,6 +198,22 @@ in the crowd (G). The user's decisions on #76 (2026-12-25): the walking copies o
 as built); a player who's one of them stays in the crowd as herself while her recorded self performs, at The Buds'
 show (D9, changed from watching hidden; Hikari still hides her); songs only in the picker (D12); Start performance only
 on the crowd's front block.
+
+M17d (PR #85): `BudsShow` became `LiveShow`, a show for any recorded concert (its venue's reach, chip and whether the
+campus's crowd plays given), and `HallConcerts` registers the 1st music hall's four in every version of the hall (01, 18,
+19, 22, 25): 10月度 第1部 on 19, 第2部 on 18 (its timelines name a stage 20 the game hasn't; the viewer's 18), 12月度 on 22,
+2月度 on 25. Start performance is on the hall floor where the scene's own audience figures stand, from the stage's edge
+to the Stand camera. A concert of another version reloads the hall in its version, she where she stood and the season
+unchanged, and the season's version comes back after (D7: the user, 2026-12-25, on #85). None has song lighting or
+crowd tracks, so the chip says "No song lighting or crowd tracks in the data" and the hall's own 436 audience figures
+stand still as the scene has them (D10, corrected: the user, 2026-12-25, on #85). The 2023 recordings (`twistDistribution: false`)
+pose through the costume's Avatar rebuilt from its `HumanDescription` keeping each limb's roll; measured, it changes
+nothing for these four (their costumes keep 1, 0, 1, 0 and the recordings carry no forearm or shin roll), and matters for
+11月度's and 1月度's costumes that keep half (M17e's venues). One song a concert matches the browser's LiveStage within
+0.01 cm (hips, head, elbows, wrists) and 0.00° (arm and leg bones) at five fixed times; each song's audio sits 0.00 ms
+from the show's. No song falls in a recording's gap; over 10月度 第1部's gap (856.7–896.7 s, during the change of set) the
+performers hold their last frame under "No recording here". 2月度's re-packed muscles were already re-packed by the
+exporter (centred on 0, like the others).
 
 For a hasu-web-reader session: The Buds', 撫子祭's and Summer Light's `camera.json` (the On-air switcher) were
 never exported, and fes-20231228 / fes-20240131 say `camera: true` (fes-20240131 also `props: 1`) with no file in
