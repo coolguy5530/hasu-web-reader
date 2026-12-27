@@ -342,9 +342,6 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         using var stream = new System.IO.BinaryWriter(System.IO.File.Create(path));
         stream.Write("HSD3".ToCharArray());
         foreach (float v in data) stream.Write(v);
-        // HSD3's lengths: Kaho's upper arms at 1.2 of her avatar's, everyone else's as the game has them.
-        for (int j = 0; j < members; j++)
-            for (int k = 0; k < 5; k++) stream.Write(j == 0 && k == 1 ? 1.2f : 1f);
         return path;
     }
 
@@ -459,14 +456,15 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
             Assert.That(Local(bodies[j], HumanBodyBones.Hips).y - floor, Is.InRange(0.4f, 1.15f), $"member {j}'s hips");
         }
         Assert.Greater(stage.FloorUnder(new Vector3(0, 0, -7.5f)), 3, "Ceras on the gallery");
-        // Kaho's upper arm at 1.2 of her avatar's, still after the pose: a fresh copy of her outfit for the avatar's.
+        // Kaho's upper arm as her avatar has it after the pose (the members keep their own proportions; the user,
+        // 2026-12-27): a fresh copy of her outfit for the avatar's.
         float Arm(Animator a) => Vector3.Distance(a.GetBoneTransform(HumanBodyBones.LeftUpperArm).position,
             a.GetBoneTransform(HumanBodyBones.LeftLowerArm).position);
         AssetBundle kaho = null;
         yield return BundleStore.LoadGroup("3d_costume_" + HanaSakebaPerformance.Outfits[0], b => kaho = b);
         var fresh = UnityEngine.Object.Instantiate(kaho.GetAllAssetNames().Select(n => kaho.LoadAsset<GameObject>(n)).First(g => g));
         var freshBody = fresh.GetComponentsInChildren<Animator>(true).First(a => a.avatar && a.avatar.isHuman);
-        Assert.AreEqual(1.2f, Arm(bodies[0]) / Arm(freshBody), 0.02f, "the film's upper arm length");
+        Assert.AreEqual(1, Arm(bodies[0]) / Arm(freshBody), 0.02f, "her own upper arm length");
         UnityEngine.Object.Destroy(fresh);
         BundleStore.Release("3d_costume_" + HanaSakebaPerformance.Outfits[0]);
         var planted = Local(bodies[0], HumanBodyBones.RightFoot);
@@ -578,17 +576,25 @@ public class CampusHanaSakebaTest : CampusPlayModeTest
         boot.KeyDown = _ => false;
         Assert.IsTrue(show.Active);
         yield return Until(() => show.Yard != null, 1800, "the school yard");
+        // (and the dancers: while the show prepares it doesn't draw, and the first 33 s came out frozen on the opening)
+        yield return Until(() => !show.Preparing, 9000, "the dancers");
         // (the first frame at or after the song's start; then every frame to its end)
         int first = (int)Math.Ceiling(HanaSakebaCamera.SongStart * 24000 / 1001);
         clock.seconds = Song(MovieTakes.MovieSeconds(first));
         for (int i = 0; i < 5; i++) yield return null;
-        var clip = ClipRecorder.Begin("hanasakeba-film", cam);
-        for (int k = first; Song(MovieTakes.MovieSeconds(k)) < HanaSakebaCamera.Length; k++)
+        // Drawn into a folder of its own and moved over the last complete render only when every frame is in, so a run
+        // that fails half-way (a cold Metal cache) leaves the last good one.
+        var clip = ClipRecorder.Begin("hanasakeba-film-new", cam);
+        int drawn = 0;
+        for (int k = first; Song(MovieTakes.MovieSeconds(k)) < HanaSakebaCamera.Length; k++, drawn++)
         {
             clock.seconds = Song(MovieTakes.MovieSeconds(k));
             yield return null;
         }
-        clip.End();
+        string fresh = clip.End(), done = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(fresh), "hanasakeba-film");
+        Assert.AreEqual(drawn, System.IO.Directory.GetFiles(fresh, "*.jpg").Length, "every film frame drawn");
+        if (System.IO.Directory.Exists(done)) System.IO.Directory.Delete(done, true);
+        System.IO.Directory.Move(fresh, done);
         show.Leave();
         Debug.Log($"CAMPUS film frames from {first}");
     }

@@ -86,15 +86,12 @@ member's own forward kinematics (`calibrate.py`), the fit scales Kaho's (`arm`, 
    Calibration`'s samples of her avatar), one mark per take with up to 25 cm of stray a frame, and a camera
    correction every three frames, to the named landmarks: the 1080p ViTPose+ keypoints where there are any. Every
    sixth frame is held back. Hidden limbs rest low (`gestures.py`).
-   - Proportions: the film draws most members with shorter legs against their torsos than their avatars (about
-     10%), so the fit also finds each member's torso, upper arm, forearm, thigh and shin length (0.74 to 1.35 of
-     her avatar's, one set for the song; the user, 2026-12-26). `MovieDance` lengthens her bones to match, during the
-     song only, after every pose.
+   - Proportions: each member keeps her avatar's own. Fitting her limbs to the film's lengths and stretching her
+     bones to match looked wrong in Unity, and the user had it taken out (2026-12-27).
    - Keypoint offsets: only where the detector marks a surface, not a joint's centre (the pupils over the eyeballs'
      pivots, the shoulders' outer edges, a skirt's sides at the hips): one offset per pair, mirrored left to right,
      shared by all eleven, a centimetre or two. Free per member and joint at 12 cm, they stood in for the pose and
-     the drawn body missed the film by four times what the markers showed. The face rides on the head as the torso
-     is lengthened, as `MovieDance` draws it.
+     the drawn body missed the film by four times what the markers showed.
    - Height: each member's ankle stands at her avatar's own height over the floor (`MemberSpans`), as `MovieDance`
      plants it, so Unity's bones land within a pixel or two of the fit's.
    - Feet: a low foot holds still in the fit, and the contacts plant it, only where the film's own ankle holds

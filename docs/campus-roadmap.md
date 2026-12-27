@@ -33,7 +33,7 @@ hasu-web-reader's `docs/data-not-from-the-dump.md`, or a bucket write).
 | M15 | Hikari no Naka de Hana Saite at the outdoor amphitheater | Unity walk (2026-12-24) | #28 |
 | M16 | Start Hikari at the amphitheater and watch the stage change with the song | Unity music and lights (2026-12-24), movie camera, 3D gallery and eight-member dance with planted feet and fitted framing (2026-12-25), named shot by shot in all 40 dancer shots (2026-12-25), audited frame by frame, close-ups sized from the eyes and overlaid on the film to under 0.5% of member-frames off, the set rearranged to the film's, with the lower canopy of shots 7-9 on the show's clock and arranged shot by shot (2026-12-26), the film's clear sky, dark hills, wall, step and blossom colour during the show (2026-12-27) | #35, #53 |
 | M17 | Start recorded Fes×LIVE performances at their own walkable stages | M17.0 done (2026-12-25, #72): the shared performance framework, Hikari its first show; M17a done (2026-12-25, #76): The Buds after Snowmelt's six songs on stage 38 from the recording; M17d done (2026-12-27, #85): the 1st music hall's four concerts; M17b done (2026-12-27, #98): The Buds' songs' own timelines from the game's bundles (lighting, moving lights, follow spots, song cameras, projection); scoped (2026-12-25): seven steps, Otome Anthology first, off-campus venues reachable | #34, #63–#69 |
-| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 merged (2026-12-26, #106): names that stay on their girl, steadier feet and faces; overlay 1.27% of the width as drawn, toward 0.5%. Hikari onto the shared pieces is #103 | #86 |
+| M18 | Hana Sakeba Yume Kakeru on the field stage: the movie's opening MV in 3D, like M16 | PR 1 merged (2026-12-26, #91): the show on the field stage, the film's 110 takes, the curtain's cues, the school yard's day. PR 2 merged (2026-12-26, #101): the eleven's dance fitted from the film (`tools/movie/`, `MovieDance`). PR 3 merged (2026-12-26, #104): the stage re-keyed to where the film shows the members, feet that don't slide, film limb lengths. PR 4 merged (2026-12-26, #106): names that stay on their girl, steadier feet and faces; overlay 1.27% of the width as drawn, toward 0.5%. PR 5 merged (2026-12-27, #125): every take checked against the film, its camera corrected, Rurino and Hime the right way round, the members at their own proportions. Hikari onto the shared pieces is #103 | #86 |
 | M19 | A human-motion prior learned from the members' own concert motion, for the film dances | PR 1 merged (2026-12-27, #121): `tools/motion_prior/`, the concerts' songs on the film's clock (33 member-hours), their ranges, speeds and couplings, and a score of how human a film track moves. Hana Sakeba's arms sit at the resting pose in 69% of shown frames and its torso is out of the concerts' range in 11%; Hikari's legs reach a quarter of the concerts' fast speeds. PR 2: the learned prior in M18's fit | #120 |
 
 ## M19 — A motion prior from the concerts (#120)
@@ -157,6 +157,30 @@ Where M18's overlay stopped (the user, 2026-12-26: accept about 1.2% for this pa
   Unity overlay video, privately, for a take-by-take look.
 - Members the detector misses in big close-ups and turned away have no landmarks; they keep a carried mark.
 - The members' overlay camera draws over set pieces in front of them, only where the film still cheats (one take).
+
+PR 5, take by take against the film (the user, 2026-12-27: "did you actually try to match frame by frame"):
+- The whole film rendered in Unity, frame for frame (`FilmFrames`, the cache warmed from Terminal.app). Each round,
+  subagents compared all 110 takes' film and Unity frames side by side and graded them from 0 to 5.
+- Rurino and Hime the right way round: the naming had called the pink-haired girl R, but the game's icons have
+  Rurino (1033) blonde and Hime (1043) pink, so each was drawn as the other (measured from the hair at every R and H
+  anchor). Also 127 more names from that review: a member is named in 75% of frames.
+- Each take's camera turned, tilted, zoomed and raised as the reviewers measured it (`tools/movie/turn.py`, blended
+  from a take's first key to its last where the film pans or pushes in), then the members re-placed and refitted.
+  Mean grade 1.86, then 2.19 and 2.07 over two rounds; takes graded 0–1 went from 34 to 24–27.
+- The stage-right takes 85, 86, 88, 96 and 97 stand on the deck in front of the wing niches, not on the staircase.
+- The set's camera starts drawing 0.6 m out, so a lens among the flowers shows the members, not flat colour.
+- The members keep their avatars' own proportions (the user, 2026-12-27: the film limb lengths of PR 3, which also
+  moved the head, looked wrong). Their skeletons were within 3% of the film's spans without them.
+- In Unity, Unity's bones as drawn: 1.21% of the width over every named frame (1.02% against the steadied joints;
+  1.11% with the limb lengths on the same cameras), on many more named frames than PR 4's 1.27%; planted feet slide
+  in 0.6% of foot-frames.
+- The set's 0.6 m near plane also drops flowers the film keeps in front of the lens (take 14's roses); a per-take
+  value would keep them.
+- Left: close-ups aimed at nobody (takes 6, 18, 33, 44, 48, 67, 75, 93); the camera inside the deck's garlands and
+  flower banks in some takes; members missing or extra in the wide takes; three takes that need re-staging, not a
+  turn (71 and 109 look out from behind the members, 95 from the stage's other side); the members' camera still
+  draws over the floral panel where they stand behind it (take 65); the take comments in `HanaSakebaCamera.cs` that
+  name Rurino or Hime were written with the old naming and may have them swapped.
 
 ## M12w — The Unity walk on WebGL (spike, #119, #123)
 

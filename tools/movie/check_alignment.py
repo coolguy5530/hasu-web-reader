@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from measured import BONES, bones, observed  # noqa: E402
+from measured import BONES, bones, observed, read_track  # noqa: E402
 from song import song  # noqa: E402
 
 
@@ -39,11 +39,8 @@ def marked(s, p):
         return None
     from scipy.spatial.transform import Rotation
     M = len(s.cast)
-    raw = (s.work / "measured-track.bin").read_bytes()
-    values = np.frombuffer(raw[4:], "<f4")
-    if raw[:4] == b"HSD3":
-        values = values[: -M * 5]
-    yaw = np.deg2rad(values.reshape(s.frames, -1)[:, : M * 34].reshape(s.frames, M, 34)[..., 2])
+    _, values = read_track(s, s.work / "measured-track.bin")
+    yaw = np.deg2rad(values[:, : M * 34].reshape(s.frames, M, 34)[..., 2])
     off = np.load(bias)
     off = (off if off.ndim == 3 else np.broadcast_to(off, (M,) + off.shape))[None, :, 1:15]
     c, sn = np.cos(yaw)[..., None], np.sin(yaw)[..., None]

@@ -11,8 +11,8 @@ namespace HasuCampus
 {
     /// <summary>
     /// A movie song's dance, fitted offline from the supplied film (M18; HikariDance for any song): tools/movie/fit.py's
-    /// HSD2 or HSD3 track (HSD2 and each member's limb lengths as the film draws them), one row of 34 channels per member and frame (x, z, yaw, 22 muscles, shown, both feet's x, z, lift and
-    /// yaw) and four corrections for the performers' camera, played on the song's film-frame clock. The performers are
+    /// HSD2 or HSD3 track, one row of 34 channels per member and frame (x, z, yaw, 22 muscles, shown, both feet's x, z,
+    /// lift and yaw) and four or six corrections for the camera, played on the song's film-frame clock. The performers are
     /// drawn by their own camera over the set's (CameraStack), so each can match the film where it cheats their size
     /// against the set. Each member stands on the floor under her (the deck, a runway, the stairs or the gallery). The
     /// track stays local, as the film it comes from.
@@ -28,8 +28,6 @@ namespace HasuCampus
         /// </summary>
         const int Hsd2Camera = 4, Hsd3Camera = 6;
         readonly int cameraChannels;
-        /// <summary>HSD3's lengths per member: torso, upper arm, forearm, thigh and shin against her avatar's.</summary>
-        const int Limbs = 5;
         /// <summary>A foot's floor may differ from her mark's by one stair rise (StageScenery: 0.18 m), and no more.</summary>
         const float Step = 0.2f;
 
@@ -46,13 +44,17 @@ namespace HasuCampus
             /// <summary>The floor's height under a point of the stage's space, and how far above it the set's camera keeps.</summary>
             public Func<Vector3, float> FloorUnder;
             public float Clearance = 0.12f;
+            /// <summary>How near the lens the set's camera starts drawing (m; 0 keeps its own). The film puts the lens
+            /// among the flowers, where it shows a blurred bloom and ours would fill the picture with flat colour; the
+            /// members' camera keeps the set camera's own near plane.</summary>
+            public float SetNear;
         }
 
         public bool Ready { get; private set; }
         public int Count { get; private set; }
         readonly Song song;
         readonly Dancer[] cast;
-        readonly float[] samples, limbs;
+        readonly float[] samples;
         readonly int stride;
         readonly Transform root;
         readonly Scene scene;
@@ -60,6 +62,7 @@ namespace HasuCampus
         // The performers' own camera, drawn over the set's (CameraStack): the set keeps the film-matched keys, and the
         // track's corrections move only this one.
         Camera castCamera, setCamera;
+        float setNear;
         public Camera CastCamera => castCamera;
         // FloorUnder raycasts every platform; the floors don't move, so heights are kept per centimetre (a stair's edge
         // stays within one).
@@ -77,23 +80,19 @@ namespace HasuCampus
                 long size = new FileInfo(path).Length;
                 var bytes = File.ReadAllBytes(path);
                 string header = bytes.Length >= 4 ? System.Text.Encoding.ASCII.GetString(bytes, 0, 4) : "";
-                bool scaled = header == "HSD3";
-                int camera = scaled ? Hsd3Camera : Hsd2Camera;
+                int camera = header == "HSD3" ? Hsd3Camera : Hsd2Camera;
                 long frames = (long)song.Frames * (Channels * song.Outfits.Length + camera) * 4;
-                long lengths = scaled ? song.Outfits.Length * Limbs * 4 : 0;
-                if (bytes.Length != size || size != 4 + frames + lengths || (!scaled && header != "HSD2"))
+                // (an HSD3 track from before 2026-12-27 ends in each member's five film limb lengths, now ignored)
+                long tail = header == "HSD3" ? song.Outfits.Length * 5 * 4 : 0;
+                if (bytes.Length != size || (size != 4 + frames && size != 4 + frames + tail) ||
+                    (header != "HSD2" && header != "HSD3"))
                     throw new IOException("Bad track header or length");
                 int count = (int)(frames / 4);
                 var data = new float[count];
                 Buffer.BlockCopy(bytes, 4, data, 0, count * 4);
                 foreach (float x in data)
                     if (!(x >= -3600 && x <= 3600)) throw new IOException("Invalid pose");
-                var limbs = new float[song.Outfits.Length * Limbs];
-                for (int i = 0; i < limbs.Length; i++) limbs[i] = 1;
-                if (scaled) Buffer.BlockCopy(bytes, 4 + (int)frames, limbs, 0, limbs.Length * 4);
-                foreach (float x in limbs)
-                    if (!(x >= 0.5f && x <= 1.5f)) throw new IOException("Invalid limb length");
-                return new MovieDance(stage, data, limbs, scaled ? Hsd3Camera : Hsd2Camera, song);
+                return new MovieDance(stage, data, camera, song);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
@@ -102,12 +101,11 @@ namespace HasuCampus
             }
         }
 
-        MovieDance(Transform stage, float[] data, float[] limbs, int cameraChannels, Song song)
+        MovieDance(Transform stage, float[] data, int cameraChannels, Song song)
         {
             this.song = song;
             this.cameraChannels = cameraChannels;
             samples = data;
-            this.limbs = limbs;
             stride = data.Length / song.Frames;
             cast = new Dancer[song.Outfits.Length];
             // Scene ownership balances partial bundle loads on Esc, including
@@ -130,8 +128,7 @@ namespace HasuCampus
                 {
                     var prefab = Prefab(costume);
                     if (!prefab) throw new IOException("Missing " + id);
-                    cast[i] = new Dancer(id, Object.Instantiate(prefab, root, false), song.Name,
-                        new ArraySegment<float>(limbs, i * Limbs, Limbs));
+                    cast[i] = new Dancer(id, Object.Instantiate(prefab, root, false), song.Name);
                     Count++;
                 }
                 catch (Exception e)
@@ -181,13 +178,19 @@ namespace HasuCampus
         {
             if (!Ready || disposed) return;
             root.gameObject.SetActive(seconds < End);
-            if (seconds >= End) return;
+            if (seconds >= End)
+            {
+                // The set's camera draws near the lens again once the dance is over.
+                if (setCamera) setCamera.nearClipPlane = setNear;
+                return;
+            }
             int n = FrameAt(seconds);
             int next = Min(n + 1, song.Frames - 1);
             float u = next == n || song.IsCut(next) ? 0 : InverseLerp(song.Seconds(n), song.Seconds(next), seconds);
             if (!castCamera)
             {
                 setCamera = camera;
+                setNear = camera.nearClipPlane;
                 castCamera = CameraStack.AddOverlay(camera, song.Name + " cast camera", Layer);
                 SceneManager.MoveGameObjectToScene(castCamera.gameObject, scene);
             }
@@ -206,7 +209,8 @@ namespace HasuCampus
                 ? camera.transform.rotation * new Vector3(CameraValue(3), CameraValue(4), CameraValue(5)) : Vector3.zero;
             castCamera.transform.SetPositionAndRotation(camera.transform.position + cheat, camera.transform.rotation);
             castCamera.fieldOfView = camera.fieldOfView;
-            castCamera.nearClipPlane = camera.nearClipPlane;
+            castCamera.nearClipPlane = setNear;
+            camera.nearClipPlane = Max(setNear, song.SetNear);
             castCamera.farClipPlane = camera.farClipPlane;
             for (int i = 0; i < cast.Length; i++)
                 cast[i].Draw(samples, n * stride + i * Channels, next * stride + i * Channels, u, seconds, Floor);
@@ -221,6 +225,7 @@ namespace HasuCampus
                 characterLight.cullingMask = lightMask;
                 characterLight.gameObject.layer = lightLayer;
             }
+            if (setCamera) setCamera.nearClipPlane = setNear;
             if (castCamera) CameraStack.Remove(setCamera, castCamera, Layer);
             castCamera = null;
             foreach (var dancer in cast) dancer?.Dispose();
@@ -292,10 +297,8 @@ namespace HasuCampus
             readonly FaceRig.BlinkTiming? blink;
             readonly int normal, smile, cid;
             readonly float[] mouth = new float[6];
-            readonly System.Collections.Generic.List<(Transform bone, Vector3 at)> lengthened =
-                new System.Collections.Generic.List<(Transform, Vector3)>();
 
-            public Dancer(string costume, GameObject go, string songName, ArraySegment<float> lengths)
+            public Dancer(string costume, GameObject go, string songName)
             {
                 cid = CampusBootstrap.CharacterOf(costume);
                 model = go.transform;
@@ -306,10 +309,8 @@ namespace HasuCampus
                 hips = body.GetBoneTransform(HumanBodyBones.Hips);
                 footL = body.GetBoneTransform(HumanBodyBones.LeftFoot);
                 footR = body.GetBoneTransform(HumanBodyBones.RightFoot);
-                // (before lengthening: a longer shin doesn't raise the ankle over her sole; tools/movie/fit.py plants
-                // the same height, MemberSpans's)
+                // (tools/movie/fit.py plants the same height, MemberSpans's)
                 sole = model.InverseTransformPoint(footL.position).y;
-                Lengthen(body, lengths);
                 left = new Leg(body, model, true, sole);
                 right = new Leg(body, model, false, sole);
                 helpers = SubBones.Create(go);
@@ -327,33 +328,6 @@ namespace HasuCampus
                 handler.GetHumanPose(ref pose);
                 pose.bodyRotation = Quaternion.identity;
                 pose.bodyPosition = Vector3.up;
-            }
-
-            /// <summary>
-            /// Her limbs at the film's lengths (the user, 2026-12-26), for the song only: each bone's child moved along it.
-            /// The torso's links from the hips up to the head and the upper arms scale together, so everything above
-            /// the hips keeps its shape; the eyes stay in the head. Posing puts the avatar's own lengths back, so Draw
-            /// restores these after each pose.
-            /// </summary>
-            void Lengthen(Animator body, ArraySegment<float> f)
-            {
-                void Scale(float by, params HumanBodyBones[] bones)
-                {
-                    foreach (var b in bones)
-                    {
-                        var t = body.GetBoneTransform(b);
-                        if (!t || Mathf.Approximately(by, 1)) continue;
-                        t.localPosition *= by;
-                        lengthened.Add((t, t.localPosition));
-                    }
-                }
-                Scale(f.Array[f.Offset], HumanBodyBones.Spine, HumanBodyBones.Chest, HumanBodyBones.UpperChest,
-                    HumanBodyBones.Neck, HumanBodyBones.Head, HumanBodyBones.LeftShoulder, HumanBodyBones.RightShoulder,
-                    HumanBodyBones.LeftUpperArm, HumanBodyBones.RightUpperArm);
-                Scale(f.Array[f.Offset + 1], HumanBodyBones.LeftLowerArm, HumanBodyBones.RightLowerArm);
-                Scale(f.Array[f.Offset + 2], HumanBodyBones.LeftHand, HumanBodyBones.RightHand);
-                Scale(f.Array[f.Offset + 3], HumanBodyBones.LeftLowerLeg, HumanBodyBones.RightLowerLeg);
-                Scale(f.Array[f.Offset + 4], HumanBodyBones.LeftFoot, HumanBodyBones.RightFoot);
             }
 
             public void Draw(float[] track, int p, int q, float u, float seconds, Func<Vector3, float> floorUnder)
@@ -390,7 +364,6 @@ namespace HasuCampus
                 foreach (int j in new[] { 59, 63, 67, 71, 79, 83, 87, 91 })
                     m[j] = m[j + 2] = m[j + 3] = 0.68f;
                 handler.SetHumanPose(ref pose);
-                foreach (var (bone, at) in lengthened) bone.localPosition = at;
                 var h = model.parent.InverseTransformPoint(hips.position);
                 float lowest = Min(model.parent.InverseTransformPoint(footL.position).y,
                     model.parent.InverseTransformPoint(footR.position).y);
