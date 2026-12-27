@@ -14,9 +14,9 @@ import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
 import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
-import { type RunAsk, GpError, finishRun, rehearse, startRun } from "../gp/api";
+import { type RunAsk, GpError, finishRun, noAnswer, rehearse, startRun } from "../gp/api";
 import { GrandPrixBanner, StartConfirm } from "./GrandPrixPanel";
-import { isLive, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
+import { isLive, keepRun, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -342,7 +342,11 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
           void refresh();
           return { rows: r.rows, pt: BigInt(r.pt), best: BigInt(r.best) };
         } catch (e) {
-          onNote(`${run ? "This run wasn’t ranked" : "This rehearsal wasn’t seen"}: ${e instanceof Error ? e.message : String(e)}`);
+          // no answer: kept and sent once there's a connection again (#672); a refusal is said
+          if (noAnswer(e)) {
+            keepRun(run ? "finish" : "rehearsal", run ? { season: ask.season, run: run.run, log, love: String(love) } : { ...ask, log });
+            onNote(run ? "You're offline. This run will be sent for the rankings when you're back online." : "You're offline. This rehearsal will be sent when you're back online.");
+          } else onNote(`${run ? "This run wasn’t ranked" : "This rehearsal wasn’t counted"}: ${e instanceof Error ? e.message : String(e)}`);
           return null;
         }
       } : undefined;

@@ -3,7 +3,8 @@
  * One store for the list and a stage's screen, read with useGrandPrix().
  */
 import { useSyncExternalStore } from "react";
-import { type Player, type PlayerSeason, type SeasonInfo, type SeasonStatus, finishSignIn, me, season, signIn, signedIn } from "../gp/api";
+import { type Player, type PlayerSeason, type SeasonInfo, type SeasonStatus, finishSignIn, me, season, sendKept, signIn, signedIn } from "../gp/api";
+import { type Queued, createQueue } from "../gp/queue";
 
 export interface GpState {
   loaded: boolean;
@@ -15,9 +16,12 @@ export interface GpState {
   mine: PlayerSeason | null;
   /** what went wrong signing in, said once */
   signInError: string | null;
+  /** the player's runs kept while the service didn't answer, not sent yet (#672) */
+  waiting: number;
 }
 
-let state: GpState = { loaded: false, down: false, status: null, season: null, player: signedIn(), mine: null, signInError: null };
+const kept = createQueue(localStorage);
+let state: GpState = { loaded: false, down: false, status: null, season: null, player: signedIn(), mine: null, signInError: null, waiting: kept.waiting(signedIn()?.id ?? "") };
 const listeners = new Set<() => void>();
 const set = (s: Partial<GpState>) => {
   state = { ...state, ...s };
@@ -30,6 +34,7 @@ export async function refresh(): Promise<void> {
   try {
     const [s, m] = await Promise.all([season(), signedIn() ? me().catch(() => null) : Promise.resolve(null)]);
     set({ loaded: true, down: false, status: s.status, season: s.season, player: m?.user ?? signedIn(), mine: m && m.season === s.season?.key ? m.player : null });
+    void sendKeptRuns();
   } catch {
     set({ loaded: true, down: true });
   }
@@ -42,9 +47,27 @@ async function begin() {
     (p) => p && (set({ player: p, signInError: null }), void refresh()),
     (e) => set({ signInError: e instanceof Error ? e.message : String(e) }),
   );
+  // (back online: kept runs go)
+  addEventListener("online", () => void refresh());
   await refresh();
 }
-export const signedOut = () => set({ player: null, mine: null });
+export const signedOut = () => set({ player: null, mine: null, waiting: 0 });
+
+/** A run the service didn't answer for, kept to send later (gp/queue.ts) */
+export function keepRun(kind: Queued["kind"], body: Queued["body"]): void {
+  const p = state.player;
+  if (!p) return;
+  kept.add({ kind, user: p.id, body });
+  set({ waiting: kept.waiting(p.id) });
+}
+/** The player's kept runs sent, once the service answers again; the season read again if any went in */
+async function sendKeptRuns(): Promise<void> {
+  const p = state.player;
+  if (!p || !kept.waiting(p.id)) return;
+  const r = await kept.flush(p.id, sendKept);
+  set({ waiting: r.left });
+  if (r.sent) await refresh();
+}
 /** The sign-in buttons: off to Discord (a tab leaves; an installed app waits for its window, then shows the player) */
 export async function startSignIn(): Promise<void> {
   set({ signInError: null });
