@@ -6,7 +6,7 @@ import type { CardModel } from "./engine/cards";
 import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
 import { Wait } from "./wait";
-import { type RunLog, newSeed, record, seededRng } from "./replay";
+import { MAX_RATE, type RunLog, newSeed, record, seededRng } from "./replay";
 import { Voices } from "./view/voices";
 import { RESULT_MUSIC, StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
@@ -326,9 +326,10 @@ export class Play {
     if (this.held === null) {
       if (this.phase === "playing" && this.wait.holding) this.view.screen.hand.update(dt);
       else if (this.phase === "playing") {
-        // the song is the clock
+        // the song is the clock; the live moves on at most MAX_RATE times a second of it, the most a run's record may hold (replay.ts:
+        // a screen faster than 240 Hz draws every frame, the live only every 1/240 s of song)
         const at = this.sound!.time;
-        if (at > this.t) this.step(at - this.t);
+        if (at - this.t >= 1 / MAX_RATE) this.step(at - this.t);
         if (this.live.state === "finished") this.finish();
       } else if (this.phase === "paused") this.view.popups.update(dt);
       else this.view.idle(dt);

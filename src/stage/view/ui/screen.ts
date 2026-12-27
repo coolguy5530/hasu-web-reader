@@ -972,6 +972,25 @@ export class Screen {
       }
       return Math.max(min, want);
     };
+    // the other axis (HorizontalOrVerticalLayoutGroup.SetChildrenAlongAxis, alongOtherAxis): a child it controls takes the inner size,
+    // clamped to its own min and, unless it's flexible (or the group expands it), its preferred size; null where it's left alone
+    const crossControl = row ? lay.ChildControlHeight : lay.ChildControlWidth;
+    const crossExpand = row ? lay.ChildForceExpandHeight : lay.ChildForceExpandWidth;
+    const full = row ? n.height : n.width;
+    const inner = full - (row ? pad.m_Top + pad.m_Bottom : pad.m_Left + pad.m_Right);
+    const crossSize = (c: UiNode): number | null => {
+      if (!crossControl) return null;
+      const le = c.def.le;
+      const min = Math.max(0, le ? le[row ? 1 : 0] : 0);
+      let pref = le ? le[row ? 3 : 2] : -1;
+      if (pref < 0) {
+        const p = c.img?.sprite;
+        pref = c.txt ? c.preferred()[row ? 1 : 0] : p ? p.full[row ? 1 : 0] / (p.ppu / 100) : 0;
+      }
+      const flexible = Math.max(le ? le[row ? 5 : 4] : 0, crossExpand ? 1 : 0);
+      const most = flexible > 0 ? full : Math.max(min, pref);
+      return inner < min ? min : inner > most ? most : inner;
+    };
     const sizes = kids.map(size);
     const total = sizes.reduce((s, v) => s + v, 0) + gap * Math.max(0, kids.length - 1) + (row ? pad.m_Left + pad.m_Right : pad.m_Top + pad.m_Bottom);
     if (n.def.fit && n.def.fit[row ? 0 : 1] === 2) {
@@ -989,13 +1008,19 @@ export class Screen {
       if (row) {
         if (control) c.w = s - (r[2] - r[0]) * n.width;
         c.x = at + s * px - (r[0] + (r[2] - r[0]) * px) * n.width;
-        const free = n.height - pad.m_Top - pad.m_Bottom - c.h;
-        c.y = -(pad.m_Top + free * down + c.h * (1 - py)) + (1 - (r[1] + (r[3] - r[1]) * py)) * n.height;
+        const cs = crossSize(c);
+        if (cs !== null) c.h = cs - (r[3] - r[1]) * n.height;
+        const h = cs ?? c.h;
+        const free = n.height - pad.m_Top - pad.m_Bottom - h;
+        c.y = -(pad.m_Top + free * down + h * (1 - py)) + (1 - (r[1] + (r[3] - r[1]) * py)) * n.height;
       } else {
         if (control) c.h = s - (r[3] - r[1]) * n.height;
         c.y = -(at + s * (1 - py)) + (1 - (r[1] + (r[3] - r[1]) * py)) * n.height;
-        const free = n.width - pad.m_Left - pad.m_Right - c.w;
-        c.x = pad.m_Left + free * across + c.w * px - (r[0] + (r[2] - r[0]) * px) * n.width;
+        const cs = crossSize(c);
+        if (cs !== null) c.w = cs - (r[2] - r[0]) * n.width;
+        const w = cs ?? c.w;
+        const free = n.width - pad.m_Left - pad.m_Right - w;
+        c.x = pad.m_Left + free * across + w * px - (r[0] + (r[2] - r[0]) * px) * n.width;
       }
       at += s + gap;
     });
