@@ -16,7 +16,14 @@ namespace HasuCampus
         const string Flower = "__sc_bg039_props_flower.mat";
         static readonly string[] Groups = { Branches, Petals, Speaker, Spots };
         public HikariPerformance Performance { get; private set; }
-        Texture2D lighting;
+        Texture2D lighting, showLighting;
+        Renderer venue;
+        // The blossom and its show copy (whiter, as the film's), and every spray that wears it.
+        Material blossom, showBlossom;
+        readonly List<Renderer> sprays = new List<Renderer>();
+        // Stage 38's drifting clouds that the show put away, to give back after.
+        readonly List<Renderer> clouds = new List<Renderer>();
+        bool inShow;
         Material lens, cabinet, housing, stand;
         GameObject drop;
         // The pieces that show in only some of shots 7-9 (bit n for shot n; shot 7 once its lens
@@ -54,6 +61,34 @@ namespace HasuCampus
                 if (piece.activeSelf != shown) piece.SetActive(shown);
             }
         }
+
+        /// <summary>The show's own look while it plays (the film's): the venue's wall and step lit as
+        /// the film's, the blossom whiter, no drifting clouds. The walk gets the set's back.</summary>
+        public void ShowLook(bool show)
+        {
+            if (show == inShow) return;
+            inShow = show;
+            if (venue && showLighting)
+            {
+                var block = new MaterialPropertyBlock();
+                venue.GetPropertyBlock(block);
+                block.SetTexture("_Default_LightMap", show ? showLighting : lighting);
+                venue.SetPropertyBlock(block);
+            }
+            if (showBlossom)
+                foreach (var spray in sprays)
+                    if (spray) spray.sharedMaterial = show ? showBlossom : blossom;
+            // The film's night over the set is clear: stage 38's drifting clouds (FX_Cloud) are
+            // put away while it plays; its sky dome stays.
+            if (show)
+                clouds.AddRange(FindObjectsOfType<ParticleSystemRenderer>().Where(cloud => cloud.enabled && IsCloud(cloud)));
+            foreach (var cloud in clouds)
+                if (cloud) cloud.enabled = !show;
+            if (!show) clouds.Clear();
+        }
+
+        /// <summary>Whether a renderer is one of stage 38's drifting clouds (under its FX_Cloud).</summary>
+        public static bool IsCloud(Renderer renderer) => renderer.GetComponentsInParent<Transform>(true).Any(t => t.name == "FX_Cloud");
 
         public bool InReach(Vector3 at)
         {
@@ -156,6 +191,9 @@ namespace HasuCampus
             Pool(709.6f, 901.7f, 30, 0, new Color(1, 0.96f, 0.79f), new Color(0.86f, 0.69f, 0.56f));
             Pool(902.1f, 675.7f, 31, 28, new Color(0.93f, 0.74f, 0.54f), new Color(0.7f, 0.53f, 0.38f));
             Pool(903.5f, 244.2f, 43, 30, new Color(0.48f, 0.36f, 0.29f), new Color(0.23f, 0.21f, 0.23f));
+            // The show's copy, lit as the film's set (below).
+            showLighting = new Texture2D(size, size, TextureFormat.RGBA32, true);
+            showLighting.SetPixels32(lighting.GetPixels32());
             // The inside wall unwraps to u 208.6–228.6 (bottom to top), v 579–684.
             for (int y = 578; y < 685; y++)
             for (int x = 208; x < 230; x++)
@@ -167,6 +205,33 @@ namespace HasuCampus
                 lighting.SetPixel(x, y, lighting.GetPixel(x, y) + new Color(1, 0.8f, 0.55f) * (wash * fade));
             }
             lighting.Apply(true, true);
+            // In the film the wall is lit warm cream behind the deck and goes a paler grey-lavender
+            // toward its ends, with a dark band along its foot; the deck's edge (u 449-472, v 350-700)
+            // and the lower step's (u 120-144, v 520-740) are lit cream-white, where the walk's are
+            // in shadow.
+            // (The wall runs on to v 520-740 in its UV island beyond the walk's wash.)
+            for (int y = 520; y < 740; y++)
+            for (int x = 208; x < 230; x++)
+            {
+                float height = (x - 208) / 20f;
+                float pools = 0.5f + 0.5f * Cos((y - 631) * PI / 10);
+                float wash = (1 - height * 0.25f) * (0.55f + 0.3f * pools);
+                float side = SmoothStep(0, 1, (Abs(y - 631) - 16) / 28f);
+                var base_ = showLighting.GetPixel(x, y);
+                var c = base_ * new Color(0.97f, 0.95f, 1.04f) + Color.Lerp(new Color(1, 0.92f, 0.8f) * wash,
+                    new Color(0.66f, 0.62f, 0.66f) * (0.7f * (1 - height * 0.25f)), side);
+                if (height < 0.08f) c *= 0.55f;
+                c.a = base_.a;
+                showLighting.SetPixel(x, y, c);
+            }
+            for (int y = 350; y < 700; y++)
+            for (int x = 449; x < 472; x++)
+                showLighting.SetPixel(x, y, new Color(1, 0.9f, 0.75f, showLighting.GetPixel(x, y).a));
+            for (int y = 520; y < 740; y++)
+            for (int x = 120; x < 144; x++)
+                showLighting.SetPixel(x, y, new Color(0.9f, 0.8f, 0.66f, showLighting.GetPixel(x, y).a));
+            showLighting.Apply(true, true);
+            this.venue = venue;
             var block = new MaterialPropertyBlock();
             venue.GetPropertyBlock(block);
             block.SetTexture("_Default_LightMap", lighting);
@@ -176,6 +241,12 @@ namespace HasuCampus
 
         void Dress(GameObject tree, Material flowers, GameObject speakerBox, GameObject fixture, Shader shader)
         {
+            // The film's blossom is near white with deep red in its shade, the game's a flat pink:
+            // the show's copy lifts its green and blue.
+            blossom = flowers;
+            showBlossom = new Material(flowers) { name = flowers.name + " (show)" };
+            showBlossom.SetColor("_BaseColor", flowers.GetColor("_BaseColor") * new Color(1, 1.15f, 1.08f));
+            showBlossom.SetFloat("_BaseColor_intensity", flowers.GetFloat("_BaseColor_intensity") * 1.1f);
             // The film's set: one dense canopy of blossom behind the deck, its crown 5-6 m up and
             // its lower edge 2.1-2.3 m above the deck, hiding the top of the wall (wall top ~2.75 m).
             // Each spray reaches up to 1.51 m from its pivot before scaling. The bank's sprays keep
@@ -365,6 +436,7 @@ namespace HasuCampus
                 var renderer = spray.GetComponent<MeshRenderer>();
                 // A submesh past the last material isn't drawn: only the blossom (slot 0) is.
                 renderer.sharedMaterials = new[] { flowers };
+                sprays.Add(renderer);
             }
 
             // Two small box speakers on thin black stands on the grass, where the film has them
@@ -440,6 +512,8 @@ namespace HasuCampus
         void OnDestroy()
         {
             Destroy(lighting);
+            Destroy(showLighting);
+            Destroy(showBlossom);
             Destroy(lens);
             Destroy(cabinet);
             Destroy(housing);

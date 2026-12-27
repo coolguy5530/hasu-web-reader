@@ -76,6 +76,7 @@ namespace HasuCampus
             field.Build(Flowers, CreditDirectory);
             dance = HikariDance.Open(transform, DancePath);
             if (dance != null) loading = StartCoroutine(dance.Load());
+            if (Stage) Stage.ShowLook(true);
         }
 
         void IPerformanceShow.Draw(Camera camera, float seconds, ViewAdjust view)
@@ -91,8 +92,12 @@ namespace HasuCampus
         // character light given back its layer and mask), then the field, in #71's order.
         void IPerformanceShow.End()
         {
-            // The set's show-only canopy first, so nothing thrown below leaves it up on the walk.
-            if (Stage) Stage.Cue(-1);
+            // The set's show-only canopy and look first, so nothing thrown below leaves them on the walk.
+            if (Stage)
+            {
+                Stage.Cue(-1);
+                Stage.ShowLook(false);
+            }
             if (loading != null) StopCoroutine(loading);
             loading = null;
             dance?.Dispose();
