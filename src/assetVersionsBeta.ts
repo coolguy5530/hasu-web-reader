@@ -34,7 +34,6 @@ export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "live/idol-stage/cards/art": "12a995f9",
   "live/idol-stage/cards/chara": "216c041d",
   "live/idol-stage/cards/frame": "7be693d4",
-  "live/idol-stage/cards/icon": "e16f66ca",
   "live/idol-stage/cards/jacket": "fb88defc",
   "live/idol-stage/dance": "8e81347b",
   "live/idol-stage/fx": "c2a5b8c5",
