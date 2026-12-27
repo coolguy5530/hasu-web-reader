@@ -4,7 +4,8 @@
 - skill/<id>.webp: every `icon_skill_<SkillIcon>` (CardSkillSeriesRecord.SkillIcon) in the bundles, the one copy the card
   pages, the gacha's card corner and School Idol Stage all draw (2026-12-26): each at its sprite's rect (they're tightly
   packed, a 320 × 320 rect around a 284 × 293 part), so it sits in the icon box as the game's does. The rhythm-game skills
-  have no icon in the game's status view (RhythmGameCardStatusView has no Image for them).
+  have no icon in the game's status view (RhythmGameCardStatusView has no Image for them). A file already there is kept,
+  so re-export with --force after a change to how they're made.
 - style/<1-4>.webp: `icon_style_type_0<n>` (CardDatasRecord.Style: Performer, Moodmaker, Cheerleader, Trickstar).
 - mood/<1-3>.webp: `icon_mood_<n>` (CardDatasRecord.Mood: Happy, Neutral, Mellow).
 - member/<chara>.webp: `icon_charasymbol_<chara>` (CardDetailPanel._charaSymboleIcon).

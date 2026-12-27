@@ -58,7 +58,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import unity_assets as UA  # noqa: E402
-from unity_assets import sprite_rgba  # noqa: E402
 import UnityPy  # noqa: E402
 from PIL import Image  # noqa: E402
 from build_live_index import DATA  # noqa: E402
@@ -186,7 +185,7 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
             if not rel or sp.m_Name in done:
                 continue
             done.add(sp.m_Name)
-            img = sprite_rgba(sp)
+            img = UA.sprite_rgba(sp)
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             img.save(dest, "WEBP", quality=quality, method=6)
@@ -311,7 +310,7 @@ def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int,
             if c["fb"] != face_box(c.get("fc"), w, h):
                 stale.append(c["c"])
                 continue
-            crop = sprite_rgba(sp).crop(tuple(c["fb"]))
+            crop = UA.sprite_rgba(sp).crop(tuple(c["fb"]))
             # opaque art stays RGB (no alpha plane); a padded one keeps its transparent edge
             if crop.getchannel("A").getextrema() == (255, 255):
                 crop = crop.convert("RGB")
@@ -333,7 +332,7 @@ def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int,
     return total
 
 
-def export_cardview(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
+def export_cardview(index: "UA.BundleIndex", out: Path, quality: int) -> int:
     """CardView's corner (GachaCardResultCell -> CardView.Initialize): the three moods' AP digit glyphs (each sheet's m_SpriteCharacterTable names them num_card_ap_<mood>_<d>;
     glyph rects are bottom-up in the texture)."""
     total, n = 0, 0
@@ -376,7 +375,7 @@ def main() -> None:
     anim_geo: dict[str, list] = {}
     cards = json.loads(CARDS.read_text())
     if not args.sets or "cardview" in args.sets:
-        total += export_cardview(index, catalog, out, args.quality)
+        total += export_cardview(index, out, args.quality)
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
     if not args.sets or "face" in args.sets:
@@ -399,7 +398,7 @@ def main() -> None:
                     # texture whole, at a centred pivot and 100 px per unit like its siblings
                     tex = next(o.read() for o in env.objects if o.type.name == "Texture2D")
                     sprite = _TextureAsSprite(tex)
-                img = sprite_rgba(sprite)
+                img = UA.sprite_rgba(sprite)
                 w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
                 if name == "full" and img.width > FULL_WIDTH:
                     img = img.resize((FULL_WIDTH, round(img.height * FULL_WIDTH / img.width)), Image.LANCZOS)
