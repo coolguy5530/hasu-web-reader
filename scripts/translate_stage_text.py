@@ -12,7 +12,7 @@ must use every number of its Japanese exactly once, or the run fails.
 
 Reads the built public/data/idol-stage/ files (scripts/build_stage_data.py), not the dump; writes
 public/data/idol-stage/en.json: the English of the skills', sections', stage and grade skills' and challenges' texts, the
-names, songs and places, and the screens' words, each keyed by a hash of the game's Japanese (key()), so the page and the
+names, songs and places, and the screens' words (the Live Grand Prix's from grandprix.json too), each keyed by a hash of the game's Japanese (key()), so the page and the
 live look up what they show.
 
   uv run python -I scripts/translate_stage_text.py              # write en.json; fails listing what no pattern matches
@@ -333,7 +333,7 @@ def translate(text: str) -> Result:
         lead = ""
         nouns: list[str] = []  # bare terms sharing the next segment's verb: AP、ボルテージ、メンタルを無限に
         for seg in segs:
-            seg = re.sub(r"^さらに、?", "", seg.strip())
+            seg = re.sub(r"^(?:さらに|また)、?", "", seg.strip())
             if not seg:
                 continue
             # a list shares its modifier: 次に使用するAを+1、Bを+2 is the next A and the next B
@@ -549,7 +549,7 @@ def texts() -> dict[str, dict[str, str]]:
         "skills": {k: s["text"] for k, s in cards["skills"].items()},
         # the Live Grand Prix's own sections and live stages (grandprix.json) with the other modes'
         "sections": {s["text"]: s["text"] for s in sections["sections"] + gp.get("sections", [])},
-        "lives": {k: s["text"] for k, s in {**sections["lives"], **gp.get("lives", {})}.items()},
+        "lives": {s["text"]: s["text"] for s in [*sections["lives"].values(), *gp.get("lives", {}).values()]},
         "gradeSkills": {k: s["text"] for k, s in sections["gradeSkills"].items()},
         "missions": {m["text"]: m["text"] for ms in cards["missions"].values() for m in ms},
     }
@@ -569,6 +569,7 @@ def key(ja: str) -> str:
             return out
 
 
+@lru_cache(maxsize=None)
 def grand_prix() -> dict:
     """grandprix.json (the Live Grand Prix, docs/grand-prix.md), or nothing where it isn't built"""
     f = DATA / "grandprix.json"

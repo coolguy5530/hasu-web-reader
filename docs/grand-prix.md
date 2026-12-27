@@ -65,8 +65,9 @@ The HTTP captures (2026-06) were taken after the service ended and have no Grand
   the logos (`export_stage_cards.py logo` → `cards/logo/`) and the screens (`export_stage_ui.py grandprix gpranking gpconfirm` →
   `ui/`), uploaded with the user's OK.
 - For phase 2: eight 104期 stages name their songs by generation (`QuestMusicsType` 6, GenerationsDesignationMusicType), which the
-  page's `canPlay` doesn't take yet; the Grand Prix's own section and stage-skill texts and names need English (`translate_stage_text.py`
-  reads `grandprix.json` then).
+  page's `canPlay` doesn't take yet.
+- English (#644, 2026-12-27): `translate_stage_text.py` reads `grandprix.json` (its sections, live stages and names); 17 clause patterns,
+  four glossary words, the name rules (Live Grand Prix, #N, Solo, 104th 3rd Term) and the three screens' words; still 100 %.
 
 ## Discord
 
