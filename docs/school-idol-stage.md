@@ -166,8 +166,9 @@ one's open.
   `export_stage_cards.py frame chara` (`cards/frame/`, 59; `cards/chara/`, 544, 22.7 MB), a play fetching its members' as the result
   comes up. Those sprites are tightly packed (a cut-out's rect 240 × 320, its packed part about 183 × 296 at `textureRectOffset`), so
   they're saved at the rect with the part where it sits (`whole()`, #622, 2026-12-26); the exporter skips files that exist, so delete
-  old ones before re-exporting (or pass `--force`). Skill icons are packed the same way (rect 320 × 320, part 284 × 293) and are
-  exported so too since #626 (2026-12-26); no card art or jacket is (0 of 1,955).
+  old ones before re-exporting (or pass `--force`). Skill icons are packed the same way (rect 320 × 320 at 100 px a unit, part 284 × 293):
+  since #634 (2026-12-26) the stage draws the card pages' one copy, `gacha/icon/skill/` (`export_card_icons.py`, each rect as a 144 px
+  file), and its pictures keep the 320 rect, as the cards' SpriteRenderers size an icon by it. No card art or jacket is packed (0 of 1,955).
 - Their words are the client's own, 1,529 of them in `TextManager`'s static constructor (0x41A63A8), read by `.inspect-tmp/idol-stage/texts.py`.
 - Words with an outline or underlay come from a distance field, as TextMeshPro's do: an atlas pixel is 1 / (2 × `_GradientScale`) of it
   (measured in the client's atlas).

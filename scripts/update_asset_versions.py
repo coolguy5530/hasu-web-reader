@@ -25,7 +25,8 @@ so a feature branch's upload can't drop the other's. A feature that goes to main
 The gacha's folders (gacha/, live on the site since its first release; docs/gacha.md) go in src/assetVersionsGacha.ts,
 which only its pages (gacha.html, cards.html, card/<series>.html, and on the beta collection.html) load and register
 (assetPaths.ts addAssetVersions): 789 entries, 538 of them card voices' folders, would put +7.3 KB gzipped (+28%) on every
-page's table. The front page's gacha button pictures (gacha/launcher) stay in the shared one.
+page's table. The front page's gacha button pictures (gacha/launcher) and the skill icons, which School Idol Stage draws
+too (gacha/icon/skill, the one copy since 2026-12-26), stay in the shared one.
 """
 
 from __future__ import annotations
@@ -50,7 +51,7 @@ PREFIXES = ("3d", "assets", "bgm", "live", "pjsk", "sound", "story")
 BETA_PREFIXES: tuple[str, ...] = ()
 # the gacha's own table (OUT_GACHA): every gacha/ folder but those the shared table keeps (the front page's)
 GACHA_PREFIX = "gacha"
-GACHA_SHARED = ("gacha/launcher",)
+GACHA_SHARED = ("gacha/launcher", "gacha/icon/skill")
 BETA_FOLDERS = ("live/idol-stage/", "pjsk/mv/", "pjsk/ui/", "live/sifas-")
 
 

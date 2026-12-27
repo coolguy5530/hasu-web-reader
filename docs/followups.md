@@ -12,9 +12,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
-- **The card pages' skill icons are drawn stretched** (#627) (2026-12-26): `export_card_icons.py` (`gacha/icon/skill/`, 140 × 144) and
-  `export_gacha_art.py`'s card corner keep only the packed part of `icon_skill_*` (rect 320 × 320); #626 fixed the stage's copy. A re-export
-  and re-upload of both folders is the user's call.
+- **The old skill icon copies are still in the bucket** (#635) (2026-12-26): `live/idol-stage/cards/icon/` (1,872, 47 MB) and the card corner's
+  `gacha/skill/<id>.webp` (552 + 87); nothing reads them since #633/#634 (`gacha/icon/skill/` is the one copy). Deleting them is the user's call.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
@@ -551,8 +550,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
     fixed by earlier PRs. PR #578 (in beta-slice/pjsk-mv; the beta rebuild waits on beta-slice/gacha's conflict with main)
     adds the crowds' penlights (21 MVs), the decorations' lens flares (all 12 MVs since #575, PR #612) and Force over
     Lifetime (glow's rain). Left, each its own issue:
-    - Particle Trails played since 2026-12-26 (#571, PR #606). Left: **Unity's seed-0 particle randoms** (#607:
-      Regulus's shooting stars fly a random direction, ours another, off its camera's 2 m of sky), **スイートマジック's
+    - Particle Trails played since 2026-12-26 (#571, PR #606). Left: **Unity's particle randoms** (#607: worked out
+      from the engine on 2026-12-26 and written up in docs/pjsk-mv.md, "The randoms"; a cone's in-cone random direction
+      landed with PR #632, which brought Regulus's stars into frame; the full particle-for-particle port is left), **スイートマジック's
       streamers** at 86 s fewer and shorter than the video's (#608), and **trail leftovers** (#609: draw order against
       the particles, moving world-space trails evaluated each frame, ribbon edge cases).
     - **Particle Noise and Collision** (#572, 173 and 21 MVs; Unity's noise function isn't public: **ask** before a lookalike).
@@ -565,9 +565,15 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
       a repeated name gets `#2`, `#3` … in its id, clips bind the first; 458 particle systems in 36 MVs); the stage
       exporter's is left.
     - **Single-MV mismatches** (#577: Marshall Maximizer's hexagon wall, Tondemo Wonderz's screens, I'm Mine's hidden
-      crowd, 好きなことだけでいいです's giant props (effects, not its CopyTransforms: 2026-12-26) and missing pan wall,
-      STAGE OF SEKAI's fireworks, エンヴィーベイビー's red balloons, ルーマー's soft focus at 57.8 and 116.7 s, small ones in
-      KILLER and メリュー).
+      crowd, 好きなことだけでいいです's missing pan wall, STAGE OF SEKAI's fireworks, ルーマー's soft focus at 57.8 and
+      116.7 s (and KILLER's hand at 49.4 s: foreground in front of the focus sharp in the videos; what's ruled out is on
+      #577), small ones in KILLER and メリュー). 2026-12-26: エンヴィーベイビー's balloons fixed by particle curve wrap modes
+      (PR #631; **the 77 MVs' re-exported effects wait for the bucket upload**, staged in
+      `~/.cache/hasu-web-reader/mv-577/upload/`); 好きなことだけでいいです's giant props aren't a fault (the video has them too,
+      other particles).
+    - **Particle leftovers found with #577** (2026-12-26): a Speed Modifier curve applied as its value now instead of
+      integrated with the velocity (#628, 72 systems in 17 MVs); Max Particle Size not applied (#629); 好きなことだけでいいです's
+      camera rays drawn as wide wedges (#630).
   - **Lighting and post differences**: #367 closed 2026-12-25 (PR #565, in beta: the light components' prefab values, the
     game's depth of field; #566 closed 2026-12-26: the 3.0.0 data, not a fault, the upload predates the MV's remake). Left:
     - **私の恋はヘルファイア's see-through dancer** at 46 and 121 s (#567).
