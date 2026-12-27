@@ -83,7 +83,20 @@ def single(kind: str, name: str, i: int) -> None:
     if not INDEX.record(name):
         print("no", name)
         return
-    save_webp(sprite(name).read().image, dest)
+    o = sprite(name).read()
+    save_webp(whole(o) if kind in ("frame", "chara") else o.image, dest)
+
+
+def whole(o):
+    """A tightly packed sprite at its own rect: the packed part where it sits in it (textureRectOffset, from the bottom left), the
+    rest clear, as an Image draws it (the deck frames and cut-outs are packed so)"""
+    from PIL import Image
+
+    img, rect, at = o.image, o.m_Rect, o.m_RD.textureRectOffset
+    w, h = round(rect.width), round(rect.height)
+    out = Image.new("RGBA", (w, h))
+    out.paste(img, (round(at.x), h - round(at.y) - img.height))
+    return out
 
 
 if __name__ == "__main__":
