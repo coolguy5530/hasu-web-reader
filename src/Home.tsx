@@ -26,7 +26,8 @@ import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
  * birthdays (src/home/calendar.tsx), and the concerts. Story: the part left mid-way and the reader's own chapter menu, with
  * the Fes×LIVEs where they happened (src/components/StorySelector.tsx). 3D Viewer: a demo of the character viewer that
  * opens the scene it shows (src/home/viewerDemo.tsx), and the members (src/home/members.tsx). The gacha and the card view
- * are pages of their own, linked beside the tabs. On the beta also Project SEKAI: its MVs (src/home/sekai.tsx).
+ * are pages of their own, linked beside the tabs. Project SEKAI's MVs (src/home/sekai.tsx) are a view with no tab, which
+ * the footer's stamp opens (an easter egg).
  * Numbers come from public/data (story_index.json, story_lives.json, live_index.json, home_clips.json, home_lives.json,
  * home_calendar.json, home_viewer_demo.json), so they follow the exports.
  * docs/ui.md has the reasons for the layout. The sun / moon (in the header on a wide screen, by the title on a phone) turns
@@ -35,39 +36,22 @@ import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 const BASE = import.meta.env.BASE_URL;
 
 /**
- * The beta's own sections (docs/beta.md): the SEKAI tab's MVs and This week's mini calendar. Their modules are on the
- * beta lane only, so they're looked up, not imported: a build without them (main) finds none, and outside the beta the
- * lookup is dropped with the rest of the beta's code.
+ * The beta's own section (docs/beta.md): This week's mini calendar. Its module is on the beta lane only, so it's looked
+ * up, not imported: a build without it (main) finds none, and outside the beta the lookup is dropped with the rest of the
+ * beta's code.
  */
 const BETA_PARTS: Record<string, () => Promise<Record<string, unknown>>> = __BETA__
-  ? import.meta.glob<Record<string, unknown>>(["./home/sekai.tsx", "./calendar/WeekStrip.tsx"])
+  ? import.meta.glob<Record<string, unknown>>(["./calendar/WeekStrip.tsx"])
   : {};
 function betaPart<P extends object>(file: string, name: string): LazyExoticComponent<ComponentType<P>> | null {
   const load = BETA_PARTS[file];
   return load ? lazy(() => load().then((m) => ({ default: m[name] as ComponentType<P> }))) : null;
 }
-const SekaiMvs = betaPart<{ linkClass: string }>("./home/sekai.tsx", "SekaiMvs");
 const WeekStrip = betaPart<{ data: { cal: GachaCalendar; lives: LiveIndexEntry[]; home: HomeCalendar | null }; today: Today }>("./calendar/WeekStrip.tsx", "WeekStrip");
+/** Project SEKAI's MVs, the stamp's view (its own chunk, with the MV player's folder versions) */
+const SekaiMvs = lazy(() => import("./home/sekai").then((m) => ({ default: m.SekaiMvs })));
 /** The front page's pictures from the game (and the easter egg's stamp). */
 const HOME_UI = "/assets/live/ui/home";
-/**
- * The easter egg's cast (the reader's `?cast=` link, castSwapStore.ts: Hasu character id : Project SEKAI model id), one
- * stand-in each, by role: the newcomer idol Minori for Kaho, Miku for Sachi the adviser, ...
- */
-const PJSK_CAST = [
-  "1031:05minori", // Kaho
-  "1032:06haruka", // Sayaka
-  "1033:14emu", // Rurino
-  "1021:08shizuku", // Kozue
-  "1022:17kanade", // Tsuzuri
-  "1023:07airi", // Megumi
-  "1041:04shiho", // Ginko
-  "1042:10an", // Kosuzu
-  "1043:09kohane", // Hime
-  "1051:19ena", // Izumi
-  "1052:02saki", // Ceras
-  "1011:21miku", // Sachi
-].join(",");
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
@@ -435,7 +419,7 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the beta's 3D Viewer and SEKAI have no tab in the phone's bar (the menu's Collection tile opens the viewer)
+          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it), SEKAI none at all (the stamp)
           {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
@@ -650,7 +634,7 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "sekai" && SekaiMvs && (
+          {tab === "sekai" && (
             <div className="px-5 md:px-0">
               <Suspense fallback={null}>
                 <SekaiMvs linkClass={TEXT_LINK} />
@@ -671,11 +655,16 @@ export default function Home() {
               Source code on GitHub
             </a>
           </p>
-          {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens the
-              story's first part with its cast swapped for Project SEKAI's for the visit (src/engine/castSwap, docs/pjsk-cast-swap.md) */}
+          {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens Project
+              SEKAI's MVs (?tab=sekai, a view with no tab; the user, 2026-12-27), in place unless it's opened elsewhere */}
           <a
-            href={`${BASE}?story=103-ep1-part1&cast=${PJSK_CAST}`}
-            aria-label="Welcome to the SEKAI: the story with a Project SEKAI cast"
+            href={`${BASE}?tab=sekai`}
+            onClick={(e) => {
+              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+              e.preventDefault();
+              openTab("sekai");
+            }}
+            aria-label="Welcome to the SEKAI: Project SEKAI MVs"
             className="w-16 shrink-0 rotate-6 opacity-70 transition duration-200 hover:rotate-0 hover:scale-110 hover:opacity-100 focus-visible:opacity-100"
           >
             <img src={assetUrl(`${HOME_UI}/sekai_stamp0488.webp`)} alt="" draggable={false} className="w-full" />

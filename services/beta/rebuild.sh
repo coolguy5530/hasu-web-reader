@@ -89,8 +89,8 @@ fi
 
 # the asset version tables of what the beta now holds (no slice owns them)
 uv run scripts/update_asset_versions.py
-if [ -n "$(git status --porcelain --untracked-files=no -- src/assetVersions.ts src/assetVersionsBeta.ts src/assetVersionsGacha.ts)" ]; then
-  git add src/assetVersions.ts src/assetVersionsBeta.ts src/assetVersionsGacha.ts
+if [ -n "$(git status --porcelain --untracked-files=no -- src/assetVersions.ts src/assetVersionsBeta.ts src/assetVersionsGacha.ts src/assetVersionsMv.ts)" ]; then
+  git add src/assetVersions.ts src/assetVersionsBeta.ts src/assetVersionsGacha.ts src/assetVersionsMv.ts
   git commit -q -m "Asset versions for the beta (rebuild on main $MAIN)"
 fi
 

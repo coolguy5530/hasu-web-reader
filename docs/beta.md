@@ -126,8 +126,8 @@ later edit on either side conflicted again.
 - **The slices**: `shared`, `gacha` (the card pages' held
   work, #432, #451, #459, waiting on LLLLVoices' permission; the collection; This day's badge), `calendar`, `read-on` (Read
   on and the live viewer's way back to the story), `calls-mix`, `my-camera`, and the side quests `otaku-mode`,
-  `sifas-motion`, `pjsk-mv` (the MV player and the SEKAI tab) and `campus-walk`; `idol-stage` (School Idol Stage, #490).
-  (`character-viewer` went to `main` on 2026-12-25, #464.)
+  `sifas-motion` and `campus-walk`; `idol-stage` (School Idol Stage, #490). (`character-viewer` went to `main` on
+  2026-12-25, #464; `pjsk-mv`, the MV player, on 2026-12-27, without its SEKAI tab.)
 - **Each file that differs from `main` belongs to one slice** (`services/beta/owners.py`): a feature's own files to its
   slice, a file several beta features change (the live viewer, the exports and screenshots, the build config, a few
   scripts) to `shared`. Slices never share a file, so merging them all into `main` can't conflict. Docs and `CLAUDE.md`
@@ -161,8 +161,8 @@ owns go through `land.sh` instead (a PR with base `beta`), which puts them in th
 A page in a feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): the MVs (`pjsk/mv/`, `pjsk/ui/`) and
-SIFAS dances (`live/sifas-*`):
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): School Idol Stage's (`live/idol-stage/`)
+and the SIFAS dances (`live/sifas-*`):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
 in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
@@ -174,14 +174,15 @@ The gacha's folders came off these lists with its release to the site (PR #265, 
 table stays as it was; `gacha/launcher`, the front page's gacha button, is in the shared table. The collection
 (`collection.html`) and the calendar (`calendar.html`) stay beta only: `vite.config.ts` builds them only with `VITE_BETA=1`,
 and the gacha menu's コレクション opens the card view (`cards.html`) outside the beta.
+The MVs' folders (`pjsk/mv/`, `pjsk/ui/`) came off them with the MV player's release (2026-12-27) the same way: into
+`src/assetVersionsMv.ts`, registered by the player and its song list (`src/mv/versions.ts`), as their 2,545 entries
+would have nearly doubled every page's table.
 
-**The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage}/…bin`, 1.26 → 0.78 GB in the
-bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
+**The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage,penlight}/…bin`, 1.26 → 0.78 GB
+in the bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
 (`upload_assets_gcs.sh`), and `uv run scripts/gzip_live_chunks.py --only pjsk/mv --dry-run` checks the store against the
-bucket. Testers have had the smaller files since 2026-12-21 (beta 914d8a09 updated only `beta`'s own `src/assetVersions.ts`
-`pjsk/mv` lines, as `beta` hadn't merged #318 yet; when it does, that file must drop its `pjsk/mv` lines, which are read first
-and would shadow `src/assetVersionsBeta.ts`: regenerate both after merging `main`). `pjsk-mv-spike`, which the daily ingest
-runs, has `main`'s upload scripts since f54afe46 (2026-12-21), so new MVs upload gzip-encoded too.
+bucket. `pjsk-mv-spike`, which the daily ingest runs, has `main`'s upload scripts since f54afe46 (2026-12-21), so new MVs
+upload gzip-encoded too.
 
 **Fixes from feedback** go through `land.sh` like any beta change, so the feature's slice has them.
 
@@ -200,16 +201,19 @@ it) and **otaku mode** (`otaku-mode`, draft PR #267; the Player (otaku mode) che
 **Project Sekai MVs** (`pjsk-mv-spike`, draft PR #114) went in on 2026-12-19 (0d43feaf, merged on a detached HEAD): the
 MV player at `live.html?mv=<id>`, listed on the front page's SEKAI tab since 2026-12-20 (below).
 All 228 MVs play their dances, camera, faces, vocals, stage, effects and post effects from `pjsk/mv/` in the bucket
-(every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md` on that branch). The merge kept `beta`'s
-picker (no head tab) and `writePose`.
+(every MV's stage since 35a10798, 2026-12-19) (`docs/pjsk-mv.md`). The merge kept `beta`'s
+picker (no head tab) and `writePose`. **It went to the site on 2026-12-27** (`agents/sekai-mv-release`, the user's go)
+without its tab, on the beta too: the front page's 「セカイにようこそ～」 stamp, which had opened the story with a Project
+SEKAI cast, opens the song list (`?tab=sekai`, a view with no tab button).
 **Front-page tabs** (beta 2026-12-20): their release to the site (2026-12-22, `agents/home-release`, after the gacha's
 PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12-22: Gacha opens the gacha page's This
 day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
 window with its gacha button and icon grid and light mode
 (docs/ui.md, "Navigation" and "Light mode"). The 3D Viewer tab (with the demo and Members row, and MENU's Collection tile)
-joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: the
-SEKAI tab and This week's calendar link and mini calendar. The beta-only sections' modules aren't on `main`, so
-`src/Home.tsx` finds them with `import.meta.glob` (`BETA_PARTS`) and a `main` build has none.
+joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: This
+week's calendar link and mini calendar (the SEKAI tab was too until 2026-12-27, when the MVs went to the site behind the
+stamp instead). The beta-only section's module isn't on `main`, so `src/Home.tsx` finds it with `import.meta.glob`
+(`BETA_PARTS`) and a `main` build has none.
 **The front page's whole width and Story tab** (beta 2026-12-20 to 12-22) went to the site on 2026-12-22
 (`agents/front-page-release`, the user's go): the whole width with more columns, the launchers in MENU only, any concert
 on the stage with its venue and story line, the labelled sliding moments, the phone's setlist sheet with the song

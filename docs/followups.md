@@ -12,8 +12,8 @@ Other sessions have these. Check before starting something that overlaps.
 
 - **School Idol Stage in the browser** (#490) (2026-12-23, `docs/school-idol-stage.md`): on `beta-slice/idol-stage`. Every effect, song, card and solo stage is
   in, with the cut-ins, special appeals, voices and the page (2026-12-24). Left: what `docs/school-idol-stage.md` lists under "What stands in".
-- **The old skill icon copies are still in the bucket** (#635) (2026-12-26): `live/idol-stage/cards/icon/` (1,872, 47 MB) and the card corner's
-  `gacha/skill/<id>.webp` (552 + 87); nothing reads them since #633/#634 (`gacha/icon/skill/` is the one copy). Deleting them is the user's call.
+- **The Live Grand Prix on the site** (#638) (2026-12-27, `docs/grand-prix.md`): personal Grand Prix on their anniversaries, Discord
+  sign-in, server-replayed runs, daily leaderboards. Phase 0 done (research; every reconstruction approved 2026-12-27); phases 1–6 to do.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
@@ -530,17 +530,16 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   blocks sign-in in the embedded webviews some chat apps open links in), #246, merged and deployed with the
   user's go-ahead.
 
-## Project Sekai MVs (`live.html?mv=`, planned; `docs/pjsk-mv.md`)
+## Project Sekai MVs (`live.html?mv=`; `docs/pjsk-mv.md`)
 
-- **The MV section** (plan approved 2026-12-16): pjsk-hasu's player merged in as a live-archive tab, on MV data we
-  export from the game's bundles (no Cleista). Phase 1, the exporter spike, is done (`docs/pjsk-mv.md`): 227 of 245
-  MVs are on the EN CDN, and `MvBake.cs` bakes the dances into humanoid poses with the formation kept apart (about 0.6 MB
-  a position). Phase 2's export ran over all 228 MVs on 2026-12-16 (170 songs, 58 cut-ins; dances, camera, faces, vocals; none failed).
-  Still open in phase 2: the checks against Unity and the official MV videos, and packaging for the site. Then
-  the player port, the stage and effects, the upload **(ask)**, and a recurring job that ingests new MVs as
-  they're released, as Cleista does (`docs/pjsk-mv.md`, "Ingesting new MVs"; **ask** before it writes to the bucket
-  unattended). Kept off `main` on `pjsk-mv-spike` (draft PR #114) until the user says to merge. pjsk-hasu is redirected and archived last
-  (**ask** before pushing there).
+- **The MV section** is on the site since 2026-12-27 (the user's go): the player and its song list behind the front
+  page's stamp, no tab. Left:
+  - **The daily ingest still runs `pjsk-mv-spike`** (#639) (2026-12-27): point it at `main` (**ask**: the standing job
+    writes to the bucket unattended).
+  - **The site header and phone menu in the player** (#642) (2026-12-27, from #641's review): `useSiteNav` as LiveViewer
+    has it; the player still has only its Home link.
+  - **Load reports for `?mv=`** (#643) (2026-12-27): only `?live=` starts one, so slow MV loads don't reach the admin.
+  - pjsk-hasu is redirected and archived last (**ask** before pushing there).
 - **Against the official videos (2026-12-21)**: all 147 MVs with a video compared; fixed on the branch and in beta the
   light controllers, light-shaft alpha, hidden dancers, smoke shaders, the camera's height adjustment, Euler rotation
   orders (upright guitars) and int fields (screens showing the dancers). Left, per the report in the main checkout's
@@ -552,7 +551,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
     Lifetime (glow's rain). Left, each its own issue:
     - Particle Trails played since 2026-12-26 (#571, PR #606). Left: **Unity's particle randoms** (#607: worked out
       from the engine on 2026-12-26 and written up in docs/pjsk-mv.md, "The randoms"; a cone's in-cone random direction
-      landed with PR #632, which brought Regulus's stars into frame; the full particle-for-particle port is left), **スイートマジック's
+      (PR #632) and gravity curves read at the system's time (PR #636) put Regulus's stars on the video's paths within
+      small offsets; the full particle-for-particle port is left), **スイートマジック's
       streamers** at 86 s fewer and shorter than the video's (#608), and **trail leftovers** (#609: draw order against
       the particles, moving world-space trails evaluated each frame, ribbon edge cases).
     - **Particle Noise and Collision** (#572, 173 and 21 MVs; Unity's noise function isn't public: **ask** before a lookalike).

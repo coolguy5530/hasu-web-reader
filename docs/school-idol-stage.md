@@ -1,7 +1,7 @@
 # School Idol Stage (スクールアイドルステージ) in the browser
 
 The game's card game, `Tecotec.QuestLive` in the code ("スクステ"). Being rebuilt for the beta lane from the game's own code
-and data; nothing in it may be invented (the user, 2026-12-23). Out of scope: Live Grand Prix, raids and other multiplayer,
+and data; nothing in it may be invented (the user, 2026-12-23). Out of scope: raids and other multiplayer (the Live Grand Prix is being added: `docs/grand-prix.md`, #638),
 story mode, drops and levelling (every card is at max level).
 
 The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.

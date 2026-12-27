@@ -775,7 +775,7 @@ export const GACHA_ASSET_VERSIONS: Record<string, string> = {
   "gacha/pack/1055003": "392c6d4c",
   "gacha/pop": "cd206013",
   "gacha/shop": "df294ab1",
-  "gacha/skill": "31a62d2d",
+  "gacha/skill": "9015a22e",
   "gacha/sound": "c94b085f",
   "gacha/ticket/banner": "fe0576ef",
   "gacha/ticket/top": "0d3d2059",
