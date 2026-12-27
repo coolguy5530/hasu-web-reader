@@ -1132,6 +1132,13 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     one in 405 systems; the position offset had reused the direction's random vector, scattered through a ball). The player's per-particle randoms are still its own hash: matching Unity's particle for
     particle needs each shape's draw order, the over-lifetime modules' hash constants and how part-filled groups and
     rates advance the lanes (`out/rng.json` holds the measurements).
+  - *A gravity-modifier curve* (2026-12-26, #607; 132 systems in 22 MVs, Regulus [0423]'s 19 among them) is read at
+    the system's normalised time on every step, not at the particle's birth or age (`GravityOracle.cs`: Regulus's curve,
+    0 at the start, 0.529 at 2.7 %, 0 at the end, on a 5.5 s system; particles born at 0 and 1 s, living 2 and 5.5 s,
+    fell by the curve at the system's time to within Unity's first-frame step, 0.04–0.25 m after up to 18 m). The
+    player had read it once at the birth, so every Regulus star, whose curves start at 0, flew flat; now their fall is
+    ∫ from birth to now of (now − τ) · modifier(τ / duration), over the loops (a stopped system's time holds at its end),
+    and they descend across the constellation as in the official video (100–101 s).
   - *Sort mode* (174 systems; 96 youngest in front, the order the player writes them in anyway): by distance and by
     depth draw back to front, oldest in front draws the youngest first.
   - *Rate over Distance* (544 systems, 11 MVs; 414 emit only by distance): Unity counts the emitter's world distance
