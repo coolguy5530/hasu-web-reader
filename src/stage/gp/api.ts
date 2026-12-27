@@ -7,6 +7,7 @@ import type { PointBonus } from "./points";
 import type { Ranked } from "./ranking";
 import type { RunLog } from "../replay";
 import type { Deck } from "../library";
+import type { Rules } from "../engine/rules";
 import { runsInstalled } from "../../app/pwa";
 import type { Queued, Sent } from "./queue";
 
@@ -24,6 +25,8 @@ export interface SeasonInfo {
   series: { id: number; name: string; plays: number }[];
   /** a preview's clock moved for testing, in ms (the admin site's Grand Prix tab); 0 when it runs on the real time */
   shifted: number;
+  /** the client whose scoring it has (engine/rules.ts) */
+  rules?: Rules;
 }
 export type SeasonStatus = "notice" | "open" | "results" | "next";
 export interface PlayerSeason {

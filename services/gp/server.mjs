@@ -180,6 +180,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     key: s.key, id: s.gp.id, name: s.gp.name, term: s.gp.term, preview: s.preview, info: s.info, times: s.times, days: s.days,
     today: now >= s.times[0] && now < s.times[1] ? E.gameDay(now) : null,
     series: s.gp.series.map((x) => ({ id: x.id, name: x.name, plays: x.plays })),
+    rules: E.rulesAt(s.gp.times[0]),
   });
   function user(req) {
     const m = /^Bearer (.+)$/.exec(String(req.headers.authorization || ""));
@@ -292,7 +293,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     const support = isInt(body.support) && data.cards.has(body.support) ? body.support : 0;
     if (E.hasDrCard(data.lib, deck, support)) throw err(400, "DR cards can’t be used in the Live Grand Prix.");
     try {
-      E.buildSet(data.lib, song, stage, [], deck, undefined, support);
+      E.buildSet(data.lib, song, stage, [], deck, undefined, support, s.gp.times[0]);
     } catch (e) {
       throw err(400, "This deck can’t be used here.");
     }
@@ -302,7 +303,7 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
   const locked = (player, stage) => stage.after && !player.clears.includes(stage.after);
   /** a record replayed on the set the service builds itself: the live, its LOVE, the stars and the Pt. */
   async function judge(s, stage, song, deck, support, record) {
-    const set = E.buildSet(data.lib, song, stage, await data.chart(song.id), deck, undefined, support);
+    const set = E.buildSet(data.lib, song, stage, await data.chart(song.id), deck, undefined, support, s.gp.times[0]); // scored as its time's client (rules.ts)
     let live;
     try {
       live = E.replay(set, BONUS, record);

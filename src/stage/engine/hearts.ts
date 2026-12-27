@@ -54,7 +54,7 @@ export class Hearts {
     this.musicBeatPoint = f(f(music.beatPoint) / 10000);
     this.beatLife = milliSecToSec(Math.ceil(f(f(f(live.endTime * 1000) * 10000) / 120000)));
     this.limitValue.min = 0;
-    this.limitValue.max = 10000000;
+    this.limitValue.max = live.rules.heartLimitMax; // 10,000,000 in 5.1.0, less in older clients (rules.ts)
     const { on } = live;
     // every skill used gives the hearts on stage a little longer
     on.beforeUseSkill.subscribe(() => {

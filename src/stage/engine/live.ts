@@ -8,6 +8,7 @@ import { Subject } from "./events.ts";
 import { Combo, Converts, Genesis, Limits, Missions, Modes } from "./managers.ts";
 import { FLOWER_RANK_AT, HEART_RANK_AT, MentalGauge, type MentalAdd, type MentalBarrier, ScoreGauge, SkillGauge, VoltageGauge, type VoltageAdd } from "./gauges.ts";
 import { type HeartBatch, Hearts, type SkillHearts } from "./hearts.ts";
+import { LATEST, RULES, type RuleSet } from "./rules.ts";
 import { Boosts, Proxy } from "./proxy.ts";
 import { type Section, createSection } from "./sections.ts";
 import { StageSkills } from "./stageSkills.ts";
@@ -123,6 +124,8 @@ export class Appeal {
 export class Live {
   readonly set: StageSet;
   readonly bonus: LiveBonus;
+  /** how the client of the set's time scored (rules.ts) */
+  readonly rules: RuleSet;
   readonly on = new Presenter();
   readonly singers: CardParameter[];
   readonly endTime: number;
@@ -180,6 +183,8 @@ export class Live {
   constructor(set: StageSet, bonus: LiveBonus, rng: Rng) {
     this.set = set;
     this.bonus = bonus;
+    this.rules = set.rules ? RULES[set.rules] : LATEST;
+    if (!this.rules) throw new Error(`no scoring rules for client ${set.rules}`);
     const { music, deck } = set;
     const end = set.chart.find((k) => k[1] === ChartKey.MusicEnd);
     this.endTime = f(f(end ? end[0] : music.playTime) / 1000);
@@ -267,8 +272,9 @@ export class Live {
     const s = this.voltageSetting();
     return s ? (rank < s[1] ? s[1] : Math.min(rank, s[2])) : rank;
   }
-  /** GetStageVoltageLevelSettingsRecord (0x434D110): the highest row at or under the level */
+  /** GetStageVoltageLevelSettingsRecord (0x434D110): the highest row at or under the level; none before 4.3.0, which had no table */
   voltageSetting(): [number, number, number, number] | undefined {
+    if (!this.rules.voltageTables) return undefined;
     const { level } = this.voltage;
     let best: [number, number, number, number] | undefined;
     for (const r of this.set.voltageRanks) if (r[0] <= level && (!best || r[0] > best[0])) best = r;
