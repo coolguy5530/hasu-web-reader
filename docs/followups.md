@@ -24,10 +24,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Costume catalog rebuilt from the bucket picks up non-lives** (#554) (2026-12-25, from #549):
-  `build_live_costume_catalog.py` takes every `live/*/index.json`, so its lives gain `charts` and the beta-only
-  `sifas-so1060`, and the committed `live_costumes.json` is behind the bucket (With×MEETS streams exported since).
-  #549 added only the song names. Skip non-lives and beta-only folders, then rebuild.
 - **Venue particles: stages 02 and 21 lack the inactive systems #35's exporter adds** (#614) (2026-12-26, from #505): a fresh
   `--venue` export adds 02's `StarShine/StarPinpoint` and six of 21's cloud systems (moon, tsubasa, costume change), stored
   inactive for a timeline to switch on; #505 uploaded only its own fields. Re-export, check the moments they're switched on
@@ -468,10 +464,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Front page (`src/Home.tsx`)
 
-- **Card page: a duo or trio card's "her cards" row shows only its first member** (#476) (2026-12-23): `CardPage.tsx`
-  builds the row and See all from `card.m[0]`; the list groups these cards under all their members since #474.
-- **Cards list: card 1953401 (member 1053) has a blank group heading** (#477) (2026-12-23): 1053 has no name in
-  `cards.json`; check the master data before labelling it.
 - **Gacha animation particles: size limits by height, 3D start rotation dropped** (#613) (2026-12-26, from #505): `scene.ts`
   `basisIn()` passes no aspect, and `particles.json` predates `rotationX` / `rotationY` (its mesh confetti turn about z only).
   Check against the game, then pass the aspect and re-export.
@@ -567,14 +559,16 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - **Backdrops and set pieces** (#365) and **crowds, penlights, single effects** (#366): re-run 2026-12-25 on the 37 MVs
     they list. Most backdrops, the green panels, the extra set pieces, the screen content, the fire and the fireworks were
     fixed by earlier PRs. PR #578 (in beta-slice/pjsk-mv; the beta rebuild waits on beta-slice/gacha's conflict with main)
-    adds the crowds' penlights (21 MVs), the decorations' lens flares (6 MVs played, 6 held for #575) and Force over
+    adds the crowds' penlights (21 MVs), the decorations' lens flares (all 12 MVs since #575, PR #612) and Force over
     Lifetime (glow's rain). Left, each its own issue:
     - Particle Trails played since 2026-12-26 (#571, PR #606). Left: **Unity's seed-0 particle randoms** (#607:
       Regulus's shooting stars fly a random direction, ours another, off its camera's 2 m of sky), **スイートマジック's
       streamers** at 86 s fewer and shorter than the video's (#608), and **trail leftovers** (#609: draw order against
       the particles, moving world-space trails evaluated each frame, ribbon edge cases).
     - **Particle Noise and Collision** (#572, 173 and 21 MVs; Unity's noise function isn't public: **ask** before a lookalike).
-    - **The light control groups' ColorTrack / IntensityTrack** (#575, 8 MVs; also the held lens flares).
+    - The light control groups' ColorTrack / IntensityTrack played since 2026-12-26 (#575, PR #612; the six held MVs'
+      flares uploaded). Left: **Regulus's faint truss-light crosses at 12–18 s** don't show (#619: the flare drawing,
+      the control values match those at 60 s, where they do).
     - **TextMeshPro text tracks** (#576: おこちゃま戦争's wall of lyrics).
     - **The penlight pattern-texture variant** (#573, Hello, Happy World! only).
     - **Same-named siblings share a stage node id** (#574). The effects exporter's side was fixed with #571 (2026-12-26:
@@ -588,7 +582,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
     game's depth of field; #566 closed 2026-12-26: the 3.0.0 data, not a fault, the upload predates the MV's remake). Left:
     - **私の恋はヘルファイア's see-through dancer** at 46 and 121 s (#567).
     - **Blur weaker than some uploads** (#568): the effects' own CoC target.
-    - The stage's ColorTrack / IntensityTrack (8 MVs) are being done with #365.
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
   field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
   effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect

@@ -329,13 +329,18 @@ def main() -> None:
         if "＆" not in r[3]:
             member_names[cid][r[3].replace("\xa0", " ")] += 1
     member_ja = {cid: names.most_common(1)[0][0] for cid, names in member_names.items()}
-    cid_of_name = {norm(n): cid for cid, n in member_ja.items()}
+    # CharactersRecord (dump.cs TypeDefIndex 11787; characters.tsv: Id, NameLast, NameFirst, …, ContainedCharacters at
+    # index 21, counting from 0): a duo or trio card's character (1020, 1030, 1044, 1053) lists its members, "1021,1022,1023". 1053's,
+    # 1054 Maika and 1055 Aoi (the 106th term), have no card of their own (B.G.P. 撮影係 is theirs, #477), so their
+    # names come from NameLast and NameFirst
+    chara_rows = {int(r[0]): r for r in tsv("characters.tsv")}
+    contained = {cid: [int(x) for x in r[21].split(",")] for cid, r in chara_rows.items() if r[21].strip()}
+    for m in {m for ms in contained.values() for m in ms} - member_ja.keys():
+        member_ja[m] = " ".join(n for n in chara_rows[m][1:3] if n)
 
-    def members_of(cid: int, desc: str) -> list[int]:
-        """A card's members: a duo or trio card (characters 1020, 1030, 1044, 1053) names each one, 「A＆B」."""
-        if "＆" not in desc:
-            return [cid]
-        return [cid_of_name[norm(p)] for p in desc.split("＆")]
+    def members_of(cid: int) -> list[int]:
+        """A card's members: a duo or trio card's own, else its character."""
+        return contained.get(cid, [cid])
 
     # GachaSeriesRecord: Id, GachaSeriesName, Description, GachaType, LimitedGachaCount, LimitedGachaResetType,
     # GachaExchangePointId, ExchangePointNoticeNum, ExchangePointLockFlag, OrderId, FilterType,
@@ -418,7 +423,7 @@ def main() -> None:
     movie_rows = tsv("cardgetmoviesettings.tsv")
     effect_bg = {int(r[0]): int(r[3]) for r in movie_rows}
     info_ms = {int(r[0]): int(r[2]) for r in movie_rows}
-    chara_color = {int(r[0]): r[9] for r in tsv("characters.tsv") if re.fullmatch(r"#[0-9a-fA-F]{6}", r[9])}
+    chara_color = {cid: r[9] for cid, r in chara_rows.items() if re.fullmatch(r"#[0-9a-fA-F]{6}", r[9])}
     carddata_row = {int(r[0]): r for r in tsv("carddatas.tsv")}
     skill_icon = {int(r[0]): int(r[2]) for r in tsv("cardskillseries.tsv")}
     skill_cost = {int(r[1]): int(r[3]) for r in tsv("cardskills.tsv") if r[2] == "1"}
@@ -447,7 +452,7 @@ def main() -> None:
         """The card table's entry for a series (what the result, the reveal and the lists draw)."""
         if s not in cards:
             name, desc, cid, rarity = series_info[s]
-            cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid, desc), "r": rarity,
+            cards[s] = {"name": name, "c": first_card[s], "f": f"{rarity_no[s]:02d}_{style[s]:02d}", "m": members_of(cid), "r": rarity,
                         "lt": LIMITED.get(series_limited.get(s, 0), None), "lb": limit_break.get(s, 0), "ch": cid}
             if limit_break_max.get(s):
                 cards[s]["lbMax"] = limit_break_max[s]
@@ -628,7 +633,7 @@ def main() -> None:
                 print(f"[warn] {sid}: no exported full art to compare ({full_art}); keeping both", file=sys.stderr)
         name, desc, cid, rarity = series_info[sid]
         all_cards[str(sid)] = {
-            "name": name, "m": members_of(cid, desc) if all(norm(p) in cid_of_name for p in desc.split("＆")) or "＆" not in desc else [cid],
+            "name": name, "m": members_of(cid),
             "r": rarity, "f": f"{rarity_no[sid]:02d}_{style[sid]:02d}",
             "lt": LIMITED.get(series_limited.get(sid, 0), None), "art": [art[0], art[-1]] if len(art) > 1 else art,
             **({"movie": 1} if sid in movies else {}),
