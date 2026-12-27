@@ -1,6 +1,8 @@
 {
     "name": "Core",
-    "references": [],
+    "references": [
+        "Unity.Timeline"
+    ],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

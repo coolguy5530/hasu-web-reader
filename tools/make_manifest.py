@@ -89,6 +89,15 @@ def live_assets(live: str) -> list[str]:
     return list(dict.fromkeys(ids))
 
 
+def live_timelines(live: str) -> list[str]:
+    """M17b: a recorded concert's show timelines (index.json timelines[]: 3d_timeline_*), each once, or none."""
+    index = Path(os.environ.get("HASU_ASSET_STORE", MAIN / "public" / "assets")) / "live" / live / "index.json"
+    if not index.exists():
+        return []
+    timelines = json.loads(index.read_text(encoding="utf-8")).get("timelines", [])
+    return list(dict.fromkeys(t["timeline"] for t in timelines if t.get("timeline")))
+
+
 def scene_props(slug: str, last_turn: int) -> list[str]:
     """The props and hand props of a minigame's scene (hasu-web-reader's compiled scenario), up to a turn."""
     scenario = json.loads((MAIN / "public" / "data" / "scenarios" / f"{slug}.json").read_text(encoding="utf-8"))
@@ -154,6 +163,8 @@ def main():
                for mic in [f"3d_item_00117{cid}"]]
     # M17a's and M17d's concerts: their costumes and hand props (most already listed above; dict.fromkeys below drops repeats)
     wanted += [(a, a) for live in LIVES for a in live_assets(live)]
+    # M17b: their show timelines (the songs' lighting, cameras and effects)
+    wanted += [(t, t) for live in LIVES for t in live_timelines(live)]
     wanted = list(dict.fromkeys(wanted))
     # M4. 043 is the empty room, 053 its door. Load the originals as textures in Unity.
     wanted += [(asset, asset) for asset in ("story_bg_image_043", "story_bg_image_053",

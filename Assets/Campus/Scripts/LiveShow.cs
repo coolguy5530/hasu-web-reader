@@ -21,11 +21,15 @@ namespace HasuCampus
     /// - the 1st music hall's four (fes-20231030, -2, fes-20231228, fes-20240229: HallConcerts), started from the hall
     ///   floor in front of the stage, each in the hall's version it was held in.
     ///
-    /// The view is the game's own fixed cameras for the stage, Arena and Stand (FesLiveFixedCamera, from the venue's
-    /// 3d_cameraparam_NN as hasu-web-reader's src/live/stageCameras.json exports them): drag turns them within their
-    /// rotateAngleLimit and the wheel zooms within their fovRange, and the angle stays where it's left, as the game's
-    /// does; V switches, G walks among the audience instead and back. The stage keeps the venue's own materials, and the
-    /// bar's chip says why (The Buds' lighting timelines are M17b's; the hall's concerts have none in the data). Over a
+    /// A concert whose songs' own timelines survive in the game's bundles (The Buds': `timelines`) plays each song's on the
+    /// venue (M17b, SongStage: the lighting, the moving lights and follow spots, the members' key light, the effects and
+    /// snow, the projection), and its first view is the song's own cameras (SongCamera; the user's decision, 2026-12-25).
+    /// Then, and for the others only, the views are the game's own fixed cameras for the stage, Arena and Stand
+    /// (FesLiveFixedCamera, from the venue's 3d_cameraparam_NN as hasu-web-reader's src/live/stageCameras.json exports
+    /// them): drag turns them within their rotateAngleLimit and the wheel zooms within their fovRange, and the angle stays
+    /// where it's left, as the game's does; V switches, G walks among the audience instead and back. A concert without
+    /// timelines in the data (the hall's) keeps the venue's own materials and the bar's chip says so, as does one of The
+    /// Buds' songs whose timeline or waveforms aren't set up locally (tools/make_manifest.py, make_dmx_forms.py). Over a
     /// stretch the archive's recording lacks (index.json gaps) the performers hold their last frame and the chip says
     /// "No recording here", as the browser's viewer holds them.
     /// </summary>
@@ -78,7 +82,16 @@ namespace HasuCampus
         readonly List<FixedCamera> cameras = new List<FixedCamera>();
         /// <summary>Each costume a performer wears in the songs played so far, by its id (a costume change is another model).</summary>
         readonly Dictionary<string, LivePerformer> performers = new Dictionary<string, LivePerformer>();
-        string[] viewNames = Array.Empty<string>();
+        string[] viewNames = Array.Empty<string>(), fixedNames = Array.Empty<string>();
+        /// <summary>The songs' own timelines are in the game's bundles and play on the venue (The Buds', M17b).</summary>
+        bool timelines;
+        /// <summary>The waveforms the lights need are there (Local/dmx_forms.json), so the timelines can play.</summary>
+        bool lightingSetUp;
+        SongStage stage;
+        /// <summary>Which Begin a Prepare belongs to (End and the next Begin leave an older one to clean up after itself).</summary>
+        int generation;
+        /// <summary>The generation whose Prepare is loading its song's timeline (not scoped to a scene: that one runs to its end).</summary>
+        int stageLoading = -1;
         readonly Dictionary<int, GameObject> itemPrefabs = new Dictionary<int, GameObject>();
         string title, subtitle, concert, note;
         bool crowd;
@@ -106,6 +119,10 @@ namespace HasuCampus
             return costume != null && performers.TryGetValue(costume.id, out var p) ? p : null;
         }
         public LiveChunks.Window Chunks => chunks;
+        /// <summary>The song's own timeline on the venue while it plays (null without one).</summary>
+        public SongStage SongLighting => stage;
+        /// <summary>The song's own cameras, the first view where the songs have timelines.</summary>
+        public const string SongCameraView = "Song camera";
         public LiveAudience Audience => audience;
         /// <summary>The show time drawn last (s on the show's clock).</summary>
         public float ShowTime { get; private set; }
@@ -113,10 +130,11 @@ namespace HasuCampus
         /// <summary>
         /// A concert from the local store, started from a stretch of floor (reach: its x and z, within 2 m of reachY), or
         /// null (logged) where the store lacks its recording or the stage's cameras. Its name in the picker, under it, and
-        /// its short name for the songs' subtitles; the songs' chip; whether the campus's crowd plays its tracks.
+        /// its short name for the songs' subtitles; the songs' chip; whether the campus's crowd plays its tracks; whether the
+        /// songs' own timelines are in the game's bundles (then the chip shows only for a song whose lighting isn't set up).
         /// </summary>
         public static LiveShow Create(Scene place, string liveId, string title, string subtitle, string concert, string note, bool crowd,
-            Rect reach, float reachY)
+            Rect reach, float reachY, bool timelines = false)
         {
             LiveRecording rec;
             List<FixedCamera> cams;
@@ -146,7 +164,14 @@ namespace HasuCampus
             show.note = note;
             show.crowd = crowd;
             show.cameras.AddRange(cams);
-            show.viewNames = cams.Select(c => c.name).ToArray();
+            show.fixedNames = cams.Select(c => c.name).ToArray();
+            show.timelines = timelines;
+            show.viewNames = timelines ? new[] { SongCameraView }.Concat(show.fixedNames).ToArray() : show.fixedNames;
+            if (timelines)
+            {
+                show.lightingSetUp = DmxConsole.LoadForms(out var formsError);
+                if (!show.lightingSetUp) Debug.LogWarning($"[campus] {title}'s song lighting: {formsError}");
+            }
             show.reach = reach;
             show.reachY = reachY;
             foreach (var seg in rec.Songs) show.songs.Add(show.SongOf(seg));
@@ -165,7 +190,8 @@ namespace HasuCampus
             var name = seg.titleEn ?? Capitalize(seg.label?.Split('_')[0]);
             return new LiveSong
             {
-                Recording = Recording, Segment = seg, Title = name, Start = seg.start, Length = seg.end - seg.start, Note = note,
+                Recording = Recording, Segment = seg, Title = name, Start = seg.start, Length = seg.end - seg.start,
+                Note = timelines && lightingSetUp && BundleStore.Has(seg.timeline) ? null : note,
                 Subtitle = string.Join("  ·  ", new[] { seg.titleJa, concert, Date }.Where(x => x != null)),
                 Performers = Recording.OnStageDuring(seg.start, seg.end).Select(m => m.cid).ToArray(),
             };
@@ -243,7 +269,9 @@ namespace HasuCampus
         public bool HasCrowd => crowd;
         bool IPerformanceShow.Crowd => crowd;
         public bool Preparing => loading != null && failure == null;
-        IReadOnlyList<string> IPerformanceShow.Views => viewNames;
+        /// <summary>Whether the song playing has its own timeline on the venue, so its cameras are the first view.</summary>
+        bool SongCameras => timelines && (song == null || song.Note == null);
+        IReadOnlyList<string> IPerformanceShow.Views => SongCameras ? viewNames : fixedNames;
         bool IPerformanceShow.Walkable => true;
         // (she stays where she stands, one of the crowd, even in a song her recorded self sings: the user, 2026-12-25)
         bool IPerformanceShow.HidesPlayer => false;
@@ -252,8 +280,10 @@ namespace HasuCampus
         {
             get
             {
-                // (the session's view, which a switch changes before the next Draw)
-                var c = cameras[Mathf.Clamp(Active ? Session.ViewIndex : view, 0, cameras.Count - 1)];
+                // (the session's view, which a switch changes before the next Draw); the song camera's shots stay as cut
+                int v = Active ? Session.ViewIndex : view;
+                if (SongCameras && v == 0) return new ViewLimits(0, 0, 0, 0, 0, easeBack: false);
+                var c = cameras[Mathf.Clamp(SongCameras ? v - 1 : v, 0, cameras.Count - 1)];
                 return new ViewLimits(c.rotateAngleLimit, -c.rotateAngleLimit, c.rotateAngleLimit,
                     (c.fovMin - c.fov) / ZoomStep, (c.fovMax - c.fov) / ZoomStep, easeBack: false);
             }
@@ -266,11 +296,11 @@ namespace HasuCampus
             song = (LiveSong)s;
             failure = null;
             chunks = null;
-            loading = StartCoroutine(Prepare(song));
+            loading = StartCoroutine(Prepare(song, ++generation));
         }
 
-        /// <summary>The song's performers (each costume loaded once a show), its chunks, the crowd's tracks.</summary>
-        IEnumerator Prepare(LiveSong s)
+        /// <summary>The song's performers (each costume loaded once a show), its chunks, the crowd's tracks, its timeline.</summary>
+        IEnumerator Prepare(LiveSong s, int gen)
         {
             if (!scene.IsValid())
             {
@@ -289,11 +319,14 @@ namespace HasuCampus
                 int cid = member.cid;
                 AssetBundle bundle = null;
                 yield return BundleStore.LoadGroup(costume.id, b => bundle = b, scene);
+                // (ended, or another song begun, meanwhile: that one carries on, this one stops here)
+                if (gen != generation) yield break;
                 foreach (var item in Recording.Items(cid))
                 {
                     if (itemPrefabs.ContainsKey(item.item) || !BundleStore.Has(item.Asset)) continue;
                     AssetBundle ib = null;
                     yield return BundleStore.LoadGroup(item.Asset, b => ib = b, scene);
+                    if (gen != generation) yield break;
                     itemPrefabs[item.item] = Prefab(ib);
                 }
                 var prefab = Prefab(bundle);
@@ -315,6 +348,7 @@ namespace HasuCampus
                 try { window.Read(Recording.Directory, i); }
                 catch (Exception e) { failure = e; yield break; }
                 yield return null;
+                if (gen != generation) yield break;
             }
             if (!window.HasMotion(window.ChunkAt(s.Start + 1))) { failure = new IOException("The song's motion isn't in the local store"); yield break; }
             chunks = window;
@@ -324,7 +358,44 @@ namespace HasuCampus
                 try { audience = LiveAudience.Load(Recording); }
                 catch (Exception e) { Debug.LogWarning($"[campus] {title}: the crowd tracks unreadable: {e.Message}"); }
             }
+            if (timelines && s.Note == null)
+            {
+                // the song's own timeline on the venue, its avatar tracks on the costumes worn at the song's start
+                var models = new Dictionary<int, GameObject>();
+                foreach (var cid in s.Performers)
+                {
+                    var member = Recording.Members.FirstOrDefault(m => m.cid == cid);
+                    var costume = member?.CostumeAt(s.Start + 1);
+                    if (costume != null && performers.TryGetValue(costume.id, out var p)) models[cid] = p.Model;
+                }
+                SongStage loaded = null;
+                Exception error = null;
+                stageLoading = gen;
+                yield return SongStage.Load(s.Segment.timeline, gameObject.scene, models, (st, e) => { loaded = st; error = e; });
+                if (stageLoading == gen) stageLoading = -1;
+                // ended (or another song begun) while it loaded: put the venue back and leave the rest to that one
+                if (gen != generation) { loaded?.Dispose(); yield break; }
+                // a song without its lighting plays on the venue's own materials (logged), rather than not at all
+                if (error != null) Debug.LogWarning($"[campus] {s.Segment.timeline}: song lighting unavailable: {error.Message}");
+                stage = loaded;
+            }
             loading = null;
+        }
+
+        /// <summary>
+        /// A performer's bone at Root time t of the playing song, for the song cameras and the follow spots, or null while
+        /// she isn't on stage. Only the time drawn: a clip joined later than its start (a jump into the song) takes its
+        /// point from now rather than from its start, as reposing her elsewhere would wake her cloth again.
+        /// </summary>
+        Vector3? BoneAt(int cid, HumanBodyBones bone, double t)
+        {
+            if (song == null || chunks == null) return null;
+            float at = (float)(song.Start + t);
+            if (Mathf.Abs(at - ShowTime) > 1e-4f) return null;
+            var member = Recording.Members.FirstOrDefault(m => m.cid == cid);
+            var costume = member?.CostumeAt(at);
+            if (costume == null || !performers.TryGetValue(costume.id, out var p)) return null;
+            return p.Shown ? p.Bone(bone) : (Vector3?)null;
         }
 
         static GameObject Prefab(AssetBundle bundle) => !bundle ? null : bundle.GetAllAssetNames()
@@ -334,26 +405,43 @@ namespace HasuCampus
         {
             if (failure != null) throw failure;
             view = adjust.View;
-            if (!adjust.Walking && cameras.Count > 0)
+            SongCamera.Pose? shot = null;
+            if (chunks != null && song != null)
             {
-                // FesLiveFixedCamera: its default angle turned by the audience's (pitch, yaw), its lens zoomed in range
-                var c = cameras[Mathf.Clamp(view, 0, cameras.Count - 1)];
-                camera.transform.SetPositionAndRotation(c.position, Quaternion.Euler(c.euler.x + adjust.Pitch, c.euler.y + adjust.Yaw, c.euler.z));
-                camera.fieldOfView = Mathf.Clamp(c.fov + adjust.Distance * ZoomStep, c.fovMin, c.fovMax);
+                float t = song.Start + seconds;
+                ShowTime = t;
+                foreach (var p in performers.Values) p.Draw(chunks, Recording, t);
+                stage?.Draw(seconds, t, BoneAt);
+                shot = stage?.CameraPose;
+                audience?.Draw(Crowd(), t);
             }
-            if (chunks == null || song == null) return;
-            float t = song.Start + seconds;
-            ShowTime = t;
-            foreach (var p in performers.Values) p.Draw(chunks, Recording, t);
-            audience?.Draw(Crowd(), t);
+            if (adjust.Walking || cameras.Count == 0) return;
+            if (SongCameras && view == 0 && shot.HasValue)
+            {
+                // the song's camera on air
+                camera.transform.SetPositionAndRotation(shot.Value.position, shot.Value.rotation);
+                camera.fieldOfView = shot.Value.fov;
+                return;
+            }
+            // FesLiveFixedCamera: its default angle turned by the audience's (pitch, yaw), its lens zoomed in range (the
+            // song camera's view without a shot, before its first or while the timeline loads: the Arena camera)
+            var c = cameras[Mathf.Clamp(SongCameras ? view - 1 : view, 0, cameras.Count - 1)];
+            camera.transform.SetPositionAndRotation(c.position, Quaternion.Euler(c.euler.x + adjust.Pitch, c.euler.y + adjust.Yaw, c.euler.z));
+            camera.fieldOfView = Mathf.Clamp(c.fov + adjust.Distance * ZoomStep, c.fovMin, c.fovMax);
         }
 
         // The song's performers go out of sight (kept for the next song: Unload frees them), its chunks and the crowd's
         // colours and triggers back to the crowd's own.
         void IPerformanceShow.End()
         {
-            if (loading != null) StopCoroutine(loading);
+            // (a Prepare loading the song's timeline runs on and puts it back itself: its loads aren't scoped to a scene)
+            bool loadingStage = stageLoading == generation;
+            generation++;
+            if (loading != null && !loadingStage) StopCoroutine(loading);
             loading = null;
+            // the venue back as it was (its materials, lights, objects) before the performers go
+            stage?.Dispose();
+            stage = null;
             foreach (var p in performers.Values) p.Hide();
             chunks = null;
             audience?.Reset(Crowd());
@@ -363,6 +451,9 @@ namespace HasuCampus
         // Leaving: the costumes and props go with their scene, which releases their bundles.
         void IPerformanceShow.Unload()
         {
+            generation++;
+            stage?.Dispose();
+            stage = null;
             foreach (var p in performers.Values) p.Dispose();
             performers.Clear();
             itemPrefabs.Clear();
@@ -398,16 +489,16 @@ namespace HasuCampus
     /// <summary>
     /// 105期 Fes×LIVE 〜The Buds after Snowmelt〜 (fes-20251228, 2025-12-28) on its own stage, stage 38 by the school
     /// steps (M17a, #64): its six songs, started from the gate road's front block of the crowd (3d_stage_38_audience.json's
-    /// area 0, the seats nearest the stage), the crowd playing the show's own tracks (LiveAudience). The stage keeps its
-    /// own materials: the songs' lighting timelines are M17b's, and the chip says so.
+    /// area 0, the seats nearest the stage), the crowd playing the show's own tracks (LiveAudience), each song's own timeline
+    /// from the game's bundles on the stage (M17b, #65).
     /// </summary>
     public static class BudsShow
     {
         public const string LiveId = "fes-20251228";
         public const string Venue = "The Buds' stage";
         public const string Title = "The Buds after Snowmelt";
-        /// <summary>The bar's chip: the song's lighting exists in the data (13 timelines) but isn't played yet.</summary>
-        public const string LightingNote = "Song lighting comes in M17b";
+        /// <summary>The bar's chip for a song whose lighting can't play here: its timeline or the waveforms aren't set up locally.</summary>
+        public const string LightingNote = "Song lighting needs tools/make_manifest.py and make_dmx_forms.py";
         /// <summary>How far the reach stands out round the front block's seats (m).</summary>
         const float ReachMargin = 0.5f;
 
@@ -432,7 +523,7 @@ namespace HasuCampus
                 Debug.LogWarning($"[campus] The Buds' concert unavailable: {e.Message}");
                 return null;
             }
-            return LiveShow.Create(place, LiveId, Title, "105期 Fes×LIVE  ·  2025-12-28", Title, LightingNote, true, reach, reachY);
+            return LiveShow.Create(place, LiveId, Title, "105期 Fes×LIVE  ·  2025-12-28", Title, LightingNote, true, reach, reachY, timelines: true);
         }
 
         /// <summary>The seats' footprint (x, z) with their axis offsets and the margin, and the seats' floor height.</summary>

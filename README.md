@@ -74,6 +74,13 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      `git show`, copied to a scratch folder) on the same chunks and writes what they give to
      `out/live-reference/<live>.json` (git-ignored), which `LiveChunksTest`, `CampusBudsTest` and
      `CampusHallConcertTest` compare against.
+   - `uv run --with UnityPy==1.25.4 python -I tools/make_dmx_forms.py`: the moving lights' waveforms (the game's
+     `XmlExportedForms`, read from the client APK as `make_game_fonts.py` reads it) → `Local/dmx_forms.json` (never
+     committed). Without it the concert's songs play on the venue's own materials and the bar's chip says so (M17b).
+   - For the checks only: `node --experimental-transform-types tools/lighting_reference.mjs` runs hasu-web-reader's own
+     `stageLighting.ts`, `dmx.ts` and `lightLookAt.ts` (read with `git show`, as above) on the concert's exported lighting
+     at fixed times of every timeline → `out/live-reference/fes-20251228-lighting.json`, which `CampusBudsLightingTest`
+     compares against.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -186,12 +193,25 @@ Ikizama or Yuki Mau Sora to Nibyou no Eien. The members on stage are the recordi
 faces, lips, costumes and microphones, at the places the game spawned them, to each song's own cut of the show's audio.
 Their walking copies on the campus are hidden while it plays; she stays where she stands, one of the crowd, even in a
 song her recorded self sings (playing as Kaho, there are two Kahos: one on stage, you in the crowd). The crowd
-on the gate road shows and plays the show's own penlight colours and moves. The view is the game's: its Arena camera
-(**V** for its Stand camera and back), which a drag turns and the wheel zooms, within the game's limits, and which stays
-where you leave it. **G** (or the bar's button) leaves the camera to walk among the crowd, and **G** again goes back;
+on the gate road shows and plays the show's own penlight colours and moves. Each song plays its own timeline from the
+game's bundles on the stage (M17b, #65): the lighting of the venue and of the members, the moving lights with their
+beams, floor pools and gobos, the follow spots on the singers, the snow, and the projection on the school building.
+The view is the song's own cameras, as the game cut them, then (**V**) the game's Arena and Stand cameras, which a
+drag turns and the wheel zooms, within the game's limits, and which stay where you leave them. **G** (or the bar's button) leaves the camera to walk among the crowd, and **G** again goes back;
 the end of the song or **Esc** puts her back where she stood. **N** and **R** play the next song or this one again.
-The stage keeps the venue's own lighting: the songs' lighting timelines come in M17b, and the bar's chip says so. Run
-`tools/make_manifest.py` again for the concert's costumes and props, and `tools/make_live_audio.py` for its songs.
+Run `tools/make_manifest.py` again for the concert's costumes, props and timelines, `tools/make_live_audio.py` for its
+songs and `tools/make_dmx_forms.py` for its lights' waveforms.
+
+How a song's timeline plays (`SongStage`): the prefab's directors run by hand at the song's time; Unity's own tracks
+play natively (the sub-timelines, the camera rigs, gobos, snow and screens), the venue's tracks bound by name as the
+game binds them. The game's own tracks (renderer, avatar, lighting console, follow spot, song camera and video tracks)
+load as field-only stubs from `dump.cs` (`Assets/Campus/GameScripts/Timeline/`, `Dmx/`; they do nothing on their own,
+so stage 38's fixtures stay as they were while you walk) and our code mixes them, ported from hasu-web-reader's viewer:
+`TimelineLighting`, `DmxConsole` (the game's own BeamCylinder and BeamDecal shaders on its own fixtures), `LightAim`,
+`SongCamera`, `SongScreens`, and `StageLightPasses` (the game renderer's passes for the beams, pools and member gobos,
+which URP's own renderer doesn't draw). Left out: the paid Volumetric Light Beam variant (its moments play on the game's
+cones) and the lens flares. Leave, Esc, the next song or a failure put every material, light, transform and object of
+the venue back as it was.
 
 **The 1st music hall's concerts** (M17d, #67): the four 103期 Fes×LIVEs held in the hall, each from its recording in
 the version of the hall it was held in: 10月度 第1部 (2023-10-30, the Halloween hall, 19: Runway, Trick & Cute,
@@ -582,9 +602,16 @@ kept after the tracking restarts, the body, the 95 muscles, the helper bones, th
 blink, and the crowd's seeded shuffles. `CampusBudsTest` (M17a) plays Otome Anthology through the real walk: the venue on
 the front block, the six songs in the picker, Kaho's and Ginko's hips and head at the song's five fixed times against
 the browser's LiveStage (within 2 cm), faces and lips moving, microphones in hand, feet on the stage, the crowd's
-penlights and triggers, the Arena and Stand cameras and a drag that stays, walking in the crowd and back, Next song, and
-Esc giving back her spot, outfit and schedule; its pictures are `out/unity_buds_*.png` (`unity_buds_before` is the
-Arena camera's view without the show) and its clip `buds-otome`. Its `AudioOnTheShowsClock` checks Unity's decode of the
+penlights and triggers, the song camera by default (M17b) and its five fixed times (`unity_buds_songcam_*`, with the
+Arena camera's view beside them, `unity_buds_arena_*`, for the browser's at the same times), a follow spot on Kaho and
+Ginko, the Arena and Stand cameras and a drag that stays, walking in the crowd and back, Next song, Leave and Esc giving
+back her spot, outfit and schedule and the venue bit for bit (`VenueState`); its pictures are `out/unity_buds_*.png`
+(`unity_buds_before` is the Arena camera's view without the show) and its clips `buds-otome` and `buds-songs`.
+`CampusBudsLightingTest` (M17b) plays The Buds' 13 song and MC timelines on stage 38 and compares, at fixed times of
+each, the venue's renderer values, the members' lighting values and the 154 fixtures' states with hasu-web-reader's own
+code (`out/live-reference`, above; clip times rounded as its export rounds them), checks the projection's video on the
+screens' texture, takes a picture from each timeline's camera and the Arena's (`out/unity_m17b_*.png`) and checks the
+venue bit for bit after each. Its `AudioOnTheShowsClock` checks Unity's decode of the
 song's Ogg against the show's audio (within one motion frame), the session's clock on the audio's samples, a failure
 mid-song, missing audio and Leave.
 `CampusHallConcertTest` (M17d) plays the 1st music hall's four through the real walk from December's hall: the four in

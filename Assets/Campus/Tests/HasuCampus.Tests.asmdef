@@ -1,6 +1,6 @@
 {
     "name": "HasuCampus.Tests",
-    "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner", "HasuCampus", "Core"],
+    "references": ["UnityEngine.TestRunner", "UnityEditor.TestRunner", "HasuCampus", "Core", "Unity.Timeline"],
     "includePlatforms": [],
     "excludePlatforms": [],
     "allowUnsafeCode": false,

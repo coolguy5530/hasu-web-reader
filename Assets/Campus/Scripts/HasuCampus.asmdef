@@ -5,6 +5,7 @@
         "com.unity.animations.springbone",
         "UnityEngine.UI",
         "Unity.TextMeshPro",
+        "Unity.Timeline",
         "Unity.RenderPipelines.Universal.Runtime",
         "Unity.RenderPipelines.Core.Runtime"
     ],
