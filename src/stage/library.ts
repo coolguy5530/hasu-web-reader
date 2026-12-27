@@ -12,10 +12,31 @@ export interface StageRef {
   id: number;
   name: string;
   live: number;
-  /** GameDefine.eQuestMusicsType and its value: 0 any song, 2 that one, 3 any with that center */
+  /** GameDefine.eQuestMusicsType and its value: 0 any song, 2 that one, 3 any with that center, 4 any of that type, 5 and 6 those of
+   *  a generation (its 期 and the center or type in one number) */
   songs: [number, number];
   sections: number[];
   scores: number[];
+  /** a Live Grand Prix stage's (grandprix.json): its level, its clear-status bonus by targets reached (ten-thousandths), the stage
+   *  that opens it (0: none) and whether it may be skipped */
+  level?: number;
+  clear?: number[];
+  after?: number;
+  skip?: number;
+}
+/** A personal Live Grand Prix (scripts/build_stage_data.py grand_prix(); docs/grand-prix.md) */
+export interface GrandPrix {
+  id: number;
+  name: string;
+  /** the 期 it ran in (its id's), for the site's schedule */
+  term: number;
+  /** masterdata's times, UTC: when it was announced and ran */
+  info: [string, string];
+  times: [string, string];
+  tabs: number[];
+  limitBreak: Record<string, Record<string, number>>;
+  fanLevel: Record<string, Record<string, number>>;
+  series: { id: number; name: string; plays: number; retires: number; stages: StageRef[] }[];
 }
 export interface StageGroup {
   id: number;
@@ -25,6 +46,8 @@ export interface StageGroup {
   song?: number;
   /** the skills a grade adds */
   skills?: number[];
+  /** a Live Grand Prix's own data */
+  grandPrix?: GrandPrix;
   stages: StageRef[];
 }
 interface LiveStage {
@@ -106,12 +129,18 @@ export function deckProblem(lib: Library, deck: Deck): string | null {
   return null;
 }
 
-/** QuestLiveUtility.IsValidMusic (0x4356BAC), with every song learned; the deck is always of the song's generation */
+/**
+ * QuestLiveUtility.IsValidMusic (0x4356BAC), with every song learned; the deck is always of the song's generation. 5 and 6 take the
+ * center (value % 1000) or the type (value % 10) as it does; the rest of the value is the generation they name, whose songs alone
+ * the game offered (its stage's music list), so it's checked here
+ */
 export function canPlay(stage: StageRef, song: Song): boolean {
   const [kind, value] = stage.songs;
   if (kind === 1 || kind === 2) return song.id === value;
   if (kind === 3) return song.center === value;
   if (kind === 4) return song.type === value;
+  if (kind === 5) return song.center === value % 1000 && song.term === Math.floor(value / 1000);
+  if (kind === 6) return song.type === value % 10 && song.term === Math.floor(value / 10);
   return kind === 0;
 }
 
