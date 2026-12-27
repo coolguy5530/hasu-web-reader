@@ -52,7 +52,9 @@ member's own forward kinematics (`calibrate.py`), the fit scales Kaho's (`arm`, 
 2. `names.py` names the tracks from anchors checked by eye on contact sheets (member, song frame and head point at
    768 × 432). Pinning a name to a head point rather than a track number keeps it through a retracking. 87 of Hana
    Sakeba's 110 takes are named. The rest are wide shots whose heads are too small to tell apart, close-ups nobody
-   was tracked in, or backup dancers only. Izumi and Ceras were told apart by the game's own face icons.
+   was tracked in, or backup dancers only. Izumi and Ceras were told apart by the game's own face icons. A name
+   crosses a break in tracking only to a track whose hair and outfit look like hers, and a named frame is dropped
+   where its box swells into two girls or its head jumps from where it was a few frames around.
 3. `stage.py` reads the camera and each member's size. `CampusHanaSakebaTest.MemberSpans` measures the sizes from the
    game's avatars: humanScale, eye to ankle (rest pose), eye to hip, shoulder to hip and the eyes' spacing.
 4. `place.py` sets each named member's mark from her apparent size through the camera, and her facing from the
@@ -88,18 +90,22 @@ member's own forward kinematics (`calibrate.py`), the fit scales Kaho's (`arm`, 
      10%), so the fit also finds each member's torso, upper arm, forearm, thigh and shin length (0.74 to 1.35 of
      her avatar's, one set for the song; the user, 2026-12-26). `MovieDance` lengthens her bones to match, during the
      song only, after every pose.
-   - Keypoint offsets: where the detector marks a joint and where the rig's pivot is differ by a couple of
-     centimetres, and the fit allows no more. At 12 cm the offsets stood in for the pose, and the drawn body missed
-     the film by four times what the markers showed.
+   - Keypoint offsets: only where the detector marks a surface, not a joint's centre (the pupils over the eyeballs'
+     pivots, the shoulders' outer edges, a skirt's sides at the hips): one offset per pair, mirrored left to right,
+     shared by all eleven, a centimetre or two. Free per member and joint at 12 cm, they stood in for the pose and
+     the drawn body missed the film by four times what the markers showed. The face rides on the head as the torso
+     is lengthened, as `MovieDance` draws it.
    - Height: each member's ankle stands at her avatar's own height over the floor (`MemberSpans`), as `MovieDance`
-     plants it, so Unity's bones land within a pixel of the fit's.
-   - Feet: a foot near the floor holds still in the fit itself, and the contacts plant it where it holds. Between
-     two stances it eases from one spot to the next and lifts in an arc, as Hikari's steps do. Unity's leg IK bends
-     toward the posed knee. Planted feet slide in 0.1% of foot-frames.
+     plants it, so Unity's bones land within a pixel or two of the fit's.
+   - Feet: a low foot holds still in the fit, and the contacts plant it, only where the film's own ankle holds
+     still (against her hips, so the camera's moves cancel; under 8% of her torso a frame). Elsewhere the fit follows
+     the film's pivots and slide-steps. A step follows the fitted ankle's path, smoothed, lifted off the floor at
+     once. Unity's leg IK bends toward the posed knee. Planted feet slide in 0.3% of foot-frames.
 7. `CampusHanaSakebaTest.Dance` with `HANASAKEBA_MEASURE=1` records the posed bones and the members' camera.
    `refine.py` corrects each take's framing from them without touching a body. `check_alignment.py` reports the
-   overlay against the film's joints, raw and averaged over five frames (the detector's own frame-to-frame jitter is
-   about 0.5% of the picture's width), and how often a planted foot slides.
+   overlay of Unity's bones as drawn against the film's joints, raw and averaged over five frames (the detector's own
+   frame-to-frame jitter is about 0.5% of the picture's width), also through the surface offsets, and how often a
+   planted foot slides.
 
 ## The track
 

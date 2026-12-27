@@ -6,6 +6,7 @@ camera's moves come from place.py.
 """
 
 import numpy as np
+from scipy.ndimage import gaussian_filter1d
 
 
 def camera_basis(bounds, interval=14):
@@ -23,10 +24,10 @@ def camera_basis(bounds, interval=14):
     return shots, start, idx.astype(int), mix
 
 
-def stances(speed, lift, still=0.3, low=0.04, least=3):
+def stances(speed, lift, still=0.3, low=0.04, least=3, allowed=None):
     """Runs of frames a foot stands: slow (m/s) and low (m over her standing height), a few frames at least; short
     breaks between two stances on the same spot are the detector's jitter, not a step."""
-    on = (speed < still) & (lift < low)
+    on = (speed < still) & (lift < low) & (True if allowed is None else allowed)
     runs, i = [], 0
     while i < len(on):
         if on[i]:
@@ -46,13 +47,14 @@ def stances(speed, lift, still=0.3, low=0.04, least=3):
     return [r for r in merged if r[1] - r[0] >= least]
 
 
-def contacts_from_ankles(bounds, active, ankles, floor, rest, yaw, floor_at, fps=24000 / 1001, step=0.2):
+def contacts_from_ankles(bounds, active, ankles, floor, rest, yaw, floor_at, held=None, fps=24000 / 1001, step=0.2):
     """Foot marks from the fitted ankles, which follow the film: each stance held still on its median spot (no foot
     slides while it stands), and each swing on the fitted path, bent to leave and land on those spots.
 
     ankles: (frames, members, 2, 3) left and right in stage metres; floor: the floor's height under each member;
-    rest: each member's ankle height standing; yaw: her facing (degrees); floor_at(x, z): the floor's height there. A
-    foot stands on the floor under it when that's within a stair rise of hers (MovieDance's rule), else on hers.
+    rest: each member's ankle height standing; yaw: her facing (degrees); floor_at(x, z): the floor's height there;
+    held: where the film's own ankle holds still (fit.py plants only there; so do these). A foot stands on the floor
+    under it when that's within a stair rise of hers (MovieDance's rule), else on hers.
     Returns (frames, members, 8): each foot's x, z, lift and yaw.
     """
     N, M = active.shape
@@ -65,7 +67,7 @@ def contacts_from_ankles(bounds, active, ankles, floor, rest, yaw, floor_at, fps
                 own = np.where(np.abs(under - floor[l:r, j]) <= step, under, floor[l:r, j])
                 lift = np.maximum(0, ankles[l:r, j, side, 1] - own - rest[j])
                 speed = np.r_[0, np.linalg.norm(np.diff(xz, axis=0), axis=1) * fps] if r - l > 1 else np.zeros(1)
-                runs = stances(speed, lift)
+                runs = stances(speed, lift, allowed=None if held is None else held[l:r, j, side] > 0.5)
                 if not runs and np.linalg.norm(np.ptp(xz, axis=0)) < 0.1:
                     # No stance found, but the foot hardly travels: it stands.
                     runs = [[0, r - l]]
@@ -107,11 +109,14 @@ def contacts_from_ankles(bounds, active, ankles, floor, rest, yaw, floor_at, fps
                             arc = min(0.115, 0.034 + 0.16 * np.linalg.norm(far - spot)) * np.sin(np.pi / 2 * v[:, 0])
                             height[a1:b0] = np.maximum(height[a1:b0], arc)
                     if 0 < a1 and b0 < r - l:
-                        # Between two stances: eased from one spot to the next (no speed at toe-off or landing),
-                        # lifted off the floor at once.
+                        # Between two stances: the fitted ankle's own path (the film's step), already moved onto the
+                        # stances at its ends above, lifted off the floor at once so it never skims it.
                         a, b = out[a1 - 1].copy(), out[b0].copy()
-                        out[a1:b0] = a + (b - a) * u * u * (3 - 2 * u)
-                        arc = min(0.115, 0.034 + 0.16 * np.linalg.norm(b - a)) * np.sin(np.pi * u[:, 0])
+                        if b0 - a1 > 2:
+                            # (the fit's frame-to-frame wobble out of it)
+                            out[a1:b0] = gaussian_filter1d(out[a1 - 1 : b0 + 1], 1.5, axis=0, mode="nearest")[1:-1]
+                        rise = np.sin(np.pi * u[:, 0])
+                        arc = min(0.115, 0.034 + 0.16 * np.linalg.norm(b - a)) * rise * (2 - rise)
                         height[a1:b0] = np.maximum(height[a1:b0], arc)
                 feet[l:r, j, side, :2] = out
                 feet[l:r, j, side, 2] = height

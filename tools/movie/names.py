@@ -141,12 +141,55 @@ def identities(s, anchors=None):
                     pick[frame, j] = det
                     which[frame, j] = i
         stitch(tracks[take], pick, which, *bounds[take : take + 2])
+    steady(s, detections, pick, which)
     return pick, which
+
+
+def steady(s, detections, pick, which, grow=1.8, jump=0.5, half=3):
+    """Drop a named frame whose detection suddenly swells past her usual size (two girls merged into one box) or whose
+    head jumps away from where it was just before and after (the name gone to someone else as detection falters at a
+    take's end). The fit interpolates over what's dropped."""
+    for take, (lo, hi) in enumerate(zip(s.bounds, s.bounds[1:])):
+        for j in range(pick.shape[1]):
+            frames = [n for n in range(lo, hi) if pick[n, j] >= 0]
+            if len(frames) < 4:
+                continue
+            boxes, heads = [], []
+            for n in frames:
+                ids, b, k = detections(n)
+                d = pick[n, j]
+                boxes.append(b[d, :4])
+                heads.append(head(b[d : d + 1], k[d : d + 1])[0])
+            boxes, heads = np.array(boxes), np.array(heads)
+            area = (boxes[:, 2] - boxes[:, 0]) * (boxes[:, 3] - boxes[:, 1])
+            height = boxes[:, 3] - boxes[:, 1]
+            for i, n in enumerate(frames):
+                near = [q for q in range(max(0, i - half), min(len(frames), i + half + 1)) if q != i]
+                there = np.median(heads[near], 0)
+                # (against her neighbouring frames: a push-in grows her steadily, a merge at once)
+                if area[i] > grow * np.median(area[near]) or np.linalg.norm(heads[i] - there) > jump * np.median(height[near]):
+                    pick[n, j] = -1
+                    which[n, j] = -1
+
+
+def alike(a, b, apart=30.0):
+    """Whether two tracks' hair and outfit colours (tracks.py's Lab samples, medians) are near enough to be one person;
+    without samples on either side, they may be."""
+    def median(t):
+        x = np.array(t["samples"], float)
+        hair, outfit = x[:, :3][x[:, 0] >= 0], x[:, 3:][x[:, 3] >= 0]
+        return (np.median(hair, 0) if len(hair) else None), (np.median(outfit, 0) if len(outfit) else None)
+
+    for p, q in zip(median(a), median(b)):
+        if p is not None and q is not None and np.linalg.norm(p - q) > apart:
+            return False
+    return True
 
 
 def stitch(tracks, pick, which, lo, hi, gap=8):
     """Carry a name across a short break to an unnamed track that starts
-    (or ends) where the named one stopped, if she is not already in view."""
+    (or ends) where the named one stopped, if she is not already in view
+    and the two look alike."""
     changed = True
     while changed:
         changed = False
@@ -168,7 +211,9 @@ def stitch(tracks, pick, which, lo, hi, gap=8):
                             if g not in other["frames"]:
                                 break
                             near = np.hypot(*(np.array(other["head"][other["frames"].index(g)]) - ends))
-                            if near / size < score:
+                            # ...and she looks like her: another girl (or a backup dancer in black) can step into
+                            # the gap where the named one went out of view.
+                            if near / size < score and alike(t, other):
                                 best, score = j, near / size
                             break
             if best is not None:

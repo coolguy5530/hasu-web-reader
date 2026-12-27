@@ -31,6 +31,32 @@ def steady(s, obs, ok, half=2):
     return ref, sure
 
 
+def marked(s, p):
+    """Unity's bones where the film's detector would mark them: fit.py's shared joint offsets (a few centimetres, turned
+    with her) added to each bone, projected through the recorded members' camera. None without the files."""
+    bias, lens = s.work / "keypoint-bias.npy", s.work / "cast-camera.bin"
+    if not (bias.exists() and lens.exists()):
+        return None
+    from scipy.spatial.transform import Rotation
+    M = len(s.cast)
+    raw = (s.work / "measured-track.bin").read_bytes()
+    values = np.frombuffer(raw[4:], "<f4")
+    if raw[:4] == b"HSD3":
+        values = values[: -M * 5]
+    yaw = np.deg2rad(values.reshape(s.frames, -1)[:, : M * 34].reshape(s.frames, M, 34)[..., 2])
+    off = np.load(bias)
+    off = (off if off.ndim == 3 else np.broadcast_to(off, (M,) + off.shape))[None, :, 1:15]
+    c, sn = np.cos(yaw)[..., None], np.sin(yaw)[..., None]
+    world = p[:, :, 1:15, :3] + np.stack([c * off[..., 0] + sn * off[..., 2], np.broadcast_to(off[..., 1], c.shape[:2] + (14,)),
+                                          c * off[..., 2] - sn * off[..., 0]], -1)
+    cam = np.fromfile(lens, "<f4").reshape(s.frames, 8)
+    rot = Rotation.from_quat(cam[:, 3:7]).as_matrix()
+    local = np.einsum("tmjc,tcd->tmjd", world - cam[:, None, None, :3], rot)
+    f = 216 / np.tan(np.deg2rad(cam[:, 7]) / 2)
+    z = np.maximum(local[..., 2], 1e-3)
+    return np.stack([384 + local[..., 0] * f[:, None, None] / z, 216 - local[..., 1] * f[:, None, None] / z], -1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--song", required=True)
@@ -67,9 +93,15 @@ def main():
     named = visible & (cost < 0.65)
     every = ((obs[..., 2] > 0.58) & named[..., None] & (obs[..., 0] > 1) & (obs[..., 0] < 767) & (obs[..., 1] > 1)
              & (obs[..., 1] < 431))
-    # What's drawn: Unity's bones as they are (fit.py's keypoint offsets are a couple of centimetres).
     for name, p in captures.items():
+        # What's drawn: Unity's bones as they are, for every capture alike.
         error = np.linalg.norm(p[:, :, 1:15, 3:] - obs[..., :2], axis=-1)
+        # Also as the film marks the drawn body (the latest capture only: it needs its recorded camera): the bones moved
+        # by the shared surface offsets, the pupil over the eyeball's pivot and a shoulder's edge outside its joint.
+        mapped = marked(s, p) if name == "after" else None
+        if mapped is not None:
+            print(f"{name}: through the surface offsets, median "
+                  f"{np.median(np.linalg.norm(mapped - obs[..., :2], axis=-1)[every]) / 768 * 100:.2f}% of the width")
         # The overlay as a share of the picture's width (768 px), every named frame and the held-back ones.
         print(f"{name}: overlay error, median {np.median(error[every]) / 768 * 100:.2f}% of the width over every named "
               f"frame, {np.median(error[keep]) / 768 * 100:.2f}% held back")
