@@ -119,6 +119,9 @@ const moveId = (ev: { type: string; timestampSec?: number }) => `${ev.type}@${ev
  *   formula on any aspect.
  */
 type TransitionCover = NonNullable<StageSnapshot["fade"]["wipe"]>;
+// the covers transition a registered custom property (index.css's @property --story-wipe): a browser without it
+// (Safari before 16.4, Firefox before 128) would jump to the end, so it gets the flat fade instead
+const COVERS_RUN = typeof CSS !== "undefined" && "registerProperty" in CSS;
 const TRANSITION_COVER_END: Record<TransitionCover, number> = { left: 1, right: 1, circle: 3 };
 function transitionCover(kind: TransitionCover, color: string): string {
   const hex = /^#([0-9a-f]{6})$/i.exec(color)?.[1] ?? "000000"; // (the build writes #000000 or #ffffff)
@@ -2389,15 +2392,20 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
   };
 
   // Show or clear the fade overlay: 暗転 a flat fade, as the game's BlackOut; ブラックアウト / ブラックアウトフロムレフト / 円 the
-  // game's own covers (transitionCover). A cover starts from its From whatever the overlay shows (PlayAnim sets the
-  // amount to From with the timer at 0, BlackOutX 0x4178E60, DoubleDarkling 0x417966C): 0 for _イン, the end for
-  // _アウト. Leaving one for a flat fade, the flat one starts from its own From the same way.
-  const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number) => {
+  // game's own covers (transitionCover; the flat fade where the browser can't run them). A fade command (`restart`)
+  // starts its cover from its From whatever the overlay shows (PlayAnim sets the amount to From with the timer at 0,
+  // BlackOutX 0x4178E60, DoubleDarkling 0x417966C): 0 for _イン, the end for _アウト. A line's snapshot (`stateBefore`
+  // keeps the last fade, with its kind and seconds, on every later line) leaves a cover alone that is already at its
+  // state or on its way there (the game's tween runs on across a message), and else carries it on from where it is.
+  // Leaving a cover for a flat fade, the flat one starts from its own From.
+  const applyFade = (fade: StageSnapshot["fade"] | undefined, durationSec: number, restart = false) => {
     const el = fadeRef.current;
     if (!el || !fade) return;
-    const kind = fade.wipe;
+    const kind = fade.wipe && COVERS_RUN ? fade.wipe : undefined;
     const end = kind ? TRANSITION_COVER_END[kind] : 1;
-    if (kind) {
+    const target = String(fade.active ? end : 0);
+    if (kind && !restart && el.dataset.wipe === kind && el.dataset.wipeTarget === target) return;
+    if (kind && (restart || el.dataset.wipe !== kind)) {
       el.style.transition = "none";
       el.style.backgroundColor = "transparent";
       el.style.backgroundImage = transitionCover(kind, fade.color || "#000000");
@@ -2405,7 +2413,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
       el.style.setProperty("--story-wipe", String(fade.active ? 0 : end));
       el.dataset.wipe = kind;
       void el.offsetWidth; // (the transition below starts from there)
-    } else if (el.dataset.wipe) {
+    } else if (!kind && el.dataset.wipe) {
       el.style.transition = "none";
       el.style.backgroundImage = "none";
       el.style.opacity = fade.active ? "0" : "1";
@@ -2414,7 +2422,8 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
     }
     el.style.transition = durationSec > 0 ? `${kind ? "--story-wipe" : "opacity"} ${durationSec}s linear` : "none";
     if (kind) {
-      el.style.setProperty("--story-wipe", String(fade.active ? end : 0));
+      el.style.setProperty("--story-wipe", target);
+      el.dataset.wipeTarget = target;
     } else {
       el.style.backgroundColor = fade.color || "#000000";
       el.style.opacity = fade.active ? "1" : "0";
@@ -3693,7 +3702,7 @@ export const StageCanvas: React.FC<StageCanvasProps> = ({
           if (c && ev.characterState) void syncCharacterItems(c, ev.characterState.items ?? {});
           break;
         case "fade":
-          applyFade(ev.fade ?? ev, Number(ev.duration || 0));
+          applyFade(ev.fade ?? ev, Number(ev.duration || 0), true); // (the command itself: its cover from its From)
           break;
         case "novel_begin":
           // NovelView.ShowAsync: the camera renders once and stops, the view fades in

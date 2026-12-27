@@ -1278,10 +1278,16 @@ The reader draws these three covers with `transitionCover` (`StageCanvas.tsx`): 
 21 stops are A·(1 + |P − u|) (each clamped to 1 on its own, within 0.025 of the program's per-pixel clamp), the circle
 as above, over the registered custom property `--story-wipe` (`index.css`; A, or V for the circle) transitioned
 linearly, so they pause with the stage like the flat fade's opacity. As in the game (`PlayAnim` sets the amount to
-`From` with the timer at 0) a cover starts from 0 (`_イン`) or its end (`_アウト`) whatever the overlay shows; every kind
-is clear at 0 and covers at its end, so after another kind has finished (a `暗転_イン` lifted by a
-`ブラックアウトフロムレフト_アウト`) nothing jumps. A custom property's transition repaints the gradient on the main thread
-each frame where the flat fade's opacity runs on the compositor; each lasts 0.3–3 s.
+`From` with the timer at 0) a fade command starts its cover from 0 (`_イン`) or its end (`_アウト`) whatever the overlay
+shows; every kind is clear at 0 and covers at its end, so after another kind has finished (a `暗転_イン` lifted by a
+`ブラックアウトフロムレフト_アウト`) nothing jumps. A line's snapshot doesn't restart one: `stateBefore` keeps the last
+fade, with its kind and seconds, on every later line, and a line reached in order applies it with those seconds (a flat
+fade then transitions to the opacity it already has). Until #624 (2026-12-26) that replayed the last
+ブラックアウトフロムレフト cover from its start on every later line read in order, and a tap during one restarted it;
+now a snapshot leaves a cover alone that is at its state or on its way there (the game's tween runs on across a
+message). A browser without `@property` (Safari before 16.4, Firefox before 128), whose transition would jump to the
+end, gets the flat fade (`COVERS_RUN`). A custom property's transition repaints the gradient on the main thread each
+frame where the flat fade's opacity runs on the compositor; each lasts 0.3–3 s.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 

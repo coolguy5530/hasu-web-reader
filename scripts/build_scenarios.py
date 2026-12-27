@@ -187,6 +187,11 @@ def tween_value(start: list[float], end: list[float], p: float, easing: Any) -> 
     return [round(a + (b - a) * e, 4) for a, b in zip(start, end)]
 
 
+# The fades the game draws with a cover of its own rather than BlackOut's flat colour (`wipe` in the scenario; the
+# "Screen fades" handler below): BlackOutX from the left or right, DoubleDarkling's disc
+FADE_COVERS = {"ブラックアウトフロムレフト": "left", "ブラックアウト": "right", "円": "circle"}
+
+
 def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     """The game's StoryMnemonic keeps a command's vector arguments (`x,y,z`) in a list of their own,
     apart from the plain strings, and commands index each list separately: in
@@ -1674,8 +1679,8 @@ def compile_script(
                 else [0, 0, 0]
             )
             hex_color = "#ffffff" if rgb == [255, 255, 255] else "#000000"
-            kind = cmd.rsplit("_", 1)[0]
-            wipe = {"ブラックアウトフロムレフト": {"wipe": "left"}, "ブラックアウト": {"wipe": "right"}, "円": {"wipe": "circle"}}.get(kind, {})
+            cover = FADE_COVERS.get(cmd.rsplit("_", 1)[0])
+            wipe = {"wipe": cover} if cover else {}
             state["fade"] = {"active": is_in, "color": hex_color, "duration": dur, **wipe}
             attach_event({"type": "fade", "command": cmd, "active": is_in, "color": hex_color, "duration": dur, **wipe})
             # `完了待ち`: the timeline waits for the fade (TransitionCommand.IsWaitPlayEnd)
