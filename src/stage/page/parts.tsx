@@ -3,7 +3,7 @@ import { X } from "lucide-react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import type { Library, LibraryCard, Song } from "../library";
-import { frameName } from "../view/ui/cards";
+import { SKILL_ICONS, frameName } from "../view/ui/cards";
 import type { ScreenJson, TextDef } from "../view/ui/data";
 import { number } from "../view/ui/digits";
 import { layoutDigits, spriteChars } from "../view/ui/text";
@@ -12,8 +12,6 @@ import { lookup } from "../english";
 const CARDS = "/assets/live/idol-stage/cards";
 export const jacketUrl = (s: Song) => assetUrl(`${CARDS}/jacket/${s.jacket ?? s.id}.webp`);
 export const artUrl = (card: number) => assetUrl(`${CARDS}/art/${card}.webp`);
-/** the skill icons are the card pages' (gacha/icon/skill/, scripts/export_card_icons.py): one copy, each at its sprite's rect */
-export const SKILL_ICONS = "/assets/gacha/icon/skill";
 export const skillIconUrl = (icon: number) => assetUrl(`${SKILL_ICONS}/${icon}.webp`);
 /** the game marks a skill's own numbers with $…$ and its colours with [..] */
 export const plain = (text: string) => text.replaceAll("$", "").replace(/\[[^\]]*\]/g, "");

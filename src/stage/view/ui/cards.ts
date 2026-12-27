@@ -8,7 +8,12 @@ import type { Picture } from "./pictures";
 import { Screen } from "./screen";
 
 const base = "/assets/live/idol-stage/cards";
-const SKILL_ICONS = "/assets/gacha/icon/skill";
+/** the skill icons are the card pages' (scripts/export_card_icons.py): one copy, each sprite's 320 × 320 rect as a 144 px file */
+export const SKILL_ICONS = "/assets/gacha/icon/skill";
+/** what those sprites measure in the game (every icon_skill_*: 320 × 320 at 100 pixels a unit), whatever the file's size */
+const SKILL_ICON_RECT = 320;
+const artFile = (c: CardDef) => `${base}/art/${c.id}.webp`;
+const iconFile = (i: number) => `${SKILL_ICONS}/${i}.webp`;
 
 /** a card's small frame: GameDefine.CardFrameSmallAddress (0x3F1A538), and the token cards' (no member) by GetTokenCardFrameSmallAddress */
 export function frameName(c: CardDef, set: Pick<StageSet, "skills" | "effects">): string {
@@ -37,37 +42,38 @@ export class CardPictures {
   /** Fetch what these cards show, before they're needed. */
   async ready(cards: CardDef[], icons: number[]): Promise<void> {
     await Promise.all([
-      ...cards.map((c) => this.fetch(`art/${c.id}`)),
-      // 33 skills name an icon the game has no picture for; they show none
-      ...icons.map((i) => this.fetch(`icon/${i}`, `${SKILL_ICONS}/${i}.webp`).catch(() => {})),
+      ...cards.map((c) => this.fetch(artFile(c))),
+      // 33 skills name an icon the game has no picture for; they show none. A SpriteRenderer sizes one by its rect.
+      ...icons.map((i) => this.fetch(iconFile(i), SKILL_ICON_RECT).catch(() => {})),
     ]);
   }
-  /** one load a picture, however often it's asked for; one that failed isn't asked for again */
+  /** one load a file, however often it's asked for; one that failed isn't asked for again. `rect`: the sprite's size in the
+   *  game when the file is smaller */
   private readonly loads = new Map<string, Promise<void>>();
-  private fetch(name: string, url = `${base}/${name}.webp`): Promise<void> {
-    let load = this.loads.get(name);
+  private fetch(url: string, rect?: number): Promise<void> {
+    let load = this.loads.get(url);
     if (!load) {
       load = texture(url, true).then((map) => {
         const { width, height } = map.image as HTMLImageElement;
-        this.pictures.set(name, Screen.whole(map, width, height));
+        this.pictures.set(url, Screen.whole(map, rect ?? width, rect ?? height));
       });
-      this.loads.set(name, load);
+      this.loads.set(url, load);
     }
     return load;
   }
   /** the play report's: members' deck frames (frame/<name>) and cards' cut-outs (chara/<CardSeriesId>); one the game has none of stays out */
   async readyReport(names: string[]): Promise<void> {
-    await Promise.all(names.map((n) => this.fetch(n).catch(() => {})));
+    await Promise.all(names.map((n) => this.fetch(`${base}/${n}.webp`).catch(() => {})));
   }
   /** one of those */
   single(name: string): Picture | null {
-    return this.pictures.get(name) ?? null;
+    return this.pictures.get(`${base}/${name}.webp`) ?? null;
   }
   art(c: CardDef): Picture | null {
-    return this.pictures.get(`art/${c.id}`) ?? null;
+    return this.pictures.get(artFile(c)) ?? null;
   }
   icon(i: number): Picture | null {
-    return this.pictures.get(`icon/${i}`) ?? null;
+    return this.pictures.get(iconFile(i)) ?? null;
   }
   section(i: number): Picture | null {
     return this.sprites.get(`icon_section_${String(i).padStart(8, "0")}`) ?? null;
