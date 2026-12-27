@@ -1,8 +1,9 @@
 // Opens a stage's page in the installed Chrome, plays it and takes a picture at each step:
 //   node src/stage/tools/flow.mjs <out dir> <width>x<height> [skip to second | skip] [the page's query]
 // REPORT=1 opens the result's play report after it, as its button does; SUPPORT=<card id> lends that card; APPEAL=1 uses the
-// center's special appeal as soon as it can be.
-import { mkdirSync } from "node:fs";
+// center's special appeal as soon as it can be; RECORD=<file> keeps the run's record, its set and its LOVE (tools/replay-check.mjs);
+// PLAYER=<seconds> plays that long first, using cards and collecting hearts at random between frames, as a player's taps come.
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { createServer } from "vite";
@@ -41,7 +42,27 @@ try {
   await at(0.5, 0.9);
   await page.waitForTimeout(400);
   await shot("4-card");
-  if (process.env.APPEAL) await page.evaluate(() => { const { live } = window.__stage.play; live.on.update.subscribe(() => live.canAppeal() && live.specialAppeal()); });
+  // (after a frame, as a tap comes between frames: one inside a frame isn't the player's, and the run's record leaves it out)
+  if (process.env.APPEAL) await page.evaluate(() => {
+    const { live } = window.__stage.play;
+    const tick = live.tick;
+    live.tick = (t) => (tick(t), live.canAppeal() && live.specialAppeal());
+  });
+  if (process.env.PLAYER) {
+    await page.evaluate(() => {
+      const { live } = window.__stage.play;
+      // a fresh wait before each tap, so they fall anywhere between frames
+      const tap = () => {
+        const r = Math.random();
+        if (r < 0.5) live.use(Math.floor(Math.random() * Math.max(1, live.hand.cards.length)));
+        else if (r < 0.7) live.collect();
+        window.__player = setTimeout(tap, 90 + Math.random() * 200);
+      };
+      tap();
+    });
+    await page.waitForTimeout(Number(process.env.PLAYER) * 1000);
+    await page.evaluate(() => clearTimeout(window.__player));
+  }
   if (skip === "skip") await at(0.05, 0.03); // the game's own SKIP
   else if (skip) await page.evaluate((s) => window.__stage.play.sound.skip(s), Number(skip));
   if (skip) {
@@ -54,6 +75,13 @@ try {
     await page.waitForTimeout(4000);
     await shot("7-result");
     await page.screenshot({ path: join(out, "7-result.png") });
+    if (process.env.RECORD) {
+      const run = await page.evaluate(() => {
+        const p = window.__stage.play;
+        return JSON.stringify({ log: p.log, set: p.o.set, love: String(p.live.score.total) });
+      });
+      writeFileSync(process.env.RECORD, run);
+    }
     if (process.env.REPORT) {
       await page.evaluate(() => window.__stage.play.view.popups.openReport(window.__stage.play.live));
       await page.waitForTimeout(800);

@@ -643,9 +643,11 @@ export class ScoreGauge {
     const { singers, bonus } = this.live;
     const appeal = singers.reduce((s, p) => s + p.appeal, 0) / singers.length;
     const love = f(f(f(bonus.love) / 10000) + 1);
-    // 開花宣言's flowers add their count to the power of 1.5, in percent
+    // 開花宣言's flowers add their count to the power of 1.5, in percent. As gauge × √gauge, which every browser works out the same
+    // (√ and × are exactly rounded; Math.pow isn't promised to be), so a run replays alike on the Grand Prix service: rounded to a
+    // float and up, it equals Mathf.Pow's for every gauge from 1 to 200,000 (2.8 million tried, 2026-12-27)
     const { gauge } = this.live.genesis;
-    const factor = ((gauge >= 1 ? ceilToInt(f(Math.pow(gauge, 1.5))) : 0) + this.bonus.value) / 100 + 1;
+    const factor = ((gauge >= 1 ? ceilToInt(f(gauge * Math.sqrt(gauge))) : 0) + this.bonus.value) / 100 + 1;
     const v = Math.ceil(
       (lapsed ? f(0.2) : 1) * (Math.ceil(appeal * 120000) * HEART_RANK_LOVE[rank] * count * (bonus.love >= 1 ? love : 1) * factor),
     );

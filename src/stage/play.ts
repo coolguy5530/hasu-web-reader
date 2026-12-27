@@ -6,6 +6,7 @@ import type { CardModel } from "./engine/cards";
 import type { StageSet } from "./engine/data";
 import { Live } from "./engine/live";
 import { Wait } from "./wait";
+import { type RunLog, newSeed, record, seededRng } from "./replay";
 import { Voices } from "./view/voices";
 import { RESULT_MUSIC, StageSound } from "./view/sound";
 import { StageView, type StageCast } from "./view/stage";
@@ -145,8 +146,12 @@ export class Play {
     this.view.dispose();
   }
 
+  /** the run's record (replay.ts): its seed and what was done, frame by frame */
+  log!: RunLog;
   private begin(): void {
-    this.live = new Live(this.o.set, { love: 0, fanLevels: {} }, (n) => Math.floor(Math.random() * n));
+    const seed = newSeed();
+    this.live = new Live(this.o.set, { love: 0, fanLevels: {} }, seededRng(seed));
+    this.log = record(this.live, seed);
     this.wait = new Wait(this.live, false, (on) => {
       this.sound?.pause(on);
       this.view.screen.waiting = on;
