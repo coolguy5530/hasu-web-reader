@@ -780,11 +780,23 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
     removed (`DeleteExpiredCachesAsync`), and the Downloads screen has Remove and Remove all (the title menu's cache
     clear).
 - **The worker answers bucket requests from the downloads first:** `<audio>`, `<img>` and fetch, whether the page asked
-  the signer or the CDN (`downloadKey` maps both to the same key), with media ranges cut from the stored copy.
+  the signer or the CDN (`downloadKey` maps both to the same key; files only, not `/sign-prefixes`), with media ranges cut
+  from the stored copy.
+  - With nothing downloaded, every request goes straight to the network.
+  - A live's `index.json` goes to the network first, with the download as the offline fallback: the signer's log of it
+    counts the lives opened (`docs/monitoring.md`).
   - Offline, a file missing at its version falls back to another export of the same path.
   - Offline, a file a downloaded page asks for that isn't in its download gets a 404, as the bucket gives for files a
     live lacks (`dmx.json`), not a network error.
-  - Online, a file a downloaded page fetches that its download lacks is added to it, so a list's miss fills itself in.
+  - Online, a file a downloaded page fetches that its download has no version of is added to it, so a list's miss fills
+    itself in. Not the download manager's own fetches (they skip the HTTP cache), and not a newer export of a file it
+    has, which stays as downloaded.
+- **Re-running a download** skips the parts already finished, and an unfinished one picks up where it stopped, keeping
+  its files. The page and the worker both write records: the worker re-reads a record before adding to it, and the page
+  tells it when records change.
+- **The lists script** keeps its copies of the bucket's JSON under `.inspect-tmp/download-lists/`, fetched again whenever
+  an object's generation changes. A re-export is never read stale, and the main checkout's store isn't writable from
+  sessions.
 - **Interplay with the rest:** `assetCache.ts` doesn't keep a second copy of what came from a download (the
   `x-hasu-download` header). `storedCopy` counts downloaded files, so the costume loaders pick the lo GLB that was
   downloaded even on a slow link.

@@ -37,6 +37,7 @@ import { CacheFirst, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from "wor
 import {
   DOWNLOADS_CACHE,
   downloadKey,
+  isLiveOpen,
   isRecordUrl,
   recordUrl,
   storedResponse,
@@ -125,55 +126,77 @@ function downloadOfPage(url: string): string | null {
   }
 }
 
-/** additions to a record, one at a time (two files of one page finishing together mustn't lose one) */
+/** The complete download the requesting page is of, if it's one. */
+async function pageDownload(event: FetchEvent): Promise<DownloadRecord | undefined> {
+  if (!event.clientId) return undefined;
+  const client = await self.clients.get(event.clientId);
+  const id = client && downloadOfPage(client.url);
+  const rec = id ? (await readRecords()).get(id) : undefined;
+  return rec?.complete ? rec : undefined;
+}
+
+/** record updates, one at a time (two files of one page finishing together mustn't lose one) */
 let adding: Promise<unknown> = Promise.resolve();
 /**
- * A file a downloaded part or live fetched online that its download doesn't have (its list missed it): stored and added to
- * it. Only whole files (a 200, or a range that's all of it).
+ * A file a downloaded part or live fetched online that its download has no version of (its list missed it): stored as it
+ * streams, then added to the record, read fresh (the page writes records too: downloads.ts). Only whole files (a 200, or
+ * a range that's all of it).
  */
-function addToDownload(event: FetchEvent, key: string, res: Response) {
+function addToDownload(event: FetchEvent, rec: DownloadRecord, key: string, res: Response) {
   const range = /^bytes 0-(\d+)\/(\d+)$/.exec(res.headers.get("content-range") ?? "");
   const whole = res.status === 200 || (res.status === 206 && range !== null && Number(range[1]) + 1 === Number(range[2]));
-  if (!whole || !res.body || !event.clientId) return;
+  if (!whole || !res.body) return;
   const copy = res.clone();
+  const size = Number(copy.headers.get("content-length") ?? 0);
   event.waitUntil(
-    (adding = adding.then(async () => {
-      const client = await self.clients.get(event.clientId);
-      const id = client && downloadOfPage(client.url);
-      const rec = id ? (await readRecords()).get(id) : undefined;
-      if (!rec?.complete || rec.files.includes(key)) return void copy.body?.cancel();
-      const cache = await caches.open(DOWNLOADS_CACHE);
-      const path = new URL(key).pathname.slice(1);
-      await cache.put(key, toStored(copy, path));
-      rec.files.push(key);
-      rec.bytes += Number(copy.headers.get("content-length") ?? 0);
-      await cache.put(recordUrl(rec.id), new Response(JSON.stringify(rec), { headers: { "content-type": "application/json" } }));
-      byPath = null;
-    }).catch(() => {}))
+    caches
+      .open(DOWNLOADS_CACHE)
+      .then(async (cache) => {
+        await cache.put(key, toStored(copy, new URL(key).pathname.slice(1)));
+        adding = adding.then(async () => {
+          const fresh = (await (await cache.match(recordUrl(rec.id)))?.json()) as DownloadRecord | undefined;
+          // removed meanwhile: no download had this file (it had no version of it), so it goes too
+          if (!fresh?.complete) return void (await cache.delete(key));
+          if (fresh.files.includes(key)) return;
+          fresh.files.push(key);
+          fresh.bytes += size;
+          await cache.put(recordUrl(fresh.id), new Response(JSON.stringify(fresh), { headers: { "content-type": "application/json" } }));
+          records = byPath = null;
+        });
+        await adding;
+      })
+      .catch(() => {})
   );
 }
 
 registerRoute(
   ({ url }) => Boolean(SIGNER) && downloadKey(url.href, SIGNER) !== null,
   async ({ request, event }) => {
+    const fetchEvent = event as FetchEvent;
     const key = downloadKey(request.url, SIGNER)!;
+    // nothing downloaded: the network, as without the worker (no lookups on a live's thousands of chunk requests)
+    if (!(await readRecords()).size) return fetch(request);
     const cache = await caches.open(DOWNLOADS_CACHE);
-    let hit = await cache.match(key);
+    // a live's index.json goes to the network first: the signer's log of it counts the lives opened
+    let hit = isLiveOpen(key) ? undefined : await cache.match(key);
     if (!hit) {
       try {
         const res = await fetch(request);
-        if (res.ok) addToDownload(event as FetchEvent, key, res);
+        // what a downloaded page fetches that its download has no version of (not the download manager's own fetches,
+        // which skip the HTTP cache: downloads.ts; nor a newer export of a file it has, which stays as downloaded)
+        if (res.ok && request.cache !== "no-cache" && request.cache !== "reload" && !(await readByPath()).has(unversioned(key))) {
+          const rec = await pageDownload(fetchEvent);
+          if (rec) addToDownload(fetchEvent, rec, key, res);
+        }
         return res;
       } catch (e) {
-        // offline: another export of the same file, if a download has one
+        // offline: the file, or another export of it, if a download has one
         const other = (await readByPath()).get(unversioned(key));
-        hit = other ? await cache.match(other) : undefined;
+        hit = (await cache.match(key)) ?? (other ? await cache.match(other) : undefined);
         if (!hit) {
           // a downloaded part or live has every file it needs (its list is the bucket's): one it lacks isn't in the
           // bucket either (a live without dmx.json), so it gets the 404 the bucket would give, not a network error
-          const client = event && (event as FetchEvent).clientId ? await self.clients.get((event as FetchEvent).clientId) : undefined;
-          const id = client && downloadOfPage(client.url);
-          if (id && (await readRecords()).get(id)?.complete) return new Response(null, { status: 404, statusText: "Not Found" });
+          if (await pageDownload(fetchEvent)) return new Response(null, { status: 404, statusText: "Not Found" });
           throw e;
         }
       }

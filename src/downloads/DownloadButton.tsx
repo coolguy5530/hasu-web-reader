@@ -39,11 +39,13 @@ export function useDownloadsAvailable(): boolean {
   return ok;
 }
 
-/** Whether every one of `ids` is downloaded whole, kept current. */
-function useComplete(ids: string[]): boolean {
+/** Whether every one of `ids` is downloaded whole, kept current; nothing is read where downloads can't run (a browser
+ * tab: the live list's cells would each open the cache). */
+function useComplete(ids: string[], enabled: boolean): boolean {
   const [complete, setComplete] = useState(false);
   const key = ids.join("|");
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     const check = () =>
       void listDownloads().then((all) => {
@@ -57,7 +59,7 @@ function useComplete(ids: string[]): boolean {
       off();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
+  }, [key, enabled]);
   return complete;
 }
 
@@ -77,7 +79,7 @@ export function DownloadButton({
   className?: string;
 }) {
   const available = useDownloadsAvailable();
-  const complete = useComplete(items.map((i) => downloadId(kind, i.key)));
+  const complete = useComplete(items.map((i) => downloadId(kind, i.key)), available);
   const [state, setState] = useState<State>({ s: "idle" });
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -85,7 +87,9 @@ export function DownloadButton({
   const check = useCallback(async () => {
     setState({ s: "checking" });
     try {
-      const plans = await Promise.all(items.map((i) => planDownload(kind, i.key, i.title)));
+      // the parts not downloaded whole yet (an episode with some done: only the rest)
+      const done = new Set((await listDownloads()).filter((r) => r.complete).map((r) => r.id));
+      const plans = await Promise.all(items.filter((i) => !done.has(downloadId(kind, i.key))).map((i) => planDownload(kind, i.key, i.title)));
       setState({ s: "confirm", plans });
     } catch (e) {
       console.warn("[downloads] couldn't size the download:", e);
@@ -146,12 +150,15 @@ export function DownloadButton({
         >
           {(() => {
             const bytes = state.plans.reduce((n, p) => n + p.bytes, 0);
+            // (some of an episode done already: what's left)
+            const left = state.plans.length;
+            const what2 = left === items.length ? what : left === 1 ? "the part left" : `the ${left} parts left`;
             return bytes > 0 ? (
               <>
-                Download {what} to play without a connection? <span className="whitespace-nowrap font-medium text-white">{formatMB(bytes)}</span>
+                Download {what2} to play without a connection? <span className="whitespace-nowrap font-medium text-white">{formatMB(bytes)}</span>
               </>
             ) : (
-              <>Everything {what} needs is already on this device. Save it for offline?</>
+              <>Everything {what2} needs is already on this device. Save it for offline?</>
             );
           })()}
         </ConfirmPopup>

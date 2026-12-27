@@ -67,13 +67,24 @@ def listing() -> dict[str, int]:
     return sizes
 
 
-def fetch_json(paths: list[str]) -> dict[str, object]:
-    """Bucket JSON files, kept under .inspect-tmp/download-lists/ (game data: never committed)."""
+def generations(pattern: str) -> dict[str, str]:
+    """Bucket paths -> their objects' generation (changes with every upload)."""
+    out = subprocess.run(["gcloud", "storage", "ls", "--json", f"{BUCKET}/{pattern}"], capture_output=True, text=True, check=True).stdout
+    return {o["metadata"]["name"]: str(o["metadata"]["generation"]) for o in json.loads(out or "[]") if o.get("type") == "cloud_object"}
+
+
+def fetch_json(paths: list[str], gens: dict[str, str]) -> dict[str, object]:
+    """Bucket JSON files, copied under .inspect-tmp/download-lists/ (game data: never committed) and fetched again when the
+    object's generation changed (a re-export), so a list is never built from an old index.json. Not the main checkout's
+    store: sessions can't write it, and gcloud decodes the gzip-encoded JSON, so its copies can't be checked by MD5."""
     def one(path: str):
         local = WORK / path
-        if not local.exists():
+        stamp = local.with_name(local.name + ".generation")
+        gen = gens.get(path, "")
+        if not local.exists() or not stamp.exists() or stamp.read_text() != gen:
             local.parent.mkdir(parents=True, exist_ok=True)
             subprocess.run(["gcloud", "storage", "cp", f"{BUCKET}/{path}", str(local)], capture_output=True, check=True)
+            stamp.write_text(gen)
         try:
             return path, json.loads(local.read_text("utf-8"))
         except (OSError, ValueError):
@@ -251,14 +262,15 @@ def main() -> int:
 
     reverbs = [s[len("/assets/"):] for s in strings(json.loads((ROOT / "src/engine/reverbImpulses.json").read_text()))
                if s.startswith("/assets/")]
-    motion_se = fetch_json(["3d/metadata/motion_se.json"])["3d/metadata/motion_se.json"] or {}
+    gens = {**generations("live/*/*.json"), **generations("3d/metadata/motion_se.json")}
+    motion_se = fetch_json(["3d/metadata/motion_se.json"], gens)["3d/metadata/motion_se.json"] or {}
 
     lives = sorted({p.split("/")[1] for p in sizes if p.startswith("live/") and p.count("/") >= 2
                     and LIVE_ID.match(p.split("/")[1]) and p.endswith("/index.json")})
     want = set(args.only or [])
     live_jsons = fetch_json([p for p in sizes if p.count("/") == 2 and p.endswith(".json")
                              and p.split("/")[1] in lives and (not want or p.split("/")[1] in want)
-                             and not LIVE_SKIP.match(p.split("/")[2])])
+                             and not LIVE_SKIP.match(p.split("/")[2])], gens)
 
     (OUT / "story").mkdir(parents=True, exist_ok=True)
     (OUT / "live").mkdir(parents=True, exist_ok=True)

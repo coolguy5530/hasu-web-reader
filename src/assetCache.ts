@@ -72,20 +72,27 @@ export function storedCopy(url: string): boolean {
   // (versioned as fetch will: the choreo viewer's costume URLs come from an unversioned directory base)
   const path = versioned(url.slice(storeBase.length + 1));
   if (path in storedIndex) return true;
-  // or downloaded (src/downloads/downloads.ts), keyed by the whole signer URL
-  downloadedKeys ??= readList(DOWNLOADED_KEYS);
+  // or downloaded (src/downloads/downloads.ts), keyed by the whole signer URL; read again when it changed (a download
+  // finished in this page)
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(DOWNLOADED_KEYS);
+  } catch {
+    // storage blocked: nothing downloaded counts
+  }
+  if (raw !== downloadedRaw) {
+    downloadedRaw = raw;
+    try {
+      downloadedKeys = new Set(JSON.parse(raw ?? "[]") as string[]);
+    } catch {
+      downloadedKeys = new Set();
+    }
+  }
   return downloadedKeys.has(`${storeBase}/${path}`);
 }
 let storedIndex: Record<string, number> | null = null;
-let downloadedKeys: Set<string> | null = null;
-
-function readList(k: string): Set<string> {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(k) ?? "[]") as string[]);
-  } catch {
-    return new Set();
-  }
-}
+let downloadedRaw: string | null = null;
+let downloadedKeys = new Set<string>();
 /** `<path>?v=…` (the URL past the base) -> when its copy was last used (ms), or a chunk copy's size (SIZE_KEY) */
 type Index = Record<string, number>;
 

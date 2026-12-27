@@ -132,14 +132,18 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
   const job = (async () => {
     void navigator.storage?.persist?.().catch(() => false);
     const [cache, site] = await Promise.all([openDownloads(), caches.open(ASSET_CACHE_NAME)]);
+    // a finished download stays as it is; an unfinished one picks up where it stopped, keeping the files it has (another
+    // download's removal must still see them as its)
+    const before = (await listDownloads()).find((r) => r.id === plan.id);
+    if (before?.complete) return;
     const now = Date.now();
     const rec: DownloadRecord = {
       id: plan.id,
       kind: plan.kind,
       title: plan.title,
-      files: [],
-      bytes: 0,
-      savedAt: now,
+      files: before?.files ?? [],
+      bytes: before?.bytes ?? 0,
+      savedAt: before?.savedAt ?? now,
       usedAt: now,
       complete: false,
     };
@@ -148,7 +152,7 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
     const total = plan.files.reduce((n, f) => n + f.size, 0);
     let done = 0;
     const queue = [...plan.files];
-    const got: string[] = [];
+    const got: string[] = [...rec.files];
     const worker = async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
         if (signal?.aborted) throw new DOMException("aborted", "AbortError");
@@ -168,7 +172,7 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
             await cache.put(f.key, toStored(res, f.path));
           }
         }
-        got.push(f.key);
+        if (!got.includes(f.key)) got.push(f.key);
         done += f.size;
         onProgress({ done, total });
       }
@@ -181,7 +185,7 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
       if (!res.ok) throw new Error(`HTTP ${res.status} for the scenario of ${plan.key}`);
       url.searchParams.delete("b");
       await cache.put(url.href, res);
-      got.push(url.href);
+      if (!got.includes(url.href)) got.push(url.href);
     }
     rec.files = got;
     rec.bytes = total;
@@ -225,6 +229,7 @@ export async function touchDownload(kind: DownloadKind, key: string): Promise<vo
   if (rec) {
     rec.usedAt = now;
     await writeRecord(cache, rec);
+    changed(); // (the worker reads the records again before it adds to one: sw/sw.ts)
   }
   for (const r of all) if (r.id !== id && r.complete && now - r.usedAt > EXPIRE_MS) await removeDownload(r.id);
 }

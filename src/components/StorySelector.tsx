@@ -322,6 +322,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (document.querySelector("[data-confirm-popup]")) return; // a popup over the menu (a download's size) has them
       if (e.key === "Escape") {
         onCloseRef.current();
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

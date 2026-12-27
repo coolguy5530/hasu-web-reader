@@ -76,12 +76,17 @@ export function downloadKey(url: string, signerBase: string): string | null {
       path = path.slice(base.length + 1);
     }
   }
+  if (!/\.[A-Za-z0-9]+$/.test(path)) return null; // not a file (the signer's /sign-prefixes)
   const v = u.searchParams.get("v");
   let ours = true;
   u.searchParams.forEach((_, k) => void (k !== "v" && !SIGNING_PARAM.test(k) && (ours = false)));
   if (!ours) return null; // a query that isn't a version or a signature: not a bucket file of ours
   return `${signerBase.replace(/\/+$/, "")}/${encodePath(path)}${v ? `?v=${v}` : ""}`;
 }
+
+/** A live's index.json: the signer's log of it counts the lives opened (docs/monitoring.md), so it goes to the network
+ * first and comes from a download only offline. */
+export const isLiveOpen = (key: string) => /\/live\/[^/?]+\/index\.json(\?|$)/.test(key);
 
 /** The key without its version: the same file of any export (offline, an older copy beats none). */
 export const unversioned = (key: string) => key.replace(/\?v=[^&]*$/, "");
