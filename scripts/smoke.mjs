@@ -154,7 +154,7 @@ async function run(browser, check) {
 
 const chrome = process.env.SMOKE_CHROME;
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-await holdHeavyLock("smoke.mjs"); // one heavy browser at a time on the Mac
+await holdHeavyLock("smoke.mjs"); // its turn on the Mac (heavy_lock.mjs)
 const browser = await chromium.launch({
   // (CI: SMOKE_CHROME unset, Playwright's Chromium and no proxy)
   ...(chrome ? (/^(1|true|yes)$/i.test(chrome) ? { channel: "chrome" } : { executablePath: chrome }) : {}),

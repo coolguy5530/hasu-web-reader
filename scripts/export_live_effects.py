@@ -380,6 +380,10 @@ def system(pf: Prefab, tp: int, ps, r, windows: list, textures: dict, meshes: di
                      "maxSize": r6(rt.get("m_MaxParticleSize", 0.5)), "mesh": None},
         "material": material(r, textures),
     }
+    if out["rotation3D"]:  # the x and y angles (startRotation is z), radians like it
+        out["rotationX"], out["rotationY"] = mm(i["startRotationX"]), mm(i["startRotationY"])
+    if rt.get("m_MinParticleSize", 0) > 0:
+        out["renderer"]["minSize"] = r6(rt["m_MinParticleSize"])
     if sh["enabled"]:
         out["shape"] = {
             "type": sh["type"], "angle": r6(sh["angle"]), "radius": r6(sh["radius"]["value"]),
@@ -471,8 +475,12 @@ def system(pf: Prefab, tp: int, ps, r, windows: list, textures: dict, meshes: di
     # renderer settings the viewer doesn't apply
     if any(rt.get("m_Pivot", {}).get(k, 0) for k in "xyz") or any(rt.get("m_Flip", {}).get(k, 0) for k in "xyz"):
         unported.append("renderer pivot / flip")
-    if rt.get("m_MinParticleSize", 0) > 0 or rt.get("m_CameraVelocityScale", 0):
-        unported.append("renderer min size / camera velocity scale")
+    # particles.ts turns view-aligned billboards and meshes by a 3D rotation, other billboards about z only (stretched
+    # ones ignore rotation, as in Unity)
+    if out["rotation3D"] and rt.get("m_RenderMode") in (0, 2, 3) and not (rt.get("m_RenderMode") == 0 and rt.get("m_RenderAlignment") == 0):
+        unported.append("3D start rotation on this billboard (only view-aligned ones and meshes)")
+    if rt.get("m_CameraVelocityScale", 0):
+        unported.append("renderer camera velocity scale")
     if unported:
         out["unported"] = unported
     return out

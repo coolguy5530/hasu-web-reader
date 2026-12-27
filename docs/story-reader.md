@@ -82,9 +82,20 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   prefab's `SubBoneMetaData` is the rest pose (the bones' rest locals; `initialMainRight` is the input's
   rest *world* right), so it's derived from the GLB. The live viewer runs it too where the stream has no
   helper values (the Sub-bones setting off, a gap), set up when each rig is built. Checked against the helper values the game computed in
-  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°; upper-arm/thigh rolls up to
-  3°, the performer-side pose not surviving the muscle round trip), positions within the packet's 1 mm
+  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°), positions within the packet's 1 mm
   truncation. Without them, the twist the hand now takes (see "Twist distribution") pinches the wrist.
+  - **Unity's `Quaternion.Slerp` isn't always a slerp** (#428, 2026-12-26). `SlerpUnclamped` (5.1.0 RVA 0x8A889F4)
+    and `Slerp` are icalls into the engine's `Slerp(Quaternionf const&, Quaternionf const&, float)`; libunity.so
+    isn't in the dump, so it was read from the 2022.3.62f2 editor binary (the game's build; it keeps its symbols:
+    0x1008d8ed8, called by `Quaternion_CUSTOM_SlerpUnclamped_Injected` without clamping t). It flips b to a's side,
+    then takes a true slerp (`acosf`, `sinf`) while |a·b| < 0.95 and a normalized lerp `normalize(a + (b − a)·t)` from
+    there, i.e. for a and b within 36.4°. The lerp extrapolates differently: for the `*Roll` (t = −1) and
+    `*RollHalf` (−0.5) helpers a 34.24° arm twist gives −31.48° and −16.38° (Unity 2022.3.62f2 measured the same,
+    2026-12-22), not −34.24° and −17.12°; around a 36° twist the old true slerp was 2.7° off. This was the
+    "upper-arm/thigh rolls up to 3°" once put down to the muscle round trip. The game's own values agree: in the
+    Bloom Garden Party stream (744,841 member frames), predicting `*RollHalf` from `*Roll` (and `*HandRollHalf`
+    from `*HandRoll`) by Unity's rule is off 0.001° median, 0.003° p99 (the packet's rounding) on both branches;
+    a true slerp is off 0.12–0.14° median, 0.74° p99 on the lerp side.
 - **Face rig coupling & expressions (`Inspix.FaceBonesCopier`, `ExpressionSettings`, `BlinkController`, `CryEyeController`):**
   - `FaceBonesCopier` on `3d_face_<id>` links the body's `spine03`, `neck`, `head`, `leftEye`, and
     `rightEye` transforms to the face rig.
@@ -569,9 +580,8 @@ Commands `scripts/build_scenarios.py` handles:
   流涙停止` (see "Tears" below; unhandled until 2026-12-16)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
   `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了` (see "Post-processing" below), `セピア開始/終了`, `モノクロ開始/終了` (see "Sepia and monochrome" below),
-  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (a wipe from the left in the game,
-  `TransitionBlackOutXFromLeftIn/OutCommand.DoExecute`, 5.1.0 RVAs 0x41456F8 / 0x4145E00; drawn as the black fade; unhandled until 2026-12-16,
-  its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
+  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (see "Screen fades" below; the last
+  unhandled until 2026-12-16, its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
   `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below),
   `スナップショット設定 <name>` / `スナップショット解除` (reverb, "Bus snapshots" above)
@@ -1224,6 +1234,41 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   at once; in both monochrome parts the changes are under a black fade before a capture). Checked against the recordings:
   105-ep5-part7 lines 84–114, 104-ep4-part8 lines 50 and 56 (sepia full and mid-fade), 104-ep1-part12 line 24.
 
+## Screen fades (`Tecotec.Transition*Command`, `TransitionAnimationManager`)
+
+`[<fade>_イン|_アウト <picture> <sec> <r> <g> <b> [完了待ち]]`: `TransitionCommand.OnExecute` (5.1.0 RVA 0x4145804) reads the
+time from rValue 0 and the colour from rValues 1–3 ÷ 255 (white when there are fewer than 3; all 4,801 fades in the
+scripts give the three, 2026-12-26), and a picture other than
+`画像指定なし` replaces the colour with white × the picture. `TransitionAnimationManager` (0x4179C44 `Init`:
+`Resources.Load("Materials/<name>")`, the APK's resources.assets) plays each kind with its own material on one UI
+`transitionImage` (alpha blended); `TransitionAnimBase.UpdateAnim` (0x417A520) tweens the material's amount from
+`From` to `To` linearly over the time on `Time.deltaTime`: 0 → 1 for `_イン`, 1 → 0 for `_アウト`; an `_アウト` turns the
+image off at its end. The reader draws every fade on App's `.story-fade` layer (`applyFade` in `StageCanvas.tsx`):
+
+- **`暗転_…`** (4,003 uses; `TransitionBlackOutIn/OutCommand` → `BlackOut`, `Unlit/BlackOut`): the colour at alpha = the
+  amount (`_ColorAmount`), a flat fade.
+- **`ブラックアウト_…`** (781 uses in 162 parts; `TransitionBlackOutXIn/OutCommand`, lambdas at 0x41461A0 / 0x41463BC):
+  the `BlackOutX` below from the right (`FromDirectionType.Right`, `_ColorPosX` 0: alpha A·(1 + u)). Still drawn as the
+  flat fade (#603).
+- **`円_…`** (2 uses, 104-ep13-part12; `TransitionDoubleDarklingIn/OutCommand` → `DoubleDarkling`): drawn as the flat
+  fade, its material not ported (#604).
+- **`ブラックアウトフロムレフト_…`** (#123, 2026-12-26; 15 uses in 7 parts; `TransitionBlackOutXFromLeftIn/OutCommand`,
+  RVAs 0x41456F8 / 0x4145E00, calling `BlackOutX(Normal|Reverse, Left, params)`, 0x417A214): the `BlackOutX` material
+  (`Unlit/BlackOutX`, path id 168, shader 953) with `_ColorPosX` 1 (`FromDirectionType.Left`; `Center` would be 0.5,
+  `Right` 0, from the constructor at 0x4178C50), `_XStartColor` the colour at alpha 0 and `_XEndColor` at alpha 1
+  (`SetColor` / `PlayAnim`, 0x4178CF0 / 0x4178E60), and `_ColorAmountX` (A) tweened. Its fragment program (GLES3):
+  `mix(_XStartColor, _XEndColor, clamp(A + A·|_ColorPosX − u|, 0, 1)) × _MainTex` (white: no picture), so from the left
+  the alpha at u (0 at the left edge, 1 at the right) is A·(2 − u). It darkens from the left: the left edge is covered at
+  A = 0.5 and the right at 1, and an `_アウト` clears the right first. Not a hard-edged wipe. The build marks the fade
+  `wipe: "left"`; the reader's layer then draws a gradient whose 21 stops are A·(2 − u) (each clamped to 1 on its own,
+  within 0.025 of the program's per-pixel clamp), with A the registered custom property `--story-wipe` (`index.css`)
+  transitioned linearly, so it pauses with the stage like the flat fade's opacity. As in the game (`PlayAnim` sets the
+  amount to `From` with the timer at 0) it starts from 0 (`_イン`) or 1 (`_アウト`) whatever the cover shows; both
+  kinds are clear at 0 and cover at 1, so after the other kind has finished (a `暗転_イン` lifted by a
+  `ブラックアウトフロムレフト_アウト`) nothing jumps. A custom property's transition repaints the gradient on the main
+  thread each frame where the flat fade's opacity runs on the compositor; it lasts 0.5–2 s, 15 times in the story.
+  Until then it was drawn as the flat black fade.
+
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 
 - **The command's transform replaces the prefab root's own.** `[3Dオブジェクト表示 <prop> <alias>
@@ -1291,7 +1336,15 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   with the hides, 45 parts changed when it came in.
 - `StoryMnemonic` keeps vector arguments (`x,y,z`) in a separate list from the strings, so stray
   tokens (`… sayakasp  kahosp pos rot scale`) shift the strings but not pos/rot/scale
-  (`split_mnemonic` in `build_scenarios.py`).
+  (`split_mnemonic` in `build_scenarios.py`). `3Dオブジェクト表示` too (`ItemShowCommand.DoExecute`, RVA 0x413A338, reads
+  `vec3Values` 0–2): 103 Episode 17 Part 4's `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1
+  0,0,0]` and its donut and nut baskets have a third string. `LoadedResource` (RVA 0x413A528) parents the instance under
+  `GameObject.Find(<model space's name> + "/" + string 2)` when there are 3 strings (`sValues.Length >= 3`), and a Find
+  that finds nothing throws (a NullReferenceException after the call at 0x413A730), so the prop would never load. The
+  recording has all three on the table at the vectors' model-space positions (lines 54 and 78), so `01` doesn't reach
+  `sValues` (the scripts' compiler, not in the client, may file it as a number) or names nothing that moves them. The
+  build read these by position until 2026-12-26 (#510): scale (0, −0.303, −2.777) at the origin, a squashed basket in
+  front of line 57's camera that the recording doesn't have. The only 3 such shows in the scripts.
 - Hand props are ordinary `ppadv` prop bundles, exported with `scripts/export_costume.py <id> --out
   public/assets/3d/ppadv` (most use `Universal Render Pipeline/Unlit`: texture × `_BaseColor`).
 - **Sets with the room background shader.** 101 props (2,441 renderers, the local exports on 2026-12-16), the beach,

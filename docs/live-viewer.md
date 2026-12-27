@@ -2086,12 +2086,31 @@ Buds' timelines have none; the beach's timelines aren't in the dump, so its `Fir
   (SrcColor, One) adds its square, so it brightens the members, as the archive shows (stripes on Kaho at
   3084 s); that needs the intermediate target to keep the sign, which isn't verified. In 3014 s's archive frame
   the "flowers on the members" are a camera cross-dissolve with the floor's DMX pools, not a projection.
-- **Approximate**: Max Particle Size (0.1 on the confetti and ribbons). Unity clamps on-screen size when the
-  camera is close, but batchmode BakeMesh has no real screen, so the rule isn't pinned down; the viewer caps
-  the width at maxSize × the view height at the particle's distance (most widths Unity clamped came out at
-  1.0-1.1 × that). Unity's random streams aren't reproduced, only their distributions. Not ported:
-  sub-emitters, noise, collision, trails, 3D rotation (none of the 62 use them; the exporter lists any enabled
-  module it doesn't port).
+- **Size limits, 3D rotation and prewarm, measured** (#505, 2026-12-26; a batchmode Unity 2022.3.62f2 project of
+  its own, `~/.cache/hasu-web-reader/i505/ParticleOracle`, `Assets/Editor/Oracle.cs` tests `i505_*`, the particle
+  oracle of docs/pjsk-mv.md with them added; `i505/tools/check505.mjs` replays its outputs through particles.ts):
+  - Min / Max Particle Size are a fraction of the view's *width* (the camera's aspect: checked at 450 × 800,
+    1000 × 800, 1600 × 900 and a bare aspect of 2) at the particle's *depth* along the camera's forward axis (one at
+    (6, 0, 8) is limited as one 8 ahead, not 10): the viewer had taken the height and the distance, so in 16:9 it
+    capped fes-20251031's confetti and fes-20260330's tapes (Max 0.1) at 0.56 of what Unity allows. Horizontal and
+    vertical billboards are then drawn at size / √2, stretched ones are limited across and keep their length, and
+    mesh particles aren't limited at all (so the clouds' Min Size 0.1 changes nothing).
+  - A 3D start rotation (startRotationX / Y, exported as `rotationX` / `rotationY` since 2026-12-26) places a mesh
+    particle as the alignment's axes × the system's scale on each axis × Euler(x, y, z) × its size, in every alignment
+    (View, World, Local) and scaling mode; a view billboard turns in the camera's frame by Euler(x, y, −z) (measured
+    with Shape scaling and a uniform scale). Rotation over Lifetime with separate axes adds each axis's spin to its
+    Euler angle. In the lives: the clouds of 3d_stage_04, 21 and 38 (`cloud_Side` up to ±10° on x and any heading on
+    y, turning 0.15–0.5° a second; 21's and 38's `cloud_top` any heading) and 04's sakura petals (any angle on every
+    axis, tumbling at up to 720° a second on each), which had all been turned about z only.
+  - Prewarm plays as many whole cycles as the longest-lived particle needs (duration 5, lifetime 12, 4 a second
+    starts with 48 particles, the oldest 11.8 s old; 2 s cycles of 6 s particles leave three bursts' worth): the
+    viewer had played one cycle, so The Buds' snow (5 s cycles, lifetimes up to 12–15 s), 04's petals and fes-20250629's and
+    fes-20251031's mirror-ball glints started at a third to a half of their density. With a lifetime between two
+    constants Unity keeps more alive than independent uniform picks would (10–15 s at 4 a second: 51–54 after 20 s of
+    play, 55–58 after a prewarm, against 50; its age bins stay full to 12 s), with or without the prewarm: its random
+    stream, which the viewer doesn't reproduce.
+- **Approximate**: Unity's random streams aren't reproduced, only their distributions. Not ported: sub-emitters,
+  noise, collision, trails (none of the 62 use them; the exporter lists any enabled module it doesn't port).
 
 ## Venue particles (`export_live_effects.py --venue`, `timelineEffects.ts` `VenueEffects`)
 
@@ -2128,8 +2147,10 @@ clock colons: `export_live_timed.py` draws the clock), and a MeshRenderer-shape 
   system runs from a loop boundary at least one particle lifetime (plus start delay) before the moment, steps on
   from there while playing and starts over after a seek (back, or ahead by more than a lifetime once caught up;
   catching up keeps its progress across frames). A prewarmed one (the clouds, the snow), whose Play already fills
-  a whole cycle and so looks the same at any time, just carries on after a seek; a one-shot plays once from the
-  live's start.
+  a whole lifetime and so looks the same at any time, plays that prewarm from the venue's load on, a few ms a frame
+  (those switched on first, drawn as they fill in; those off with the time left, so they're ready when a song
+  switches them on), and then just carries on after a seek or a switch; a one-shot plays once from the live's
+  start. (Played at once, The Buds' prewarms took 1.8 s of a Mac's main thread at load, 2026-12-26.)
 - **What the Unity 2022.3 oracle measured** (`BundleProbe` `VenueParticleProbe`, `Simulate(30 s)` on the real
   scenes, 2026-12-13): a MeshRenderer emission shape (shape 13, Triangle placement) takes the mesh's own vertices
   as positions in the particle system's space, with the shape's offset: the renderer's transform isn't applied
@@ -2632,7 +2653,15 @@ work, and the traps:
   hanging elsewhere (the old pictures predate the MagicaCloth port of 2026-12-14), `2007102201`'s overskirt opaque
   instead of see-through. The other 433 differ only below the thresholds (a slight smile and lighter face shading at
   900 s, the figure half a pixel lower, hems a pixel or two over), so they count as matching. The 34 were uploaded on 2026-12-18 (the
-  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`).
+  old ones are in the bucket's `tools/backups/live/costume-thumb-2026-12-18-before-issue148/`). On 2026-12-26 (#428's
+  Unity Slerp in `subBoneController.ts`, and #274: `render_costume_thumbs.mjs` on `headless_live.mjs`'s `launchChrome()`,
+  so the heavy-browser lock and a DevTools pipe) all 474 were re-rendered (about 8 minutes once the lock came round) and
+  none changed: mean difference 2.3/255 (max 5.6), redrawn at most 1.8% (in patches 0.38%), the outline a pixel over and
+  a hem or two, so nothing was uploaded. The helper-bone change can't show here anyway: fes-20251031 carries the game's
+  own helper values, which the viewer applies instead of solving them. `launchChrome()` then moved to its own
+  `scripts/headless_chrome.mjs` (re-exported by `headless_live.mjs`), so editing `openLiveAt`'s waits doesn't flag the
+  thumbnails while Chrome's start does. That move, and picking Slerp's branch in float32, were recorded on the same
+  comparison without another re-render: neither can change a picture.
 - **Keeping thumbnails current** (#148): `scripts/check_costume_thumbs.mjs` runs in CI. It can't render (no GPU),
   so it checks the inputs instead: `data_cache/costume_thumbs.json` records each picture's MD5 and, for the
   pictures that matched a re-render, the inputs they were checked with: a hash of each code file a thumbnail is

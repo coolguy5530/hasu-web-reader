@@ -42,7 +42,7 @@ const every = Number(args.every ?? 20);
 
 const { chromium } = await import("playwright");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-await holdHeavyLock("story_memory.mjs"); // one heavy browser at a time on the Mac
+await holdHeavyLock("story_memory.mjs", { kind: "exclusive" }); // measures memory, so it runs alone on the Mac
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: [

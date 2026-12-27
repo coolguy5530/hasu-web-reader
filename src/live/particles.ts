@@ -33,7 +33,11 @@ export interface SystemJson {
   pos: V3; rot: [number, number, number, number]; scale: V3;
   duration: number; looping: boolean; prewarm: boolean; delay: MinMax; sim: number; scaling: number;
   life: MinMax; speed: MinMax; size: MinMax; size3D: boolean; sizeY: MinMax; sizeZ: MinMax;
-  rotation: MinMax; rotation3D: boolean; flip: number; color: MinMaxColor; gravity: MinMax; max: number;
+  rotation: MinMax; rotation3D: boolean;
+  /** 3D start rotation's other two angles (radians, Unity's Euler order), where rotation3D is on; exports before 2026-12-26
+   * leave them out. */
+  rotationX?: MinMax; rotationY?: MinMax;
+  flip: number; color: MinMaxColor; gravity: MinMax; max: number;
   emission: { on: boolean; rate: MinMax; bursts: [number, MinMax, number, number, number][] };
   shape: {
     type: number; angle: number; radius: number; thickness: number; arc: number; length: number;
@@ -59,7 +63,7 @@ export interface SystemJson {
   sizeOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   rotationOverLife?: { x: MinMax; y: MinMax; z: MinMax; sep: boolean };
   uv?: { tilesX: number; tilesY: number; anim: number; rowMode: number; row: number; frame: MinMax; start: MinMax; cycles: number };
-  renderer: { mode: number; align: number; lenScale: number; velScale: number; maxSize?: number; mesh: string | null };
+  renderer: { mode: number; align: number; lenScale: number; velScale: number; maxSize?: number; minSize?: number; mesh: string | null };
   material: {
     name: string; tex: string; emissionTex: string | null; st: number[]; base: number[]; emission: number[] | null;
     src: number; dst: number; cutoff: number | null; cull: number;
@@ -155,6 +159,13 @@ export function mm(c: MinMax, t: number, r: number): number {
   return c.k;
 }
 
+/** The largest value a MinMaxCurve takes (sampled over its time and random range). */
+export function maxOf(c: MinMax): number {
+  let m = 0;
+  for (let i = 0; i <= 10; i++) for (const r of [0, 1]) m = Math.max(m, mm(c, i / 10, r));
+  return m;
+}
+
 /** True when a MinMaxCurve doesn't change over its time (a particle can keep its value). */
 const constant = (c: MinMax) => typeof c === "number" || c.s === 0 || c.s === 3;
 
@@ -240,6 +251,8 @@ export interface Particle {
   /** -1 for the share of particles Flip Rotation turns the other way */
   spin: number;
   size0: V3; color0: number[]; force: V3;
+  /** 3D start rotation about x and y, where the system has one, plus Rotation over Lifetime's spin on those axes so far */
+  rotXY?: [number, number];
   /** this particle's randoms for the over-lifetime curves */
   r: Float32Array; row: number;
 }
@@ -296,7 +309,12 @@ export class SystemSim {
    */
   private emitter: { pos: V3; R: number[]; vel: V3 } | null = null;
 
-  constructor(sys: SystemJson, seed: number, world = false) {
+  /** Steps of the prewarm still to play (reset("later"), warm()), and the start delay held back until it's done. */
+  private prewarmLeft = 0;
+  private heldDelay = 0;
+
+  /** `prewarm`: as reset()'s. */
+  constructor(sys: SystemJson, seed: number, world = false, prewarm: boolean | "later" = true) {
     this.sys = sys;
     this.seed = seed;
     if (world) this.emitter = { pos: [...sys.pos], R: quatMatrix(sys.rot), vel: [0, 0, 0] };
@@ -322,11 +340,25 @@ export class SystemSim {
     }
     this.scaleMag = Math.abs(sys.scale[0]);
     this.rand = rng(seed);
-    this.reset();
+    this.reset(prewarm);
   }
 
-  /** Back to Play(); `prewarm` false skips the prewarm (a caller about to play a whole lifetime in anyway). */
-  reset(prewarm = true) {
+  /**
+   * How long Play's prewarm runs (seconds; 0 without one): as many whole cycles as its longest-lived particle needs
+   * (Unity 2022.3, 2026-12-26: duration 5, lifetime 12, 4 a second starts with 48 particles, the oldest 11.8 s old).
+   */
+  get prewarmTime(): number {
+    const s = this.sys;
+    if (!s.prewarm || !s.looping) return 0;
+    const d = Math.max(1e-6, s.duration);
+    return Math.max(1, Math.ceil(maxOf(s.life) / d - 1e-6)) * d;
+  }
+
+  /**
+   * Back to Play(); `prewarm` false skips the prewarm (a caller about to play a whole lifetime in anyway), "later" leaves
+   * it to warm() (a caller spreading it over frames), which has to finish before step().
+   */
+  reset(prewarm: boolean | "later" = true) {
     this.particles = [];
     this.time = 0;
     this.rand = rng(this.seed);
@@ -334,16 +366,28 @@ export class SystemSim {
     this.rateAcc = 0;
     this.bursts = this.sys.emission.bursts.map(() => 0);
     this.loops = 0;
+    this.prewarmLeft = 0;
     if (prewarm && this.sys.prewarm && this.sys.looping) {
-      // Prewarm: start as if a whole cycle had already played
-      const d = this.delay;
+      // Prewarm: start as if it had already played for prewarmTime
+      this.heldDelay = this.delay;
       this.delay = 0;
-      for (let t = 0; t < this.sys.duration - 1e-9; t += STEP) this.step(STEP);
+      this.prewarmLeft = Math.ceil(this.prewarmTime / STEP - 1e-6);
+      if (prewarm === true) this.warm(Infinity);
+    }
+  }
+
+  /** Plays the prewarm on until it's done (true) or performance.now() reaches `deadline`. */
+  warm(deadline: number): boolean {
+    while (this.prewarmLeft > 0) {
+      if (deadline !== Infinity && performance.now() >= deadline) return false;
+      this.step(STEP);
+      if (--this.prewarmLeft > 0) continue;
       this.time = 0;
-      this.delay = d;
+      this.delay = this.heldDelay;
       this.loops = 0;
       this.bursts = this.sys.emission.bursts.map(() => 0);
     }
+    return true;
   }
 
   /** World space: the emitter's pose (Unity world) for the next step, and its velocity over that step (units/s). */
@@ -540,6 +584,8 @@ export class SystemSim {
       pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
       age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
+      // (Flip Rotation isn't applied to these: no 3D-rotated system flips, so how Unity does it wasn't measured)
+      rotXY: s.rotationX !== undefined && s.rotationY !== undefined ? [mm(s.rotationX, t, R()), mm(s.rotationY, t, R())] : undefined,
       row: s.uv && s.uv.anim === 1 ? (s.uv.rowMode === 1 ? Math.floor(R() * s.uv.tilesY) : s.uv.row) : 0,
     };
     p.total = [...p.vel];
@@ -649,6 +695,12 @@ export class SystemSim {
     }
     const ro = s.rotationOverLife;
     if (ro) p.rot += (constant(ro.z) ? p.angVel : mm(ro.z, a, p.r[9]) * p.spin) * dt;
+    if (ro?.sep && p.rotXY) {
+      // separate axes on a 3D rotation: each axis's spin adds to its Euler angle (Unity 2022.3, 2026-12-26), with randoms
+      // of its own (decorrelated from z's slot, as the noise module's)
+      p.rotXY[0] += mm(ro.x, a, frac(p.r[9] * 7919.123)) * p.spin * dt;
+      p.rotXY[1] += mm(ro.y, a, frac(p.r[9] * 104729.71)) * p.spin * dt;
+    }
   }
 
   /** Texture-sheet frame of a particle at normalized age a: [column, row from the top]. */
@@ -678,18 +730,23 @@ export class SystemSim {
 }
 
 /** A camera in Unity world space: position, its right / up / forward axes, and tan(vertical fov / 2). */
-export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?: number }
+export interface CameraBasis { pos: V3; right: V3; up: V3; fwd: V3; tanHalfFov?: number;
+  /** width / height; with it a particle's size limits go by the view's width (capSize) */
+  aspect?: number }
 
 /**
- * The renderer's Max Particle Size: a particle at most this fraction of the view's height at its distance. The
- * exact rule isn't pinned down (BakeMesh in batchmode has no real screen); most widths Unity clamped came out at
- * 1.0-1.1 × maxSize × the view height at the particle's distance. Stretched particles keep their length.
+ * The renderer's Min / Max Particle Size: a billboard's size at least / at most this fraction of the view's width at the
+ * particle's depth (along the camera's forward axis, not its distance). Measured with ParticleSystemRenderer.BakeMesh,
+ * Unity 2022.3, 2026-12-26, at 450 × 800, 1000 × 800 and 1600 × 900: the camera's aspect decides, a particle at (6, 0, 8)
+ * is limited as one 8 ahead, horizontal and vertical billboards are then drawn at size / √2, stretched ones are limited
+ * across and keep their length, and mesh particles aren't limited at all. Without an aspect it's the view's height.
  */
 function capSize(sim: SystemSim, c: V3, cam: CameraBasis, size: number): number {
-  const max = sim.sys.renderer.maxSize;
-  if (max === undefined || max >= 1 || !cam.tanHalfFov) return size;
-  const d = Math.hypot(c[0] - cam.pos[0], c[1] - cam.pos[1], c[2] - cam.pos[2]);
-  return Math.min(size, max * 2 * d * cam.tanHalfFov);
+  const { maxSize: max, minSize: min = 0 } = sim.sys.renderer;
+  if (!cam.tanHalfFov) return size;
+  const depth = (c[0] - cam.pos[0]) * cam.fwd[0] + (c[1] - cam.pos[1]) * cam.fwd[1] + (c[2] - cam.pos[2]) * cam.fwd[2];
+  const view = 2 * Math.max(0, depth) * cam.tanHalfFov * (cam.aspect ?? 1);
+  return Math.max(max === undefined ? size : Math.min(size, max * view), min * view);
 }
 
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
@@ -703,7 +760,8 @@ function norm(a: V3): V3 {
 /**
  * The quad Unity draws for a billboard-type particle (render modes 0-3), in Unity world space: the corner at
  * uv (0, 0) and the vectors to uv (1, 0) and (0, 1). Measured with ParticleSystemRenderer.BakeMesh:
- * - 0 Billboard: in the camera plane, u along the camera's right, turned clockwise on screen by the rotation;
+ * - 0 Billboard: in the camera plane, u along the camera's right, turned clockwise on screen by the rotation (a 3D
+ *   rotation tilts it out of that plane);
  * - 1 Stretched: from the particle (u = 0) back along its velocity (in 3D) for size y × lengthScale + speed ×
  *   velocityScale, size x wide across the view; the rotation doesn't apply;
  * - 2 Horizontal: in the world XZ plane (u along +x, v along +z), 3 Vertical: upright (v along +y) facing the
@@ -735,6 +793,16 @@ export function particleQuad(sim: SystemSim, p: Particle, cam: CameraBasis, out:
     return;
   }
   let right = cam.right, up = cam.up, w = capSize(sim, c, cam, sx * k), h = capSize(sim, c, cam, sy * k);
+  if (r.mode === 0 && r.align === 0 && p.rotXY) {
+    // a 3D rotation turns the quad in the camera's frame by Euler(x, y, -z) (BakeMesh, 2026-12-26: Shape scaling, or a
+    // uniform scale)
+    const E = eulerMatrix([(p.rotXY[0] * 180) / Math.PI, (p.rotXY[1] * 180) / Math.PI, (-p.rot * 180) / Math.PI]);
+    const axis = (i: number, size: number): V3 => scaleV(add(add(scaleV(cam.right, E[i]), cam.up, E[i + 3]), cam.fwd, E[i + 6]), size);
+    out.u = axis(0, w);
+    out.v = axis(1, h);
+    out.o = add(add(c, out.u, -0.5), out.v, -0.5);
+    return;
+  }
   if (r.mode === 2) {
     right = [1, 0, 0]; up = [0, 0, 1]; w *= Math.SQRT1_2; h *= Math.SQRT1_2;
   } else if (r.mode === 3) {
@@ -770,6 +838,18 @@ export function particleMesh(sim: SystemSim, p: Particle, cam: CameraBasis, out:
     bx = cam.right; by = cam.up; bz = cam.fwd;
   } else {
     bx = [1, 0, 0]; by = [0, 1, 0]; bz = [0, 0, 1];
+  }
+  if (p.rotXY) {
+    // 3D rotation: the alignment's axes × the system's scale on each × Euler(x, y, z) × the size, in every alignment and
+    // scaling mode (BakeMesh, Unity 2022.3, 2026-12-26)
+    const E = eulerMatrix([(p.rotXY[0] * 180) / Math.PI, (p.rotXY[1] * 180) / Math.PI, (p.rot * 180) / Math.PI]);
+    const s = sim.sys.scale;
+    const axis = (i: number, size: number): V3 =>
+      scaleV(add(add(scaleV(bx, E[i] * s[0]), by, E[i + 3] * s[1]), bz, E[i + 6] * s[2]), size);
+    out.x = axis(0, sx);
+    out.y = axis(1, sy);
+    out.z = axis(2, sz);
+    return;
   }
   const cs = Math.cos(p.rot), sn = Math.sin(p.rot);
   out.x = scaleV(add(scaleV(bx, cs), by, sn), sx * k);

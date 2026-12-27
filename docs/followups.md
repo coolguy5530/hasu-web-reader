@@ -15,6 +15,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
+- **School Idol Stage background's own prewarm** (#616) (2026-12-26, from #505): main's `SystemSim` now prewarms a whole
+  lifetime, so `background.ts`'s `prewarm()` doubles it; drop it once the slice has main's particles.ts.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -22,9 +24,12 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Particle size limits, 3D rotation and long prewarms** (#505) (2026-12-24): measured in Unity for School Idol Stage; the live
-  viewer caps sizes by the view's height (Unity: width), leaves out two start angles (five cloud systems on stages 04, 21, 38)
-  and starts long-lived systems thin. Fix, then check against the archive video.
+- **Venue particles: stages 02 and 21 lack the inactive systems #35's exporter adds** (#614) (2026-12-26, from #505): a fresh
+  `--venue` export adds 02's `StarShine/StarPinpoint` and six of 21's cloud systems (moon, tsubasa, costume change), stored
+  inactive for a timeline to switch on; #505 uploaded only its own fields. Re-export, check the moments they're switched on
+  against the archive, upload **(ask)**.
+- **Separate-axis Rotation over Lifetime without a 3D start rotation** (#615) (2026-12-26, from #505): fes-20251031's
+  `DownKamifubuki` spins on x and y but is drawn spinning about z only. Check in the Unity particle oracle first.
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.
@@ -366,11 +371,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
-- **103-ep17-part4's cake and baskets: a third string before the vectors** (#510) (2026-12-24, found checking #503):
-  `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1 0,0,0]` and the two baskets are read by position,
-  so they get position 0, scale (0, −0.303, −2.777) and rotation 1: a brown shape in front of line 57's camera the
-  recording doesn't have. Split the strings from the vectors (`split_mnemonic`); check what parent `GameObject.Find("01")`
-  finding nothing gives. The only 3 such shows in the scripts.
+- **Cast swap: constraint weights by true slerp** (#598) (2026-12-26, from #428): `sekaiRigDriver` blends each constraint
+  by its weight with three's slerp (Airi's skirt AimConstraints, 0.25–0.7). Unity's `ConstraintJob::ComputeConstraints`
+  (2022.3.62f2 editor binary) calls no `acosf` / `sinf`, so its blend is something else. Read it or measure it in
+  Unity; change the approved port only if Unity disagrees.
 - **Top mip levels upload during the opening** (#385) (2026-12-21; docs/story-reader.md "What ASTC costs the CPU"): with
   ASTC sets, props and backgrounds (#369, #377), 103-ep15-part1's line 1 voice came 1 s later than with `?astc=0` (6.6 vs
   5.6 s, CPU slowed 4×), its main thread busier and with more long tasks; 105-ep6-part5 showed no delay. Suspected: the
@@ -414,11 +418,15 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **103 Episode 10 Part 6 line 21 vs its recording** (2026-12-16 audit): the 2023 recording shows Rurino full length in
   front of the hall set; the script's camera is a bust-up (−5.83) and no camera on that line gives the recorded framing,
   so the recording most likely used an older script. Nothing to change unless an older script turns up.
-- **103 Episode 1 Part 5, two from the first YouTube comparison (check)** (#133) (2026-12-15, before #83 and #104): line 35
-  shows a dark area where the game has the club room's grey wall, and line 71's character state lacks Kaho. Re-capture
-  them on `main` before digging in.
-- **`ブラックアウトフロムレフト_…`'s wipe** (#123) (15 uses): drawn as a black fade since 2026-12-16; the game plays a wipe from
-  the left (`TransitionAnimationManager`, its animation resource not exported yet).
+- **The club rooms' TV screen: near black, grey in the game** (#133) (2026-12-15; re-checked 2026-12-26: line 71's Kaho
+  is fixed). 103-ep1-part5 line 35's dark area is `TV_screen` (`Sc_pp003_Screen`, URP Lit, base 0.086): the recording
+  shows 148 grey, the reader 22 (story props' URP Lit drawn unlit), and URP Lit with level9's light, ambient and skybox
+  reflection gives 55 (a local experiment through the lit port: `agents/story-133-urp-lit-props`, not shipped: it
+  relights 64 props). Next: a Unity oracle render of the set lit as level9 is; the issue has the numbers.
+- **`ブラックアウト_…` darkens from the right** (#603) (2026-12-26, found porting #123): 781 uses in 162 parts are the
+  game's `BlackOutX` from the right (alpha A·(1 + u)), drawn as the flat fade; mark them `wipe: "right"`, give
+  `blackOutXGradient` the direction, rebuild and check against the recordings (docs/story-reader.md "Screen fades").
+- **`円_…` is `DoubleDarkling`** (#604) (2026-12-26): 2 uses in 104-ep13-part12 drawn as the flat fade; port its material.
 - **Tears: per-costume model state** (#323) (2026-12-20, left over from #125; "Tears" in `docs/story-reader.md`): the game
   keeps a model per costume, and a hidden one's Animator may keep or reset its state; the reader keeps the cry levels
   per character.
@@ -456,6 +464,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Front page (`src/Home.tsx`)
 
+- **Gacha animation particles: size limits by height, 3D start rotation dropped** (#613) (2026-12-26, from #505): `scene.ts`
+  `basisIn()` passes no aspect, and `particles.json` predates `rotationX` / `rotationY` (its mesh confetti turn about z only).
+  Check against the game, then pass the aspect and re-export.
 - **Gacha animation: its see-through canvas makes glows darker than the game's?** (#437) (2026-12-22, from the three
   r187 upgrade): the canvas is transparent over a black page, so an additive glow over its empty parts shows about
   src·a³ (r170's AdditiveBlending alpha, kept) where the game's opaque frame shows src·a. Check against the footage; an
@@ -499,12 +510,15 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
+- **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
+  twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
   game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
 
-- **`render_costume_thumbs.mjs` on the heavy-browser lock** (#274) (2026-12-19): #271 put the headless Chrome scripts on
-  `scripts/heavy_lock.mjs` and `headless_live.mjs` on a DevTools pipe, but not the thumbnail runner: changing it flags all
-  467 thumbnails (#148). Switch it to `launchChrome()` with the next re-render the thumbnails need anyway.
+- **Python Unity runs on the heavy lock** (#610) (2026-12-26, from #600): `export_live_cloth.py`, `export_pjsk_avatars.py`
+  and `unity_cloth_export/check_rotation_constraint.py` start Unity without `holdHeavyLock(…, { kind: "unity" })`, so
+  they can run beside another Unity (CS2012) or an exclusive measurement. Launch Unity through a node wrapper like
+  hasu-campus's `tools/run_unity.mjs`.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
   run, not in another), on `main` as on a branch. Compare a motion's timing over two or three captures before calling it
@@ -545,25 +559,33 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - **Backdrops and set pieces** (#365) and **crowds, penlights, single effects** (#366): re-run 2026-12-25 on the 37 MVs
     they list. Most backdrops, the green panels, the extra set pieces, the screen content, the fire and the fireworks were
     fixed by earlier PRs. PR #578 (in beta-slice/pjsk-mv; the beta rebuild waits on beta-slice/gacha's conflict with main)
-    adds the crowds' penlights (21 MVs), the decorations' lens flares (6 MVs played, 6 held for #575) and Force over
+    adds the crowds' penlights (21 MVs), the decorations' lens flares (all 12 MVs since #575, PR #612) and Force over
     Lifetime (glow's rain). Left, each its own issue:
-    - **Particle Trails** (#571, 54 MVs: Regulus's shooting star, Mirai's green lasers, 熱風's ribbons).
+    - Particle Trails played since 2026-12-26 (#571, PR #606). Left: **Unity's seed-0 particle randoms** (#607:
+      Regulus's shooting stars fly a random direction, ours another, off its camera's 2 m of sky), **スイートマジック's
+      streamers** at 86 s fewer and shorter than the video's (#608), and **trail leftovers** (#609: draw order against
+      the particles, moving world-space trails evaluated each frame, ribbon edge cases).
     - **Particle Noise and Collision** (#572, 173 and 21 MVs; Unity's noise function isn't public: **ask** before a lookalike).
-    - **The light control groups' ColorTrack / IntensityTrack** (#575, 8 MVs; also the held lens flares).
+    - The light control groups' ColorTrack / IntensityTrack played since 2026-12-26 (#575, PR #612; the six held MVs'
+      flares uploaded). Left: **Regulus's faint truss-light crosses at 12–18 s** don't show (#619: the flare drawing,
+      the control values match those at 60 s, where they do).
     - **TextMeshPro text tracks** (#576: おこちゃま戦争's wall of lyrics).
     - **The penlight pattern-texture variant** (#573, Hello, Happy World! only).
-    - **Same-named siblings share a stage node id** (#574).
+    - **Same-named siblings share a stage node id** (#574). The effects exporter's side was fixed with #571 (2026-12-26:
+      a repeated name gets `#2`, `#3` … in its id, clips bind the first; 458 particle systems in 36 MVs); the stage
+      exporter's is left.
     - **Single-MV mismatches** (#577: Marshall Maximizer's hexagon wall, Tondemo Wonderz's screens, I'm Mine's hidden
-      crowd, 好きなことだけでいいです's giant props, STAGE OF SEKAI's fireworks, small ones in KILLER and メリュー).
+      crowd, 好きなことだけでいいです's giant props (effects, not its CopyTransforms: 2026-12-26) and missing pan wall,
+      STAGE OF SEKAI's fireworks, エンヴィーベイビー's red balloons, ルーマー's soft focus at 57.8 and 116.7 s, small ones in
+      KILLER and メリュー).
   - **Lighting and post differences**: #367 closed 2026-12-25 (PR #565, in beta: the light components' prefab values, the
-    game's depth of field). Left:
-    - **ウミユリ海底譚's bright blue stage** (#566), where the official video is near-black.
+    game's depth of field; #566 closed 2026-12-26: the 3.0.0 data, not a fault, the upload predates the MV's remake). Left:
     - **私の恋はヘルファイア's see-through dancer** at 46 and 121 s (#567).
     - **Blur weaker than some uploads** (#568): the effects' own CoC target.
-    - The stage's ColorTrack / IntensityTrack (8 MVs) are being done with #365.
 - **MV field audit** (#398, 2026-12-22): the exports checked field by field against the player (`docs/pjsk-mv.md`, "The
   field-by-field audit"). Fixed on the branch and in beta: fog, foreground blur, floor reflections (planar too),
-  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect,
+  effect light and keywords, clip choice, post track types, int curves, CopyTransform and StageObjDrawCameraSelect
+  (these two and the planar reflection checked against the game's code and the videos 2026-12-26, #602),
   material channels, texture-only shaders, particle modes (world-space ones on a moving binding too), Unity's built-in
   meshes, monitors, sprites, ShaderProperty and skinned meshes in effect prefabs, effects on the sub camera's rig. Left:
   - **Sitting and guitar bodies** for the Original tile's PJSK dancers (35 and 42 MVs): `sit_body` / `guitar_body`
