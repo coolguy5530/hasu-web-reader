@@ -19,6 +19,8 @@ namespace HasuCampus
         static readonly int[] Nobody = Array.Empty<int>();
 
         internal Texture Flowers;
+        // The set it plays on, whose shots 7-9 canopy follows the show's clock.
+        internal HikariStage Stage;
         internal PerformanceSession Session;
         public string DancePath { get; set; }
         public bool Preparing => dance != null && !dance.Ready;
@@ -82,12 +84,15 @@ namespace HasuCampus
             shot.Apply(camera, transform, view.Yaw, view.Pitch, view.Distance);
             dance?.Draw(seconds, camera);
             field.Draw(seconds);
+            if (Stage) Stage.Cue(seconds);
         }
 
         // The dancers first (their loading stopped, their costumes and microphones going with their own scene, the
         // character light given back its layer and mask), then the field, in #71's order.
         void IPerformanceShow.End()
         {
+            // The set's show-only canopy first, so nothing thrown below leaves it up on the walk.
+            if (Stage) Stage.Cue(-1);
             if (loading != null) StopCoroutine(loading);
             loading = null;
             dance?.Dispose();

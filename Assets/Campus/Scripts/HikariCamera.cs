@@ -343,10 +343,17 @@ namespace HasuCampus
 
         public static bool Orbit(float t) => t >= Seconds(1802) && t < Seconds(2011);
 
-        public static Shot Sample(float t, bool hasCredits)
+        /// <summary>The take (shot) on screen at t, counted from 0 at the terraces.</summary>
+        public static int ShotAt(float t)
         {
             int i = 0;
             while (i + 1 < Shots.Length && t >= Shots[i + 1].start) i++;
+            return i;
+        }
+
+        public static Shot Sample(float t, bool hasCredits)
+        {
+            int i = ShotAt(t);
             var offset = (CreditAim(hasCredits) - Vector3.up * Credit.y) *
                 SmoothStep(0, 1, (t - 116.66f) / 3.34f);
             return Shots[i].Sample(t, offset);

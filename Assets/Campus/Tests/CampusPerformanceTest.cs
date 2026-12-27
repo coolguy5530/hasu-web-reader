@@ -173,6 +173,12 @@ public class CampusPerformanceTest : CampusPlayModeTest
             show.MoveView(12, 2, 0);
             yield return null;
             Assert.Greater(Vector3.Distance(eye, cam.transform.position), 0.5f);
+            // The deeper canopy of shots 7-9, a quarter meter lower in shot 8.
+            var drop = stage.transform.Find("Canopy in shots 7-9");
+            Assert.IsFalse(drop.gameObject.activeSelf, "canopy of shots 7-9 before them");
+            yield return Watch(HikariCamera.Seconds(418), 2);
+            Assert.IsTrue(drop.gameObject.activeSelf, "canopy of shots 7-9 in shot 8");
+            Assert.AreEqual(-0.25f, drop.localPosition.y, 1e-4f);
             yield return Watch(21.2f, 79);
             yield return Watch(24.4f, 69);
             Picture(cam, "blend", true, false);
@@ -307,6 +313,7 @@ public class CampusPerformanceTest : CampusPlayModeTest
         }
         Assert.IsTrue(clock.disposed);
         Assert.IsFalse(boot.Performing);
+        Assert.IsFalse(stage.transform.Find("Canopy in shots 7-9").gameObject.activeSelf, "canopy of shots 7-9 left up");
         Assert.AreSame(player, boot.Player);
         Assert.IsFalse(player.held);
         Assert.IsTrue(boot.Follow.enabled);
