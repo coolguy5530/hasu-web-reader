@@ -78,7 +78,11 @@ function tiles(at: number, size: number, full: number, lo: number, hi: number, u
   if (a > 0) out.push([at, at + a, 0, lo]);
   const mid = (full - lo - hi) * unit;
   const end = at + size - b;
-  if (mid > 0) for (let s = at + a; s < end - 1e-6; s += mid) out.push([s, Math.min(s + mid, end), lo, lo + (Math.min(s + mid, end) - s) / unit]);
+  for (let i = 0; mid > 0 && at + a + i * mid < end - 1e-6; i++) {
+    const s = at + a + i * mid;
+    const e = Math.min(s + mid, end);
+    out.push([s, e, lo, lo + (e - s) / unit]);
+  }
   if (b > 0) out.push([end, at + size, full - hi, full]);
   return out;
 }
@@ -91,8 +95,9 @@ export function tiled(p: Picture, r: Rect): Point[][] {
   const [x, y, w, h] = r;
   const [l, b, right, t] = p.b;
   const out: Point[][] = [];
+  const across = tiles(x, w, p.full[0], l, right, 1 / p.ppu);
   for (const [y0, y1, t0, t1] of tiles(y, h, p.full[1], b, t, 1 / p.ppu)) {
-    for (const [x0, x1, s0, s1] of tiles(x, w, p.full[0], l, right, 1 / p.ppu)) {
+    for (const [x0, x1, s0, s1] of across) {
       // the packed part only: its clear edges are left out
       const [a0, a1] = [Math.max(s0, p.off[0]), Math.min(s1, p.off[0] + p.xy[2])];
       const [c0, c1] = [Math.max(t0, p.off[1]), Math.min(t1, p.off[1] + p.xy[3])];
