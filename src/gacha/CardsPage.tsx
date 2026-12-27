@@ -10,7 +10,7 @@ import { cardTitle, frameOf, loadCards, RARITY_ORDER, RARITY_TEXT, listThumb, ty
 import { CardHoverLayer, cardHover, hideCardHover } from "./CardViewer";
 import { CardPage } from "./CardPage";
 import { CardFilterRows } from "./CardFilterRows";
-import { loadSave, onSaveChangedElsewhere } from "./state";
+import { loadSave, onSaveChangedElsewhere, storeSave, type GachaSave } from "./state";
 import { EMPTY, GROUPS, LIST_TEXT, RARITIES, SORTS, SORT_KEY, filtersFromParams, filtersToParams, matchesFilters, sortValue, type Filters, type Group, type Sort } from "./cardList";
 import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
 import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
@@ -56,7 +56,12 @@ export default function CardsPage() {
   const [card, setCard] = useState<number | null>(initial.card);
   const [draft, setDraft] = useState<Filters | null>(null);
   const [save, setSave] = useState(loadSave);
-  // another tab pulling, or back from the gacha in this tab: the pages show what's in the save now
+  // a limit break on a card's page: kept here and stored
+  const keepSave = (next: GachaSave) => {
+    setSave(next);
+    storeSave(next);
+  };
+  // another tab pulling, or back from the gacha in this tab: a limit break here mustn't write an old copy back
   useEffect(() => onSaveChangedElsewhere(setSave), []);
   const listScroll = useRef(0);
 
@@ -183,6 +188,7 @@ export default function CardsPage() {
           index={index}
           lang={lang}
           save={save}
+          onSave={keepSave}
           list={order.includes(card) ? order : [card]}
           onBack={back}
           onOpen={open}
