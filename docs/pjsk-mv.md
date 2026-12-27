@@ -1142,6 +1142,26 @@ from the effect timeline bundle (`live_pv/timeline/<mv>/effect`), whose prefabs 
     as now). A particle's song time is its clip time's from now's on a straight line (a held or looped clip's
     extrapolation bends it), and a Character track's dancer is the one playing it now (one an override handed it to
     since is taken as hers then too). 0252 DREAM PLACE's fingertip stars at 46 s now rise and spread above the dancers as in its official video.
+  - *Curve wrap modes* (2026-12-26, #577; the particle oracle's `Oracle577.cs` in
+    `~/.cache/hasu-web-reader/mv-577/ParticleOracle`): a particle curve whose keys stop short of 0 or 1 wraps past them
+    by its own `m_PreInfinity` / `m_PostInfinity` (serialized 0 PingPong, 1 Repeat, 2 Clamp, 3 Default, which clamps; a
+    WrapMode written by the editor, read back), over the keys' span: a size curve 0 → 1 over 0–0.25 set to Repeat goes
+    0.4, 0.8, 0.2, 0.6 at 1, 2, 3, 4 s of a 10 s life. Velocity over Lifetime wraps the same way. In the bundles, 4,200
+    curves of enabled modules in 77 MVs have a wrap that takes effect, nearly all Repeat (Size over Lifetime 3,300,
+    Velocity 350, Rotation 340, the sheet's frame over time 224 in 6 MVs, Emission rate 13, start rotation 3); only 0,
+    1 and 2 occur. The exports had dropped the fields, so they clamped. エンヴィーベイビー's [0402] four
+    balloons (one mesh particle each, 60 s, Velocity y 0.01 × a 0.10-long curve set to Repeat × Speed Modifier 1000)
+    sank 5 m through the floor by 133 s instead of bobbing round their animated nodes, so the official video's red
+    balloons at 129–134 s were missing; with the wrap the player's balloon is within 2 cm of Unity's at 6, 20 and 36 s
+    and they're where the video has them. The exporter writes the two fields where they aren't Clamp, `curveAt` wraps,
+    and the integrals' tables take 32 steps to the shortest wrapped period (STEPS at least, 4,096 at most; the
+    integrated curves' shortest is Velocity's 0.045 of a life, 711 steps; the emission rate's 64-step table already has
+    46 steps to its shortest, 0.72). Measured on
+    the way: Speed Modifier multiplies Velocity over Lifetime's x / y / z as well as the start speed (y 0.01 × 1000 moves
+    100 m in 10 s), and a modifier curve is integrated with the velocity (∫ v · m, a modifier 0 → 2 over 10 s with
+    y 1 moves 0.62 m in 2.5 s), where the player multiplies by the modifier now (72 systems in 17 MVs; #628). And the
+    6-argument `Keyframe` constructor makes a key weighted (Both), so an oracle copying a curve's weights must set
+    `weightedMode` back: the game's keys are None (Unity then follows plain Hermite, within 3·10⁻⁴).
 - **Unity's built-in meshes** (2026-12-22): prefabs reference Unity's own Cube (path id 10202) and Plane (10209) in
   `Library/unity default resources`, which ships with the engine (the APK carries it), not in a bundle. The exporters
   couldn't resolve them and left the renderers out: 気まぐれメルシィ [0281]'s cyan cube particles at 11 s, 0585's 865

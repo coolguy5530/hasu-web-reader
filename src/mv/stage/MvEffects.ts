@@ -55,7 +55,9 @@ import { type AdoptedMonitor, brightnessScale, FOG_GLSL, fogKind, lightKind, sta
 // ---------------------------------------------------------------- data
 
 interface Key { time: number; value: number; inSlope?: number; outSlope?: number; weightedMode?: number; inWeight?: number; outWeight?: number }
-interface AnimCurve { m_Curve?: Key[] }
+/** an AnimationCurve; m_PreInfinity / m_PostInfinity its wrap before / after its keys as Unity serializes them (0
+ * PingPong, 1 Repeat, absent or 2 Clamp) */
+interface AnimCurve { m_Curve?: Key[]; m_PreInfinity?: number; m_PostInfinity?: number }
 interface MinMaxCurve { minMaxState?: number; scalar?: number | null; minScalar?: number; maxCurve?: AnimCurve; minCurve?: AnimCurve }
 type Curve = MinMaxCurve | number | null | undefined;
 interface Rgba { r: number; g: number; b: number; a: number }
@@ -314,12 +316,31 @@ const bezier = (a: number, b: number, c: number, d: number, u: number) => {
   return v * v * v * a + 3 * v * v * u * b + 3 * v * u * u * c + u * u * u * d;
 };
 
-/** An AnimationCurve at t, clamped at its ends (an empty curve is `empty`: 1, as the particle modules read it). */
+/** a serialized wrap mode that repeats the curve: 0 PingPong, 1 Repeat (2 Clamp; 3 Default isn't in the MVs' data) */
+const isWrap = (mode: number | undefined) => mode === 0 || mode === 1;
+
+/**
+ * t mapped into the keys' span [t0, t1] by a wrap mode: Repeat (1) and PingPong (0) over the span, as Unity 2022.3's
+ * particle curves do (a 0.25-long curve repeats every 0.25 of a particle's life: the particle oracle, 2026-12-26);
+ * anything else clamps.
+ */
+function wrapTime(t: number, t0: number, t1: number, mode: number | undefined): number {
+  const span = t1 - t0;
+  if (!isWrap(mode) || !(span > 0)) return t;
+  const u = t - t0;
+  if (mode === 1) return t0 + (u - span * Math.floor(u / span));
+  const m = u - 2 * span * Math.floor(u / (2 * span));
+  return t0 + (m <= span ? m : 2 * span - m);
+}
+
+/** An AnimationCurve at t, wrapped or clamped past its ends (an empty curve is `empty`: 1, as the particle modules read it). */
 export function curveAt(c: AnimCurve | undefined, t: number, empty = 1): number {
   if (!c) return empty;
   const k = compileCurve(c);
   const n = k.times.length;
   if (!n) return empty;
+  if (t < k.times[0]) t = wrapTime(t, k.times[0], k.times[n - 1], c.m_PreInfinity);
+  else if (t > k.times[n - 1]) t = wrapTime(t, k.times[0], k.times[n - 1], c.m_PostInfinity);
   if (t <= k.times[0]) return k.values[0];
   if (t >= k.times[n - 1]) return k.values[n - 1];
   let lo = 0;
@@ -375,6 +396,24 @@ const startLifetime = (c: Curve, t: number, rand: number) =>
 
 const integralTables = new WeakMap<MinMaxCurve, Float64Array[]>();
 
+/**
+ * Steps to tabulate a MinMaxCurve's integrals over 0–1 in: STEPS, or 32 to the period of its shortest wrapped curve, at
+ * most 4,096. The integrated curves (Velocity, Speed Modifier, Rotation, Force over Lifetime) repeat every 0.045 of a
+ * life at the shortest (Velocity; エンヴィーベイビー's balloons every 0.10), 711 steps (survey of the bundles, 2026-12-26).
+ * (The emission rate's 64-step table is enough for its wrapped curves, 0.72 of the duration at the shortest; the size,
+ * sheet and start curves are sampled, not tabulated.)
+ */
+function integralSteps(c: MinMaxCurve): number {
+  let period = Infinity;
+  for (const k of [c.maxCurve, c.minMaxState === 2 ? c.minCurve : undefined]) {
+    const keys = k?.m_Curve;
+    if (!keys?.length) continue;
+    const span = keys[keys.length - 1].time - keys[0].time;
+    if (span > 0 && ((isWrap(k!.m_PostInfinity) && keys[keys.length - 1].time < 1) || (isWrap(k!.m_PreInfinity) && keys[0].time > 0))) period = Math.min(period, span);
+  }
+  return Number.isFinite(period) ? Math.min(4096, Math.max(STEPS, Math.ceil(32 / period))) : STEPS;
+}
+
 /** ∫₀ˣ of a MinMaxCurve over normalised time (its min and max curves tabulated, rand between them). */
 function integral(c: Curve, x: number, rand: number, fallback = 0): number {
   if (typeof c === "number") return c * x;
@@ -382,24 +421,21 @@ function integral(c: Curve, x: number, rand: number, fallback = 0): number {
   if (c.minMaxState !== 1 && c.minMaxState !== 2) return sample(c, 0, rand, fallback) * x;
   let tables = integralTables.get(c);
   if (!tables) {
+    const steps = integralSteps(c);
     tables = [0, 1].map((side) => {
-      const t = new Float64Array(STEPS + 1);
+      const t = new Float64Array(steps + 1);
       let prev = sample(c, 0, side);
-      for (let i = 1; i <= STEPS; i++) {
-        const v = sample(c, i / STEPS, side);
-        t[i] = t[i - 1] + (prev + v) / (2 * STEPS);
+      for (let i = 1; i <= steps; i++) {
+        const v = sample(c, i / steps, side);
+        t[i] = t[i - 1] + (prev + v) / (2 * steps);
         prev = v;
       }
       return t;
     });
     integralTables.set(c, tables);
   }
-  const f = clamp01(x) * STEPS;
-  const i = Math.min(STEPS - 1, Math.floor(f));
-  const w = f - i;
-  const a = tables[0][i] + (tables[0][i + 1] - tables[0][i]) * w;
-  const b = tables[1][i] + (tables[1][i + 1] - tables[1][i]) * w;
-  return a + (b - a) * rand;
+  const a = tableLerp(tables[0], x, 1, 0);
+  return a + (tableLerp(tables[1], x, 1, 0) - a) * rand;
 }
 
 const integral2Tables = new WeakMap<MinMaxCurve, Float64Array[]>();
@@ -411,24 +447,21 @@ function integral2(c: Curve, x: number, rand: number): number {
   if (c.minMaxState !== 1 && c.minMaxState !== 2) return (sample(c, 0, rand) * x * x) / 2;
   let tables = integral2Tables.get(c);
   if (!tables) {
+    const steps = integralSteps(c);
     tables = [0, 1].map((side) => {
-      const t = new Float64Array(STEPS + 1);
+      const t = new Float64Array(steps + 1);
       let prev = 0;
-      for (let i = 1; i <= STEPS; i++) {
-        const v = integral(c, i / STEPS, side);
-        t[i] = t[i - 1] + (prev + v) / (2 * STEPS);
+      for (let i = 1; i <= steps; i++) {
+        const v = integral(c, i / steps, side);
+        t[i] = t[i - 1] + (prev + v) / (2 * steps);
         prev = v;
       }
       return t;
     });
     integral2Tables.set(c, tables);
   }
-  const f = clamp01(x) * STEPS;
-  const i = Math.min(STEPS - 1, Math.floor(f));
-  const w = f - i;
-  const a = tables[0][i] + (tables[0][i + 1] - tables[0][i]) * w;
-  const b = tables[1][i] + (tables[1][i + 1] - tables[1][i]) * w;
-  return a + (b - a) * rand;
+  const a = tableLerp(tables[0], x, 1, 0);
+  return a + (tableLerp(tables[1], x, 1, 0) - a) * rand;
 }
 
 /** a Gradient's keys (times 0–65535 → 0–1); a PerceptualBlend gradient's colour keys as Oklab */
@@ -537,10 +570,11 @@ function colorAt(g: MinMaxGradient | undefined, t: number, rand: number, out: nu
 const TABLE_STEPS = 1024;
 const curveTables = new WeakMap<object, Float32Array[]>();
 
-/** table t (stride values a step) at x's step, component k: linear between the steps */
-function tableLerp(t: Float32Array, x: number, stride: number, k: number): number {
-  const f = clamp01(x) * TABLE_STEPS;
-  const i = Math.min(TABLE_STEPS - 1, Math.floor(f));
+/** table t over 0–1 (stride values a step, as many steps as it holds) at x, component k: linear between the steps */
+function tableLerp(t: Float32Array | Float64Array, x: number, stride: number, k: number): number {
+  const steps = t.length / stride - 1;
+  const f = clamp01(x) * steps;
+  const i = Math.min(steps - 1, Math.floor(f));
   return t[i * stride + k] + (t[(i + 1) * stride + k] - t[i * stride + k]) * (f - i);
 }
 
