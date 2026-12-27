@@ -165,3 +165,20 @@ export function nextItem(
   }
   return null;
 }
+
+export function partAfterLive(index: StoryIndex, lives: StoryLive[], archiveId: string): Extract<TimelineItem, { kind: "part" }> | null {
+  // the lives that can be watched block the way (the viewer's own Up next goes to a second part); a locked live doesn't
+  const after = new Map<string, StoryLive[]>();
+  for (const l of lives) after.set(l.after, [...(after.get(l.after) ?? []), l]);
+  let found = false;
+  for (const series of index.series)
+    for (const part of series.parts) {
+      // `available` is the scenario's file being built (build_story_index.py), which is what the reader's catalog lists
+      if (found && part.available) return { kind: "part", series, part };
+      for (const l of after.get(part.scriptId) ?? []) {
+        if (found && liveTarget(l)) return null; // another live to watch first
+        if (l.archiveId === archiveId) found = true;
+      }
+    }
+  return null;
+}
