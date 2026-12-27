@@ -1,20 +1,20 @@
 /**
  * The page's side of the Live Grand Prix service (services/gp/, docs/grand-prix.md): signing in with Discord, the season, a player's
- * plays and clears, counted runs and rehearsals, the rankings. Sign-in is Discord's implicit grant (scope identify): Discord sends the
- * page back with an access token in its address's fragment, which goes to the service once and is swapped for the service's own token,
- * kept in this browser.
+ * plays and clears, counted runs and rehearsals, the rankings. Sign-in is Discord's authorization code with PKCE (scope identify; signIn
+ * below), which ends in the service's own token, kept in this browser or app.
  */
 import type { PointBonus } from "./points";
 import type { Ranked } from "./ranking";
 import type { RunLog } from "../replay";
 import type { Deck } from "../library";
+import { runsInstalled } from "../../app/pwa";
 
 export const GP_URL = String(import.meta.env.VITE_GP_URL ?? "https://hasu-gp-396219585185.us-central1.run.app").replace(/\/+$/, "");
 /** the Discord application (docs/grand-prix.md, "Discord") */
 const DISCORD_CLIENT = "1586668121438158973";
 const TOKEN = "stage-gp-token";
 const USER = "stage-gp-user";
-const STATE = "stage-gp-state";
+const PENDING = "stage-gp-signin";
 
 export interface Player { id: string; name: string }
 export interface SeasonInfo {
@@ -47,37 +47,92 @@ export function signOut(): void {
   localStorage.removeItem(USER);
 }
 
-/** where Discord sends the page back: this page, at its own address (the beta has two) */
-const back = () => new URL("stage.html", new URL(import.meta.env.BASE_URL, location.origin)).href;
+const b64url = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+const randomText = (n: number) => b64url(crypto.getRandomValues(new Uint8Array(n)));
+/** a sign-in waiting for its claim: its id and verifier, kept in this site's (or app's) own storage, which an installed app keeps too */
+interface Pending { id: string; verifier: string; at: number }
+const PENDING_MS = 10 * 60_000;
+const pending = (): Pending | null => {
+  try {
+    const p = JSON.parse(localStorage.getItem(PENDING) ?? "null") as Pending | null;
+    return p && Date.now() - p.at < PENDING_MS ? p : null;
+  } catch {
+    return null;
+  }
+};
 
-/** Off to Discord to sign in; it comes back to this page, and the address it was at is kept to return to */
-export function signIn(): void {
-  const state = crypto.getRandomValues(new Uint32Array(2)).join("-");
-  sessionStorage.setItem(STATE, JSON.stringify({ state, then: location.href }));
-  const q = new URLSearchParams({ client_id: DISCORD_CLIENT, response_type: "token", redirect_uri: back(), scope: "identify", state });
-  location.assign(`https://discord.com/oauth2/authorize?${q}`);
+/**
+ * Off to Discord to sign in, by the authorization code with PKCE (docs/grand-prix.md, "Discord"): a secret verifier stays here, Discord gets
+ * only its hash and sends its one-time code to the Grand Prix service, and the code is claimed with the verifier. A browser tab goes to
+ * Discord and is sent back to the page it was on; an installed app (src/app/pwa.ts) opens Discord in a window and waits, as an iPhone may
+ * open that window in Safari: resolves to the player once the claim goes through (or on the app's next start: finishSignIn).
+ */
+export async function signIn(): Promise<Player | null> {
+  const installed = runsInstalled();
+  // (opened before any await, or a browser blocks it as not from the tap)
+  const win = installed ? window.open("", "_blank") : null;
+  const id = randomText(18);
+  const verifier = randomText(32);
+  const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  localStorage.setItem(PENDING, JSON.stringify({ id, verifier, at: Date.now() } satisfies Pending));
+  const state = installed ? id : `${id}.${b64url(new TextEncoder().encode(location.href))}`;
+  const q = new URLSearchParams({
+    client_id: DISCORD_CLIENT, response_type: "code", redirect_uri: `${GP_URL}/auth/discord/callback`, scope: "identify", state,
+    code_challenge: challenge, code_challenge_method: "S256",
+  });
+  const url = `https://discord.com/oauth2/authorize?${q}`;
+  if (!installed) return location.assign(url), null;
+  if (win) win.location.href = url;
+  else location.assign(url);
+  return claim(Date.now() + PENDING_MS);
 }
 
-/** A return from Discord, taken off the address as this loads, so the page reads its place from the address it was at (App reads it
- *  on its first render) */
+/** The waiting sign-in claimed with its verifier, asking again every 2 s until `until` while the service says it's still waiting */
+async function claim(until: number): Promise<Player | null> {
+  for (;;) {
+    const p = pending();
+    if (!p) return signedIn();
+    const res = await fetch(`${GP_URL}/auth/discord/claim`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: p.id, verifier: p.verifier }), signal: AbortSignal.timeout(20_000),
+    });
+    const got = (await res.json().catch(() => null)) as { token?: string; user?: Player; error?: string } | null;
+    if (res.status === 200 && got?.token && got.user) {
+      localStorage.removeItem(PENDING);
+      localStorage.setItem(TOKEN, got.token);
+      localStorage.setItem(USER, JSON.stringify(got.user));
+      return got.user;
+    }
+    if (res.status !== 202) {
+      localStorage.removeItem(PENDING);
+      throw new GpError(res.status, got?.error ?? `HTTP ${res.status}`);
+    }
+    if (Date.now() > until) return null;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+/** A return from Discord (?gp_signin=), taken off the address as this loads, so the page reads its place from the address it was at
+ *  (App reads it on its first render) */
 const returned = (() => {
-  const hash = new URLSearchParams(location.hash.slice(1));
-  if (!hash.has("access_token") && !hash.has("error")) return null;
-  const kept = JSON.parse(sessionStorage.getItem(STATE) ?? "null") as { state: string; then: string } | null;
-  sessionStorage.removeItem(STATE);
-  history.replaceState(history.state, "", kept?.then ?? location.pathname + location.search);
-  return { hash, kept };
+  const url = new URL(location.href);
+  const id = url.searchParams.get("gp_signin");
+  if (!id) return null;
+  url.searchParams.delete("gp_signin");
+  history.replaceState(history.state, "", url.href);
+  return id;
 })();
 
-/** Back from Discord: its token for the service's. Null if this isn't a return from Discord. */
+/**
+ * Back from Discord in a tab, or an installed app started while a sign-in was waiting (its window may have ended in Safari): the code
+ * claimed for the service's token. Null if no sign-in is waiting.
+ */
 export async function finishSignIn(): Promise<Player | null> {
-  if (!returned) return null;
-  const { hash, kept } = returned;
-  if (!kept || hash.get("state") !== kept.state || !hash.get("access_token")) throw new Error(hash.get("error_description") ?? "sign-in didn't finish");
-  const got = await call<{ token: string; user: Player }>("POST", "/auth/discord", { accessToken: hash.get("access_token") });
-  localStorage.setItem(TOKEN, got.token);
-  localStorage.setItem(USER, JSON.stringify(got.user));
-  return got.user;
+  const p = pending();
+  if (returned && p?.id !== returned) throw new Error("that sign-in was started in another browser");
+  // (a tab that left a sign-in unfinished doesn't wait for it: only a return, or an app whose window may still be open)
+  if (!p || (!returned && !runsInstalled())) return null;
+  // (a tab back from Discord: the code is there already, but give it a few tries; an app: its window may still be open)
+  return claim(Date.now() + (returned ? 6000 : PENDING_MS));
 }
 
 export class GpError extends Error {

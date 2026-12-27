@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
+import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,10 +22,26 @@ const SEASON = "803107-p2026-12-27";
 /** 2026-12-27 12:00 JST: the preview's first day, after its 10:00 start */
 const NOON = Date.parse("2026-12-27T03:00:00Z");
 
-/** Discord's /oauth2/@me for the tokens it knows */
-const discord = (tokens) => async (url, { headers }) => {
+const PUBLIC = "https://gp.example";
+const sha = (v) => createHash("sha256").update(v).digest("base64url");
+const newVerifier = () => randomBytes(32).toString("base64url");
+/**
+ * Discord, standing in: the authorization codes it gave (each with the token it's for and the PKCE challenge it was sent), its token
+ * endpoint (form-encoded, no client secret, the verifier checked against the challenge, the redirect URL ours) and /oauth2/@me
+ */
+const discord = (tokens, codes) => async (url, opts = {}) => {
+  if (url === "https://discord.com/api/v10/oauth2/token") {
+    assert.equal(opts.headers["Content-Type"], "application/x-www-form-urlencoded");
+    const f = new URLSearchParams(String(opts.body));
+    assert.equal(f.get("client_secret"), null);
+    const c = codes.get(f.get("code"));
+    codes.delete(f.get("code"));
+    const ok = c && f.get("client_id") === CLIENT && f.get("grant_type") === "authorization_code" && f.get("redirect_uri") === `${PUBLIC}/auth/discord/callback`
+      && sha(f.get("code_verifier") ?? "") === c.challenge;
+    return ok ? new Response(JSON.stringify({ access_token: c.token, token_type: "Bearer" })) : new Response('{"error":"invalid_grant"}', { status: 400 });
+  }
   assert.equal(url, "https://discord.com/api/v10/oauth2/@me");
-  const t = tokens[headers.Authorization.replace("Bearer ", "")];
+  const t = tokens[opts.headers.Authorization.replace("Bearer ", "")];
   return t ? new Response(JSON.stringify(t)) : new Response("{}", { status: 401 });
 };
 const me = (id, name, app = CLIENT) => ({ application: { id: app }, scopes: ["identify"], user: { id, username: name.toLowerCase(), global_name: name } });
@@ -33,9 +50,10 @@ async function serve(t, { clock = () => NOON } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "gp-test-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const data = loadData(DATA);
+  const codes = new Map();
   const handle = createApp({
-    store: createDirStore(dir), data, secret: "s", clientId: CLIENT, preview: PREVIEW, clock, origins: new Set(["https://beta.example"]),
-    fetchImpl: discord({ a: me("1", "Kaho"), b: me("2", "Sayaka"), other: me("3", "X", "999") }),
+    store: createDirStore(dir), data, secret: "s", clientId: CLIENT, publicUrl: PUBLIC, preview: PREVIEW, clock, origins: new Set(["https://beta.example"]),
+    fetchImpl: discord({ a: me("1", "Kaho"), b: me("2", "Sayaka"), other: me("3", "X", "999") }, codes),
   });
   const server = http.createServer(handle);
   await new Promise((r) => server.listen(0, "127.0.0.1", r));
@@ -48,7 +66,21 @@ async function serve(t, { clock = () => NOON } = {}) {
     });
     return { status: res.status, body: await res.json().catch(() => null), headers: res.headers };
   };
-  return { call, data, base, dir };
+  /**
+   * A sign-in as a page makes it: Discord gives a code for `who`'s token (the challenge of `verifier` kept with it), sends the browser to
+   * the callback (with the page to go back to, if any), and the page claims it with `claimWith`. -> the claim's answer, and the callback's
+   */
+  const signin = async (who, { verifier = newVerifier(), claimWith = verifier, back, error } = {}) => {
+    const id = randomBytes(18).toString("base64url");
+    const code = `code-${id}`;
+    if (!error) codes.set(code, { token: who, challenge: sha(verifier) });
+    const state = back ? `${id}.${Buffer.from(back).toString("base64url")}` : id;
+    const q = error ? `error=${error}&state=${state}` : `code=${code}&state=${state}`;
+    const cb = await fetch(`${base}/auth/discord/callback?${q}`, { redirect: "manual" });
+    const claim = await call("POST", "/auth/discord/claim", { id, verifier: claimWith });
+    return Object.assign(claim, { id, callback: cb });
+  };
+  return { call, data, base, dir, signin };
 }
 
 /** a 103期 stage of the preview's ステージA with its own song, and a 103期 rental deck */
@@ -84,21 +116,38 @@ test("tokens are signed and expire", () => {
   assert.equal(readToken(`${t}x`, "k", NOON), null);
 });
 
-test("sign-in takes only our application's Discord tokens", async (t) => {
-  const { call } = await serve(t);
-  const ok = await call("POST", "/auth/discord", { accessToken: "a" });
+test("sign-in by code and PKCE: only our application's, only with the verifier, the code once, back only to our pages", async (t) => {
+  const { call, signin } = await serve(t);
+  const ok = await signin("a");
   assert.equal(ok.status, 200);
   assert.deepEqual(ok.body.user, { id: "d1", name: "Kaho" });
-  assert.equal((await call("POST", "/auth/discord", { accessToken: "other" })).status, 401);
-  assert.equal((await call("POST", "/auth/discord", { accessToken: "nope" })).status, 401);
   assert.equal((await call("GET", "/me", null, ok.body.token)).body.user.name, "Kaho");
   assert.equal((await call("GET", "/me")).status, 401);
+  // another application's token, a token Discord doesn't know, the wrong verifier, Discord's refusal
+  assert.equal((await signin("other")).status, 401);
+  assert.equal((await signin("nope")).status, 401);
+  assert.equal((await signin("a", { claimWith: newVerifier() })).status, 401);
+  const refused = await signin("a", { error: "access_denied" });
+  assert.deepEqual([refused.status, refused.body.error], [400, "access_denied"]);
+  // a claim before Discord's return waits; the code is claimed once
+  assert.deepEqual((await call("POST", "/auth/discord/claim", { id: "x".repeat(24), verifier: newVerifier() })).body, { waiting: true });
+  const once = await signin("b");
+  assert.equal(once.status, 200);
+  assert.equal((await call("POST", "/auth/discord/claim", { id: once.id, verifier: newVerifier() })).status, 202);
+  assert.equal((await call("POST", "/auth/discord/claim", { id: once.id, verifier: "short" })).status, 400);
+  // a browser tab is sent back to its page, an allowed origin only; an app gets a page saying to go back to it
+  const tab = await signin("a", { back: "https://beta.example/stage.html?mode=grandprix" });
+  assert.equal(tab.callback.status, 302);
+  assert.equal(tab.callback.headers.get("location"), `https://beta.example/stage.html?mode=grandprix&gp_signin=${tab.id}`);
+  const evil = await signin("a", { back: "https://evil.example/" });
+  assert.equal(evil.callback.status, 200);
+  assert.match(await evil.callback.text(), /Go back to the app/);
   // a local run's own sign-in is off unless asked for
   assert.equal((await call("POST", "/auth/dev", { name: "x" })).status, 404);
 });
 
 test("the season: the preview is on, its days and series", async (t) => {
-  const { call } = await serve(t);
+  const { call, signin } = await serve(t);
   const { body } = await call("GET", "/season");
   assert.equal(body.status, "open");
   assert.equal(body.season.key, SEASON);
@@ -107,8 +156,8 @@ test("the season: the preview is on, its days and series", async (t) => {
 });
 
 test("a counted run: the server replays its record, ranks the LOVE it gets, and counts the play", async (t) => {
-  const { call, data } = await serve(t);
-  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const { call, data, signin } = await serve(t);
+  const token = (await signin("a")).body.token;
   const p = pick(data);
   const started = await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token);
   assert.equal(started.status, 200, JSON.stringify(started.body));
@@ -144,8 +193,8 @@ test("a counted run: the server replays its record, ranks the LOVE it gets, and 
 });
 
 test("a changed record, another run's record, a stage still locked and a DR card are refused", async (t) => {
-  const { call, data } = await serve(t);
-  const token = (await call("POST", "/auth/discord", { accessToken: "b" })).body.token;
+  const { call, data, signin } = await serve(t);
+  const token = (await signin("b")).body.token;
   const p = pick(data, 1);
   const start = () => call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token);
   // the stage after it opens once it's cleared
@@ -181,12 +230,12 @@ test("CORS for the beta's origin only; writes are JSON", async (t) => {
   assert.equal(pre.status, 204);
   assert.equal(pre.headers.get("access-control-allow-origin"), "https://beta.example");
   assert.equal((await fetch(`${base}/run/start`, { method: "OPTIONS", headers: { Origin: "https://evil.example" } })).status, 403);
-  assert.equal((await fetch(`${base}/auth/discord`, { method: "POST", body: "accessToken=a" })).status, 415);
+  assert.equal((await fetch(`${base}/auth/discord/claim`, { method: "POST", body: "id=a" })).status, 415);
 });
 
 test("delete my data takes the player off the boards", async (t) => {
-  const { call, data, dir } = await serve(t);
-  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const { call, data, dir, signin } = await serve(t);
+  const token = (await signin("a")).body.token;
   const p = pick(data);
   const s = (await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).body;
   const { log } = await play(data, p, s.seed);
@@ -204,8 +253,8 @@ test("delete my data takes the player off the boards", async (t) => {
 });
 
 test("delete my data takes a season of rehearsals only too", async (t) => {
-  const { call, data, dir } = await serve(t);
-  const token = (await call("POST", "/auth/discord", { accessToken: "b" })).body.token;
+  const { call, data, dir, signin } = await serve(t);
+  const token = (await signin("b")).body.token;
   const p = pick(data);
   for (let seed = 1; seed < 6; seed++) {
     const { log } = await play(data, p, seed);
@@ -236,14 +285,14 @@ async function counted(call, data, token, which, setNow, finishAt) {
 test("a whole Grand Prix on a stepped clock: its start, each day's plays and boards, a run across 04:00, the last run, the results", async (t) => {
   let now = 0;
   const setNow = (v) => (now = v);
-  const { call, data, dir } = await serve(t, { clock: () => now });
+  const { call, data, dir, signin } = await serve(t, { clock: () => now });
   const ps = previewSeason(PREVIEW, data.grandPrix);
   const [open, close] = ps.times;
   const at = (day) => dayStart(day);
   const status = async () => (await call("GET", "/season")).body;
   const board = (day) => JSON.parse(readFileSync(join(dir, "days", SEASON, `${day}.json`), "utf8"));
   now = open - 1;
-  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const token = (await signin("a")).body.token;
 
   // before it opens: the next to come, and no run
   assert.deepEqual([(await status()).status, (await status()).season.key], ["next", SEASON]);
@@ -289,10 +338,10 @@ test("a whole Grand Prix on a stepped clock: its start, each day's plays and boa
 
 test("a test event's clock moves (events.json); a real season's doesn't", async (t) => {
   let now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
-  const { call, data, dir } = await serve(t, { clock: () => now });
+  const { call, data, dir, signin } = await serve(t, { clock: () => now });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "events.json"), JSON.stringify({ events: [{ gp: 803107, first: "2026-12-27", offsetMs: 24 * 3600_000 }] }));
-  const token = (await call("POST", "/auth/discord", { accessToken: "a" })).body.token;
+  const token = (await signin("a")).body.token;
   const s = (await call("GET", "/season")).body;
   assert.deepEqual([s.season.today, s.season.shifted], ["2026-12-28", 24 * 3600_000]);
   assert.equal((await counted(call, data, token, 0, (v) => (now = v))).status, 200);
@@ -302,7 +351,7 @@ test("a test event's clock moves (events.json); a real season's doesn't", async 
 
 test("a clock past ±60 days is ignored", async (t) => {
   const now = previewSeason(PREVIEW, loadData(DATA).grandPrix).times[0] + 3600_000;
-  const { call, dir } = await serve(t, { clock: () => now });
+  const { call, dir, signin } = await serve(t, { clock: () => now });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "events.json"), JSON.stringify({ events: [{ gp: 803107, first: "2026-12-27", offsetMs: 1e17 }] }));
   const s = (await call("GET", "/season")).body;
@@ -311,7 +360,7 @@ test("a clock past ±60 days is ignored", async (t) => {
 
 test("test events scheduled in events.json: the newest up is shown, and /schedule lists them with the anniversaries", async (t) => {
   const now = Date.parse("2026-12-28T03:00:00Z");
-  const { call, dir } = await serve(t, { clock: () => now });
+  const { call, dir, signin } = await serve(t, { clock: () => now });
   mkdirSync(dir, { recursive: true });
   const write = (events) => writeFileSync(join(dir, "events.json"), JSON.stringify({ events }));
   write([{ gp: 805112, first: "2026-12-28" }]);
@@ -326,7 +375,7 @@ test("test events scheduled in events.json: the newest up is shown, and /schedul
 
 test("a test event taken off leaves the banner, its rankings readable", async (t) => {
   const now = Date.parse("2026-12-28T03:00:00Z");
-  const { call, dir } = await serve(t, { clock: () => now });
+  const { call, dir, signin } = await serve(t, { clock: () => now });
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "events.json"), JSON.stringify({ events: [{ gp: 805112, first: "2026-12-28", off: true }] }));
   assert.equal((await call("GET", "/season")).body.season.key, SEASON);

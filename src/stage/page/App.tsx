@@ -14,9 +14,9 @@ import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
 import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
 import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
-import { type RunAsk, GpError, finishRun, rehearse, signIn, startRun } from "../gp/api";
+import { type RunAsk, GpError, finishRun, rehearse, startRun } from "../gp/api";
 import { GrandPrixBanner, StartConfirm } from "./GrandPrixPanel";
-import { isLive, playsLeft, refresh, useGrandPrix } from "./grandPrix";
+import { isLive, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
 interface Place { mode: Mode; group: number; stage: number; song: number }
@@ -411,7 +411,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
               className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
           )}
           {ranked && !gp.player ? (
-            <button type="button" onClick={signIn} className={`flex h-12 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
+            <button type="button" onClick={() => void startSignIn()} className={`flex h-12 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
           ) : (
             <button type="button" disabled={!!wrong || starting === "busy" || (ranked && left === 0)} onClick={() => (ranked ? setConfirming(true) : void play())}
               className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>

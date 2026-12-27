@@ -1,6 +1,6 @@
-// hasu-gp: the Live Grand Prix service (docs/grand-prix.md; Cloud Run, project hasu-archive). Players sign in with Discord: the page gets
-// an access token from Discord (the implicit grant, scope identify), and this checks it belongs to our application and hands back its own
-// signed token, which the page sends as a bearer. A counted run starts here (its seed, a play used) and is finished by sending its record
+// hasu-gp: the Live Grand Prix service (docs/grand-prix.md; Cloud Run, project hasu-archive). Players sign in with Discord by the
+// authorization code with PKCE (scope identify; claim() below): this swaps the code, checks the token belongs to our application and hands
+// back its own signed token, which the page or app sends as a bearer. A counted run starts here (its seed, a play used) and is finished by sending its record
 // (src/stage/replay.ts): this builds the live's set itself from the stage, song and deck, replays the record on the page's engine, and
 // ranks the LOVE that comes out, never the page's. A rehearsal is sent once it's over, on the page's own seed, for the stages it clears. Rankings follow R5, the days R8, the schedule the anniversaries (src/stage/gp/season.ts).
 //
@@ -123,7 +123,13 @@ function serial() {
 /** test events at most, in events.json */
 export const TEST_EVENTS_MAX = 10;
 
-export function createApp({ store, data, secret, clientId, origins = new Set(), preview, devSignin = false, clock = () => Date.now(), fetchImpl = globalThis.fetch }) {
+/** how long a sign-in's one-time code waits for its claim, and how many may wait at once */
+const SIGNIN_WAIT_MS = 10 * 60_000;
+const SIGNIN_WAITING_MAX = 1000;
+const DISCORD = "https://discord.com/api/v10";
+
+/** `publicUrl`: the service's own address, whose /auth/discord/callback is the redirect URL registered with Discord */
+export function createApp({ store, data, secret, clientId, publicUrl = "", origins = new Set(), preview, devSignin = false, clock = () => Date.now(), fetchImpl = globalThis.fetch }) {
   const startLimit = limiter(STARTS_PER_HOUR, 3600_000, clock);
   const signinLimit = limiter(SIGNINS_PER_10_MIN, 600_000, clock);
   const byUser = serial();
@@ -197,9 +203,55 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
     await putJson(userFile(u.id), u);
     return { token: signToken(u.id, secret, clock()), user: { id: u.id, name: u.name } };
   }
+  /**
+   * Sign-in by Discord's authorization code with PKCE (docs/grand-prix.md, "Discord"; #663): the page or app makes a secret (the verifier)
+   * and sends Discord only its hash; Discord sends the browser here with a one-time code, kept under the sign-in's id; the page or app then
+   * claims it with the verifier, and only then is it swapped with Discord for a token. A code copied from an address is useless without
+   * the verifier, which never leaves the page or app until the claim. Works the same for a browser tab, an installed app and a native app.
+   */
+  const waiting = new Map();
+  const prune = () => {
+    for (const [id, w] of waiting) if (clock() - w.at > SIGNIN_WAIT_MS) waiting.delete(id);
+  };
+  const redirectUri = () => `${publicUrl}/auth/discord/callback`;
+  /** Discord's return: `state` is the sign-in's id, then "." and where to send a browser tab back (base64url), if it came from one */
+  function callback(q) {
+    prune();
+    const [id, back64] = String(q.get("state") || "").split(".");
+    if (!/^[\w-]{16,64}$/.test(id)) return { html: "That sign-in link isn't one of ours." };
+    if (waiting.size < SIGNIN_WAITING_MAX) waiting.set(id, { code: q.get("code") || null, error: q.get("error_description") || q.get("error"), at: clock() });
+    let back = null;
+    try {
+      back = back64 ? new URL(Buffer.from(back64, "base64url").toString("utf8")) : null;
+    } catch {}
+    // only back to the site's own pages (GP_ORIGINS)
+    if (back && origins.has(back.origin)) {
+      back.searchParams.set("gp_signin", id);
+      return { to: back.href };
+    }
+    return { html: q.get("code") ? "You're signed in to the Live Grand Prix. Go back to the app." : "Signing in didn't finish. Go back to the app and try again." };
+  }
+  /** The claim: the code waiting under `id`, swapped with Discord using the verifier. Null while it's still waiting. */
+  async function claim(id, verifier, ip) {
+    prune();
+    const w = waiting.get(id);
+    if (!w) return null;
+    waiting.delete(id);
+    if (!w.code) throw err(400, w.error || "Discord didn't sign you in");
+    if (!signinLimit(ip)) throw err(429, "too many sign-ins: try again later");
+    const res = await fetchImpl(`${DISCORD}/oauth2/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ client_id: clientId, grant_type: "authorization_code", code: w.code, redirect_uri: redirectUri(), code_verifier: verifier }),
+    });
+    if (!res.ok) throw err(401, "Discord didn't accept that sign-in");
+    const { access_token: token } = await res.json();
+    return signIn(await discordUser(token));
+  }
+
   /** Discord's word for whose token it is, if it's one our application was given with `identify` (GET /oauth2/@me) */
   async function discordUser(accessToken) {
-    const res = await fetchImpl("https://discord.com/api/v10/oauth2/@me", { headers: { Authorization: `Bearer ${accessToken}` } });
+    const res = await fetchImpl(`${DISCORD}/oauth2/@me`, { headers: { Authorization: `Bearer ${accessToken}` } });
     if (!res.ok) throw err(401, "Discord didn't accept that sign-in");
     const me = await res.json();
     if (me.application?.id !== clientId) throw err(401, "a sign-in for another application");
@@ -439,12 +491,22 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
           tests: (await tests()).map((x) => ({ ...brief(x), offsetMs: x.offset ?? 0, off: !!x.off })),
         });
       }
-      if (req.method === "POST" && path === "/auth/discord") {
-        const ip = clientIp(req.headers, req.socket.remoteAddress);
-        if (!signinLimit(ip)) throw err(429, "too many sign-ins: try again later");
-        const { accessToken } = await readJsonBody(req);
-        if (typeof accessToken !== "string" || accessToken.length > 200) throw err(400, "no token");
-        const out = await signIn(await discordUser(accessToken));
+      if (req.method === "GET" && path === "/auth/discord/callback") {
+        const r = callback(url.searchParams);
+        if (r.to) {
+          res.writeHead(302, { Location: r.to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
+          return res.end();
+        }
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer",
+          "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Robots-Tag": "noindex" });
+        return res.end(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Live Grand Prix</title><body style="font:16px system-ui;background:#0b0f17;color:#e8ecf4;display:grid;place-items:center;min-height:90vh;text-align:center;padding:16px"><p>${r.html}</p>`);
+      }
+      if (req.method === "POST" && path === "/auth/discord/claim") {
+        const { id, verifier } = await readJsonBody(req);
+        if (typeof id !== "string" || !/^[\w-]{16,64}$/.test(id)) throw err(400, "no sign-in id");
+        if (typeof verifier !== "string" || !/^[\w.~-]{43,128}$/.test(verifier)) throw err(400, "no verifier");
+        const out = await claim(id, verifier, clientIp(req.headers, req.socket.remoteAddress));
+        if (!out) return send(res, 202, { waiting: true });
         log("INFO", "gp_signed_in", { user: out.user.id });
         return send(res, 200, out);
       }
@@ -480,7 +542,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const secret = env.SESSION_SECRET || (env.GP_LOCAL_DIR ? "local" : "");
   if (!secret) throw new Error("SESSION_SECRET is unset");
   const handle = createApp({
-    store, data, secret, clientId: env.DISCORD_CLIENT_ID || "", preview: env.GP_PREVIEW || undefined, devSignin: env.GP_DEV_SIGNIN === "1",
+    store, data, secret, clientId: env.DISCORD_CLIENT_ID || "", publicUrl: (env.GP_PUBLIC_URL || `http://localhost:${env.PORT || 8080}`).replace(/\/+$/, ""), preview: env.GP_PREVIEW || undefined, devSignin: env.GP_DEV_SIGNIN === "1",
     origins: new Set(String(env.GP_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean)),
   });
   const port = Number(env.PORT || 8080);
