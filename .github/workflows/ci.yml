@@ -78,6 +78,13 @@ jobs:
           if [ -f src/stage/replay.test.mjs ]; then
             node --experimental-strip-types --test src/stage/replay.test.mjs
           fi
+          # the Live Grand Prix's schedule and rankings, and its service (docs/grand-prix.md)
+          if [ -f src/stage/gp/season.test.mjs ]; then
+            node --experimental-strip-types --test src/stage/gp/season.test.mjs
+          fi
+          if [ -f services/gp/server.test.mjs ]; then
+            node --experimental-strip-types --test services/gp/server.test.mjs
+          fi
 
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs

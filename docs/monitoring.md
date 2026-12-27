@@ -299,6 +299,14 @@ Not counted: a run killed with no stage page after it in the tab (it stays `play
 still has the page, `docs/beta.md`, "Crashes"), errors outside a run (the stage list's own), and frames while the live's menu is
 open.
 
+## The Live Grand Prix service's logs
+
+`hasu-gp` (`services/gp/`, `docs/grand-prix.md`) logs JSON lines: `gp_signed_in` (player id), `gp_run_started` (player, season, stage,
+song), `gp_run_finished` (with its LOVE, Pt. and whether it's the day's best), `gp_rehearsal`, `gp_user_deleted`, and as warnings
+`gp_run_differs` (the page's LOVE wasn't the replay's: a stale page, or a forged one) and errors `gp_error`. The admin site has no
+Grand Prix tab yet: to leave a player off the rankings, add their id to `hidden` in `gs://hasu-archive-gp/moderation.json` (read within
+15 seconds).
+
 ## Cloud Monitoring (`services/monitoring/`)
 
 `services/monitoring/setup.sh [email]` creates or updates everything by name (safe to re-run):
