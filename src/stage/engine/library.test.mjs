@@ -98,9 +98,11 @@ test("a Live Grand Prix offers only the songs out by its start where it names no
         const songs = lib.songs.filter((m) => canPlay(s, m, from));
         assert.ok(songs.length, `${gp.id} ${s.id}: no song`);
         assert.ok(songs.every((m) => m.since <= from || [1, 2].includes(s.songs[0])), `${gp.id} ${s.id}: a later song`);
+        // (no song from a later term: the dump dates songs no closer than that)
+        assert.ok(songs.every((m) => m.term > 1000 || m.term <= gp.term || [1, 2].includes(s.songs[0])), `${gp.id} ${s.id}: a later term's`);
         if (songs.length < lib.songs.filter((m) => canPlay(s, m)).length) fewer++;
       }
-  assert.ok(fewer > 0);
+  assert.equal(fewer, 64); // of 408 (2026-12-27)
 });
 
 test("the rental decks follow the game's own deck rules", () => {

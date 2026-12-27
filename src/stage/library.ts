@@ -137,10 +137,10 @@ export function deckProblem(lib: Library, deck: Deck): string | null {
  */
 export function canPlay(stage: StageRef, song: Song, from?: string): boolean {
   const [kind, value] = stage.songs;
+  if (kind === 1 || kind === 2) return song.id === value;
   // a Live Grand Prix's (its start: masterdata's UTC time) offers only the songs out by then where it names none: the game's server
   // gave those stages' list, which no dump has (the user's pick, 2026-12-27; docs/data-not-from-the-dump.md)
-  if (from && kind !== 1 && kind !== 2 && song.since && song.since > from) return false;
-  if (kind === 1 || kind === 2) return song.id === value;
+  if (from && song.since && song.since > from) return false;
   if (kind === 3) return song.center === value;
   if (kind === 4) return song.type === value;
   if (kind === 5) return song.center === value % 1000 && song.term === Math.floor(value / 1000);
