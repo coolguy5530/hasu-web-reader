@@ -166,6 +166,12 @@ export function maxOf(c: MinMax): number {
   return m;
 }
 
+/** True when a MinMaxCurve is anywhere other than 0 (sampled over its time and random range). */
+function nonZero(c: MinMax): boolean {
+  for (let i = 0; i <= 10; i++) for (const r of [0, 1]) if (mm(c, i / 10, r) !== 0) return true;
+  return false;
+}
+
 /** True when a MinMaxCurve doesn't change over its time (a particle can keep its value). */
 const constant = (c: MinMax) => typeof c === "number" || c.s === 0 || c.s === 3;
 
@@ -342,7 +348,7 @@ export class SystemSim {
     }
     this.scaleMag = Math.abs(sys.scale[0]);
     const ro = sys.rotationOverLife;
-    this.spinsXY = !!ro?.sep && [ro.x, ro.y].some((c) => maxOf(c) > 0 || maxOf(typeof c === "number" ? -c : { ...c, k: -c.k, kmin: -c.kmin }) > 0);
+    this.spinsXY = !!ro?.sep && (nonZero(ro.x) || nonZero(ro.y));
     this.rand = rng(seed);
     this.reset(prewarm);
   }
@@ -588,7 +594,8 @@ export class SystemSim {
       pos: lp, vel, anim: [0, 0, 0], total: [0, 0, 0],
       age: 0, life: mm(this.cur.life, t, R()), rot, angVel: ro && constant(ro.z) ? mm(ro.z, 0, r[9]) * spin : 0, spin,
       size0: [size, sizeY, sizeZ], color0: color, force, r,
-      // (Flip Rotation isn't applied to these: no 3D-rotated system flips, so how Unity does it wasn't measured); without a
+      // (Flip Rotation isn't applied to these, though it is to their spin: none of the systems turned in 3D flips, so how
+      // Unity does it wasn't measured); without a
       // 3D start rotation, separate-axis spin on x or y still turns it in 3D, from 0 (Unity 2022.3, 2026-12-26, #615)
       rotXY: s.rotationX !== undefined && s.rotationY !== undefined ? [mm(s.rotationX, t, R()), mm(s.rotationY, t, R())]
         : this.spinsXY ? [0, 0] : undefined,
