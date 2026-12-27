@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { CardModel } from "./cards.ts";
 import { Live } from "./live.ts";
 import { buildSet, canPlace, canPlay, deckProblem, sideSlots } from "../library.ts";
+import { seededRng } from "../replay.ts";
 
 const D = "../../../public/data/idol-stage/";
 const json = (p) => JSON.parse(readFileSync(new URL(D + p, import.meta.url)));
@@ -13,15 +14,8 @@ const lib = { cards: json("cards.json"), songs: json("songs.json"), sections: js
 const MODES = ["standard", "learning", "dream", "daily", "grade", "challenge"].map((m) => [m, json(`stages/${m}.json`).groups]);
 const chart = (id) => json(`chart/${id}.json`);
 
-const rng = (seed) => {
-  let a = seed >>> 0;
-  return (n) => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
-  };
-};
+/** a repeatable stand-in for UnityEngine.Random.Range: the runs' own (mulberry32) */
+const rng = seededRng;
 
 /** a deck of cards not used yet, where there are any, by the game's own slot rules */
 function deckOf(term, left, random) {

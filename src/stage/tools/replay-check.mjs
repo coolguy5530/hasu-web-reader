@@ -4,7 +4,7 @@
 // Playwright's own WebKit is killed on this Mac when it starts, so Safari's engine is macOS's jsc shell (the system's
 // JavaScriptCore, which Safari uses), running src/stage/replay.ts bundled by esbuild.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "esbuild";
@@ -27,7 +27,8 @@ const browser = await chromium.launch({ channel: "chrome" });
 let same = true;
 try {
   const page = await browser.newPage();
-  await page.goto(server.resolvedUrls.local[0]);
+  // (a module's own address: the same origin to import from, without starting any of the site's pages)
+  await page.goto(`${server.resolvedUrls.local[0]}src/stage/replay.ts`);
   for (const file of process.argv.slice(2)) {
     const run = JSON.parse(readFileSync(file, "utf8"));
     const results = {
@@ -43,5 +44,6 @@ try {
 } finally {
   await browser.close();
   await server.close();
+  rmSync(dir, { recursive: true, force: true });
 }
 process.exit(same ? 0 : 1);

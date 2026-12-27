@@ -9,13 +9,15 @@ import type { Rng } from "./engine/deck.ts";
 import { Live } from "./engine/live.ts";
 
 /** what the player did, after how many frames: started, collected hearts, used the hand's i-th card, used a special appeal (its
- *  place in Live.appeals; -1 the center's own, -2 none), switched decks, or changed the auto switches */
+ *  place in Live.appeals; -1 the center's own, -2 none), switched decks, skipped a mission, or changed the auto switches. These
+ *  are every input the page gives a live (view/, play.ts: 2026-12-27) */
 export type Act =
   | [frame: number, "start"]
   | [frame: number, "collect"]
   | [frame: number, "use", index: number]
   | [frame: number, "appeal", index: number]
   | [frame: number, "switch"]
+  | [frame: number, "mission"]
   | [frame: number, "auto", skills: boolean, collect: boolean, collectAt: number];
 
 export interface RunLog {
@@ -40,7 +42,6 @@ export function seededRng(seed: number): Rng {
 /** a seed for a run played here (the Grand Prix service hands out its own) */
 export const newSeed = (): number => crypto.getRandomValues(new Uint32Array(1))[0];
 
-const autoOf = (live: Live): Act => [0, "auto", live.auto.skills, live.auto.collect, live.auto.collectAt];
 
 /**
  * Keeps a live's record as it's played: its inputs are wrapped, so whatever calls them (the hand, the buttons, the menus, the
@@ -50,15 +51,15 @@ const autoOf = (live: Live): Act => [0, "auto", live.auto.skills, live.auto.coll
 export function record(live: Live, seed: number): RunLog {
   const log: RunLog = { v: 1, seed, ticks: [], acts: [] };
   let at = 0;
-  let auto = "";
+  let auto: [boolean, boolean, number] | null = null;
   let framing = false;
   const act = (a: Act) => framing || log.acts.push([log.ticks.length, ...a.slice(1)] as Act);
   const tick = live.tick.bind(live);
   live.tick = (songTime: number) => {
-    const now = autoOf(live);
-    if (JSON.stringify(now) !== auto) {
-      auto = JSON.stringify(now);
-      act(now);
+    const { skills, collect, collectAt } = live.auto;
+    if (!auto || auto[0] !== skills || auto[1] !== collect || auto[2] !== collectAt) {
+      auto = [skills, collect, collectAt];
+      act([0, "auto", skills, collect, collectAt]);
     }
     const q = Math.round(songTime * 10000);
     log.ticks.push(q - at);
@@ -77,15 +78,51 @@ export function record(live: Live, seed: number): RunLog {
   const use = live.use.bind(live);
   live.use = (index: number) => (act([0, "use", index]), use(index));
   const appeal = live.specialAppeal.bind(live);
-  live.specialAppeal = (a = live.appeal) => (act([0, "appeal", a === null ? -2 : a === live.appeal ? -1 : live.appeals.indexOf(a)]), appeal(a));
+  // (one that isn't this live's is none: it's kept as it plays here)
+  live.specialAppeal = (a = live.appeal) => {
+    const i = a === null ? -2 : a === live.appeal ? -1 : live.appeals.indexOf(a);
+    const own = i === -1 || i >= 0 ? a : null;
+    act([0, "appeal", own ? i : -2]);
+    return appeal(own);
+  };
   const switchDeck = live.hand.switchDeck.bind(live.hand);
   live.hand.switchDeck = () => (act([0, "switch"]), switchDeck());
+  const skip = live.missions.skip.bind(live.missions);
+  live.missions.skip = () => (act([0, "mission"]), skip());
   return log;
 }
 
-/** Plays a record again: the same set and bonus, its seed, its calls between its frames. */
+/** the shortest frame a record may have, in tenths of a millisecond (a 500 Hz screen's), and the most frames for a song */
+export const MIN_FRAME = 20;
+const MAX_FRAMES = (song: number) => Math.ceil((song * 10000) / MIN_FRAME) + 1;
+
+/** What's wrong with a record for this song (its length in seconds), or null: the Grand Prix service replays only well-formed
+ *  ones, so nothing a record holds can make a live do what a page can't */
+export function problem(log: RunLog, song: number): string | null {
+  if (!log || log.v !== 1) return "not a version 1 record";
+  if (!Number.isInteger(log.seed) || log.seed < 0 || log.seed > 0xffffffff) return "a bad seed";
+  if (!Array.isArray(log.ticks) || !Array.isArray(log.acts)) return "no frames or acts";
+  if (log.ticks.length > MAX_FRAMES(song)) return `${log.ticks.length} frames, more than ${MAX_FRAMES(song)}`;
+  if (log.ticks.some((d, i) => !Number.isInteger(d) || (i > 0 && d < MIN_FRAME) || d < 0)) return "a frame too short";
+  let last = 0;
+  for (const a of log.acts) {
+    if (!Array.isArray(a) || !Number.isInteger(a[0]) || a[0] < last || a[0] > log.ticks.length) return "an act out of order";
+    last = a[0];
+    const [, kind, ...args] = a;
+    const ok = kind === "start" || kind === "collect" || kind === "switch" || kind === "mission" ? args.length === 0
+      : kind === "use" ? args.length === 1 && Number.isInteger(args[0]) && args[0] >= 0 && args[0] < 16
+        : kind === "appeal" ? args.length === 1 && Number.isInteger(args[0]) && args[0] >= -2 && args[0] < 64
+          : kind === "auto" ? args.length === 3 && typeof args[0] === "boolean" && typeof args[1] === "boolean" && Number.isInteger(args[2])
+            : false;
+    if (!ok) return `a bad act ${JSON.stringify(a).slice(0, 40)}`;
+  }
+  return null;
+}
+
+/** Plays a record again: the same set and bonus, its seed, its calls between its frames. A record problem() refuses throws. */
 export function replay(set: StageSet, bonus: LiveBonus, log: RunLog): Live {
-  if (log.v !== 1) throw new Error(`a version ${log.v} record`);
+  const wrong = problem(log, set.music.timeline);
+  if (wrong) throw new Error(`the record: ${wrong}`);
   const live = new Live(set, bonus, seededRng(log.seed));
   let next = 0;
   let at = 0;
@@ -97,6 +134,7 @@ export function replay(set: StageSet, bonus: LiveBonus, log: RunLog): Live {
       else if (a[1] === "use") live.use(a[2]);
       else if (a[1] === "appeal") live.specialAppeal(a[2] === -2 ? null : a[2] === -1 ? live.appeal : live.appeals[a[2]] ?? null);
       else if (a[1] === "switch") live.hand.switchDeck();
+      else if (a[1] === "mission") live.missions.skip();
       else Object.assign(live.auto, { skills: a[2], collect: a[3], collectAt: a[4] });
     }
   };

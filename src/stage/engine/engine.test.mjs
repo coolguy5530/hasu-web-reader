@@ -6,21 +6,14 @@ import { readFileSync } from "node:fs";
 import { Live } from "./live.ts";
 import { ScoreGauge } from "./gauges.ts";
 import { Hearts } from "./hearts.ts";
+import { seededRng } from "../replay.ts";
 
 const json = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url)));
 const set = json("./fixtures/recorded-set.json");
 const recorded = json("./fixtures/recorded-play.json");
 
-/** a repeatable stand-in for UnityEngine.Random.Range (mulberry32) */
-const rng = (seed) => {
-  let a = seed >>> 0;
-  return (n) => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * n);
-  };
-};
+/** a repeatable stand-in for UnityEngine.Random.Range: the runs' own (mulberry32) */
+const rng = seededRng;
 
 /** plays the song through on auto; the score after each change, by the song's ms (one a moment, as the play report) */
 function autoPlay(seed, change = () => {}, data = set) {

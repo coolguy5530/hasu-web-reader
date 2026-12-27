@@ -51,14 +51,17 @@ try {
   if (process.env.PLAYER) {
     await page.evaluate(() => {
       const { live } = window.__stage.play;
-      window.__player = setInterval(() => {
+      // a fresh wait before each tap, so they fall anywhere between frames
+      const tap = () => {
         const r = Math.random();
         if (r < 0.5) live.use(Math.floor(Math.random() * Math.max(1, live.hand.cards.length)));
         else if (r < 0.7) live.collect();
-      }, 90 + Math.random() * 200);
+        window.__player = setTimeout(tap, 90 + Math.random() * 200);
+      };
+      tap();
     });
     await page.waitForTimeout(Number(process.env.PLAYER) * 1000);
-    await page.evaluate(() => clearInterval(window.__player));
+    await page.evaluate(() => clearTimeout(window.__player));
   }
   if (skip === "skip") await at(0.05, 0.03); // the game's own SKIP
   else if (skip) await page.evaluate((s) => window.__stage.play.sound.skip(s), Number(skip));
