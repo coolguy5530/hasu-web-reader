@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera, Copy, Crop, Download, Sparkles, X } from "lucide-react";
-import type { LiveStage } from "./LiveStage";
+import type { ShotStage } from "./captureStage";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { canCopyPng, captureStagePng, planShot, prefersShareSheet, type ShotRegion } from "./screenshot";
 
@@ -21,9 +21,10 @@ export default function ScreenshotPopover({
   onOpenPhotoStudio,
   onStatus,
 }: {
-  stage: LiveStage | null;
+  stage: ShotStage | null;
   fileName: () => string;
-  onOpenPhotoStudio: (scale: number, ss: number) => void;
+  /** none: no Photo Studio button (the MV player has none yet) */
+  onOpenPhotoStudio?: (scale: number, ss: number) => void;
   onStatus: (msg: string, isError?: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -136,16 +137,18 @@ export default function ScreenshotPopover({
               </button>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                onOpenPhotoStudio(scale, ss);
-              }}
-              className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded bg-action/15 px-2.5 py-2 font-medium text-action ring-1 ring-action/40 hover:bg-action/25 sm:py-1.5"
-            >
-              <Sparkles size={13} /> Photo Studio
-            </button>
+            {onOpenPhotoStudio && (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenPhotoStudio(scale, ss);
+                }}
+                className="mb-2.5 flex w-full items-center justify-center gap-1.5 rounded bg-action/15 px-2.5 py-2 font-medium text-action ring-1 ring-action/40 hover:bg-action/25 sm:py-1.5"
+              >
+                <Sparkles size={13} /> Photo Studio
+              </button>
+            )}
 
             <div className="space-y-2">
               <label className="flex items-center justify-between gap-2">
