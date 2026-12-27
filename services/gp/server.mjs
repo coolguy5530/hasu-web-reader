@@ -139,7 +139,8 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
 
   const userFile = (uid) => `users/${uid}.json`;
   const playerFile = (key, uid) => `seasons/${key}/players/${uid}.json`;
-  const dayFile = (key, day) => `seasons/${key}/days/${day}.json`;
+  // (the boards apart from the runs: the admin site's Grand Prix tab lists them alone, ../shared/gpStore.mjs)
+  const dayFile = (key, day) => `days/${key}/${day}.json`;
   const runFile = (key, uid, run) => `seasons/${key}/runs/${uid}/${run}.json`;
   const getJson = async (name, empty) => (await store.getJson(name))?.data ?? empty;
   const putJson = (name, value, opts) => store.put(name, JSON.stringify(value), "application/json", opts);
@@ -368,7 +369,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       for (const key of u?.seasons ?? []) {
         for (const o of await store.list(`seasons/${key}/runs/${uid}/`)) await store.delete(o.name);
         await store.delete(playerFile(key, uid));
-        for (const o of await store.list(`seasons/${key}/days/`)) {
+        for (const o of await store.list(`days/${key}/`)) {
           const day = o.name.split("/").pop().replace(".json", "");
           await changeDay(key, day, (b) => (b[uid] ? (delete b[uid], true) : false));
         }
@@ -416,7 +417,7 @@ export function createApp({ store, data, secret, clientId, origins = new Set(), 
       // a local run's own sign-in, for trying the service without Discord (GP_DEV_SIGNIN=1, and only from this machine)
       if (req.method === "POST" && path === "/auth/dev" && devSignin && isLocal(req)) {
         const { name } = await readJsonBody(req);
-        const n = String(name || "dev").replace(/[^\w ]/g, "").slice(0, 20) || "dev";
+        const n = String(name || "dev").replace(/\W/g, "").slice(0, 20) || "dev";
         return send(res, 200, await signIn({ id: `dev-${n}`, name: n }));
       }
       if (req.method === "GET" && path === "/me") return send(res, 200, await me(await needUser(req)));
