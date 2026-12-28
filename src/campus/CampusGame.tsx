@@ -5,6 +5,7 @@ import { Dialogue } from "./Dialogue";
 import { Minimap } from "./Minimap";
 import { loadCampusData, nextTalk, type CampusData, type CampusTalk } from "./npcs";
 import { isTouch } from "../live/touch";
+import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
@@ -27,6 +28,15 @@ export default function CampusGame() {
   const [near, setNear] = useState<Npc | null>(null);
   const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk } | null>(null);
   const touch = isTouch();
+  const full = playsFullCampus();
+  // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
+  // the load (it's quick, so the note would otherwise flash by)
+  const [fallbackNote, setFallbackNote] = useState(!full);
+  useEffect(() => {
+    if (status !== "ready" || !fallbackNote) return;
+    const t = setTimeout(() => setFallbackNote(false), 6000);
+    return () => clearTimeout(t);
+  }, [status, fallbackNote]);
 
   useEffect(() => {
     const s = new CampusStage(host.current!);
@@ -79,15 +89,20 @@ export default function CampusGame() {
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
-      {status !== "ready" && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-          <p className="rounded-full bg-black/50 px-4 py-2 text-sm">{status === "failed" ? "Couldn't load the campus." : "Loading…"}</p>
+      {(status !== "ready" || fallbackNote) && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
+          {status !== "ready" && (
+            <p className="rounded-full bg-black/50 px-4 py-2 text-sm">{status === "failed" ? "Couldn't load the campus." : "Loading…"}</p>
+          )}
+          {fallbackNote && (
+            <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
+          )}
         </div>
       )}
       {status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
       <div className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2">
-        {/* the Unity version (docs/campus.md, "The full campus"): for computers only, so not offered on touch screens */}
-        {!touch && (
+        {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
+        {full && (
           <a href="./campus-full.html" className="rounded-full bg-black/60 px-3 py-2 text-sm text-white shadow">
             Open the full campus (desktop, about 300 MB)
           </a>

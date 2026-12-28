@@ -1,18 +1,20 @@
 /**
  * The full campus (docs/campus.md, "The full campus"): the campus walk's Unity version (coolguy5530/hasu-campus), built
  * for WebGL and uploaded to the bucket's `campus-web/` (docs/asset-server.md, "The campus walk's web build"), played from
- * the CDN. The beta's only, for computers.
+ * the CDN. The beta's campus, on computers; phones and touch screens go to the three.js walk (campus.html).
  *
  * Every file is a direct CDN request on the signer's prefix signature for `campus-web/`: the loader, data, framework and
  * wasm URLs carry it here, and the player appends `window.hasuAssetQuery` to each StreamingAssets URL it fetches
  * (hasu-campus's HasuPaths.Url), so it's set to the same query. With prefix signing off (the signer's rollback) the
  * files go through the signer instead, a round trip each.
+ *
+ * On cellular data or a slow connection (the Network Information API, Chrome's) it asks before downloading anything.
  */
 import "../../index.css";
 import { betaEarly } from "../../beta/early";
 import { parseSignatures, usable } from "../../assetSigningCore";
 import { BETA_ASSET_VERSIONS } from "../../assetVersionsBeta";
-import { isTouch } from "../../live/touch";
+import { playsFullCampus } from "../device";
 
 if (__BETA__) {
   betaEarly();
@@ -53,18 +55,25 @@ async function source(): Promise<{ base: string; query: string }> {
   return { base: `${SIGNER}/${FOLDER}`, query: v };
 }
 
+/** the player's progress through its start-up files (hasu-campus logs it every 5%): "[campus] loading 53% of 209 MB" */
+const LOADING_LINE = /\[campus\] loading (\d+(?:\.\d+)?)% of (\d+(?:\.\d+)?) MB/;
+
 /**
- * The walk is up when the player says so on the console ("[campus] ready, walking as …"), and a crash shows there too
- * (the player's other "[campus]" errors aren't fatal). -> a function that puts the console back.
+ * The walk is up when the player says so on the console ("[campus] ready, walking as …"), its start-up files' progress
+ * shows there, and a crash too (the player's other "[campus]" errors aren't fatal). -> a function that puts the console
+ * back.
  */
-function watchConsole(onReady: () => void, onCrash: () => void): () => void {
+function watchConsole(onReady: () => void, onLoading: (percent: number, mb: number) => void, onCrash: () => void): () => void {
   const kept = (["log", "warn", "error"] as const).map((k) => [k, console[k]] as const);
   for (const [k, was] of kept) {
     console[k] = (...args: unknown[]) => {
       try {
         const line = args.filter((a) => typeof a === "string").join(" ");
+        const loading = LOADING_LINE.exec(line);
         if (line.includes("[campus] ready")) onReady();
-        else if (/out of memory|RuntimeError|Aborted\(/.test(line)) onCrash();
+        else if (loading) onLoading(Number(loading[1]), Number(loading[2]));
+        // (the player's own failure: its start-up files didn't all come, and it stops there; WebBoot.cs)
+        else if (/out of memory|RuntimeError|Aborted\(|\[campus\] web files: \d+ failed/.test(line)) onCrash();
       } catch {
         // never in the way of the line itself
       }
@@ -76,21 +85,63 @@ function watchConsole(onReady: () => void, onCrash: () => void): () => void {
   };
 }
 
+/** what the page reads of `navigator.connection` (Chrome; Safari and Firefox have none) */
+interface Connection extends EventTarget {
+  type?: string;
+  effectiveType?: string;
+  saveData?: boolean;
+}
+
+/** Cellular data, a 3G-or-slower connection, or Data Saver: a 300 MB download is worth asking about. */
+const costlyConnection = (c: Connection) =>
+  c.type === "cellular" || ["slow-2g", "2g", "3g"].includes(c.effectiveType ?? "") || c.saveData === true;
+
+/**
+ * Resolves when the page may download the build: at once, unless the connection looks costly, and then when "Load anyway"
+ * is pressed or the connection stops looking costly (moved onto Wi-Fi). Without the API (Safari, Firefox) at once: the
+ * page's note already gives the size.
+ */
+function mayDownload(): Promise<void> {
+  const conn = (navigator as Navigator & { connection?: Connection }).connection;
+  if (!conn || !costlyConnection(conn)) return Promise.resolve();
+  const shown = ["note", "bar", "status"].map((id) => $(id));
+  for (const el of shown) el.hidden = true;
+  $("warn").hidden = false;
+  return new Promise((resolve) => {
+    const go = () => {
+      conn.removeEventListener("change", onChange);
+      $("load-anyway").removeEventListener("click", go);
+      $("warn").hidden = true;
+      for (const el of shown) el.hidden = false;
+      resolve();
+    };
+    const onChange = () => {
+      if (!costlyConnection(conn)) go();
+    };
+    conn.addEventListener("change", onChange);
+    $("load-anyway").addEventListener("click", go);
+  });
+}
+
 async function start() {
-  // (an iPad's Safari says it's a Mac)
-  if (isTouch() || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
-    $("bar").remove();
-    say("This needs a computer: it's too big for a phone.");
+  // a phone or a touch screen: the three.js walk instead (it says why)
+  if (!playsFullCampus()) {
+    location.replace(`${import.meta.env.BASE_URL}campus.html`);
     return;
   }
   if (!SIGNER) {
     say("No asset server in this build (VITE_ASSET_BASE_URL).");
     return;
   }
+  await mayDownload();
   const { base, query } = await source();
   window.hasuAssetQuery = query;
   const url = (path: string) => `${base}${path}${query ? `?${query}` : ""}`;
   let done = false;
+  /** the player's share of the bar: its 14 MB come first, then the campus's files (about 209 MB) the rest */
+  const PLAYER_SHARE = 0.1;
+  const fill = (share: number) => (($("bar-fill") as HTMLElement).style.width = `${Math.round(share * 100)}%`);
+  let filesSeen = false;
   const unwatch = watchConsole(
     () => {
       done = true;
@@ -98,8 +149,15 @@ async function start() {
       document.getElementById("overlay")?.remove();
       $("unity-canvas").focus();
     },
+    (percent, mb) => {
+      if (done) return;
+      filesSeen = true;
+      fill(PLAYER_SHARE + (1 - PLAYER_SHARE) * Math.min(percent, 100) / 100);
+      // (past the files the player still builds the place it starts in)
+      say(percent >= 100 ? "Starting the walk…" : `Downloading the campus's files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
+    },
     () => {
-      if (!done) say("Couldn't load the campus.");
+      if (!done) say("Couldn't load the campus. Reload the page to try again.");
       done = true;
     }
   );
@@ -119,12 +177,14 @@ async function start() {
         productVersion: "1.0",
       },
       (p) => {
-        ($("bar-fill") as HTMLElement).style.width = `${Math.round(p * 100)}%`;
+        if (filesSeen) return;
+        fill(PLAYER_SHARE * p);
         if (p < 1) say(`Loading the player… ${Math.round(p * 100)}%`);
       }
     ).then(
       () => {
-        if (!done) say("Loading the campus…");
+        // (a player from before the progress lines says no more than this until it's ready)
+        if (!done && !filesSeen) say("Loading the campus…");
       },
       (e) => {
         console.warn("[campus-full]", e);

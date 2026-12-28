@@ -1,8 +1,10 @@
-# The campus walk (`campus.html`, `src/campus/`)
+# The campus walk (`campus-full.html` on computers, `campus.html` on phones; `src/campus/`)
 
 Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
 version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
-is the browser version's.
+is the browser versions'. Since 2026-12-27 (the user: "campus-full.html will replace the campus walk") the beta's campus
+on a computer is the Unity version's WebGL build, the full campus (below); this three.js walk stays as the phones' and
+touch screens' fallback, which the WebGL build doesn't run on.
 
 A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
 hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
@@ -109,19 +111,39 @@ one of the story's seated motions (着座), and on phones the joystick to steer 
 
 hasu-campus's Unity version, built for WebGL (its milestone M12w, Unity 2022.3.62f2), played in the beta from the bucket's
 `campus-web/` (docs/asset-server.md, "The campus walk's web build", which also says how it's versioned, purged and
-withdrawn). The user's go on 2026-12-27. `campus.html` links it ("Open the full campus (desktop, about 300 MB)") except on
-touch screens; the page has a link back. Built only with `VITE_BETA=1`, like `campus.html`.
+withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `campus.html`; a link Home at the top.
 
-- **For computers.** Tested in desktop Chrome on Apple silicon; phones are out of scope (memory, and the textures are
-  ASTC), so the page says so and loads nothing on a touch screen or a phone's user agent (an
-  iPad's Safari says it's a Mac).
+- **The beta's campus on a computer, the three.js walk on phones** (2026-12-27). One test decides
+  (`src/campus/device.ts`, `playsFullCampus`): a computer is anything that isn't a touch screen (`pointer: coarse`), an
+  iPhone or iPad (`isIOS`: an iPad's Safari says it's a Mac, told by its touch points even with a keyboard's trackpad) or
+  an Android user agent. `campus.html` sends a computer to
+  `campus-full.html` (`campus.html?walk=three` keeps the three.js walk there, for its own checks; it then links the full
+  campus), and `campus-full.html` sends the others to `campus.html`, which says while it loads that the full campus needs
+  a computer. The full campus's card also links the three.js walk ("Or the lighter walk", `campus.html?walk=three`): a
+  much smaller download, and the way in where the WebGL build doesn't run (it's tested only in Chrome on Apple silicon;
+  other browsers and GPUs on a computer get it first). Phones are out of the WebGL build's scope (memory, and its textures are ASTC); tested in desktop Chrome on
+  Apple silicon. The phones' fallback is the recommended default; the user hasn't been asked about phones yet.
+- **On cellular data or a slow connection** (2026-12-27, the user's ask) it asks first: when `navigator.connection` says
+  `type` is `cellular`, `effectiveType` is `slow-2g`, `2g` or `3g`, or `saveData` is on, the page shows "a large download
+  … Wi-Fi is recommended" with **Load anyway** and a link Home, and fetches nothing (not even the
+  signatures) until Load anyway is pressed or the connection's `change` event says it no longer applies. The Network
+  Information API is Chrome's only: Safari and Firefox have none, so there the page starts as before, with its size
+  note on screen. Desktop Chrome doesn't give `type` either, so on a computer it's `effectiveType` (a phone's hotspot on
+  a good signal reads as `4g` and isn't caught) or Data Saver that brings it up. Checked 2026-12-28 in headless Chrome
+  with `Network.emulateNetworkConditions`: `cellular3g` at 400 ms RTT reads as `effectiveType` `3g` (and no `type`, on a
+  Mac): the warning, and no `campus-web/` or signer request in 15 s, until Load anyway; `wifi` unthrottled (`4g`) starts
+  at once ([picture](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-cellular-warning.jpg)).
 - **Loading.** The page asks the signer for its prefix signatures (`GET /sign-prefixes`, the browser keeps the answer an
   hour), sets `window.hasuAssetQuery` to `v=<the build's version>&<the campus-web/ signature>`, and loads Unity's loader,
   data, framework and wasm (14 MB) from `<cdn>/campus-web/Build/` with that query; the player appends it to every
-  StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Its progress bar is the four
-  build files'; then it fetches `files.json` and about 1,664 small files (209 MB) into memory and the bundles of the
-  place it starts in, saying "Loading the campus…" until the player logs `[campus] ready, walking as …` (the page
-  watches the console for it, and for a crash: out of memory, `RuntimeError`, `Aborted(`). Without a signature for `campus-web/` (prefix signing off, the
+  StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Then the player fetches
+  `files.json` and its start-up files (209 MB in the first build) and the bundles of the place it starts in, and logs
+  `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then `[campus] ready, walking as …`. The page
+  watches the console for those (and for a crash: out of memory, `RuntimeError`, `Aborted(`): its bar is the player's 14
+  MB for its first 10%, then the start-up files ("Downloading the campus's files… 53% of 209 MB", then "Starting the
+  walk…" at 100% while it builds the place), and the overlay stays until ready; the player's own failure line
+  (`[campus] web files: N failed`, after which it stops) says "Couldn't load the campus. Reload the page to try again." A player without the progress lines leaves the bar at 10% saying "Loading the campus…" until ready (on
+  2026-12-27 a tester took the full bar and that label for stuck). Without a signature for `campus-web/` (prefix signing off, the
   signer's rollback) it loads every file through the signer, a round trip each.
 - **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a
   `VITE_BETA=1` dev server on localhost, with hasu-campus's `tools/web_walk_shots.mjs`'s steps: ready 87 s after opening

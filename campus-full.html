@@ -7,7 +7,7 @@
     <link rel="icon" href="%BASE_URL%favicon.ico" sizes="any" />
     <link rel="icon" href="%BASE_URL%favicon.png" type="image/png" />
     <meta name="theme-color" content="#0b0e14" />
-    <title>The full campus — Hasunosora Archive</title>
+    <title>Campus walk — Hasunosora Archive</title>
     <meta name="description" content="The campus walk's Unity version, in the browser." />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -26,18 +26,31 @@
           For a computer (tested in Chrome on a Mac). It downloads about 300 MB, and more as you walk to new places.
           WASD to walk, drag to look.
         </p>
+        <!-- on cellular data or a slow connection (src/campus/full/main.ts, costlyConnection): nothing loads until asked -->
+        <div id="warn" hidden class="mt-2">
+          <p class="text-amber-200">
+            The full campus is a large download (about 300 MB, more as you visit places). You seem to be on cellular data
+            or a slow connection: Wi-Fi is recommended.
+          </p>
+          <div class="mt-4 flex justify-center gap-2">
+            <button id="load-anyway" type="button" class="rounded-full bg-game-grad px-4 py-2 text-white">Load anyway</button>
+            <a href="%BASE_URL%" class="rounded-full bg-white px-4 py-2 text-ink">Home</a>
+          </div>
+        </div>
         <div id="bar" class="mt-4 h-1.5 overflow-hidden rounded-full bg-white/20">
           <div id="bar-fill" class="h-full w-0 bg-game-grad transition-[width]"></div>
         </div>
         <p id="status" class="mt-2 text-slate-300">Loading…</p>
+        <!-- the three.js walk: a much smaller download, and the way in where this one doesn't run (docs/campus.md) -->
+        <a href="%BASE_URL%campus.html?walk=three" class="mt-3 inline-block text-xs text-slate-400 underline">Or the lighter walk</a>
       </div>
     </div>
     <!-- top middle: the player's own buttons are in the corners -->
     <a
-      href="%BASE_URL%campus.html"
+      href="%BASE_URL%"
       class="fixed left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1.5 text-sm text-white shadow"
     >
-      ← Campus walk
+      ← Home
     </a>
     <script type="module" src="/src/campus/full/main.ts"></script>
   </body>
