@@ -258,7 +258,24 @@ def build(spec: dict) -> dict:
     }
 
 
+def first_banners() -> dict[int, str]:
+    """When each card series first came out on a gacha banner, in masterdata's time format (UTC): the earliest start of the
+    banners it was featured on or in the odds of (`fb`, `pool` in public/data/cards.json, scripts/build_gacha_catalog.py), the
+    card pages' firstGacha to the second. Exchange lists don't count: a season's banners share one. CardSeries.ReleaseTime is
+    launch day for 531 of 551 series, so it can't date them; cards never on a banner (event rewards, DR) have none. A Live
+    Grand Prix takes only cards out by its start (docs/grand-prix.md, #686)."""
+    data = ROOT / "public" / "data"
+    start = {b["id"]: b["start"] for b in json.loads((data / "gacha_index.json").read_text())["banners"] if b.get("start")}
+    first: dict[int, str] = {}
+    for sid, c in json.loads((data / "cards.json").read_text())["cards"].items():
+        dates = sorted(start[g] for g in c.get("pool", []) + c.get("fb", []) if g in start)
+        if dates:
+            first[int(sid)] = dates[0].replace("T", " ").removesuffix("Z")
+    return first
+
+
 def all_cards() -> dict:
+    since = first_banners()
     last: dict[str, dict] = {}
     for r in table("CardDatas"):
         if int(r["EvolveTimes"]) >= int(last.get(r["CardSeriesId"], r)["EvolveTimes"]):
@@ -275,6 +292,8 @@ def all_cards() -> dict:
             d["fits"] = int(s["StyleSettingType"])
         d["limited"] = int(s["LimitedType"])
         d["spine"] = int(r["SpineId"])
+        if d["series"] in since:
+            d["since"] = since[d["series"]]
         out.append(d)
     side = defaultdict(dict)
     for r in table("SideStyleSettings"):

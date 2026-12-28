@@ -8,6 +8,7 @@ import { Trophy } from "lucide-react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import { lookup } from "../english";
+import { scoresAsLatest } from "../engine/rules";
 import { type Ranking, type SeasonInfo, forgetMe, ranking, signOut } from "../gp/api";
 import { Sheet, Words, chip } from "./parts";
 import { type GpState, clearSignInError, playsLeft, refresh, signedOut, startSignIn } from "./grandPrix";
@@ -51,7 +52,7 @@ export function GrandPrixBanner({ g, onOpen }: { g: GpState; onOpen: (id: number
         <div className="min-w-0 flex-1">
           <p className="text-base font-medium"><Words ja={s.name} /> {s.preview && <span className="ml-1 rounded bg-action-gradient px-1.5 py-0.5 align-middle text-[11px] font-medium text-white">Preview</span>}</p>
           <p className="mt-0.5 text-xs text-muted">{daysText(s.times[0], s.times[1])} · {statusText(g, s)}</p>
-          {s.rules && s.rules !== "4.11.1" && <p className="mt-0.5 text-xs text-muted">Scored as the game was then (client {s.rules})</p>}
+          {s.rules && !scoresAsLatest(s.rules) && <p className="mt-0.5 text-xs text-muted">Scored as the game was then (client {s.rules})</p>}
           {s.preview && <p className="mt-1 text-xs text-muted">Beta preview. Scores don’t carry over.</p>}
           {!!s.shifted && <p className="mt-1 text-xs text-[#f5c542]">Test clock: {shiftText(s.shifted)}</p>}
           {g.player ? (

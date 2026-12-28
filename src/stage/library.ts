@@ -1,5 +1,5 @@
 import { FRIEND, type AppealToken, type CardDef, type EffectData, type MissionRow, type SkillData, type StageSet } from "./engine/data.ts";
-import { rulesAt } from "./engine/rules.ts";
+import { RULES, rulesAt } from "./engine/rules.ts";
 
 /** A card of the library: at its last training stage and highest level */
 export interface LibraryCard extends CardDef {
@@ -147,6 +147,60 @@ export function canPlay(stage: StageRef, song: Song, from?: string): boolean {
   if (kind === 5) return song.center === value % 1000 && song.term === Math.floor(value / 1000);
   if (kind === 6) return song.type === value % 10 && song.term === Math.floor(value / 10);
   return kind === 0;
+}
+
+/** Every eActionType a card's skills can run: their effects, and the effects and skills those name in their details (a branch's
+ *  children, a mode's two skills, a ドレスカード's, an extra special appeal set's) */
+function reachedActions(lib: Library, c: LibraryCard): Set<number> {
+  const { skills, effects } = lib.cards;
+  let bySeries = skillKeys.get(skills);
+  if (!bySeries) {
+    bySeries = new Map<string, string[]>();
+    for (const k of Object.keys(skills)) {
+      const series = k.split(":")[0];
+      bySeries.set(series, [...(bySeries.get(series) ?? []), k]);
+    }
+    skillKeys.set(skills, bySeries);
+  }
+  const out = new Set<number>();
+  const seen = new Set<string>();
+  const skill = (key: string) => {
+    if (seen.has(key) || !skills[key]) return;
+    seen.add(key);
+    for (const id of skills[key].effects) effect(String(id));
+  };
+  const effect = (id: string) => {
+    if (seen.has(id) || !effects[id]) return;
+    seen.add(id);
+    const e = effects[id];
+    out.add(e.a);
+    for (const n of [...Object.values(e.d).flat(), ...Object.values(e.p ?? {}).flat()]) {
+      effect(String(n));
+      for (const k of bySeries.get(String(n)) ?? []) skill(k);
+      // an extra special appeal set's own skills (AddSpecialAppealTokenSkill)
+      for (const r of lib.cards.appealTokens[String(n)] ?? []) for (const k of bySeries.get(String(r.skill)) ?? []) skill(k);
+    }
+  };
+  for (const key of [c.sa, c.skill, c.ability]) if (key) skill(key);
+  return out;
+}
+/** each library's skill keys by their series */
+const skillKeys = new WeakMap<object, Map<string, string[]>>();
+
+/**
+ * A Live Grand Prix takes only the cards the game had when it ran (#686, the user's pick 2026-12-27; docs/grand-prix.md): out on a
+ * banner by its start (`since`), and running no effect its client lacked (rules.ts `lacks`). The deck's and the lent card's that aren't.
+ */
+export function notOutYet(lib: Library, deck: Deck, support: number, from: string): LibraryCard[] {
+  const byId = new Map(lib.cards.cards.map((c) => [c.id, c]));
+  const ids = [...new Set([...deck.slots.flatMap((s) => s.slice(1)), support])];
+  return ids.map((id) => byId.get(id)).filter((c): c is LibraryCard => !!c && !outBy(lib, c, from));
+}
+/** whether the game had `c` by `from` (notOutYet's test for one card) */
+export function outBy(lib: Library, c: LibraryCard, from: string): boolean {
+  if (c.since && c.since > from) return false;
+  const lacks = RULES[rulesAt(from)].lacks;
+  return ![...reachedActions(lib, c)].some((a) => lacks.includes(a));
 }
 
 /** DR is rarity 8 */

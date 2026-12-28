@@ -41,6 +41,8 @@ export interface CardDef {
   skill?: string | null;
   ability?: string | null;
   tokenSeries?: number[];
+  /** when it first came out on a gacha banner, masterdata's UTC "YYYY-MM-DD hh:mm:ss"; none for cards never on one */
+  since?: string;
   /** its dancer's model, `<chara>_<spine>`; 0: none */
   spine?: number;
   /** the levels its スペシャルアピール and スキル are at */

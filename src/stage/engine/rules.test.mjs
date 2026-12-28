@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { Live } from "./live.ts";
 import { RULES, rulesAt } from "./rules.ts";
-import { DR, buildSet, canPlace, canPlay, sideSlots } from "../library.ts";
+import { DR, buildSet, canPlace, canPlay, notOutYet, sideSlots } from "../library.ts";
 import { seededRng } from "../replay.ts";
 
 const D = "../../../public/data/idol-stage/";
@@ -23,7 +23,7 @@ const chart = (id) => json(`chart/${id}.json`);
 test("each personal Grand Prix has the client out at its start", () => {
   const by = Object.fromEntries(gps.map((g) => [g.id, rulesAt(g.times[0])]));
   for (const g of gps) {
-    const want = g.id <= 804110 ? "2.4.30" : g.id <= 805104 ? "2.4.40" : g.id <= 805106 ? "4.3.0" : g.id <= 805111 ? "4.7.0" : "4.11.1";
+    const want = g.id <= 804110 ? "2.4.30" : g.id <= 805104 ? "2.4.40" : g.id <= 805106 ? "4.3.0" : g.id <= 805111 ? "4.7.0" : g.id <= 805112 ? "4.11.1" : "4.12.0";
     assert.equal(by[g.id], want, `${g.id} from ${g.times[0]}`);
   }
 });
@@ -98,4 +98,21 @@ test("a set with no rules is 5.1.0's, which 4.11.1's scoring already was", () =>
   const latest = run(805112, undefined).live.score.total;
   assert.equal(run(805112, "4.11.1").live.score.total, latest);
   assert.ok(Object.values(RULES).every((r) => r.heartLimitMax <= 10000000));
+});
+
+test("a Grand Prix takes only the cards the game had: out on a banner by its start, with no effect its client lacked (#686)", () => {
+  const g = gps.find((x) => x.id === 803107);
+  const one = (c) => notOutYet(lib, { term: 0, ace: 0, slots: [[0, c.id]] }, 0, g.times[0]).length > 0;
+  const later = lib.cards.cards.find((c) => c.rarity !== DR && c.since && c.since > g.times[0]);
+  const earlier = lib.cards.cards.find((c) => c.rarity !== DR && c.since && c.since < "2023-07-01");
+  assert.ok(one(later), `${later.name} came out ${later.since}`);
+  assert.ok(!one(earlier), `${earlier.name} came out ${earlier.since}`);
+  // a card no banner dates (an event's, say) is out only by its effects: some that 2.4.30 lacked, all of them in 2026's last
+  const undated = lib.cards.cards.filter((c) => !c.since && c.rarity !== DR);
+  const byEffect = undated.find((c) => one(c));
+  assert.ok(byEffect, "an undated card with an effect 2.4.30 lacked");
+  assert.equal(notOutYet(lib, { term: 0, ace: 0, slots: [[0, byEffect.id]] }, 0, "2026-05-02 03:00:00").length, 0);
+  assert.ok(undated.some((c) => !one(c)), "undated cards with old effects stay in");
+  // the lent card too
+  assert.equal(notOutYet(lib, { term: 0, ace: 0, slots: [] }, later.id, g.times[0])[0]?.id, later.id);
 });

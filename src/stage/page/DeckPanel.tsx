@@ -14,8 +14,10 @@ import { en } from "../english";
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`;
 
 /** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
-export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
+export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
   lib: Library;
+  /** a Live Grand Prix's start: Fill takes only the cards the game had then */
+  from?: string;
   term: number;
   decks: NamedDeck[];
   deck: NamedDeck;
@@ -140,7 +142,7 @@ export function DeckPanel({ lib, term, decks, deck, support, onChoose, onSave, o
           <Copy size={14} aria-hidden /> Copy
         </button>
         <button disabled={!!coming} type="button" className={button} onClick={() => {
-          const filled = mine(fill(lib, deck));
+          const filled = mine(fill(lib, deck, from));
           whenShown(filled.slots, deck.id, () => onSave(filled));
         }}><Wand2 size={14} aria-hidden /> Fill</button>
         {!deck.lent && (

@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Live } from "../../src/stage/engine/live.ts";
-import { buildSet, canPlay } from "../../src/stage/library.ts";
+import { buildSet, canPlace, canPlay, outBy } from "../../src/stage/library.ts";
 import { record, seededRng } from "../../src/stage/replay.ts";
 import { clientIp, createApp, loadData, readToken, signToken } from "./server.mjs";
 import { createDirStore } from "./store.mjs";
@@ -83,13 +83,24 @@ async function serve(t, { clock = () => NOON } = {}) {
   return { call, data, base, dir, signin };
 }
 
-/** a 103期 stage of the preview's ステージA with its own song, and a 103期 rental deck */
+/** a 103期 stage of the preview's ステージA with its own song, and a 103期 rental deck with the cards the game had by then (#686):
+ *  the game's last lent deck holds some that came out later, each swapped for one of the same member and place that hadn't */
 function pick(data, which = 0) {
   const gp = data.grandPrix.find((g) => g.id === 803107);
   const stage = gp.series[which].stages[0];
   const song = data.lib.songs.find((s) => canPlay(stage, s, gp.times[0]) && rental.some((r) => r.term === s.term));
   const d = rental.find((r) => r.term === song.term);
-  return { gp, stage, song, deck: { term: d.term, ace: d.ace, slots: d.slots } };
+  const byId = new Map(data.lib.cards.cards.map((c) => [c.id, c]));
+  const used = new Set(d.slots.flatMap((sl) => sl.slice(1)).map((id) => byId.get(id)?.series));
+  const ok = (id) => !id || outBy(data.lib, byId.get(id), gp.times[0]);
+  const swap = (chara, side) => {
+    const c = data.lib.cards.cards.find((x) => x.rarity !== 8 && !used.has(x.series) && canPlace(data.lib, x, d.term, chara, side) && outBy(data.lib, x, gp.times[0]));
+    used.add(c.series);
+    return c.id;
+  };
+  const slots = d.slots.map(([chara, ...ids]) => [chara, ...ids.map((id, i) => (ok(id) ? id : swap(chara, i > 0)))]);
+  const ace = slots.some((sl) => sl.slice(1).includes(d.ace)) ? d.ace : 0;
+  return { gp, stage, song, deck: { term: d.term, ace, slots } };
 }
 
 /** plays a live as a page would, its record kept (replay.test.mjs's player) */
@@ -221,6 +232,13 @@ test("a changed record, another run's record, a stage still locked and a DR card
   const dr = data.lib.cards.cards.find((c) => c.rarity === 8 && c.chara === p.deck.slots[0][0]);
   const withDr = { ...p.deck, slots: p.deck.slots.map((s, i) => (i === 0 ? [s[0], dr.id, s[2], s[3]] : s)) };
   assert.equal((await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withDr }, token)).status, 400);
+  // a card that came out after the Grand Prix began (#686): refused for a counted run and a rehearsal alike
+  const later = data.lib.cards.cards.find((c) => c.rarity !== 8 && c.since > p.gp.times[0] && c.chara === p.deck.slots[0][0] && !c.fits);
+  const withLater = { ...p.deck, slots: p.deck.slots.map((s, i) => (i === 0 ? [s[0], later.id, s[2], s[3]] : s)) };
+  const refused = await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withLater }, token);
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /Not in the game yet/);
+  assert.equal((await call("POST", "/run/rehearsal", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withLater, log: next.log }, token)).status, 400);
   assert.equal((await call("POST", "/run/start", { season: "803101-2027", stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).status, 409);
 });
 

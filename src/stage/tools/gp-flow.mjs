@@ -48,6 +48,15 @@ try {
   await shot("1-banner");
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.getByRole("button", { name: /Stage A-1|ステージA-1/ }).first().click();
+  // the lent deck holds cards that came out after the Grand Prix (#686): copied without them and filled, as a player would
+  const copy = page.getByRole("button", { name: "Copy without them" });
+  await copy.or(page.getByRole("button", { name: "Rehearsal" })).first().waitFor({ timeout: 60_000 });
+  if (await copy.isVisible()) {
+    await copy.click();
+    await page.getByRole("button", { name: "Fill" }).click();
+    // Fill saves once the cards' pictures are in (#682)
+    await page.waitForFunction(() => !document.body.innerText.includes("Each member needs a main card"), null, { timeout: 60_000 });
+  }
   await page.getByRole("button", { name: "Rehearsal" }).waitFor({ timeout: 60_000 });
   await page.waitForLoadState("networkidle");
   await shot("2-setup");
