@@ -6,13 +6,18 @@ import { assetUrl } from "../remoteAssets";
  * most. When you play one of the eight, npcs-<cid>.json gives real exchanges between you and her from the story;
  * anyone else falls back to npcs.json (her own lines from her zone).
  */
-/** A line: Japanese, English (the reader's, or null), the story motion on it (or null), and optionally the speaker's cid. */
-export type CampusLine = [string, string | null, string | null, number?];
+/**
+ * A line: Japanese, English (the reader's, or null), the story motion on it (or null), optionally the speaker's cid,
+ * and in the per-player files each member's staging on it by cid (the Unity walk's; not read here, docs/campus.md).
+ */
+export type CampusLine = [string, string | null, string | null, number?, Record<string, unknown>?];
 export interface CampusTalk {
   /** The part (an index into parts) and its line number, for the reader's `?line=`. */
   p: number;
   l: number;
   lines: CampusLine[];
+  /** The outdoor campus place its lines are at in the story (gate, front, courtyard, hall2, gym, cafeteria), if one. */
+  at?: string;
 }
 export interface CampusNpc {
   cid: number;
@@ -27,6 +32,8 @@ export interface CampusNpc {
   /** The story motion she stands in. */
   idle: string;
   talks: CampusTalk[];
+  /** In npcs-<cid>.json: up to two of the pair's exchanges at each campus place (the Unity walk's meetings; not read here). */
+  meet?: unknown;
 }
 export interface CampusData {
   live: string;

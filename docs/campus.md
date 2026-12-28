@@ -73,7 +73,7 @@ A member stands in the zone where she has the most lines alone, two at most to a
 the gate, Sayaka and Rurino in the courtyard, Kosuzu and Ceras in front of the school, Hime at the 2nd music hall, Izumi
 at the gym), in her most common standing motion there. What she says depends on who you play (`?as=`):
 
-- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 49–56 kB each): each talk is a real exchange between you and
+- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 111–126 kB each, gzip about 30 kB, since 2026-12-28): each talk is a real exchange between you and
   her in one part at the same place — your line immediately followed by her reply (both speaking alone, `characterId`
   set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere else at school (school scenes only: the user, 2026-12-22),
   105th term first, at least 12 characters (less dots and marks), 20 kept per pair (up to 140 talks per player character;
@@ -81,7 +81,16 @@ at the gym), in her most common standing motion there. What she says depends on 
   `characterId`, so the message window shows `[花帆]` for yours and hers for her reply.
 - **Anyone else** (fallback `npcs.json`): up to three of her own lines in a row in one part at her zone's places, no
   one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
-  (123 talks, 42 kB).
+  (123 talks, 63 kB).
+
+Since 2026-12-28 (hasu-campus #50 and #124) the files also carry what the Unity walk uses and the browser doesn't read
+yet: a talk's `at`, the outdoor campus place its lines are at in the story where it's one of `gate`, `front`,
+`courtyard`, `hall2`, `gym` or `cafeteria` (a place, not a zone: no one stands at the cafeteria, and the Unity walk
+plays its exchanges outside it); each member's `meet`, up to two of the pair's exchanges at each such place; and a 5th
+element on a line, each member's staging on it by `characterId` (`m` motion, `s` 1 where it starts on the line, else
+`t` how long it has run; `e` expression; `ev` her timed commands during the line; the full list is in the tool's
+`line_cues`). About half of each per-player file is these; the browser reads lines by index (`Dialogue.tsx`), so
+they change nothing on screen.
 
 Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
 her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones),
