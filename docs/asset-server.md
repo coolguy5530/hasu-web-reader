@@ -87,6 +87,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
+| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,759 | 2.9 GB | yes (the beta's page only) |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -408,6 +409,32 @@ The card pages (#156, docs/card-viewer.md) add four folders, exported and upload
 docs/gacha.md "Shared links") was uploaded 2026-12-19 (`upload_assets_gcs.sh gacha/og/banner`, the user's OK). It sits
 under the card pages' `og/`, which the signer serves to any origin (`PUBLIC_PREFIXES`).
 
+### The campus walk's web build (`campus-web/`)
+
+The campus walk's Unity version (coolguy5530/hasu-campus, Unity 2022.3.62f2) built for WebGL, uploaded 2026-12-27 by a
+hasu-campus session with the user's OK, in the layout of Unity's output folder: `index.html` and `TemplateData/` (Unity's
+own page, unused here), `Build/CampusWeb.{loader.js,data.unityweb,framework.js.unityweb,wasm.unityweb}` (Brotli inside,
+decompressed by the loader: no `Content-Encoding` needed), and `StreamingAssets/` (2.9 GB): `files.json`, `project/` (the
+walk's manifest and data), `hasu-web-reader/` (the store's pieces the walk reads) and `bundles/` (10,078 of **the game's
+own Android asset bundles**, re-marked for WebGL). Everything else the site serves is our exporters' output; this is the
+first prefix that serves the game's raw bundles. Built and uploaded from hasu-campus (its README, "The web build"), not
+from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays it (docs/campus.md on its slice).
+
+- **Signed by prefix.** At start the player fetches `files.json` and about 1,664 small files (209 MB), then bundles per
+  place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those URLs. The page
+  sets that to `v=<version>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the player at
+  `<cdn>/campus-web/StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). With prefix
+  signing off (the rollback) the page points the player at the signer instead: a round trip per file.
+- **One version for the folder** (`WHOLE_FOLDERS` in `update_asset_versions.py`, `"campus-web"` in
+  `src/assetVersionsBeta.ts`): the player adds the same query to every URL, so a version per directory couldn't be used.
+  The CDN's cache key is path + `v`, so after a re-upload regenerate the versions and deploy the beta; every file of
+  the build is then fetched again once (from the bucket into the CDN, and by each browser). Without that the CDN keeps the
+  old files for up to 7 days, or purge them: `gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn
+  --project=hasu-archive --path="/campus-web/*"`.
+- **Exposure.** Its prefix signature opens all 2.9 GB, the game's bundles included, to whoever forges an allowed `Origin`
+  for a week (as every served prefix is: "Prefix signatures", "Exposure"). Taking `campus-web/` off `ALLOWED_PREFIXES`
+  and redeploying the signer stops new links; links already handed out work until they expire.
+
 ### Source material (not served)
 
 ```
@@ -649,7 +676,8 @@ Paths in the bucket aren't versioned, so the URLs are:
   puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
-  register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build
+(`campus-web/`) has one version for the whole folder (above, "The campus walk's web build"). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
@@ -1058,7 +1086,8 @@ HMAC-SHA1 with the same raw key over `URLPrefix=<base64url of e.g. https://<cdn>
 base64url, appended as `&Signature=`; the four parameters added to any URL under the prefix make a valid request,
 and other query parameters (`v`) may come before them unsigned. The signer signs each prefix it serves
 (`signablePrefixes`: `ALLOWED_PREFIXES` that end in `/`, none overlapping a protected prefix; `gacha/og/`, public,
-is under `gacha/` anyway), dated at the 6-day window's start with the 7-day expiry, exactly like the per-file
+is under `gacha/` anyway; `campus-web/` since 2026-12-27, the game's raw bundles for the campus walk's web build,
+which the site hadn't served before: "The campus walk's web build"), dated at the 6-day window's start with the 7-day expiry, exactly like the per-file
 versioned links, so the answer is the same from every instance all window and the URLs, and the browser's HTTP cache
 under them, change once a window as before (`signCdnPrefix`, tested against Google's `sign_url_prefix` sample).
 
