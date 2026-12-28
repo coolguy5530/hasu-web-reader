@@ -1813,7 +1813,7 @@ export default function App() {
               )}
             </div>
 
-            {/* Compact Language / Translation Source Pill Button (EN ▾) */}
+            {/* Compact Language / Translation Source Pill Button (EN ▾; JA ▾ and Languages only with 日本語 picked) */}
             <div className="relative">
               <button
                 type="button"
