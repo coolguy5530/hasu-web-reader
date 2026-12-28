@@ -141,6 +141,9 @@ export function DownloadButton({
   compact = false,
   small = false,
   bare = false,
+  plain,
+  here = false,
+  resolveItems,
   label = "Download",
   className = "",
 }: {
@@ -154,6 +157,14 @@ export function DownloadButton({
   small?: boolean;
   /** compact without its dark disc, for a spot beside a picture rather than over it (a story part, under its banner) */
   bare?: boolean;
+  /** a viewer's own toolbar look: `button` its classes whole, `label` its word's (e.g. hidden on a phone), `icon` its
+   * icons' size (16 px; the ring round it, overhanging the button's height rather than adding to it) */
+  plain?: { button: string; label: string; icon?: number };
+  /** the viewer showing it: no Play (it's on screen; opening it again would start it over) */
+  here?: boolean;
+  /** the items as they should be saved, fetched when Download is tapped (the live viewer's archive entry, which loads
+   * once the page is idle: its picture); `items` until then, and if it fails */
+  resolveItems?: () => Promise<DownloadItem[]>;
   /** the full button's word before anything is downloaded ("Download all" for an episode) */
   label?: string;
   className?: string;
@@ -183,15 +194,16 @@ export function DownloadButton({
     try {
       // the ones not downloaded whole yet (an episode with some done: only the rest)
       const done = new Set((await listDownloads()).filter((r) => r.complete).map((r) => r.id));
+      const want = resolveItems ? await resolveItems().catch(() => items) : items;
       const plans = await Promise.all(
-        items.filter((i) => !done.has(downloadId(kind, i.key))).map((i) => planDownload(kind, i.key, i.title, { thumb: i.thumb, group: i.group }))
+        want.filter((i) => !done.has(downloadId(kind, i.key))).map((i) => planDownload(kind, i.key, i.title, { thumb: i.thumb, group: i.group }))
       );
       setPopup({ plans });
     } catch (e) {
       console.warn("[downloads] couldn't size the download:", e);
       setPopup("failed");
     }
-  }, [items, kind]);
+  }, [items, kind, resolveItems]);
 
   if (!items.length || (!available && !install)) return null;
 
@@ -205,18 +217,21 @@ export function DownloadButton({
 
   const pct = state.s === "running" ? state.pct : 0;
   const spinning = popup === "checking";
+  // (the toolbar look's icons at its toolbar's size)
+  const big = plain?.icon ?? 16;
+  const sm = plain?.icon ?? 14;
   const icon = spinning ? (
-    <Loader2 size={16} aria-hidden className="animate-spin" />
+    <Loader2 size={big} aria-hidden className="animate-spin" />
   ) : state.s === "done" ? (
-    <CheckCircle2 size={16} aria-hidden className="text-action" />
+    <CheckCircle2 size={big} aria-hidden className="text-action" />
   ) : state.s === "paused" ? (
-    <Pause size={14} aria-hidden />
+    <Pause size={sm} aria-hidden />
   ) : state.s === "failed" ? (
-    <RotateCw size={14} aria-hidden />
+    <RotateCw size={sm} aria-hidden />
   ) : state.s === "running" || state.s === "queued" ? (
-    <Download size={14} aria-hidden className={state.s === "queued" ? "opacity-60" : ""} />
+    <Download size={sm} aria-hidden className={state.s === "queued" ? "opacity-60" : ""} />
   ) : (
-    <Download size={16} aria-hidden />
+    <Download size={big} aria-hidden />
   );
   const ring = state.s === "running" || state.s === "queued" || state.s === "paused" || state.s === "failed";
   const many = items.length > 1;
@@ -232,13 +247,13 @@ export function DownloadButton({
           : many && doneCount
             ? `${STATE_LABEL[state.s]} · ${doneCount} of ${items.length}`
             : STATE_LABEL[state.s];
-  const aria = compact ? (state.s === "running" ? `Downloading, ${pct}%` : STATE_LABEL[state.s]) : undefined;
+  const aria = compact || plain ? (state.s === "running" ? `Downloading, ${pct}%` : STATE_LABEL[state.s]) : undefined;
 
   // the menu's actions, for every download of the set not done
   const active = ids.filter((id, i) => states[i].s !== "done" && states[i].s !== "none");
   const actions: { label: string; onClick: () => void; danger?: boolean }[] = [];
   if (state.s === "done") {
-    if (!many) actions.push({ label: "Play", onClick: () => location.assign(downloadHref(kind, items[0].key)) });
+    if (!many && !here) actions.push({ label: "Play", onClick: () => location.assign(downloadHref(kind, items[0].key)) });
     actions.push({ label: many ? "Remove these downloads" : "Remove download", danger: true, onClick: () => void Promise.all(ids.map(removeDownload)) });
   } else {
     if (state.s === "running" || state.s === "queued") actions.push({ label: "Pause", onClick: () => active.forEach(pauseJob) });
@@ -262,9 +277,11 @@ export function DownloadButton({
         type="button"
         onClick={onClick}
         aria-label={aria}
-        title={aria}
+        title={compact ? aria : undefined}
         className={
-          compact
+          plain
+            ? `${plain.button} ${className}`
+            : compact
             ? // relative for its ring, unless the caller places it (Tailwind's .relative comes after .absolute and would win)
               `${className.split(/\s+/).some((c) => c === "absolute" || c === "fixed") ? "" : "relative"} flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full ${
                 bare ? "text-slate-400 hover:text-white" : "bg-black/60 text-white backdrop-blur-sm"
@@ -276,6 +293,17 @@ export function DownloadButton({
           <>
             {ring && <ProgressRing pct={pct} size={small ? 28 : 32} />}
             {icon}
+          </>
+        ) : plain ? (
+          <>
+            <span className="relative flex shrink-0 items-center justify-center" style={{ width: big + 8, height: big + 8, margin: "-4px 0" }}>
+              {/* (clear of the icon: the ring's stroke starts past its half-width) */}
+              {ring && <ProgressRing pct={pct} size={big + 8} />}
+              {icon}
+            </span>
+            <span aria-hidden className={plain.label}>
+              {words}
+            </span>
           </>
         ) : (
           <>

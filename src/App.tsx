@@ -60,7 +60,8 @@ import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { smartAdvance } from "./downloads/queue";
-import { partDownloadItem } from "./components/EpisodeTimeline";
+import { episodeDownloadItem, partDownloadItem } from "./components/EpisodeTimeline";
+import { DownloadButton, type DownloadItem } from "./downloads/DownloadButton";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
 import { readLine } from "./readReport";
@@ -109,6 +110,13 @@ import {
 } from "./typesProxy";
 import { isJapanese, liveName } from "./i18n/liveNames";
 import { useStoryTerms } from "./i18n/storyTerms";
+
+/** The reader's Download's item, the same array while the part is (App draws again all through playback). */
+let readerItems: { ep: EpisodeSummary | undefined; items: DownloadItem[] } = { ep: undefined, items: [] };
+function readerDownloadItems(ep: EpisodeSummary | undefined): DownloadItem[] {
+  if (ep !== readerItems.ep) readerItems = { ep, items: ep ? [episodeDownloadItem(ep)] : [] };
+  return readerItems.items;
+}
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
 const LINE_START_TIMEOUT_MS = 2000;
@@ -1443,6 +1451,7 @@ export default function App() {
 
   const remainingSec = Math.max(0, scenario.totalDurationSec - currentTurn.timestampSec);
   const currentEpisodeIdx = catalog.findIndex((e) => e.scriptId === scenario.scriptId);
+  const readerDownload = readerDownloadItems(catalog[currentEpisodeIdx]);
   const prevEpisode = currentEpisodeIdx > 0 ? catalog[currentEpisodeIdx - 1] : null;
   const nextEpisode =
     currentEpisodeIdx !== -1 && currentEpisodeIdx + 1 < catalog.length
@@ -1956,6 +1965,20 @@ export default function App() {
             >
               <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
             </button>
+            {/* this part for offline (src/downloads), where it's easy to find: in the installed app; in a browser tab that
+                can install it, a hint to install it */}
+            {readerDownload.length > 0 && (
+              <DownloadButton
+                kind="story"
+                items={readerDownload}
+                what="this part"
+                here
+                plain={{
+                  button: `relative inline-flex items-center gap-1.5 h-9 min-w-9 justify-center rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 sm:px-3 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`,
+                  label: "hidden sm:inline",
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => {
