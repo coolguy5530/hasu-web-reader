@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   BookOpen,
@@ -188,32 +187,11 @@ export default function App() {
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
   overlayOpenRef.current = sidebarOpen || creditsOpen || bookmarksOpen;
-  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
-  // across the whole row, and ✕ or Esc puts the buttons back.
-  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
-  // The chapter drawer, the header popovers (volume, language) and the phone search are never open together.
+  // The chapter drawer and the header popovers (volume, language) are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
     setVolumeOpen(false);
     setLangMenuOpen(false);
-    setPhoneSearchOpen(false);
-  };
-  const openPhoneSearch = () => {
-    // rendered at once and focused inside the tap, so iOS counts it as the user's and brings up the keyboard
-    flushSync(() => {
-      setPhoneSearchOpen(true);
-      setVolumeOpen(false);
-      setLangMenuOpen(false);
-      setSidebarOpen(false);
-    });
-    searchInputRef.current?.focus({ preventScroll: true });
-  };
-  /** `refocus`: from the keyboard, focus goes back to the magnifier (after a tap it's left alone, ringless). */
-  const closePhoneSearch = (refocus: boolean) => {
-    setPhoneSearchOpen(false);
-    if (refocus) requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
@@ -1619,15 +1597,19 @@ export default function App() {
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
-    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
+    // clipped sideways: a row wider than the phone (the header's buttons, #694) made iOS widen the page, and the CSS
+    // full screen (fixed, w-screen) then filled the wider page, not the screen, with the page showing down its sides
+    <div className="min-h-screen overflow-x-clip bg-[#080d14] text-slate-100 flex flex-col">
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
-        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center"
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-2 xs:px-3 lg:px-6 flex items-center justify-center"
         style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
       >
+        {/* under 375 px a little tighter (the gaps, the language pill), so a 320 px screen's row fits with Download and a
+            bookmark count: wider, iOS widened the page, and the CSS full screen with it */}
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+          <div className="flex items-center gap-1.5 xs:gap-2">
             {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
@@ -1832,11 +1814,11 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2.5 xs:px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{headerLang}</span>
-                <span className="text-slate-400 text-[10px]">▾</span>
+                <span className="hidden xs:inline text-slate-400 text-[10px]">▾</span>
               </button>
 
               {langMenuOpen && (
@@ -1880,24 +1862,13 @@ export default function App() {
           </div>
 
           {/* Unified Pill Search + Speaker Filter Bar (Cleista header style) */}
-          {/* on phones only while opened from the magnifier (phoneSearchOpen), then across the whole row; the ring goes
-              round the whole pill, which would clip one drawn round the field or the select inside it */}
-          <div
-            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action sm:flex ${
-              phoneSearchOpen ? "flex" : "hidden"
-            }`}
-            onKeyDown={(e) => {
-              // Esc anywhere in the pill closes the phone search (keeping what's typed: a search field would clear it)
-              if (e.key === "Escape" && phoneSearchOpen) {
-                e.preventDefault();
-                closePhoneSearch(true);
-              }
-            }}
-          >
+          {/* only where it has room (a desktop): a phone's magnifier button went to make room for Download, and on a phone
+              on its side the pill was squeezed to its speaker picker; the ring goes round the whole pill, which would clip
+              one drawn round the field or the select inside it */}
+          <div className="hidden lg:flex flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action">
             <div className="flex-1 flex items-center pl-3 min-w-0 self-stretch">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
               <input
-                ref={searchInputRef}
                 type="search"
                 aria-label="Search"
                 placeholder="Search"
@@ -1928,7 +1899,7 @@ export default function App() {
               {!searchQuery && <span className="w-2 shrink-0" />}
             </div>
             <div className="h-5 w-px bg-slate-700/80" />
-            {/* narrow phones: the speaker select gives way (its text cut short) rather than push the header off the edge */}
+            {/* a narrow window: the speaker select gives way (its text cut short) rather than push the header off the edge */}
             <div className="flex min-w-0 shrink items-center px-2 sm:px-3">
               <User className="w-3.5 h-3.5 text-slate-400 mr-1.5 shrink-0" />
               <select
@@ -1954,30 +1925,8 @@ export default function App() {
               </select>
             </div>
           </div>
-          {phoneSearchOpen && (
-            <button
-              type="button"
-              // detail 0: pressed from the keyboard, not tapped
-              onClick={(e) => closePhoneSearch(e.detail === 0)}
-              aria-label="Close search"
-              className={`sm:hidden h-9 w-9 shrink-0 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
-            {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
-            <button
-              ref={searchButtonRef}
-              type="button"
-              onClick={openPhoneSearch}
-              aria-label={searchQuery || speakerFilter !== "ALL" ? "Search (filter on)" : "Search"}
-              className={`sm:hidden h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
-            >
-              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
-            </button>
+          <div className="flex items-center gap-1.5 xs:gap-2">
             {/* this part for offline (src/downloads), where it's easy to find: in the installed app; in a browser tab that
                 can install it, a hint to install it */}
             {readerDownload.length > 0 && (
@@ -2141,7 +2090,9 @@ export default function App() {
               ref={stageContainerRef}
               className={`cleista-stage mx-auto overflow-hidden bg-slate-950 shadow-2xl ${
                 fakeFullscreen
-                  ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
+                  ? // the fixed box itself, not w-screen / h-dvh: where the page was wider than the screen (a header row
+                    // too wide, #694) iOS widened the layout, and a 100vw stage sat centred in it with the page beside it
+                    "fixed inset-0 z-[1000] rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
                   : // the game's 16:9 on a phone too, the subtitles over the picture and fitted under the
@@ -3280,10 +3231,21 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
+                {/* clears it too: the search pill is only in a desktop's header, so a window narrowed (or a tablet turned)
+                    after a search has no other way back */}
                 {(searchQuery || speakerFilter !== "ALL") && (
-                  <span className="text-xs text-action">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSpeakerFilter("ALL");
+                    }}
+                    aria-label="Show all lines"
+                    className="inline-flex items-center gap-1 text-xs text-action hover:text-white transition"
+                  >
                     Showing {filteredTurns.length} of {scenario.totalTurns} lines
-                  </span>
+                    <X className="w-3 h-3" />
+                  </button>
                 )}
                 <button
                   type="button"

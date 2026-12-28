@@ -497,11 +497,16 @@ is the accent, made a single shade at the user's word (the end of this section):
   sit in scrolling rows that would clip it), the header's buttons, the search pill, the drawer's two links and the
   Bookmarks and Credits dialogs' close buttons.
 - 44 px tap areas on touch screens without changing what's drawn: an `::after` round the 36 px header buttons (the
-  areas of neighbours meet in the 8 px gap between them), padding with a matching negative margin on the drawer's
-  links, a bigger `::after` on the 24 px close buttons.
-- On phones (below `sm`) the search pill had 0 px for its field beside the header's buttons, so a magnifier takes its
-  place and opens the field and the speaker picker across the header row (✕ or Esc closes it, keeping the search;
-  the magnifier turns `action` while a search or speaker filter is on). The user picked this on 2026-12-17.
+  areas of neighbours meet in the 8 px gap between them; below 375 px the gap is 6 px and they overlap by 4), padding
+  with a matching negative margin on the drawer's links, a bigger `::after` on the 24 px close buttons.
+- The search pill (search and speaker filter) is only in a desktop's header (`lg`, 1024 px and up). On phones a
+  magnifier opened it across the header row (2026-12-17) until Download joined the header (#694) and the row no
+  longer fit: the user had the magnifier removed on 2026-12-28 as the least useful button; on a phone on its side
+  the pill had been squeezed to its speaker picker.
+- The header row fits a 320 px screen with Download and a bookmark count (below 375 px: 6 px gaps, 8 px padding, the
+  language pill without its ▾), and the page clips sideways (`overflow-x: clip`). A row wider than the screen made
+  iOS widen the page, and the reader's CSS full screen (`fixed`, `w-screen`, `mx-auto`) then sat centred in the wider
+  page, shrunk, with the page showing down both sides (Chrome on an iPhone, 2026-12-28).
 - The volume and language popovers no longer run off a 320 px screen (their width is capped to what's left beyond
   their button; the volume sliders may shrink below a range input's default width).
 - The year row (« 102期 … 105期 ») stays on one line from 320 px: the pills are tighter below 375 px (the `xs`
