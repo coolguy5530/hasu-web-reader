@@ -2207,7 +2207,7 @@ export default function App() {
                   className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-2 sm:gap-3 pt-14 bg-black/35 cursor-pointer"
                 >
                   <span className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
-                    <Play className="ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
+                    <Play className="ml-0.5 sm:ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
                   </span>
                   <span className="rounded-full bg-black/55 px-3 py-1 text-[13px] font-medium text-white/85">
                     Click to start with sound
