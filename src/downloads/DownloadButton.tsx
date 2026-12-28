@@ -266,7 +266,7 @@ export function DownloadButton({
         className={
           compact
             ? // relative for its ring, unless the caller places it (Tailwind's .relative comes after .absolute and would win)
-              `${/\b(absolute|fixed)\b/.test(className) ? "" : "relative"} flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full ${
+              `${className.split(/\s+/).some((c) => c === "absolute" || c === "fixed") ? "" : "relative"} flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full ${
                 bare ? "text-slate-400 hover:text-white" : "bg-black/60 text-white backdrop-blur-sm"
               } ${className}`
             : `inline-flex items-center gap-1.5 rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800 ${className}`

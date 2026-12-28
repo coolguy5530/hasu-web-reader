@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCw, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { INSTALL_HINT, promptInstall, useInstallKind } from "../app/install";
+import { runsInstalled } from "../app/pwa";
 import { ConfirmPopup } from "../components/GamePopup";
 import { useTermLabel } from "../i18n/terms";
 import { assetUrl } from "../remoteAssets";
@@ -20,36 +21,38 @@ import { hasQualityChoice, knowsConnectionType, setDownloadSettings, useDownload
  * What's on this device is a list as a video app's is, the last added first: a story episode is one row (its card, how
  * many parts) that opens a page of its parts, as a series opens to its episodes; a live is a row of its own that plays,
  * as a film does. Every picture is 16:9, cropped from the game's (a part's 828 x 238 banner, an episode's card).
- * The front page's Downloads tab and the Settings sheet's Downloads both show it; on the tab (`routed`) an episode's page
- * is a history entry, so Back (a phone's back gesture) returns to the list.
+ * The front page's Downloads tab and the Settings sheet's Downloads both show it. An episode's page is the screen's own
+ * state, not a history entry: the front page switches tabs with replaceState and has no popstate, so an entry pushed here
+ * would leave Back out of step with the tab on screen.
  */
-export function DownloadsScreen({ onBrowse, routed = false }: { onBrowse?: (tab: "story" | "lives") => void; routed?: boolean }) {
+export function DownloadsScreen({ onBrowse }: { onBrowse?: (tab: "story" | "lives") => void }) {
   const recs = useRecords();
   const { jobs, progress, blocked } = useQueue();
   const [space, setSpace] = useState<{ bytes: number; usage: number | null; quota: number | null } | null>(null);
   const [clearing, setClearing] = useState(false);
   const [index, setIndex] = useState<StoryIndex | null>(cachedStoryIndex);
-  const [openKey, openSeries, closeSeries] = useSeriesPage(routed);
+  // the open episode's page, by the parts it had when opened (an episode's key changes when the index arrives)
+  const [openIds, setOpenIds] = useState<string[] | null>(null);
   useEffect(() => void downloadsSpace().then(setSpace), [recs]);
   // which episode a part is in, and its card (story_index.json, kept for offline with data/'s other indexes: sw/sw.ts)
   useEffect(() => {
     if (!index) loadStoryIndex().then(setIndex, () => {});
   }, [index]);
 
-  const done = (recs ?? []).filter((r) => r.complete);
+  const done = useMemo(() => (recs ?? []).filter((r) => r.complete), [recs]);
   const queuedIds = new Set(jobs.map((j) => j.id));
   // downloading: the queue, then unfinished records it doesn't hold (stopped before the queue, or the app closed on one
   // paused)
   const downloading: (Job | DownloadRecord)[] = [...jobs, ...(recs ?? []).filter((r) => !r.complete && !queuedIds.has(r.id))];
-  const shelf = shelve(done, index);
-  const open = openKey ? shelf.find((e): e is SeriesEntry => e.type === "series" && e.key === openKey) : undefined;
-  // an episode's last part removed: back to the list (once the index is in, which the keys are made from)
-  const settled = recs && (index || openKey?.startsWith("group:"));
+  // (not again on every progress tick of a download)
+  const shelf = useMemo(() => shelve(done, index), [done, index]);
+  const open = openIds ? shelf.find((e): e is SeriesEntry => e.type === "series" && e.parts.some((r) => openIds.includes(r.id))) : undefined;
+  // an episode's last part removed: back to the list
   useEffect(() => {
-    if (openKey && settled && !open) closeSeries();
-  }, [openKey, settled, open, closeSeries]);
+    if (openIds && recs && !open) setOpenIds(null);
+  }, [openIds, recs, open]);
 
-  if (open) return <SeriesPage entry={open} onBack={closeSeries} />;
+  if (open) return <SeriesPage entry={open} onBack={() => setOpenIds(null)} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -80,7 +83,7 @@ export function DownloadsScreen({ onBrowse, routed = false }: { onBrowse?: (tab:
       {shelf.length > 0 && (
         <Section title="Downloaded">
           {shelf.map((e) =>
-            e.type === "series" ? <SeriesRow key={e.key} entry={e} onOpen={() => openSeries(e.key)} /> : <DoneRow key={e.rec.id} rec={e.rec} title={e.rec.title} />,
+            e.type === "series" ? <SeriesRow key={e.key} entry={e} onOpen={() => setOpenIds(e.parts.map((r) => r.id))} /> : <DoneRow key={e.rec.id} rec={e.rec} title={e.rec.title} />,
           )}
         </Section>
       )}
@@ -136,33 +139,6 @@ function shelve(done: DownloadRecord[], index: StoryIndex | null): ShelfEntry[] 
   return out.sort((a, b) => b.savedAt - a.savedAt);
 }
 
-/**
- * The open episode's page, by key; on the tab (`routed`) a history entry (history.state.downloadsSeries), so Back closes
- * it and a reload keeps it open; in the sheet, only here.
- */
-function useSeriesPage(routed: boolean): [string | null, (key: string) => void, () => void] {
-  const [key, setKey] = useState<string | null>(() => (routed ? (history.state?.downloadsSeries ?? null) : null));
-  useEffect(() => {
-    if (!routed) return;
-    const on = () => setKey(history.state?.downloadsSeries ?? null);
-    window.addEventListener("popstate", on);
-    return () => window.removeEventListener("popstate", on);
-  }, [routed]);
-  const open = useCallback(
-    (k: string) => {
-      if (routed) history.pushState({ ...history.state, downloadsSeries: k }, "");
-      setKey(k);
-      window.scrollTo({ top: 0 });
-    },
-    [routed],
-  );
-  const close = useCallback(() => {
-    if (routed && history.state?.downloadsSeries) history.back();
-    else setKey(null);
-  }, [routed]);
-  return [key, open, close];
-}
-
 /** A part's name under its episode: "PART 4" as "Part 4", a named part (102期's) as it is. */
 function partTitle(rec: DownloadRecord): string {
   const g = rec.group;
@@ -170,7 +146,8 @@ function partTitle(rec: DownloadRecord): string {
   return t.replace(/^PART\s*(\d+)$/i, "Part $1");
 }
 
-const seriesCard = (e: SeriesEntry) => e.series?.card?.replace(/^\/assets\//, "") ?? e.parts[0].thumb;
+/** An episode's card (where the index has it; offline, Thumb falls back to its first part's downloaded picture) */
+const seriesCard = (e: SeriesEntry) => e.series?.card?.replace(/^\/assets\//, "");
 const seriesSub = (e: SeriesEntry, termLabel: (jp: string) => string) =>
   [e.series && termLabel(e.series.yearText), `${e.parts.length} part${e.parts.length === 1 ? "" : "s"}`, formatMB(e.parts.reduce((n, r) => n + r.bytes, 0))]
     .filter(Boolean)
@@ -182,7 +159,7 @@ function SeriesRow({ entry, onOpen }: { entry: SeriesEntry; onOpen: () => void }
     <li>
       <button type="button" onClick={onOpen} className={`flex w-full items-center gap-3 rounded-lg py-1 text-left hover:bg-ink ${FOCUS}`}>
         {/* a monthly card is a portrait render: its top third, where the face is */}
-        <Thumb path={seriesCard(entry)} portrait={entry.series?.cardShape === "portrait"} />
+        <Thumb path={seriesCard(entry)} fallback={entry.parts[0].thumb} portrait={entry.series?.cardShape === "portrait"} />
         <span className="min-w-0 flex-1">
           <span className="line-clamp-2 text-sm text-fg">{entry.title}</span>
           <span className="block text-xs text-muted">{seriesSub(entry, termLabel)}</span>
@@ -196,8 +173,13 @@ function SeriesRow({ entry, onOpen }: { entry: SeriesEntry; onOpen: () => void }
 /** An episode's page: its parts, each played by a tap, removed by its bin. */
 function SeriesPage({ entry, onBack }: { entry: SeriesEntry; onBack: () => void }) {
   const termLabel = useTermLabel();
+  const top = useRef<HTMLDivElement>(null);
+  // opened from far down the list: its header into view, in whatever scrolls it (the page, or the Settings sheet)
+  useLayoutEffect(() => {
+    top.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
-    <div className="flex flex-col gap-3">
+    <div ref={top} className="flex scroll-mt-20 flex-col gap-3">
       <div className="flex items-start gap-1">
         <button type="button" onClick={onBack} aria-label="Back to downloads" className={`-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}>
           <ChevronLeft size={22} aria-hidden />
@@ -219,9 +201,15 @@ function SeriesPage({ entry, onBack }: { entry: SeriesEntry; onBack: () => void 
 /** The Downloads tab in a browser (the phone bar has it everywhere): downloads are in the app, and how to install it here. */
 export function DownloadsInApp() {
   const install = useInstallKind();
+  // the installed app without its worker yet (it registers after load), or a browser that can't install sites
+  const note = runsInstalled()
+    ? "Downloads aren't ready yet. Close the app and open it again."
+    : install
+      ? "Downloads are in the app: install Hasu Archive to watch stories and lives without a connection."
+      : "Downloads are in the app, which this browser can't install. Open the site in Chrome, or Safari on an iPhone, to install it.";
   return (
     <div className="text-sm text-muted">
-      <p>Downloads are in the app: install Hasu Archive to watch stories and lives without a connection.</p>
+      <p>{note}</p>
       {install === "prompt" ? (
         <button type="button" onClick={promptInstall} className="mt-3 rounded-full border border-line px-3 py-1 text-fg hover:bg-ink">
           Install app
@@ -249,18 +237,24 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-/** A row's picture, 16:9 whatever the game's shape: a part's banner by its middle, a portrait card by its top. */
-function Thumb({ path, portrait = false }: { path?: string; portrait?: boolean }) {
-  const [broken, setBroken] = useState(false);
+/**
+ * A row's picture, 16:9 whatever the game's shape: a part's banner by its middle, a portrait card by its top; `fallback`
+ * where `path` fails (an episode's card offline: it isn't downloaded, its first part's picture is).
+ */
+function Thumb({ path, fallback, portrait = false }: { path?: string; fallback?: string; portrait?: boolean }) {
+  const [failed, setFailed] = useState(0);
+  const src = [path, fallback].filter(Boolean)[failed];
+  const card = portrait && failed === 0 && !!path;
   return (
     <span className="relative block aspect-video w-28 shrink-0 overflow-hidden rounded-md bg-ink">
-      {path && !broken && (
+      {src && (
         <img
-          src={assetUrl(`/assets/${path}`)}
+          key={src}
+          src={assetUrl(`/assets/${src}`)}
           alt=""
           loading="lazy"
-          onError={() => setBroken(true)}
-          className={`h-full w-full object-cover ${portrait ? "object-[50%_22%]" : ""}`}
+          onError={() => setFailed((n) => n + 1)}
+          className={`h-full w-full object-cover ${card ? "object-[50%_22%]" : ""}`}
         />
       )}
     </span>

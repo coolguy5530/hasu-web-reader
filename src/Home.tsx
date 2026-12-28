@@ -665,7 +665,7 @@ export default function Home() {
             <div className="max-w-2xl px-5 md:px-0">
               <h2 className="mb-4 text-lg font-medium">Downloads</h2>
               {downloadsHere ? (
-                <DownloadsScreen onBrowse={openTab} routed />
+                <DownloadsScreen onBrowse={openTab} />
               ) : (
                 <DownloadsInApp />
               )}

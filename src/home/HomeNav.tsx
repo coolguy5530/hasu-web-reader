@@ -326,11 +326,14 @@ function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"];
   );
 }
 /**
- * The phone bar's slots' widths: Lives · Story · 3D Viewer · MENU · Gacha · Cards · Downloads, the two long labels' (58 px
- * DOWNLOADS, 47 px 3D VIEWER at 9 px) wider, mirrored either side so MENU stays in the middle: DOWNLOADS fits from a
- * 340 px screen
+ * The phone bar's slots, in order: the tabs left of MENU, MENU, the links, Downloads. The long labels' slots (58 px DOWNLOADS,
+ * 47 px 3D VIEWER at 9 px) are wider, the rest narrower, so with one long label each side MENU stays in the middle and
+ * DOWNLOADS fits from a 340 px screen
  */
-const SLOT_FR = [0.9, 0.9, 1.2, 1, 0.9, 0.9, 1.2];
+const BAR_SLOTS = [...HOME_TABS.map((t) => t.id), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
+const LONG_LABEL = new Set<string>(["characters", "downloads"]);
+const SLOT_FR = BAR_SLOTS.map((id) => (id === "menu" ? 1 : LONG_LABEL.has(id) ? 1.2 : 0.9));
+const slotOf = (id: string) => BAR_SLOTS.indexOf(id);
 /** The phone bar's icons: 25 x 20, a size under the game's 28 x 22, for seven slots */
 const BAR_ICON = "h-5 w-[25px]";
 /** The wide header's icons: from 1024 px (at 768 the tabs, links and MENU only just fit as text) */
@@ -358,8 +361,6 @@ export function PhoneTabBar({
   const tabs = BAR_TABS;
   const { list, onKeyDown } = useTabKeys(tabs, tab, onChange);
   // the tabs, then MENU's slot in the middle (the fourth of seven), then the links, then Downloads
-  const slots = SLOT_FR.length;
-  const left = HOME_TABS.length;
   const total = SLOT_FR.reduce((a, b) => a + b, 0);
   const slotAt = (i: number) => ({ left: `${(100 * SLOT_FR.slice(0, i).reduce((a, b) => a + b, 0)) / total}%`, width: `${(100 * SLOT_FR[i]) / total}%` });
   // seven to a 360 px phone: the labels at 9 px, the icons a size down from the game's 28 x 22
@@ -385,7 +386,7 @@ export function PhoneTabBar({
         >
           {tabs.map((t, i) => {
             const on = t.id === tab;
-            const column = i < left ? i + 1 : slots;
+            const column = slotOf(t.id) + 1;
             const inner = (
               <>
                 <TabIcon id={t.id} on={on} size={BAR_ICON} />
@@ -412,11 +413,11 @@ export function PhoneTabBar({
             );
           })}
         </div>
-        <div className="absolute inset-y-0" style={slotAt(left)}>
+        <div className="absolute inset-y-0" style={slotAt(slotOf("menu"))}>
           {menu}
         </div>
         {/* the gacha and the card view, their own pages (outside the tablist, as MENU is) */}
-        {LINKS.map((l, i) => {
+        {LINKS.map((l) => {
           const on = l.id === tab;
           return (
             <a
@@ -425,7 +426,7 @@ export function PhoneTabBar({
               onClick={onLeave}
               aria-current={on ? "page" : undefined}
               className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-              style={slotAt(left + 1 + i)}
+              style={slotAt(slotOf(l.id))}
             >
               <TabIcon id={l.id} on={on} size={BAR_ICON} />
               <span className={labelClass(on)}>{l.label}</span>
