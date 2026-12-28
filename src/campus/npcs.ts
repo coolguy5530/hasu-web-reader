@@ -7,10 +7,19 @@ import { assetUrl } from "../remoteAssets";
  * anyone else falls back to npcs.json (her own lines from her zone).
  */
 /**
- * A line: Japanese, English (the reader's, or null), the story motion on it (or null), optionally the speaker's cid,
- * and in the per-player files each member's staging on it by cid (the Unity walk's; not read here, docs/campus.md).
+ * A line: Japanese, English (the reader's, or null), the story motion on it (or null), the speaker's cid (absent in
+ * older files), each member's staging on it by cid, and its voice: the clip's id, or [id, start, end] in seconds for
+ * the part of a shared recording (end null: to the clip's end). The last two are the Unity walk's; not read here yet
+ * (docs/campus.md).
  */
-export type CampusLine = [string, string | null, string | null, number?, Record<string, unknown>?];
+export type CampusLine = [
+  string,
+  string | null,
+  string | null,
+  number?,
+  Record<string, unknown>?,
+  (string | [string, number, number | null])?,
+];
 export interface CampusTalk {
   /** The part (an index into parts) and its line number, for the reader's `?line=`. */
   p: number;
