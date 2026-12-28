@@ -8,6 +8,26 @@ import { isMidPart, type LibraryV1 } from "../readerLibrary";
 import { FOCUS_INSET } from "./readerFocus";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { useTermLabel } from "../i18n/terms";
+import { useUiLang } from "../i18n/lang";
+import { slugForScriptId } from "../storySlug";
+import { isJapanese } from "../i18n/liveNames";
+import { DownloadButton, type DownloadItem } from "../downloads/DownloadButton";
+
+/** A part as a download (src/downloads): its English name under its episode's, its picture for the Downloads tab. */
+export function partDownloadItem(s: StoryIndexSeries, p: StoryIndexPart): DownloadItem {
+  const group = s.titleEn ?? s.title;
+  return { key: p.slug, title: `${group} · ${p.titleEn ?? p.label}`, group, thumb: p.thumbnail?.replace(/^\/assets\//, "") };
+}
+
+/**
+ * The same from the reader's catalog entry, for the reader's own Download (the story index loads only near a part's
+ * end): the catalog's names are the index's (scripts/build_scenarios.py episode_metadata), and every part's picture in
+ * the index is `story/activity_record/parts/<script id>.webp`.
+ */
+export function episodeDownloadItem(ep: EpisodeSummary): DownloadItem {
+  const group = ep.seriesTitleEn;
+  return { key: ep.slug ?? slugForScriptId(ep.scriptId), title: `${group} · ${ep.partTitleEn}`, group, thumb: `story/activity_record/parts/${ep.scriptId}.webp` };
+}
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -131,6 +151,7 @@ export const PartTimeline: React.FC<{
   /** the Fes×LIVEs after each part, by script id */
   lives?: Map<string, StoryLive[]>;
 }> = ({ series: s, readable, catalogByScript: byScript, activeScriptId, library, onSelect, onPrewarm, hrefFor, formatDuration, lives }) => {
+  const lang = useUiLang();
   const [rowEl, setRowEl] = useState<HTMLDivElement | null>(null);
   const paging = useEdgeEnds(rowEl);
   const stops: ({ part: StoryIndexPart } | { live: StoryLive })[] = s.parts.flatMap((part) => [
@@ -164,7 +185,8 @@ export const PartTimeline: React.FC<{
             const progressNote = midway ? ` · line ${progress.lineNumber} of ${progress.totalTurns}` : finished ? " · read" : "";
             const num = p.label.replace(/^PART\s*/i, "");
             const isPartN = /^PART\s*\d+$/i.test(p.label);
-            const className = `group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
+            const shownLabel = lang === "en" ? (p.titleEn ?? p.label) : p.label;
+            const className = `group relative flex min-w-0 flex-1 flex-col items-center rounded-xl text-center ${
               canOpen ? "" : "cursor-not-allowed"
             } ${FOCUS_INSET}`;
             const title = canOpen ? `${ep?.partTitleEn ?? p.titleEn ?? p.label}${progressNote}` : `${p.label}: not in the reader yet`;
@@ -195,7 +217,7 @@ export const PartTimeline: React.FC<{
                   )}
                   {bookmarks > 0 && (
                     <span
-                      className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
+                      className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
                       title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
                     >
                       <Bookmark className="h-2.5 w-2.5 fill-current" />
@@ -229,18 +251,22 @@ export const PartTimeline: React.FC<{
                     {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
                   </span>
                 </span>
-                <span className={`mt-1 font-medium ${canOpen ? "text-action" : "text-slate-500"}`}>
+                {/* (px-7 where the download sits at the column's foot: the centred text wraps short of it) */}
+                <span className={`mt-1 font-medium ${canOpen ? "px-7 text-action" : "text-slate-500"}`}>
                   {isPartN ? (
                     <>
                       <span className="text-[10px] tracking-wider">PART</span>
                       <span className="ml-0.5 text-lg leading-none">{num}</span>
                     </>
                   ) : (
-                    <span className="text-xs">{p.label}</span>
+                    // a part named in Japanese (102期's 第1話『…』) by its English title in English
+                    <span className="text-xs" lang={isJapanese(shownLabel) ? "ja" : undefined}>
+                      {shownLabel}
+                    </span>
                   )}
                 </span>
                 {(ep || midway) && (
-                  <span className="mt-0.5 text-[11px] text-slate-400">
+                  <span className={`mt-0.5 text-[11px] text-slate-400 ${canOpen ? "px-7" : ""}`}>
                     {ep && formatDuration?.(ep.totalDurationSec)}
                     {midway && (
                       <span className="text-action">
@@ -251,9 +277,8 @@ export const PartTimeline: React.FC<{
                 )}
               </>
             );
-            return hrefFor && canOpen ? (
+            const link = hrefFor && canOpen ? (
               <a
-                key={p.scriptId}
                 href={hrefFor(p)}
                 onClick={
                   onSelect
@@ -274,7 +299,6 @@ export const PartTimeline: React.FC<{
               </a>
             ) : (
               <button
-                key={p.scriptId}
                 type="button"
                 disabled={!canOpen}
                 onClick={() => canOpen && onSelect?.(p.scriptId)}
@@ -285,6 +309,16 @@ export const PartTimeline: React.FC<{
               >
                 {body}
               </button>
+            );
+            return (
+              // the part's download beside its link rather than in it (a button can't be in a link): at the column's foot, right
+              // of PART n and its length, so it covers none of the banner
+              <div key={p.scriptId} className="relative flex min-w-[9.5rem] flex-1 basis-0">
+                {link}
+                {canOpen && (
+                  <DownloadButton compact small bare kind="story" items={[partDownloadItem(s, p)]} what="this part" className="absolute bottom-0 right-0" />
+                )}
+              </div>
             );
           })}
         </div>

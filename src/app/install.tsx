@@ -13,7 +13,7 @@ import { isIOS, onInstallPromptChange, pendingInstallPrompt, runsInstalled, take
  * - Nothing in Firefox on a computer (it can't install sites), nor once the site runs installed.
  * - On the beta it installs the beta's own app, "Hasu Archive Beta" (vite.config.ts betaApp).
  */
-type InstallKind = "prompt" | "ios" | "mac" | null;
+export type InstallKind = "prompt" | "ios" | "mac" | null;
 
 /** apps' own browsers on iOS, which have no Add to Home Screen (an app opening Safari's own view can't be told apart) */
 const IN_APP = /FBAN|FBAV|FB_IAB|Instagram|Line\/|Twitter|Discord|MicroMessenger|GSA\//;
@@ -30,17 +30,21 @@ function installKind(): InstallKind {
   return null;
 }
 
-const HINT: Record<"ios" | "mac", string> = {
+export const INSTALL_HINT: Record<"ios" | "mac", string> = {
   ios: "Tap Share, then Add to Home Screen.",
   mac: "In Safari's menu bar: File › Add to Dock.",
 };
 
-/** Whether this browser can install the site now (a prompt, or Safari's menu), kept current. */
-export const useCanInstall = () => useSyncExternalStore(onInstallPromptChange, installKind, () => null) !== null;
+/** How this browser installs the site now (its prompt, or Safari's menu), or null; kept current. */
+export const useInstallKind = () => useSyncExternalStore(onInstallPromptChange, installKind, () => null);
+/** Whether this browser can install the site now, kept current. */
+export const useCanInstall = () => useInstallKind() !== null;
+/** Show the browser's own install offer (kind "prompt"); taken before it's shown, so it shows once. */
+export const promptInstall = () => void takeInstallPrompt()?.prompt().catch(() => {});
 
 /** The button, the size of the light-mode toggle beside it; `className` places it in its row. */
 export function InstallButton({ className }: { className?: string }) {
-  const kind = useSyncExternalStore(onInstallPromptChange, installKind, () => null);
+  const kind = useInstallKind();
   const [hint, setHint] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
@@ -63,10 +67,8 @@ export function InstallButton({ className }: { className?: string }) {
 
   if (!kind) return null;
   const onClick = () => {
-    if (kind === "prompt") {
-      // taken before it's shown, so a second tap can't show it again (prompt() once per offer)
-      void takeInstallPrompt()?.prompt().catch(() => {});
-    } else setHint((h) => !h);
+    if (kind === "prompt") promptInstall();
+    else setHint((h) => !h);
   };
   return (
     <div ref={box} className={`relative ${className ?? ""}`}>
@@ -84,7 +86,7 @@ export function InstallButton({ className }: { className?: string }) {
           role="status"
           className="absolute right-0 top-full z-[60] mt-1 w-max max-w-[16rem] rounded-md border border-line bg-surface px-3 py-2 text-sm text-fg shadow-lg"
         >
-          {HINT[kind]}
+          {INSTALL_HINT[kind]}
         </p>
       )}
     </div>

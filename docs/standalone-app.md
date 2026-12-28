@@ -82,7 +82,11 @@ What was built (details in `docs/asset-server.md`, "Offline: the service worker"
 ### Phase 0.5: download on demand, the game's way, and full offline use (#655; built 2026-12-27)
 Built as planned (details in `docs/asset-server.md`, "Downloads"). The file lists come from the bucket's listing
 (`scripts/build_download_lists.py`) rather than the part gate, and the game's per-chapter download is the Story menu's
-Download button for an episode. The plan as written:
+Download button for an episode. On 2026-12-28 it grew the rest of a phone video app's downloads (the user's picks): a
+queue with Pause / Resume / Cancel and progress rings, a ring on every part and live with Download all for an episode, a
+Downloads tab (the installed app opens on it offline), Smart Downloads, Wi-Fi only, Standard / High quality and a
+storage bar, and in a browser tab that can install the site, a hint to install it (`docs/asset-server.md`, "Downloads").
+The plan as written:
 
 The game downloaded each story episode and live when it was opened. Copy its flow from the code
 (`data-inspect/client-dump-5.1.0/dump.cs`), and read the method bodies before building (`docs/game-data.md`):
@@ -188,12 +192,16 @@ Built so far:
 - **Term labels** (`src/i18n/terms.ts`: 103期 → "103rd Term"). The menu's launcher pictures get English captions.
 - **Japanese originals beside their English are marked `lang="ja"`:** the reader's lines and lookup text, its script
   column, the story menu's titles and descriptions, the songs' Japanese names.
-- **`scripts/english_audit.mjs`** opens nine screens in English and lists unmarked Japanese. On 2026-12-27 it was down
-  from about 1,600 strings to 47, all data still to translate:
-  - song and venue names;
-  - 102期 Shades of Stars (no English at all, 8 parts, 3,073 lines);
-  - the reader's background and BGM names.
-  Those come next, as credited machine translation.
+- **`scripts/english_audit.mjs`** opens ten screens in English and lists unmarked Japanese. On 2026-12-27 it went from
+  about 1,600 strings to 47 with the UI work, and those were then translated as credited machine translation:
+  - song names use the song database's official English (already in the setlists);
+  - venues, the reader's background names and Japanese BGM titles: `public/data/story_terms_en.json`
+    (`src/i18n/storyTerms.ts`; it replaces the reader's old word-replacement scene names);
+  - 102期 Shades of Stars, all 8 parts and 3,073 lines, as the source `en_mt` (`data_cache/mt_en/`, `docs/story-reader.md`),
+    with its series and part titles (`build_story_index.py` takes them from the same files).
+
+  After that the audit found none on all ten screens (2026-12-27). Still to do: the generated masterdata table (2) and
+  the coverage report (4).
 
 The plan as written:
 

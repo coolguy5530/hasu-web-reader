@@ -82,6 +82,15 @@ def export_image(index: UA.BundleIndex, container: str, dest: Path, force: bool)
     return None
 
 
+def mt_titles(slug: str, ep: dict | None) -> dict | None:
+    """A part's machine translation (data_cache/mt_en/<slug>.json, #658), for its title and its series' title and
+    description: only when its scenario uses it, which build_scenarios.py does where no person's English exists."""
+    if not ep or not any(src["id"] == "en_mt" for src in ep.get("translationSources", [])):
+        return None
+    path = ROOT / "data_cache" / "mt_en" / f"{slug}.json"
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--force", action="store_true", help="re-export images that already exist")
@@ -115,7 +124,7 @@ def main() -> None:
         card, size = art("series", str(s["Id"]))
         if card is None:
             missing_art.append(f"image_record_monthly_{s['Id']}")
-        parts = []
+        parts, mts = [], []
         for p in sorted(parts_by_series.get(s["Id"], []), key=lambda r: r["OrderId"]):
             script_id = str(p["ScriptId"])
             slug = slug_for_script_id(script_id)
@@ -123,6 +132,9 @@ def main() -> None:
             if thumb is None:
                 missing_art.append(f"image_record_monthly_part_{script_id}")
             ep = catalog.get(script_id)
+            # a part no person translated: its machine translation's title (data_cache/mt_en, #658)
+            mt = mt_titles(slug, ep)
+            mts.append(mt)
             parts.append({
                 "scriptId": script_id,
                 "slug": slug,
@@ -130,9 +142,10 @@ def main() -> None:
                 "number": str(p["SubTitleName"]),          # "1" / "第1話"
                 "thumbnail": thumb or placeholder,
                 "available": (SCENARIO_DIR / f"{slug}.json").exists(),
-                "titleEn": ep.get("partTitleEn") if ep else None,
+                "titleEn": (ep.get("partTitleEn") if ep else None) if not mt else mt.get("title"),
             })
         ep_en = next((catalog[p["scriptId"]] for p in parts if p["scriptId"] in catalog), None)
+        mt_series = next((m for m in mts if m), None)
         series_out.append({
             "id": s["Id"],
             "segment": s["StorySegment"],
@@ -141,8 +154,8 @@ def main() -> None:
             "monthText": (s.get("MonthText") or "").replace("\xa0", " ").strip(),
             "title": s["Name"],
             "description": unwrap(s["Description"]),
-            "titleEn": ep_en.get("seriesTitleEn") if ep_en else None,
-            "descriptionEn": ep_en.get("descriptionEn") if ep_en else None,
+            "titleEn": (mt_series or {}).get("seriesTitle") or (ep_en.get("seriesTitleEn") if ep_en else None),
+            "descriptionEn": (mt_series or {}).get("seriesDescription") or (ep_en.get("descriptionEn") if ep_en else None),
             "card": card,
             "cardShape": "wide" if size and size[0] > size[1] else "portrait",
             "parts": parts,

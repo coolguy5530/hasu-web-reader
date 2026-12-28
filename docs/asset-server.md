@@ -87,6 +87,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
+| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,760 | 2.9 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -408,6 +409,39 @@ The card pages (#156, docs/card-viewer.md) add four folders, exported and upload
 docs/gacha.md "Shared links") was uploaded 2026-12-19 (`upload_assets_gcs.sh gacha/og/banner`, the user's OK). It sits
 under the card pages' `og/`, which the signer serves to any origin (`PUBLIC_PREFIXES`).
 
+### The campus walk's web build (`campus-web/`)
+
+The campus walk's Unity version (coolguy5530/hasu-campus, Unity 2022.3.62f2) built for WebGL, uploaded 2026-12-27 by a
+hasu-campus session with the user's OK, in the layout of Unity's output folder: `index.html` and `TemplateData/` (Unity's
+own page, unused here), `Build/CampusWeb.{loader.js,data.unityweb,framework.js.unityweb,wasm.unityweb}` (Brotli inside,
+decompressed by the loader: no `Content-Encoding` needed), and `StreamingAssets/` (2.9 GB): `files.json`, `project/` (the
+walk's manifest and data), `hasu-web-reader/` (the store's pieces the walk reads) and `bundles/` (10,078 of **the game's
+own Android asset bundles**, re-marked for WebGL). Everything else the site serves is our exporters' output; this is the
+first prefix that serves the game's raw bundles. Built and uploaded from hasu-campus (its README, "The web build"), not
+from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays it (docs/campus.md on its slice).
+
+- **Signed by prefix.** At start the player fetches `files.json` and about 1,664 small files (209 MB), then bundles per
+  place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those URLs. The page
+  sets that to `v=<version>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the player at
+  `<cdn>/campus-web/StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). With prefix
+  signing off (the rollback) the page points the player at the signer instead: a round trip per file, about 1,664
+  redirects for a start, and the build's 11,760 files can fill half of the signer's 20,000-entry link cache.
+- **One version for the folder** (`WHOLE_FOLDERS` in `update_asset_versions.py`, `"campus-web"` in
+  `src/assetVersionsBeta.ts`): the player adds the same query to every URL, so a version per directory couldn't be used.
+  The CDN's cache key is path + `v`, so after a re-upload regenerate the versions and deploy the beta; every file of
+  the build is then fetched again once (from the bucket into the CDN, and by each browser). Without that the CDN keeps the
+  old files for up to 7 days, or purge them: `gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn
+  --project=hasu-archive --path="/campus-web/*"`.
+- **No `Cache-Control` on the objects** (uploaded by hasu-campus, not `upload_assets_gcs.sh`): the CDN's `FORCE_CACHE_ALL`
+  gives browsers its 7-day client TTL anyway, but a link to GCS itself (`SIGNING_MODE=gcs`, or unversioned) isn't cached.
+- **Live since signer revision `hasu-asset-signer-00022-5sr`** (2026-12-27, deployed from `main` 5dafa120): checked that
+  day, a `campus-web/` file with its prefix signature → 200 from the CDN (`Access-Control-Allow-Origin: *`,
+  `Cache-Control: public,max-age=604800`); unsigned, or with the `3d/` signature → 403. The beta's page then loaded the
+  walk in headless Chrome with all of its 239 requests direct to the CDN (docs/campus.md on its slice).
+- **Exposure.** Its prefix signature opens all 2.9 GB, the game's bundles included, to whoever forges an allowed `Origin`
+  for a week (as every served prefix is: "Prefix signatures", "Exposure"). Taking `campus-web/` off `ALLOWED_PREFIXES`
+  and redeploying the signer stops new links; links already handed out work until they expire.
+
 ### Source material (not served)
 
 ```
@@ -649,7 +683,8 @@ Paths in the bucket aren't versioned, so the URLs are:
   puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
-  register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build
+(`campus-web/`) has one version for the whole folder (above, "The campus walk's web build"). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
@@ -763,9 +798,14 @@ In the installed app (where the worker runs), a story episode or a live can be d
 network, the way the game downloaded each episode and live (`docs/standalone-app.md`, phase 0.5).
 - **What a download fetches** is its list in `public/data/downloads/story/<slug>.json` or `…/live/<id>.json`, built
   from the bucket's own listing by `scripts/build_download_lists.py`. Each list holds bucket paths with their sizes, and
-  costumes, props and backgrounds as choices: plain, or ASTC (the lo GLB with its top mips). `downloads.ts` takes one
-  choice per device. **Re-run the script and commit `public/data/downloads/` after an upload that adds files a part or a
-  live loads.**
+  costumes, props and backgrounds as choices: plain, ASTC (the lo GLB with its top mips), or ASTC at 256 px
+  (`astcSmall`, the `_astc_lo256.glb` alone). `downloads.ts` takes one choice by the device and the quality setting:
+  High takes the lo GLB with its top mips, Standard the 256 px one (on 2026-12-28, all 398 parts: 25.1 GB High,
+  13.4 GB Standard; all 165 lives 18.3 GB and 16.9 GB, being mostly motion and audio). Offline, a Standard costume
+  stays at 256 px: the worker's own 404 for its top levels carries `x-hasu-download`, which `deferredMip0.ts` doesn't
+  count as missing. Online, the worker doesn't add a page's fetch of top levels (`_astc_mip0`, `_astc_top256`:
+  `isTopLevels`) to a download, so a Standard one stays Standard. **Re-run the script and commit
+  `public/data/downloads/` after an upload that adds files a part or a live loads.**
   - A story part's list: everything its scenario names, cloth, avatars, motion sound effects, tears, reverbs, the
     reflection cubemap and the novel font. Its scenario JSON is stored with it.
   - A live's list: its folder, less `lighting/`, `keyposes`, `beats`, `moves` and PNGs with a WebP twin. Plus its venue,
@@ -774,12 +814,38 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
 - **How it runs:** the game's flow (`AssetDownloaderAdapter`).
   1. The size of what isn't stored yet.
   2. The size popup (`TPopupConfirmMovieDownload`; `ConfirmPopup` in `GamePopup.tsx`).
-  3. Progress, six files at a time.
+  3. Into the queue (`queue.ts`, since 2026-12-28), which runs one download at a time, six files at a time, with a
+     progress ring on its button.
+  - **The queue** is kept in localStorage (`hasu-downloads-v1.queue`) and goes on when the app is opened again. A
+    download can be paused (Resume picks up where it stopped), resumed and cancelled (what it fetched is removed). It
+    waits while offline, and on mobile data when Wi-Fi only is on (`navigator.connection.type`: Chrome on Android
+    only), stopping one that's running when the connection drops to either. Every window of the app sees the queue
+    (a BroadcastChannel); one download runs at a time across them (the Web Lock `hasu-downloads-run`), and a pause or
+    cancel reaches the window running it through the channel.
+  - **Settings** (`settings.ts`, `hasu-downloads-v1.settings`): Smart Downloads (off by default), Wi-Fi only (on), and
+    quality (High; shown only where the device draws ASTC).
+  - **Smart Downloads:** reading a downloaded part to its last line (from an earlier line: not opening it there, a
+    reload or a shared link) queues the timeline's next part (`smartAdvance`, planned when its turn comes, so it waits
+    offline), and the finished part is removed once the next is in, or at once when there's no next part.
   - Files go into the `hasu-downloads-v1` cache, in the same format and under the same keys as `assetCache.ts`'s copies
     (`src/downloads/format.ts`). A file already in `hasu-assets-v1` is copied rather than fetched again.
   - Each part or live gets a record, and a file two downloads share is stored once. A download unopened for 14 days is
-    removed (`DeleteExpiredCachesAsync`), and the Downloads screen has Remove and Remove all (the title menu's cache
-    clear).
+    removed (`DeleteExpiredCachesAsync`).
+  - Records since 2026-12-28 hold the item's picture (`thumb`, downloaded with it) and its episode (`group`).
+- **Where it shows** (since 2026-12-28): a ring on every live tile and beside every story part's picture (under it, at
+  the right of PART n), Download all for an episode, and a Download button in the viewers themselves (the reader's top
+  bar beside Search, the live viewer's header beside Share); a tap while it runs gives Pause / Cancel, once it's in
+  Play / Remove (`ActionPopup` in `GamePopup.tsx`).
+  The **Downloads tab** (`DownloadsScreen.tsx`; the front page's `?tab=downloads`, last in the phone's bar, and the
+  Settings sheet's Downloads) has the storage bar, what's downloading, what's downloaded, the settings and Remove all (the
+  title menu's cache clear). What's downloaded is one list as a video app's, the last added first (2026-12-28): a story
+  episode is one row (its card from `story_index.json`, offline its first part's picture; its term, how many parts) that
+  opens a page of its parts, a live a row of its own that plays; every picture is cropped to 16:9. The episode's page is
+  the screen's own state, not a history entry (the front page switches tabs with `replaceState` and has no `popstate`). The installed app opened offline starts
+  on it, and the other tabs say it's offline with a link to it. In a browser tab that can install the site, the
+  buttons say downloads are in the app and how to install it (`install.tsx`); in one that can't, there are none. The
+  phone's bar has the Downloads tab in every browser (2026-12-28, so MENU stays in the middle); outside the app it says
+  how to install it, or that this browser can't.
 - **The worker answers bucket requests from the downloads first:** `<audio>`, `<img>` and fetch, whether the page asked
   the signer or the CDN (`downloadKey` maps both to the same key; files only, not `/sign-prefixes`), with media ranges cut
   from the stored copy.
@@ -1034,7 +1100,8 @@ HMAC-SHA1 with the same raw key over `URLPrefix=<base64url of e.g. https://<cdn>
 base64url, appended as `&Signature=`; the four parameters added to any URL under the prefix make a valid request,
 and other query parameters (`v`) may come before them unsigned. The signer signs each prefix it serves
 (`signablePrefixes`: `ALLOWED_PREFIXES` that end in `/`, none overlapping a protected prefix; `gacha/og/`, public,
-is under `gacha/` anyway), dated at the 6-day window's start with the 7-day expiry, exactly like the per-file
+is under `gacha/` anyway; `campus-web/` since 2026-12-27, the game's raw bundles for the campus walk's web build,
+which the site hadn't served before: "The campus walk's web build"), dated at the 6-day window's start with the 7-day expiry, exactly like the per-file
 versioned links, so the answer is the same from every instance all window and the URLs, and the browser's HTTP cache
 under them, change once a window as before (`signCdnPrefix`, tested against Google's `sign_url_prefix` sample).
 

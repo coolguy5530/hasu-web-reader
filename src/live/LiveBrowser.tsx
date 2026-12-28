@@ -534,7 +534,7 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
       >
         {body}
       </a>
-      <DownloadButton compact kind="live" items={[{ key: live.viewer!.id, title: name }]} what="this live" className="absolute right-1.5 top-1.5" />
+      <DownloadButton compact kind="live" items={[{ key: live.viewer!.id, title: name, thumb: live.thumbnail ?? undefined }]} what="this live" className="absolute right-1.5 top-1.5" />
     </div>
   );
 }

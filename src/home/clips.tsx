@@ -9,6 +9,8 @@ import { fmtClock, jstDate, liveLink } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
 import { isJapanese, useLiveName } from "../i18n/liveNames";
 import { termLabel } from "../i18n/terms";
+import { useStoryTerms } from "../i18n/storyTerms";
+import { uiLang } from "../i18n/lang";
 
 /**
  * The front page's clips: a few seconds of the choreo viewer at moments picked by hand, rendered silent ahead of time
@@ -247,10 +249,16 @@ function SetlistRibbon({ setlist, duration, t }: { setlist: SetlistSong[]; durat
 
 /** Where the concert was and where it falls in the story: "金沢城公園特設ステージ · After 103期 Episode 7, Part 2". */
 export function LiveContext({ venue, after }: { venue?: string; after?: StageLive["after"] }) {
+  const terms = useStoryTerms();
   if (!venue && !after) return null;
+  const place = venue && terms.venue(venue);
   return (
     <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
-      {venue && <span className="font-jp">{venue}</span>}
+      {place && (
+        <span lang={isJapanese(place) ? "ja" : undefined} className={isJapanese(place) ? "font-jp" : undefined}>
+          {place}
+        </span>
+      )}
       {venue && after && <span aria-hidden>·</span>}
       {after && (
         // the reader at the part the live comes after (its 44 px tap height out of the line's)
@@ -286,7 +294,7 @@ export function SetlistJackets({ live, name, duration, setlist, t, cols, classNa
       <ol className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {setlist.map((s, i) => {
           const current = inSong(t, s);
-          const title = s.en !== s.ja ? `${s.ja} (${s.en})` : s.ja;
+          const title = s.en === s.ja ? s.ja : uiLang() === "en" ? `${s.en} (${s.ja})` : `${s.ja} (${s.en})`;
           return (
             // keyed by its start: a live can play a song twice (105期 竜胆祭 opens with Dream Believers in two timelines)
             <li key={s.start} className="min-w-0">
@@ -529,10 +537,18 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
         <div className="flex items-start gap-3">
           <a href={still ? liveLink(still.id) : clipLink(clip!)} ref={titleRef} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
             {!still && clip!.song && (
-              <span className="block truncate font-jp text-base font-medium text-fg">
-                {clip!.song.ja}
-                {clip!.song.en !== clip!.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip!.song.en}</span>}
-              </span>
+              uiLang() === "en" ? (
+                // the song's official English title (the song database's: data_cache/hasu_song_titles.json), its own beside
+                <span className="block truncate text-base font-medium text-fg">
+                  {clip!.song.en}
+                  {clip!.song.en !== clip!.song.ja && <span lang="ja" className="ml-2 font-jp text-sm font-normal text-muted">{clip!.song.ja}</span>}
+                </span>
+              ) : (
+                <span className="block truncate font-jp text-base font-medium text-fg">
+                  {clip!.song.ja}
+                  {clip!.song.en !== clip!.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip!.song.en}</span>}
+                </span>
+              )
             )}
             <span className={`block truncate font-jp ${still ? "text-base font-medium text-fg" : "text-sm text-muted"}`}>{liveName(live.name)}</span>
           </a>
@@ -597,7 +613,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                         <button
                           type="button"
                           onClick={() => pick(i)}
-                          aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
+                          aria-label={c.song ? `${uiLang() === "en" ? c.song.en : c.song.ja}, ${liveName(c.name)}` : liveName(c.name)}
                           aria-current={on ? "true" : undefined}
                           className="group block w-full text-left focus-visible:outline-none"
                         >
@@ -607,9 +623,9 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                             loading="lazy"
                             className={`aspect-video w-full rounded-md bg-surface object-cover outline-offset-2 transition group-hover:brightness-110 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-action light:bg-line ${on ? "outline outline-2 outline-action" : ""}`}
                           />
-                          {c.song && <span className={`mt-1.5 block truncate font-jp text-xs ${on ? "font-medium" : ""}`}>{c.song.ja}</span>}
+                          {c.song && <span className={`mt-1.5 block truncate font-jp text-xs ${on ? "font-medium" : ""}`}>{uiLang() === "en" ? c.song.en : c.song.ja}</span>}
                           {/* two lines: cut to one, "105期 Fes×LIVE -竜胆祭-" and "-撫子祭-" both read "105期 Fes×LIVE …" */}
-                          <span className={`line-clamp-2 font-jp text-[11px] leading-snug text-muted ${c.song ? "" : "mt-1.5"}`}>{c.name}</span>
+                          <span className={`line-clamp-2 font-jp text-[11px] leading-snug text-muted ${c.song ? "" : "mt-1.5"}`}>{liveName(c.name)}</span>
                         </button>
                       </li>
                     );

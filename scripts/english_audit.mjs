@@ -12,14 +12,22 @@ const args = process.argv.slice(2);
 const base = (args.find((a) => /^https?:/.test(a)) ?? "http://localhost:4173/").replace(/\/?$/, "/");
 const only = args.includes("--only") ? args.slice(args.indexOf("--only") + 1) : null;
 
-/** the screens, each a URL and what to do before reading it */
+/** the screens, each a URL, what to do before reading it and, if not a phone's, the window's size */
 const SCREENS = [
   { name: "front page: Lives", url: "" },
   { name: "front page: Story", url: "?tab=story" },
-  { name: "front page: MENU", url: "", act: async (page) => page.getByRole("button", { name: "Menu" }).first().click() },
+  // the game's MENU is the wide screens' navigation; phones get the drawer
+  {
+    name: "front page: MENU",
+    url: "",
+    viewport: { width: 1280, height: 800 },
+    act: async (page) => page.getByRole("button", { name: "Menu", exact: true }).first().click(),
+  },
   { name: "archive list", url: "live.html" },
   { name: "live viewer", url: "live.html?live=wm-20250120&t=60" },
   { name: "story reader", url: "?story=103-ep1-part1&line=12" },
+  // a part with only the machine translation (data_cache/mt_en)
+  { name: "story reader: 102", url: "?story=102-ep501-part1&line=12" },
   { name: "reader menu", url: "?story=103-ep1-part1&menu=1" },
   { name: "gacha", url: "gacha.html" },
   { name: "cards", url: "cards.html" },
@@ -39,7 +47,7 @@ const browser = await chromium.launch({
 let found = 0;
 for (const s of SCREENS) {
   if (only && !only.some((o) => s.name.includes(o))) continue;
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
+  const context = await browser.newContext({ viewport: s.viewport ?? { width: 390, height: 844 }, deviceScaleFactor: 2 });
   await context.addInitScript(() => localStorage.setItem("live-browser:lang", "en"));
   const page = await context.newPage();
   try {

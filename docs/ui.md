@@ -265,11 +265,15 @@ the page (one set of ids for the panel's `aria-labelledby`):
 
 - **Phone** (below `md`, front page only): a bar fixed flush with the screen's foot, 56 px plus the home indicator's safe area (the game's
   footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
-  translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
+  translucency. Seven slots (2026-12-28, the user: Downloads had pushed MENU off centre): Lives · Story · 3D Viewer · MENU ·
+  Gacha · Cards · Downloads, MENU in the middle with three either side; Downloads is there in every browser (outside the
+  installed app its tab says how to install it). The slots are 0.9 / 0.9 / 1.2 / 1 / 0.9 / 0.9 / 1.2 wide, mirrored, so
+  DOWNLOADS (58 px) and 3D VIEWER (47 px) fit from a 340 px screen; on the beta, School Idol Stage takes the 3D Viewer's
+  slot. Each tab is a 25 × 20 line icon over a 9 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
   `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is; Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
-  the card collection"). The 3D Viewer has no slot (nor SEKAI, which has no tab anywhere): the menu's Collection tile opens the 3D Viewer, and
-  `?tab=characters` and `?tab=sekai` still open their sections on a phone, with no tab lit. The front page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
+  the card collection"). SEKAI has no slot (nor a tab anywhere): `?tab=sekai` still opens it on a phone, with no tab lit; the
+  menu's Collection tile opens the 3D Viewer too. The front page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. Subpages replace `HomeLink` on phones with a hamburger button that opens `MobileNavDrawer` (2026-12-25) so they keep their full vertical height without losing access to any section. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
@@ -318,7 +322,7 @@ lines switch without moving.
   menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
   the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
   no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
-  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place. The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
 - **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),

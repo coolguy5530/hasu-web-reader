@@ -12,6 +12,27 @@ export function scrollCarouselTo(row: HTMLElement, card: HTMLElement, align: "st
   row.scrollTo({ left: Math.max(0, left), behavior: motion ? "smooth" : "auto" });
 }
 
+/**
+ * When part of `el` is off screen, scroll it up or down (never sideways) to the middle of what's visible: inside its
+ * nearest scrolling ancestor (the story drawer's body) or the page, kept clear of the page's pinned bars by the root's
+ * scroll-padding (src/Home.tsx). Taller than the space, its top goes to the top. Smooth unless motion is reduced.
+ */
+export function revealInMiddle(el: HTMLElement) {
+  let box: HTMLElement | null = el.parentElement;
+  // (a sideways row computes overflow-y auto too, and may overflow by a rounding pixel: not a scroller to use)
+  while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight - box.clientHeight > 2)) box = box.parentElement;
+  if (box === document.body || box === document.documentElement) box = null;
+  const pad = getComputedStyle(box ?? document.documentElement);
+  const area = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+  const top = Math.max(area.top, 0) + (parseFloat(pad.scrollPaddingTop) || 0);
+  const bottom = Math.min(area.bottom, window.innerHeight) - (parseFloat(pad.scrollPaddingBottom) || 0);
+  const r = el.getBoundingClientRect();
+  if (r.top >= top && r.bottom <= bottom) return;
+  const d = r.height > bottom - top ? r.top - top : (r.top + r.bottom) / 2 - (top + bottom) / 2;
+  const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  (box ?? window).scrollBy({ top: d, behavior });
+}
+
 /** A sideways row's ends: whether it's scrolled to its start and to its end (1 px of slack). */
 export function rowEnds(el: HTMLElement): { start: boolean; end: boolean } {
   return { start: el.scrollLeft <= 1, end: el.scrollLeft >= el.scrollWidth - el.clientWidth - 1 };

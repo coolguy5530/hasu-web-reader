@@ -59,6 +59,9 @@ import { HEADER_OUTER_PX, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
+import { smartAdvance } from "./downloads/queue";
+import { episodeDownloadItem, partDownloadItem } from "./components/EpisodeTimeline";
+import { DownloadButton, type DownloadItem } from "./downloads/DownloadButton";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
 import { readLine } from "./readReport";
@@ -92,8 +95,8 @@ const DEFAULT_SCRIPT_ID = "10300101";
 const BOOKMARKED_FILTER = "__bookmarked__";
 
 /** Translation shown until the reader picks one: Riimuda where it exists (103 Ep9 onward), else
- *  Idol Story, else Hasu-KO. */
-const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
+ *  Idol Story, else Hasu-KO, else (102期 Shades of Stars, no person's English) the credited machine translation. */
+const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko", "en_mt"];
 import { AudioMixer } from "./AudioMixerSingleton";
 import { noteTabPosition } from "./tabEnds";
 import {
@@ -106,45 +109,13 @@ import {
   StageResolution,
 } from "./typesProxy";
 import { isJapanese, liveName } from "./i18n/liveNames";
+import { useStoryTerms } from "./i18n/storyTerms";
 
-const SCENE_LOCATION_EN: Record<string, string> = {
-  金沢駅前: "In Front of Kanazawa Station",
-  "蓮ノ空女学院（学校）校庭・体育館外観昼": "Hasunosora Schoolyard & Gym Exterior (Day)",
-  "学校 屋上": "School Rooftop",
-  "市内バス車内（朝）": "Inside City Bus (Morning)",
-  "市内バス車内（昼）": "Inside City Bus (Day)",
-  "蓮ノ空女学院 正門前": "Hasunosora Main Gate",
-  "学校(蓮ノ空女学院)正門前(パン演出用の青空込)": "Hasunosora Main Gate",
-  "学生寮 食堂": "Dormitory Dining Hall",
-  "学校 教室（朝）": "Classroom (Morning)",
-  "学校 教室（昼）": "Classroom (Day)",
-  "学校 廊下": "School Corridor",
-  "学校 中庭": "School Courtyard",
-  "学校 部室（昼）": "School Idol Clubroom (Day)",
-  "学校 部室（夕）": "School Idol Clubroom (Evening)",
-  "学校 音楽堂": "School Music Hall",
-  "学生寮 廊下（夜）": "Dormitory Corridor (Night)",
-  "学校 中庭（夜）": "School Courtyard (Night)",
-};
-
-function translateSceneComment(commentJp: string | null): string {
-  if (!commentJp) return "";
-  if (SCENE_LOCATION_EN[commentJp]) return SCENE_LOCATION_EN[commentJp];
-  return commentJp
-    .replace("蓮ノ空女学院", "Hasunosora")
-    .replace("学校", "School")
-    .replace("学生寮", "Dormitory")
-    .replace("市内バス車内", "Inside City Bus")
-    .replace("正門前", "Main Gate")
-    .replace("教室", "Classroom")
-    .replace("部室", "Clubroom")
-    .replace("屋上", "Rooftop")
-    .replace("中庭", "Courtyard")
-    .replace("廊下", "Corridor")
-    .replace("（朝）", " (Morning)")
-    .replace("（昼）", " (Day)")
-    .replace("（夕）", " (Evening)")
-    .replace("（夜）", " (Night)");
+/** The reader's Download's item, the same array while the part is (App draws again all through playback). */
+let readerItems: { ep: EpisodeSummary | undefined; items: DownloadItem[] } = { ep: undefined, items: [] };
+function readerDownloadItems(ep: EpisodeSummary | undefined): DownloadItem[] {
+  if (ep !== readerItems.ep) readerItems = { ep, items: ep ? [episodeDownloadItem(ep)] : [] };
+  return readerItems.items;
 }
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
@@ -165,6 +136,8 @@ const SUBTITLE_LANGUAGE_OPTIONS = (
 );
 
 export default function App() {
+  // the story's backgrounds and BGM titles in English (src/i18n/storyTerms.ts)
+  const storyTerms = useStoryTerms();
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
   // Opened without a `?story=` link: go back to the part last left mid-way.
@@ -784,6 +757,28 @@ export default function App() {
     [timelineData, scenarioScriptId, catalogIds]
   );
   const upNext = upNextFound?.item ?? null;
+  // Smart Downloads (src/downloads/queue.ts): a downloaded part read to its last line makes way for the next part. Read
+  // to it here, from an earlier line (not opened there: a reload, a shared link), and once the timeline and the catalog
+  // are in, so "no next part" means there's none
+  const atLastLine = !!scenario && !!currentTurn && currentTurn.lineNumber >= scenario.turns.length;
+  const smartDone = useRef<string | null>(null);
+  const readFrom = useRef<{ slug: string; line: number } | null>(null);
+  useEffect(() => {
+    if (!scenario || !currentTurn) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (readFrom.current?.slug !== slug) readFrom.current = { slug, line: currentTurn.lineNumber };
+    else readFrom.current.line = Math.min(readFrom.current.line, currentTurn.lineNumber);
+  }, [scenario, currentTurn]);
+  useEffect(() => {
+    if (!atLastLine || !scenario || !timelineData || !catalogIds.size) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (smartDone.current === slug || readFrom.current?.slug !== slug || readFrom.current.line >= scenario.turns.length) return;
+    smartDone.current = slug;
+    const next = upNextFound?.part ? partDownloadItem(upNextFound.part.series, upNextFound.part.part) : null;
+    void smartAdvance(slug, next && { key: next.key, title: next.title, meta: { thumb: next.thumb, group: next.group } }).catch((e) =>
+      console.warn("[downloads] Smart Downloads:", e)
+    );
+  }, [atLastLine, scenario, timelineData, catalogIds, upNextFound]);
   const currentSeriesId = useMemo(
     () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
     [timelineData, scenarioScriptId]
@@ -1453,9 +1448,13 @@ export default function App() {
   const activeTlSource = scenario.translationSources.find(
     (s) => s.id === settings.primaryTranslationId
   );
+  // with Japanese only picked, the translation pickers are hidden (the pick stays for when a translation is back on)
+  // and the header's language button reads JA
+  const headerLang = settings.subtitleLanguages === "jp" ? "JA" : (activeTlSource?.lang || "en").toUpperCase();
 
   const remainingSec = Math.max(0, scenario.totalDurationSec - currentTurn.timestampSec);
   const currentEpisodeIdx = catalog.findIndex((e) => e.scriptId === scenario.scriptId);
+  const readerDownload = readerDownloadItems(catalog[currentEpisodeIdx]);
   const prevEpisode = currentEpisodeIdx > 0 ? catalog[currentEpisodeIdx - 1] : null;
   const nextEpisode =
     currentEpisodeIdx !== -1 && currentEpisodeIdx + 1 < catalog.length
@@ -1721,7 +1720,7 @@ export default function App() {
                       className="h-8 w-8 rounded-full border border-slate-700/80 bg-[#182436] text-slate-200 hover:bg-slate-700 flex items-center justify-center shrink-0 transition"
                       title={
                         currentTurn.stateBefore.audio.bgmTitle
-                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${currentTurn.stateBefore.audio.bgmTitle})`
+                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)})`
                           : "BGM Play/Pause"
                       }
                     >
@@ -1755,7 +1754,7 @@ export default function App() {
                     <div className="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
                       <Music className="w-3 h-3 text-action shrink-0" />
                       <span className="truncate">
-                        BGM: <span className="text-slate-200">{currentTurn.stateBefore.audio.bgmTitle}</span>
+                        BGM: <span className="text-slate-200">{storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)}</span>
                       </span>
                     </div>
                   )}
@@ -1814,11 +1813,11 @@ export default function App() {
               )}
             </div>
 
-            {/* Compact Language / Translation Source Pill Button (EN ▾) */}
+            {/* Compact Language / Translation Source Pill Button (EN ▾; JA ▾ and Languages only with 日本語 picked) */}
             <div className="relative">
               <button
                 type="button"
-                aria-label={`Translation language: ${(activeTlSource?.lang || "en").toUpperCase()}`}
+                aria-label={`Language: ${headerLang}`}
                 aria-expanded={langMenuOpen}
                 onClick={() => {
                   setLangMenuOpen((v) => !v);
@@ -1828,13 +1827,14 @@ export default function App() {
                 className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
-                <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
+                <span>{headerLang}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
 
               {langMenuOpen && (
                 // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
                 <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
+                  {showTranslationSubtitle && (
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Translation source
@@ -1852,6 +1852,7 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Languages
@@ -1969,6 +1970,20 @@ export default function App() {
             >
               <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
             </button>
+            {/* this part for offline (src/downloads), where it's easy to find: in the installed app; in a browser tab that
+                can install it, a hint to install it */}
+            {readerDownload.length > 0 && (
+              <DownloadButton
+                kind="story"
+                items={readerDownload}
+                what="this part"
+                here
+                plain={{
+                  button: `relative inline-flex items-center gap-1.5 h-9 min-w-9 justify-center rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 sm:px-3 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`,
+                  label: "hidden sm:inline",
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => {
@@ -2209,17 +2224,18 @@ export default function App() {
 
               {/* Start button while the first line waits for a user gesture (the browser blocked
                   autoplay); the window-level gesture listener does the starting, this only swallows
-                  the click */}
+                  the click. Centred below the top row of buttons (pt-14), smaller on a phone, so a short
+                  stage doesn't put it over them */}
               {awaitingStart && firstTurnReady && !scenarioLoadingSlug && (
                 <button
                   id="stageStart"
                   type="button"
                   aria-label="Start playback"
                   onClick={(e) => e.stopPropagation()}
-                  className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-3 bg-black/35 cursor-pointer"
+                  className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-2 sm:gap-3 pt-14 bg-black/35 cursor-pointer"
                 >
-                  <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
-                    <Play className="ml-1 h-7 w-7 fill-current" />
+                  <span className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
+                    <Play className="ml-0.5 sm:ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
                   </span>
                   <span className="rounded-full bg-black/55 px-3 py-1 text-[13px] font-medium text-white/85">
                     Click to start with sound
@@ -2558,6 +2574,7 @@ export default function App() {
                       </select>
                     </div>
 
+                    {showTranslationSubtitle && (
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Translation:</span>
                       <select
@@ -2573,6 +2590,7 @@ export default function App() {
                         ))}
                       </select>
                     </div>
+                    )}
                     </>
                     )}
                   </div>
@@ -2935,6 +2953,7 @@ export default function App() {
                     </select>
                   </div>
 
+                  {showTranslationSubtitle && (
                   <div
                     className="flex items-center gap-2"
                     title="Select which community or curated translation source to display."
@@ -2953,6 +2972,7 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+                  )}
                 </div>
 
                 {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}
@@ -3254,7 +3274,8 @@ export default function App() {
                   prevTurn.stateBefore.background.comment !==
                     t.stateBefore.background.comment;
                 const sceneCommentJp = t.stateBefore.background.comment;
-                const sceneCommentEn = translateSceneComment(sceneCommentJp);
+                // (machine translation of the game's names: src/i18n/storyTerms.ts)
+                const sceneCommentEn = sceneCommentJp ? storyTerms.background(sceneCommentJp) : "";
 
                 return (
                   <React.Fragment key={t.index}>
@@ -3270,10 +3291,11 @@ export default function App() {
                       >
                         <div className="flex items-center gap-2 font-medium text-slate-300">
                           <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
-                          <span>{sceneCommentEn}</span>
+                          {/* a background with no English yet stays the game's Japanese, marked so */}
+                          <span lang={sceneCommentEn === sceneCommentJp ? "ja" : undefined}>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
-                          <div className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
+                          <div lang="ja" className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
                             <span className="inline-flex items-center gap-2">
                               <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                               {sceneCommentJp}

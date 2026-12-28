@@ -43,6 +43,10 @@ export interface DownloadRecord {
   usedAt: number;
   /** every file of its list is in; false while downloading */
   complete: boolean;
+  /** its picture, a bucket path (a part's or a live's thumbnail, downloaded with it); records before 2026-12-28 have none */
+  thumb?: string;
+  /** what the Downloads tab groups it under: a story part's episode ("~Shades of Stars~"); none for a live */
+  group?: string;
 }
 
 export const downloadId = (kind: DownloadKind, key: string) => `${kind}:${key}`;
@@ -83,6 +87,10 @@ export function downloadKey(url: string, signerBase: string): string | null {
   if (!ours) return null; // a query that isn't a version or a signature: not a bucket file of ours
   return `${signerBase.replace(/\/+$/, "")}/${encodePath(path)}${v ? `?v=${v}` : ""}`;
 }
+
+/** A costume's or prop's top texture levels (`_astc_mip0.glb`, `_astc_top256.glb`: deferredMip0.ts): whether a download
+ * has them is its quality setting's choice (settings.ts), so a page's fetch of them isn't added to it. */
+export const isTopLevels = (key: string) => /_astc_(mip0|top256)\.glb(\?|$)/.test(key);
 
 /** A live's index.json: the signer's log of it counts the lives opened (docs/monitoring.md), so it goes to the network
  * first and comes from a download only offline. */

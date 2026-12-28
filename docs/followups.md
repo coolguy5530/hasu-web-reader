@@ -16,9 +16,6 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
-- **Grand Prix sign-in by PKCE, for every client** (#663) (2026-12-27): Discord documents PKCE since 2026-12-22 and discourages the
-  implicit grant the beta uses. It has to work for the site, the installed PWA (iPhone home-screen apps can come back from discord.com in
-  Safari) and later native apps (custom-scheme or loopback redirects); offline rehearsals could be sent later. Not a blocker for 2027-01-10.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
@@ -27,8 +24,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
   from the bottom left (Unity's manual), not measured in Unity; it may tile out from the centre. Shows only as the phase of the 4★
   special appeals' line. Needs a Unity render from Terminal.app.
-- **Live Grand Prix result: the bonus multipliers are cut off on the left** (#677) (2026-12-27): ".35" for ×3.35, "5.2" for ×5.2 in the
-  Grand Prix Pt. bonus box; how the game's `_Magnificationlabel` fits longer text is to check in the prefab.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -76,6 +71,9 @@ Other sessions have these. Check before starting something that overlaps.
   song, unread); X image guides ("<song> mix" / "<song> コール表"); Dream Believers' fufu / fuwa calls; a beat grid
   once the rhythm charts decode. Testers' feedback on tiers and the phone layout (the row sits above one lyric row on a
   portrait phone's 16:9 stage).
+- **Calls: syllables wipe in equal slices** (#691) (2026-12-27, beta only): the counted MIX times each syllable on
+  MIXDEX's beat (#687, #689), but `mixCanvas.ts` gives a token's parts equal shares of its width, so the edge can stop
+  inside a character (ミョーホントゥスケ: 4 parts over 9 characters). A per-token syllable split of the text would fix it.
 - **Karaoke lines nobody has checked by ear** (#139) (2026-12-16; machine-checkable part done 2026-12-16: readings
   from the wiki's romaji, morae off the vocal stem's silences, `SONG_FIXES`; singers, Fanfare!!!'s skit, Natsumeki
   Pain's "Let's enjoy summer time!" and 浮世 from ZuraMaru's lyric videos 2026-12-17, singers for all 70
@@ -374,6 +372,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
   **(ask)**.
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
+- **The full campus at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
+  devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor.
 
 ## Story reader (`index.html`)
 
@@ -512,9 +512,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The standalone app** (#653) (2026-12-27, `docs/standalone-app.md`): the site as an installed PWA on phones and desktop,
   with the game's shell, full English, downloads on demand that play offline, and a beta app. Landed 2026-12-27: a real
   PWA (#654), downloads and offline (#655), beta and stable channels (#656), and the first parts of the game shell (#657:
-  the title screen and Settings, beta only) and English (#658: the UI language, English live names, the audit). Left:
-  machine translation of the song, venue, background and BGM names and of 102期 Shades of Stars (#658); the menu's
-  本日配信 badges, pictures with Japanese baked in, uncaptioned; the rest of the shell (#657).
+  the title screen and Settings, beta only) and English (#658: the UI language, English live names, the audit; then
+  #684: venues, the reader's places and BGM titles and 102期 Shades of Stars as credited machine translation, so the
+  audit finds no Japanese on its ten screens). Left on #658: the generated masterdata table, the coverage report, and
+  captions for the menu's 本日配信 badges (pictures with Japanese baked in). The rest of the shell (#657).
   Electron or an Android APK only later, in a separate repo.
 - **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
   twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.

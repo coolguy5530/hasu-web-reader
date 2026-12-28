@@ -196,6 +196,9 @@ and the gacha menu's コレクション opens the card view (`cards.html`) outsi
 The MVs' folders (`pjsk/mv/`, `pjsk/ui/`) came off them with the MV player's release (2026-12-27) the same way: into
 `src/assetVersionsMv.ts`, registered by the player and its song list (`src/mv/versions.ts`), as their 2,545 entries
 would have nearly doubled every page's table.
+The campus walk's Unity web build (`campus-web/`, 2026-12-27) has one version for the whole folder, `"campus-web"` in
+`src/assetVersionsBeta.ts` (`WHOLE_FOLDERS`): the Unity player appends the same query to every file it fetches, so
+per-directory versions (one a bundle, about 10,000) couldn't be used (docs/asset-server.md, "The campus walk's web build").
 
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage,penlight}/…bin`, 1.26 → 0.78 GB
 in the bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
@@ -241,7 +244,9 @@ on (the reader's auto-continue) and the live viewer's Up next back to the story.
 merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta's sections there).
 
 **The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
-only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask).
+only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask). **The full campus**
+(`campus-full.html`, 2026-12-27, the user's go; desktop only, about 300 MB) plays hasu-campus's Unity WebGL build from
+`campus-web/` in the bucket, linked from `campus.html` ("Open the full campus"); `docs/campus.md` on the slice.
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the

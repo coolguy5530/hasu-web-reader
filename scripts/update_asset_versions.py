@@ -31,6 +31,11 @@ too (gacha/icon/skill, the one copy since 2026-12-26), stay in the shared one.
 The Project SEKAI MV player's folders (pjsk/mv/, pjsk/ui/; on the site since 2026-12-27, behind the front page's stamp)
 go in src/assetVersionsMv.ts the same way, registered by the MV player and its song list (src/mv/versions.ts): 2,545
 entries would have nearly doubled every page's table (+96 KB before compression).
+
+The campus walk's Unity WebGL build (campus-web/, the beta's campus-full.html; docs/asset-server.md, "The campus walk's web
+build") gets one version for the whole folder, under its name in src/assetVersionsBeta.ts: the Unity player appends the
+same query to every file it fetches (window.hasuAssetQuery), so a version per directory (10,000 of them, one a bundle)
+couldn't be used. A re-upload of any of its files re-keys all of them.
 """
 
 from __future__ import annotations
@@ -60,6 +65,8 @@ GACHA_SHARED = ("gacha/launcher", "gacha/icon/skill")
 BETA_FOLDERS = ("live/idol-stage/", "live/sifas-")
 # the MV player's own table (OUT_MV)
 MV_FOLDERS = ("pjsk/mv/", "pjsk/ui/")
+# folders versioned as one (OUT_BETA, under their name): every file in them gets the same ?v=
+WHOLE_FOLDERS = ("campus-web",)
 
 
 def is_beta(d: str) -> bool:
@@ -89,8 +96,7 @@ def listing(prefixes: tuple[str, ...], must: bool) -> str:
     return r.stdout
 
 
-def list_bucket() -> list[tuple[str, str]]:
-    out = listing(PREFIXES + (GACHA_PREFIX,), True) + (listing(BETA_PREFIXES, False) if BETA_PREFIXES else "")
+def parse(out: str) -> list[tuple[str, str]]:
     objects = []
     for line in out.splitlines():
         name, md5, crc, gen = (line.split("\t") + ["", "", "", ""])[:4]
@@ -100,15 +106,23 @@ def list_bucket() -> list[tuple[str, str]]:
     return objects
 
 
+def list_bucket() -> list[tuple[str, str]]:
+    return parse(listing(PREFIXES + (GACHA_PREFIX,), True) + (listing(BETA_PREFIXES, False) if BETA_PREFIXES else ""))
+
+
+def fingerprint(files: list[str]) -> str:
+    return hashlib.sha1("\n".join(sorted(files)).encode()).hexdigest()[:8]
+
+
 def main() -> None:
     objects = list_bucket()
     if not objects:
         sys.exit(f"no objects listed under {BUCKET}")
     by_dir: dict[str, list[str]] = defaultdict(list)
-    for name, fingerprint in objects:
+    for name, fp in objects:
         d, _, base = name.rpartition("/")
-        by_dir[d].append(f"{base}\t{fingerprint}")
-    versions = {d: hashlib.sha1("\n".join(sorted(files)).encode()).hexdigest()[:8] for d, files in by_dir.items()}
+        by_dir[d].append(f"{base}\t{fp}")
+    versions = {d: fingerprint(files) for d, files in by_dir.items()}
     main_v: dict[str, str] = {}
     beta_v: dict[str, str] = {}
     gacha_v: dict[str, str] = {}
@@ -121,6 +135,12 @@ def main() -> None:
             mv_v[d] = v
         else:
             (beta_v if is_beta(d) else main_v)[d] = v
+    for folder in WHOLE_FOLDERS:
+        inside = parse(listing((folder,), False))
+        if inside:
+            beta_v[folder] = fingerprint([f"{name}\t{fp}" for name, fp in inside])
+        else:
+            print(f"warning: nothing under {BUCKET}/{folder}/: it's left out of {OUT_BETA.relative_to(ROOT)}", file=sys.stderr)
     OUT.write_text(module("ASSET_VERSIONS", main_v, "A content hash per bucket directory, appended to asset URLs as ?v= (remoteAssets.ts)."))
     OUT_BETA.write_text(module("BETA_ASSET_VERSIONS", beta_v, "The beta lane's folders, read only by the beta build (assetPaths.ts; #310)."))
     OUT_GACHA.write_text(module("GACHA_ASSET_VERSIONS", gacha_v, "The gacha's folders, registered by its pages only (assetPaths.ts addAssetVersions)."))

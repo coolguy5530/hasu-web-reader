@@ -187,3 +187,75 @@ export function Popup({
     </div>
   );
 }
+
+/** A choice of actions in the game's popup (a download's Pause / Cancel, Play / Remove): a tap outside or Close does
+ * nothing. A `danger` action is in the page's warning colour. */
+export function ActionPopup({
+  title,
+  children,
+  actions,
+  onClose,
+}: {
+  title: string;
+  children?: ReactNode;
+  actions: { label: string; onClick: () => void; danger?: boolean }[];
+  onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  // (the latest onClose, without the focus moving back to the box at each of the parent's draws: a download's progress)
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true });
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  // on the page's body, as ConfirmPopup
+  return createPortal(
+    <div
+      data-confirm-popup
+      className="fixed inset-0 z-[95] flex items-center justify-center bg-black/60 p-4"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        ref={ref}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm overflow-hidden rounded-2xl border border-slate-700 bg-[#111723] text-left shadow-2xl outline-none"
+      >
+        <div className={`relative flex items-center justify-center overflow-hidden py-2.5 ${GAME_GRADIENT}`}>
+          <span aria-hidden className="absolute -left-4 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span aria-hidden className="absolute left-5 top-1/2 h-12 w-12 -translate-y-1/2 rotate-45 bg-white/10" />
+          <span className="relative px-12 text-sm font-medium text-white drop-shadow-sm">{title}</span>
+        </div>
+        {children && <div className="px-5 pt-4 text-sm leading-relaxed text-slate-200">{children}</div>}
+        <div className="flex flex-col gap-2 px-4 py-4 text-sm">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              type="button"
+              onClick={() => {
+                onClose();
+                a.onClick();
+              }}
+              className={`rounded-full border py-2 hover:bg-slate-800 ${a.danger ? "border-rose-400/50 text-rose-300" : "border-slate-600 text-slate-100"}`}
+            >
+              {a.label}
+            </button>
+          ))}
+          <button type="button" onClick={onClose} className="py-2 text-slate-400 hover:text-slate-200">
+            Close
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}

@@ -154,6 +154,10 @@ ruby > rt {
 .cleista-stage {
   container-type: size;
   container-name: reader-stage;
+  /* a stacking context of its own (container-type doesn't make one), so the buttons over the picture (z-30) stay
+     under the chapters menu (z-30, before the stage on the page); what has to go above the page from in here is
+     portalled out (CastStrip, StoryDiagnostics) */
+  isolation: isolate;
 }
 
 .cleista-dialogue-overlay {

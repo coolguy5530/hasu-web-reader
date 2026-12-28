@@ -14,6 +14,7 @@ import { astcSupported } from "../engine/astcProbe";
 import { ASSET_CACHE_NAME } from "../assetCache";
 import { bucketKey, dataUrl, remoteBucket } from "../remoteAssets";
 import { DOWNLOADED_KEYS, DOWNLOADS_CACHE, EXPIRE_MS, downloadId, isRecordUrl, recordUrl, toStored, type DownloadKind, type DownloadRecord } from "./format";
+import { downloadSettings } from "./settings";
 
 export type { DownloadKind, DownloadRecord };
 /** files fetched at once */
@@ -22,7 +23,8 @@ const PARALLEL = 6;
 interface ListJson {
   v: 1;
   files: [string, number][];
-  choices: Partial<Record<"plain" | "astc" | "astcLo", [string, number][]>>[];
+  /** a GLB's versions (plain, ASTC, ASTC lo + its top mips, ASTC at 256 px) or a background's (plain, ASTC) */
+  choices: Partial<Record<"plain" | "astc" | "astcLo" | "astcSmall", [string, number][]>>[];
 }
 
 export interface PlannedFile {
@@ -36,9 +38,19 @@ export interface DownloadPlan {
   kind: DownloadKind;
   key: string;
   title: string;
+  thumb?: string;
+  group?: string;
   files: PlannedFile[];
   /** bytes still to fetch (files neither downloaded nor kept by the site) */
   bytes: number;
+}
+
+/** What a download shows on the Downloads tab, besides its title. */
+export interface DownloadMeta {
+  /** its picture, a bucket path (no /assets/) */
+  thumb?: string;
+  /** a story part's episode */
+  group?: string;
 }
 
 /** Whether this page can download: the service worker answers it (the installed app) and files come from the signer. */
@@ -89,17 +101,21 @@ async function writeRecord(cache: Cache, rec: DownloadRecord) {
   await cache.put(recordUrl(rec.id), new Response(JSON.stringify(rec), { headers: { "content-type": "application/json" } }));
 }
 
-/** What downloading this part or live would fetch, by its list, and how much of it isn't stored yet. */
-export async function planDownload(kind: DownloadKind, key: string, title: string): Promise<DownloadPlan> {
+/** What downloading this part or live would fetch, by its list (each GLB's version by the quality setting:
+ * src/downloads/settings.ts), and how much of it isn't stored yet. */
+export async function planDownload(kind: DownloadKind, key: string, title: string, meta: DownloadMeta = {}): Promise<DownloadPlan> {
   const res = await fetch(dataUrl(`downloads/${kind}/${key}.json`));
   if (!res.ok) throw new Error(`no download list for ${kind} ${key} (HTTP ${res.status})`);
   const list = (await res.json()) as ListJson;
   const astc = astcSupported();
+  const small = downloadSettings().quality === "standard";
   const picked: [string, number][] = [...list.files];
   for (const c of list.choices) {
-    const files = astc ? (c.astcLo ?? c.astc ?? c.plain) : (c.plain ?? c.astc ?? c.astcLo);
+    const files = astc ? ((small && c.astcSmall) || (c.astcLo ?? c.astc ?? c.plain)) : (c.plain ?? c.astc ?? c.astcLo);
     if (files) picked.push(...files);
   }
+  // its picture, for the Downloads tab offline (its size unknown: counted as nothing)
+  if (meta.thumb && !picked.some(([p]) => p === meta.thumb)) picked.push([meta.thumb, 0]);
   const files = picked.map(([path, size]) => ({ path, key: bucketKey(path), size }));
   const [mine, site] = await Promise.all([openDownloads(), caches.open(ASSET_CACHE_NAME)]);
   let bytes = 0;
@@ -108,7 +124,7 @@ export async function planDownload(kind: DownloadKind, key: string, title: strin
       if (!(await mine.match(f.key)) && !(await site.match(f.key, { ignoreVary: true }))) bytes += f.size;
     })
   );
-  return { id: downloadId(kind, key), kind, key, title, files, bytes };
+  return { id: downloadId(kind, key), kind, key, title, ...meta, files, bytes };
 }
 
 export interface DownloadProgress {
@@ -146,6 +162,8 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
       savedAt: before?.savedAt ?? now,
       usedAt: now,
       complete: false,
+      thumb: plan.thumb ?? before?.thumb,
+      group: plan.group ?? before?.group,
     };
     await writeRecord(cache, rec);
     changed();
@@ -153,15 +171,20 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
     let done = 0;
     const queue = [...plan.files];
     const got: string[] = [...rec.files];
+    // one fetcher failing stops the others (with the caller's stop): the record is written once they've all let go
+    const stop = new AbortController();
+    const onStop = () => stop.abort();
+    signal?.addEventListener("abort", onStop);
+    if (signal?.aborted) stop.abort();
     const worker = async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
-        if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+        if (stop.signal.aborted) throw new DOMException("aborted", "AbortError");
         if (!(await cache.match(f.key))) {
           const copy = await site.match(f.key, { ignoreVary: true });
           if (copy) await cache.put(f.key, copy);
           else {
             // past the site's own copies (a no-cache request isn't kept there) and the HTTP cache's stale entries
-            const res = await fetch(f.key, { cache: "no-cache", signal });
+            const res = await fetch(f.key, { cache: "no-cache", signal: stop.signal });
             if (res.status === 404) {
               void res.body?.cancel();
               done += f.size;
@@ -177,7 +200,23 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
         onProgress({ done, total });
       }
     };
-    await Promise.all(Array.from({ length: PARALLEL }, worker));
+    const results = await Promise.allSettled(
+      Array.from({ length: PARALLEL }, () =>
+        worker().catch((e) => {
+          stop.abort();
+          throw e;
+        })
+      )
+    );
+    signal?.removeEventListener("abort", onStop);
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason as Error);
+    if (failed.length) {
+      // stopped (paused, cancelled, or a failure): the record lists what's in, so removing it removes those too
+      rec.files = got;
+      await writeRecord(cache, rec);
+      changed();
+      throw failed.find((e) => e?.name !== "AbortError") ?? failed[0];
+    }
     // a part's scenario (the site's data/, not the bucket), under the address the worker keeps data/ by (no ?b=)
     if (plan.kind === "story") {
       const url = new URL(dataUrl(`scenarios/${plan.key}.json`), location.href);
@@ -242,12 +281,18 @@ function rememberKeys(records: DownloadRecord[]) {
   }
 }
 
-/** The bytes the downloads take, and the browser's estimate of the space the site may use. */
-export async function downloadsSpace(): Promise<{ bytes: number; quota: number | null }> {
+/** The bytes the downloads take, and the browser's estimate of what the site uses and may use. */
+export async function downloadsSpace(): Promise<{ bytes: number; usage: number | null; quota: number | null }> {
   const all = await listDownloads();
   const est = await navigator.storage?.estimate?.().catch(() => undefined);
-  return { bytes: all.reduce((n, r) => n + r.bytes, 0), quota: est?.quota ?? null };
+  return { bytes: all.reduce((n, r) => n + r.bytes, 0), usage: est?.usage ?? null, quota: est?.quota ?? null };
 }
 
 /** Megabytes, as the game's popup shows them (DownloadProgress.TotalMB: bytes / 1048576). */
 export const formatMB = (bytes: number) => `${(bytes / 1048576).toFixed(1)} MB`;
+/** A space on the device: megabytes, gigabytes from 1 GB (the storage bar). */
+export const formatSize = (bytes: number) => (bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : formatMB(bytes));
+
+/** Where a download plays: the reader at a part, the live viewer at a live. */
+export const downloadHref = (kind: DownloadKind, key: string) =>
+  kind === "story" ? `${import.meta.env.BASE_URL}?story=${encodeURIComponent(key)}` : `${import.meta.env.BASE_URL}live.html?live=${encodeURIComponent(key)}`;

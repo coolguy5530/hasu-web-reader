@@ -981,7 +981,10 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   ド！ド！ド！ and 全方位キュン♡ (interwoven with lyric cues: the best anchors); 高卒's 蓮ノ空 mix一覧 (27 songs, one
   fan's list, updated 2026-05-12); 音質派's post (2025-02-15, pre-105期, the most hardcore); lovelivecall (track and
   cast calls only, no MIX: the "mainstream" tier); ハスソラコネクト (コールなし / 裏打ちのみ lists). MIXDEX
-  (hamproductions) is credited for the codex shape (paired kana/romaji rows); none of its data is copied (no licence).
+  (hamproductions) is credited for the codex shape (paired kana/romaji rows) and, since 2026-12-27, for the counted
+  MIX's syllable timing (可変3連, and within the hand-counted words below): every hit on the beat its `rhythm.json` measures (`mixdex/app/src/data/rhythm.json` in
+  hamproductions/vibe-code-creations, from ten recordings; the user asked for it). The repo has no licence; nothing
+  else of it is copied.
   English names and romaji follow the **Wota Database** (Midnight Aerie, Ashes, Dracil; tinyurl.com/WotaDatabase; the
   user's pick, 2026-12-19) where it has the chant: Standard MIX "Taigā! Faiyā! … Jyā-Jyā!", Japanese MIX "Tora! Hi!
   Jinzō! Seni! …", Variable MIX (Myōhontusuke Plaza), World Chaos MIX "Wā! … Shoushuusha!", Triple Variable MIX,
@@ -991,7 +994,8 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
 - **Tiers.** mainstream: what call guides that skip MIX keep (ズッキュン/バッキュン, Dream Believers' la-la and
   interlude claps); established: the standard MIX and 口上 forms a guide places (スタンダード, 日本語, 混沌, ビスマルク,
   ガチ恋…); hardcore, kept in the data but in neither view since 2026-12-19 (`MixFilter.hardcore`): joke MIX (総武快速 and 半蔵門線, 富士急, パン; ド！ド！ド！'s
-  Hogwarts MIX stays established: two guides place it), calls a guide says not to do (ド！ド！ド！'s ラスサビ2), and single-guide calls a mainstream
+  Hogwarts MIX stays established: two guides place it, and so does its ラスサビ2 可変3連MIX, which 音質派 says not to do:
+  the user wanted it shown, 2026-12-27), and single-guide calls a mainstream
   guide calls disputed (Dream Believers' オーイング, オレモー). A `slot` holds alternatives: the highest tier allowed
   wins, then the first listed.
 - **Left out entirely**, not even in the data: vulgar chants (several みらくらぱーく！ spots, the マン毛エターナル
@@ -1022,7 +1026,17 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
   the downbeats (three bars) and ワールドカオス the 4th; 諸行 木暮 時雨 神楽 a beat each on beats 2 and 4 (parts
   `[1, -1]`: a negative part is a rest); 金剛山 翔襲叉 from the next bar's 2nd beat, a beat a syllable, しゃ two; then
   黒雲 無常 世界混沌 over the last two bars, 世界混沌's せ a half-beat pickup into the last (かい, こん a beat, とん
-  two). The short version (ド！ド！ド！, アイデンティティ) stops after 翔襲叉: 8 bars against 10. The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
+  two). The short version (ド！ド！ド！, アイデンティティ) stops after 翔襲叉: 8 bars against 10. 可変3連MIX
+  (ド！ド！ド！'s ラスサビ2, 2026-12-27) is counted back from 突破じゃい over the 16 bars before it (フレフレ私たちへ
+  comes in about two beats after the first): eight rows of two bars, a part per syllable on MIXDEX's beat, its gaps
+  as rests. **Against MIXDEX** (2026-12-27, its measured スタンダード, 日本語, アイヌ語ゼンキョウ and 混沌): every word
+  counted above starts on MIXDEX's beat but one, アイヌ語's ミョーホントゥスケ, which takes the whole last bar (from its
+  1st beat, not its 2nd). The syllables within now follow MIXDEX too (タイ|ガー swung, ガー on the beat's last quarter;
+  こ|ぐ|れ a quarter beat apart; a word sounds ~0.7 beat and rests till the next), and so do the lead-in's claps (on 1,
+  2, 2&, 3, 4, not five even) and しゃー (from 1, held) 行くぞ (from 3). Kept: the last word held to the verse (MIXDEX's
+  化繊 ends at 14.7), the 20-beat スタンダード with ファイボ ワイパー (MIXDEX's one recording adds 8 beats, ジャージャー
+  held: 40 with the lead-in in 全方位キュン♡'s 38.5-beat gap) and the 8-bar short 混沌 (MIXDEX's short version is
+  written, not measured). `~/.cache/hasu-web-reader/mix-tools/mixdex_beats.py` converts. The tempo is the song's `bpm`, from the game's rhythm-game charts (`rhythmgame_chart_<musicId>_<n>`:
   after the usual decryption a raw-deflate JSON with `Bpms` / `Beats` / `Offset` / `Notes`, `ChartResolver.ToBuildData`
   0x4AF1984); songs with no chart in the final catalog, from their heart score (`musicscore_<musicId>.csv`: in every
   charted song checked, one heart every 4 beats from beat 8). As of 2026-12-19: Dream Believers 162 (chart 105101),
@@ -2695,7 +2709,7 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. Likewise on 2026-12-28 (#690): `deferredMip0.ts` stopped counting the download worker's own 404 for a costume's top levels as missing (a header only downloaded pages' responses carry), importing that header from `src/downloads/format.ts`; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the hashes were updated, with `format.ts` added. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
   `expressions.json` (repeated switch packets kept) gave `live/fes-20251031` a new version; at 900 s every member's newest
   packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
   version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
