@@ -78,9 +78,10 @@ function watchConsole(on: Progress): () => void {
   for (const [k, was] of kept) {
     console[k] = (...args: unknown[]) => {
       try {
-        const line = args.filter((a) => typeof a === "string").join(" ");
-        const loading = LOADING_LINE.exec(line);
-        const starting = STARTING_LINE.exec(line);
+        // (a line's first line: Unity ends them with a newline, and a stack trace may follow)
+        const line = args.filter((a) => typeof a === "string").join(" ").split("\n")[0];
+        const loading = line.includes("[campus] ") ? LOADING_LINE.exec(line) : null;
+        const starting = line.includes("[campus] ") && !loading ? STARTING_LINE.exec(line) : null;
         if (line.includes("[campus] ready")) on.ready();
         else if (loading) on.loading(Number(loading[1]), Number(loading[2]));
         else if (starting) on.starting(Number(starting[1]), starting[2]);
@@ -143,6 +144,8 @@ const QUIET_MS = 10_000;
 const STUCK_MS = 180_000;
 /** without the walk's start lines (a player from before them), how fast the bar creeps across that stage: two thirds in this */
 const CREEP_MS = 45_000;
+/** how long after the start-up files a player's first start line may take (it loads the campus's scene first) */
+const START_GRACE_MS = 15_000;
 
 /**
  * The loading bar and its label (docs/campus.md, "The full campus"). It only moves forward, no stage fills while work
@@ -153,7 +156,10 @@ function loadingBar() {
   const quiet = $("quiet");
   let share = 0;
   let last = Date.now();
-  let creepFrom = 0; // when the start-up files finished, for a player without the start's lines
+  let linesSeen = false; // any of the player's progress lines
+  let filesDone = 0; // when the start-up files finished
+  let creepFrom = 0; // when the bar began creeping, for a player without the start's lines
+  let startFrom = -1; // where the bar was at the first start line: the start fills from there (it may have crept)
   let ended = false;
   const show = (to: number, label: string) => {
     if (ended) return;
@@ -161,7 +167,6 @@ function loadingBar() {
     fillEl.style.width = `${(share * 100).toFixed(1)}%`;
     say(label);
     last = Date.now();
-    creepFrom = 0;
     quiet.hidden = true;
     fillEl.classList.remove("animate-pulse");
   };
@@ -169,7 +174,12 @@ function loadingBar() {
   const timer = setInterval(() => {
     if (ended) return;
     const now = Date.now();
-    if (creepFrom) {
+    if (filesDone && startFrom < 0 && !creepFrom && now - filesDone > START_GRACE_MS) {
+      // no start lines: a player from before them
+      creepFrom = now;
+      say("Starting the walk (up to a minute)…");
+    }
+    if (creepFrom && startFrom < 0) {
       // the start's own lines missing: creep through its stage, slower and slower, never to its end
       share = Math.max(share, at("starting", 0.95 * (1 - Math.exp(-(now - creepFrom) / CREEP_MS))));
       fillEl.style.width = `${(share * 100).toFixed(1)}%`;
@@ -178,32 +188,40 @@ function loadingBar() {
     if (idle < QUIET_MS) return;
     quiet.hidden = false;
     fillEl.classList.add("animate-pulse");
-    quiet.textContent = idle >= STUCK_MS ? "This is taking longer than usual: reload to try again." : `Still working… ${Math.round(idle / 1000)} s`;
+    quiet.textContent =
+      idle >= STUCK_MS ? "This is taking longer than usual. If nothing changes, reload to try again." : `Still working… ${Math.round(idle / 1000)} s`;
   }, 1000);
+  const stop = () => {
+    ended = true;
+    clearInterval(timer);
+  };
   return {
     player: (p: number) => {
-      if (share < STAGES.player[1]) show(at("player", p), `Loading the player… ${Math.round(p * 100)}%`);
+      if (!linesSeen) show(at("player", p), `Loading the player… ${Math.round(p * 100)}%`);
     },
     /** the player is up; a player without any progress lines says no more than this until it's ready */
     playerUp: () => {
-      if (share <= STAGES.player[1]) show(STAGES.player[1], "Loading the campus…");
+      if (!linesSeen) show(STAGES.player[1], "Loading the campus…");
     },
     files: (percent: number, mb: number) => {
-      if (percent < 100) return show(at("files", percent / 100), `Downloading the campus's files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
-      // the files are in: the walk's start comes next, said by its own lines, or crept through without them
-      show(STAGES.files[1], "Starting the walk (up to a minute)…");
-      creepFrom = Date.now();
+      linesSeen = true;
+      if (percent < 100) return show(at("files", percent / 100), `Downloading the start-up files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
+      // the files are in: the walk's start comes next, said by its own lines (or crept through without them, the timer)
+      show(STAGES.files[1], "Opening the campus…");
+      filesDone = Date.now();
     },
-    starting: (percent: number, step: string) => show(at("starting", percent / 100), `${step}… ${Math.round(percent)}%`),
+    /** the label's percent is the whole bar's, so a step's never seems to restart */
+    starting: (percent: number, step: string) => {
+      linesSeen = true;
+      if (startFrom < 0) startFrom = Math.max(share, STAGES.starting[0]);
+      const to = startFrom + (1 - startFrom) * Math.min(Math.max(percent, 0), 100) / 100;
+      show(to, `${step}… ${Math.round(Math.max(share, to) * 100)}%`);
+    },
     fail: (label: string) => {
       show(share, label);
-      ended = true;
-      clearInterval(timer);
+      stop();
     },
-    stop: () => {
-      ended = true;
-      clearInterval(timer);
-    },
+    stop,
   };
 }
 
