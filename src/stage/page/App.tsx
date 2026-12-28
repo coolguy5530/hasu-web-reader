@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronLeft, Lock, Play as PlayIcon, Search, Star } from "lucide-react";
+import { ChevronLeft, Play as PlayIcon, Search } from "lucide-react";
 import { HomeLink } from "../../components/HomeLink";
 import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
@@ -11,19 +11,22 @@ import { DeckPanel } from "./DeckPanel";
 import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
-import { SectionList, Sheet, Words, chip, jacketUrl } from "./parts";
+import { SectionList, Sheet, Words, jacketUrl } from "./parts";
 import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
 import { type RunAsk, GpError, finishRun, noAnswer, rehearse, startRun } from "../gp/api";
-import { GrandPrixBanner, StartConfirm } from "./GrandPrixPanel";
+import { GrandPrixBanner, StartConfirm, logoUrl } from "./GrandPrixPanel";
+import { AreaMap, AreaTicket, DailyCard, GradeTicket, GrandPrixCalendar, areaStars } from "./GameLists";
+import { GameLock, GameStars, ModeBanner, ModeMenu, bannerOf, modeColour } from "./ModeMenu";
 import { isLive, keepRun, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
 
 /** what's open, kept in the address so a link or a reload comes back to it */
-interface Place { mode: Mode; group: number; stage: number; song: number }
+/** `mode` null: the mode menu */
+interface Place { mode: Mode | null; group: number; stage: number; song: number }
 function read(): Place {
   const q = new URLSearchParams(location.search);
   const n = (k: string) => Number(q.get(k)) || 0;
-  const mode = MODES.find((m) => m.id === q.get("mode"))?.id ?? "standard";
+  const mode = MODES.find((m) => m.id === q.get("mode"))?.id ?? null;
   return { mode, group: n("group"), stage: n("stage"), song: n("song") };
 }
 const address = (p: Place) => {
@@ -51,6 +54,7 @@ export function App() {
   useEffect(() => {
     let gone = false;
     setGroups(null);
+    if (!at.mode) return;
     loadStages(at.mode).then((g) => !gone && setGroups(g), (e) => (console.error(e), (firstError.current ??= e), !gone && setError(true)));
     return () => {
       gone = true;
@@ -58,7 +62,7 @@ export function App() {
   }, [at.mode, failed]);
   useEffect(() => {
     if (!error) return;
-    runFailed("stages", firstError.current, { mode: read().mode });
+    runFailed("stages", firstError.current, { mode: read().mode ?? "menu" });
     firstError.current = null;
   }, [error]);
   // Back closes the live, then the stage
@@ -70,14 +74,15 @@ export function App() {
     addEventListener("popstate", pop);
     return () => removeEventListener("popstate", pop);
   }, []);
-  const go = useCallback((p: Place, push = false) => {
-    history[push ? "pushState" : "replaceState"](push ? { stage: 1 } : history.state, "", address(p));
+  const go = useCallback((p: Place, push: false | "stage" | "mode" = false) => {
+    history[push ? "pushState" : "replaceState"](push ? { [push]: 1 } : history.state, "", address(p));
     setAt(p);
   }, []);
 
   const group = groups?.find((g) => g.id === at.group) ?? null;
   const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
   const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
+  const leaveMode = () => (history.state?.mode ? history.back() : go({ mode: null, group: 0, stage: 0, song: 0 }));
 
   if (live) return (
     <>
@@ -89,10 +94,10 @@ export function App() {
     <div className="min-h-dvh bg-ink text-fg">
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-1">
-          {stage ? (
-            <button type="button" onClick={leaveStage} aria-label="Back to the stages" className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
+          {stage || at.mode ? (
+            <button type="button" onClick={stage ? leaveStage : at.group ? () => go({ ...at, group: 0 }) : leaveMode} aria-label={stage ? "Back to the stages" : at.group ? "Back to the list" : "Back to the modes"} className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
           ) : <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:text-fg ${FOCUS}`} />}
-          <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : "School Idol Stage"}</h1>
+          <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : at.mode ? MODES.find((m) => m.id === at.mode)!.label : "School Idol Stage"}</h1>
         </div>
       </header>
       <main className="mx-auto max-w-5xl px-4 pb-24 pt-4">
@@ -101,15 +106,16 @@ export function App() {
             <p className="text-sm text-muted">The stages didn’t load.</p>
             <button type="button" onClick={() => setFailed(failed + 1)} className={`mt-3 h-11 rounded-md bg-surface px-5 text-sm ${FOCUS}`}>Try again</button>
           </div>
-        ) : !data || !groups ? <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
+        ) : !at.mode ? <ModeMenu onMode={(mode) => go({ mode, group: 0, stage: 0, song: 0 }, "mode")} />
+          : !data || !groups ? <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>
           : stage && group ? (
             <Setup key={`${stage.id}`} {...data} mode={at.mode} group={group} stage={stage} song={at.song} onSong={(song) => go({ ...at, song })} onNote={setNote}
               onPlay={(l) => {
                 history.pushState({ live: 1 }, "", location.href);
                 setLive(l);
               }} />
-          ) : <Stages lib={data.lib} mode={at.mode} groups={groups} group={group} onMode={(mode) => go({ mode, group: 0, stage: 0, song: 0 })}
-            onGroup={(g) => go({ ...at, group: g, stage: 0, song: 0 })} onStage={(g, s) => go({ ...at, group: g, stage: s, song: 0 }, true)} />}
+          ) : <Stages lib={data.lib} mode={at.mode} groups={groups} group={group}
+            onGroup={(g) => go({ ...at, group: g, stage: 0, song: 0 })} onStage={(g, s) => go({ ...at, group: g, stage: s, song: 0 }, "stage")} />}
       </main>
     </div>
   );
@@ -150,10 +156,11 @@ const songRule = ([kind, value]: [number, number]) =>
 const line = `flex w-full items-center gap-3 border-b border-line py-3 text-left hover:bg-surface/60 ${FOCUS}`;
 
 /** The modes, and the stages of the open one */
-function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
+function Stages({ lib, mode, groups, group, onGroup, onStage }: {
   lib: Library; mode: Mode; groups: StageGroup[]; group: StageGroup | null;
-  onMode: (m: Mode) => void; onGroup: (id: number) => void; onStage: (group: number, stage: number) => void;
+  onGroup: (id: number) => void; onStage: (group: number, stage: number) => void;
 }) {
+  const colour = modeColour(mode);
   const [q, setQ] = useState("");
   const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
   const gp = useGrandPrix();
@@ -164,11 +171,10 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
   const byTerm = (ts: number[]) => ts.map((t): [string, StageGroup[]] => [terms[t] ? `${terms[t]} term` : "After the 105th term", list.filter((g) => g.term === t)]);
   const sections: [string, StageGroup[]][] = mode === "standard" ? byTerm([105, 104, 103])
     : mode === "grandprix" ? byTerm([...new Set(list.map((g) => g.term!))].sort((a, b) => b - a)) : [["", list]];
+  const stageRows = group && <StageList lib={lib} mode={mode} group={group} clears={clears} songs={songs} onStage={onStage} />;
   return (
     <>
-      <div role="group" aria-label="Mode" className="flex flex-wrap gap-1.5">
-        {MODES.map((m) => <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => onMode(m.id)} className={chip(mode === m.id)}>{m.label}</button>)}
-      </div>
+      <div className={`max-w-[22rem] ${group ? "hidden md:block" : ""}`}><ModeBanner banner={bannerOf(mode).banner} label={bannerOf(mode).label} /></div>
       {mode === "grandprix" && <div className={group ? "hidden md:block" : ""}><GrandPrixBanner g={gp} onOpen={onGroup} /></div>}
       <div className="mt-4 grid gap-x-8 md:grid-cols-2">
         <div className={group ? "hidden md:block" : ""}>
@@ -179,16 +185,43 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                 className={`h-11 w-full rounded-md border border-line bg-surface pl-9 pr-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
             </label>
           )}
-          {sections.map(([title, gs]) => gs.length > 0 && (
+          {mode === "grandprix" ? (
+            <GrandPrixCalendar groups={list} group={group} terms={terms} onGroup={onGroup}
+              badge={(g) => (gp.season?.id === g.id ? (gp.status === "open" ? "Live now" : gp.status === "results" ? "Results" : "Up next") : null)} />
+          ) : sections.map(([title, gs]) => gs.length > 0 && (
             <section key={title}>
-              {title && <h2 className="pb-1 pt-4 text-sm font-medium text-muted">{title}</h2>}
+              {title && <h2 className="flex items-center gap-2 pb-1 pt-4 text-sm font-medium text-muted"><span aria-hidden className="h-3.5 w-1 rounded-full" style={{ background: colour }} />{title}</h2>}
+              {mode === "standard" ? (
+                <div className="grid gap-2.5 pt-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+                  {gs.map((g) => <AreaTicket key={g.id} group={g} chosen={group?.id === g.id} got={areaStars(g, bestLove)} of={g.stages.length * 3} onClick={() => onGroup(g.id)} />)}
+                </div>
+              ) : mode === "daily" ? (
+                <div className="space-y-2.5 pt-1">{gs.map((g) => <DailyCard key={g.id} group={g} chosen={group?.id === g.id} onClick={() => onGroup(g.id)} />)}</div>
+              ) : mode === "learning" ? (
+                <ul className="grid grid-cols-3 gap-x-2.5 gap-y-3 pt-1 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4">
+                  {gs.map((g) => {
+                    const song = songs.get(g.song!);
+                    return (
+                      <li key={g.id}>
+                        <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`block w-full text-left ${FOCUS} rounded-md`}>
+                          {song && <img src={jacketUrl(song)} alt="" loading="lazy" className={`aspect-square w-full rounded-md object-cover ${group?.id === g.id ? "outline outline-2 outline-offset-2 outline-action" : ""}`} />}
+                          <Words ja={g.name} className="mt-1 line-clamp-2 block text-xs leading-snug" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : mode === "grade" ? (
+                <GradeSeasons groups={gs} group={group} colour={colour} onGroup={onGroup} />
+              ) : (
               <ul>
                 {gs.map((g) => {
                   const song = g.song ? songs.get(g.song) : undefined;
                   return (
                     <li key={g.id}>
                       <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
-                        {song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+                        {g.grandPrix ? <img src={logoUrl(g.id)} alt="" width={96} height={39} loading="lazy" className="h-[39px] w-24 shrink-0 object-contain" />
+                          : song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
                         <span className="min-w-0 flex-1">
                           <Words ja={g.name} className="block truncate text-sm" />
                           <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
@@ -199,6 +232,7 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                   );
                 })}
               </ul>
+              )}
             </section>
           ))}
           {!list.length && <p className="py-6 text-sm text-muted">No song matches.</p>}
@@ -206,8 +240,25 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
         <div className={group ? "" : "hidden md:block"}>
           {group ? (
             <>
-              <button type="button" onClick={() => onGroup(0)} className={`-ml-2 mb-1 flex h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:text-fg md:hidden ${FOCUS}`}><ChevronLeft size={16} aria-hidden /> All {MODES.find((m) => m.id === mode)!.label.toLowerCase()} stages</button>
-              <h2 className="pb-1 text-base font-medium"><Words ja={group.name} /></h2>
+              {mode === "standard" ? <AreaMap group={group} title={<Words ja={group.name} />} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} /> : (
+                <>
+                  <h2 className="flex items-center gap-2 pb-1 text-base font-medium"><span aria-hidden className="h-4 w-1 rounded-full" style={{ background: colour }} /><Words ja={group.name} /></h2>
+                  {stageRows}
+                </>
+              )}
+            </>
+          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The plain list of a group's stages: Grand Prix stages with their level and lock, songs' jackets, the game's stars */
+function StageList({ lib, mode, group, clears, songs, onStage }: {
+  lib: Library; mode: Mode; group: StageGroup; clears: number[] | undefined; songs: Map<number, Song>; onStage: (group: number, stage: number) => void;
+}) {
+  return (
               <ul>
                 {group.stages.map((s, i) => {
                   const song = s.songs[0] === 2 ? songs.get(s.songs[1]) : undefined;
@@ -222,28 +273,35 @@ function Stages({ lib, mode, groups, group, onMode, onGroup, onStage }: {
                           {mode === "learning" ? <span className="block truncate text-sm">Lv. {i + 1}</span> : <Words ja={s.name} className="block truncate text-sm" />}
                           {mode === "learning" || song ? <Words ja={mode === "learning" ? lib.sections.lives[s.live].place : song!.title} className="block truncate text-xs text-muted" />
                             : <span className="block truncate text-xs text-muted">{songRule(s.songs)}</span>}
-                          {s.level !== undefined && <span className="block text-xs text-muted">{shut ? lockedText(shut) : `Lv. ${s.level}`}</span>}
+                          {group.grandPrix && s.level !== undefined && <span className="block text-xs text-muted">{shut ? lockedText(shut) : `Lv. ${s.level}`}</span>}
                         </span>
-                        {shut ? <Lock size={14} aria-hidden className="shrink-0 text-muted" /> : <Reached scores={s.scores} love={best} />}
+                        {shut ? <GameLock /> : <GameStars scores={s.scores} love={best} />}
                       </button>
                     </li>
                   );
                 })}
               </ul>
-            </>
-          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
-        </div>
-      </div>
-    </>
   );
 }
 
-function Reached({ scores, love }: { scores: number[]; love: bigint }) {
-  const n = scores.filter((s) => love >= BigInt(s)).length;
+/** Grade Live's ranks, by term and season under the season's ticket (a group's id: term, season 1–4, rank) */
+function GradeSeasons({ groups, group, colour, onGroup }: { groups: StageGroup[]; group: StageGroup | null; colour: string; onGroup: (id: number) => void }) {
+  const seasons = [...new Set(groups.map((g) => Math.floor(g.id / 10)))];
   return (
-    <span className="flex shrink-0 gap-0.5" role="img" aria-label={`${n} of ${scores.length} targets reached`}>
-      {scores.map((s, i) => <Star key={s} size={14} aria-hidden className={i < n ? "fill-current text-[#f5c542]" : "text-line"} />)}
-    </span>
+    <>
+      {seasons.map((ts) => (
+        <div key={ts} className="pt-3">
+          <GradeTicket season={ts % 10} />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {groups.filter((g) => Math.floor(g.id / 10) === ts).map((g) => (
+              <button key={g.id} type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined}
+                className={`flex h-10 min-w-[5.5rem] items-center justify-center rounded-md px-3 text-xs font-medium ${FOCUS} ${group?.id === g.id ? "text-white" : "bg-surface text-fg hover:bg-surface/70"}`}
+                style={group?.id === g.id ? { background: colour } : undefined}>Rank {g.id % 10}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 

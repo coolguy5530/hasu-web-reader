@@ -4,13 +4,13 @@ import { setEnglish } from "../english";
 import type { GrandPrix, Library, StageGroup } from "../library";
 import type { Lent } from "./decks";
 
-/** The solo modes, in the order the game's スクールアイドルステージ menu has them */
+/** The solo modes, by the game's names for them (its top's buttons: page/ModeMenu.tsx, which orders them as the game does) */
 export const MODES = [
-  { id: "standard", label: "Standard" },
-  { id: "learning", label: "Learning" },
-  { id: "dream", label: "Dream" },
-  { id: "daily", label: "Daily" },
-  { id: "grade", label: "Grade" },
+  { id: "standard", label: "Quest Live" },
+  { id: "learning", label: "Learning Live" },
+  { id: "dream", label: "Dream Live" },
+  { id: "daily", label: "Daily Live" },
+  { id: "grade", label: "Grade Quest" },
   { id: "challenge", label: "Grade Challenge" },
   // the personal Live Grand Prix (docs/grand-prix.md), as rehearsals until the Grand Prix service runs them
   { id: "grandprix", label: "Live Grand Prix" },

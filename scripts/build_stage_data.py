@@ -357,7 +357,9 @@ def stage_entry(mode: str, r: dict, used: list[dict], lives: set[str]) -> dict:
     index = lambda s: used.index(s) if s in used else used.append(s) or len(used) - 1
     lives.add(r["LiveStagesId"])
     return {"id": int(r["Id"]), "name": r["Name"], "live": int(r["LiveStagesId"]), "songs": [int(r["QuestMusicsType"]), int(r["QuestMusicsDetail"])],
-            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": targets(mode, r)}
+            "sections": [index(section(x["SectionSkillsId"])) for x in section_rows()[r["Id"]]], "scores": targets(mode, r),
+            # its QuestLevel, which the game shows on its map and select icons (AreaMapQuestIcon.CreateQuestLevelText)
+            **({"level": int(r["QuestLevel"])} if r.get("QuestLevel") else {})}
 
 
 def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
