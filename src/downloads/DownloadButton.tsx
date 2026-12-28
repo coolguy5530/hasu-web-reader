@@ -140,6 +140,7 @@ export function DownloadButton({
   what,
   compact = false,
   small = false,
+  plain,
   label = "Download",
   className = "",
 }: {
@@ -151,6 +152,9 @@ export function DownloadButton({
   compact?: boolean;
   /** compact, 28 px rather than 32 (a story part's picture, 44 px tall) */
   small?: boolean;
+  /** a viewer's own toolbar look: `button` its classes whole, `label` its word's (e.g. hidden on a phone), `icon` its
+   * icons' size (16 px; the ring 4 px out from it, overhanging the button's height rather than adding to it) */
+  plain?: { button: string; label: string; icon?: number };
   /** the full button's word before anything is downloaded ("Download all" for an episode) */
   label?: string;
   className?: string;
@@ -202,18 +206,21 @@ export function DownloadButton({
 
   const pct = state.s === "running" ? state.pct : 0;
   const spinning = popup === "checking";
+  // (the toolbar look's icons at its toolbar's size)
+  const big = plain?.icon ?? 16;
+  const sm = plain?.icon ?? 14;
   const icon = spinning ? (
-    <Loader2 size={16} aria-hidden className="animate-spin" />
+    <Loader2 size={big} aria-hidden className="animate-spin" />
   ) : state.s === "done" ? (
-    <CheckCircle2 size={16} aria-hidden className="text-action" />
+    <CheckCircle2 size={big} aria-hidden className="text-action" />
   ) : state.s === "paused" ? (
-    <Pause size={14} aria-hidden />
+    <Pause size={sm} aria-hidden />
   ) : state.s === "failed" ? (
-    <RotateCw size={14} aria-hidden />
+    <RotateCw size={sm} aria-hidden />
   ) : state.s === "running" || state.s === "queued" ? (
-    <Download size={14} aria-hidden className={state.s === "queued" ? "opacity-60" : ""} />
+    <Download size={sm} aria-hidden className={state.s === "queued" ? "opacity-60" : ""} />
   ) : (
-    <Download size={16} aria-hidden />
+    <Download size={big} aria-hidden />
   );
   const ring = state.s === "running" || state.s === "queued" || state.s === "paused" || state.s === "failed";
   const many = items.length > 1;
@@ -229,7 +236,7 @@ export function DownloadButton({
           : many && doneCount
             ? `${STATE_LABEL[state.s]} · ${doneCount} of ${items.length}`
             : STATE_LABEL[state.s];
-  const aria = compact ? (state.s === "running" ? `Downloading, ${pct}%` : STATE_LABEL[state.s]) : undefined;
+  const aria = compact || plain ? (state.s === "running" ? `Downloading, ${pct}%` : STATE_LABEL[state.s]) : undefined;
 
   // the menu's actions, for every download of the set not done
   const active = ids.filter((id, i) => states[i].s !== "done" && states[i].s !== "none");
@@ -261,7 +268,9 @@ export function DownloadButton({
         aria-label={aria}
         title={aria}
         className={
-          compact
+          plain
+            ? plain.button
+            : compact
             ? `relative flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm ${className}`
             : `inline-flex items-center gap-1.5 rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800 ${className}`
         }
@@ -270,6 +279,16 @@ export function DownloadButton({
           <>
             {ring && <ProgressRing pct={pct} size={small ? 28 : 32} />}
             {icon}
+          </>
+        ) : plain ? (
+          <>
+            <span className="relative flex shrink-0 items-center justify-center" style={{ width: big + 4, height: big + 4, margin: "-2px 0" }}>
+              {ring && <ProgressRing pct={pct} size={big + 4} />}
+              {icon}
+            </span>
+            <span aria-hidden className={plain.label}>
+              {words}
+            </span>
           </>
         ) : (
           <>

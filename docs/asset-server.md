@@ -797,8 +797,9 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
   - Each part or live gets a record, and a file two downloads share is stored once. A download unopened for 14 days is
     removed (`DeleteExpiredCachesAsync`).
   - Records since 2026-12-28 hold the item's picture (`thumb`, downloaded with it) and its episode (`group`).
-- **Where it shows** (since 2026-12-28): a ring on every story part's picture and live tile, and Download all for an
-  episode; a tap while it runs gives Pause / Cancel, once it's in Play / Remove (`ActionPopup` in `GamePopup.tsx`).
+- **Where it shows** (since 2026-12-28): a ring on every story part's picture and live tile, Download all for an
+  episode, and a Download button in the viewers themselves (the reader's top bar beside Search, the live viewer's
+  header beside Share); a tap while it runs gives Pause / Cancel, once it's in Play / Remove (`ActionPopup` in `GamePopup.tsx`).
   The **Downloads tab** (`DownloadsScreen.tsx`; the front page's `?tab=downloads`, last in the phone's bar, and the
   Settings sheet's Downloads) has the storage bar, what's downloading, what's downloaded by episode with its picture (a
   tap plays it), the settings and Remove all (the title menu's cache clear). The installed app opened offline starts

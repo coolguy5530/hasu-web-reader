@@ -9,6 +9,7 @@ import { FOCUS_INSET } from "./readerFocus";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { useTermLabel } from "../i18n/terms";
 import { useUiLang } from "../i18n/lang";
+import { slugForScriptId } from "../storySlug";
 import { isJapanese } from "../i18n/liveNames";
 import { DownloadButton, type DownloadItem } from "../downloads/DownloadButton";
 
@@ -16,6 +17,16 @@ import { DownloadButton, type DownloadItem } from "../downloads/DownloadButton";
 export function partDownloadItem(s: StoryIndexSeries, p: StoryIndexPart): DownloadItem {
   const group = s.titleEn ?? s.title;
   return { key: p.slug, title: `${group} · ${p.titleEn ?? p.label}`, group, thumb: p.thumbnail?.replace(/^\/assets\//, "") };
+}
+
+/**
+ * The same from the reader's catalog entry, for the reader's own Download (the story index loads only near a part's
+ * end): the catalog's names are the index's (scripts/build_scenarios.py episode_metadata), and every part's picture in
+ * the index is `story/activity_record/parts/<script id>.webp`.
+ */
+export function episodeDownloadItem(ep: EpisodeSummary): DownloadItem {
+  const group = ep.seriesTitleEn;
+  return { key: ep.slug ?? slugForScriptId(ep.scriptId), title: `${group} · ${ep.partTitleEn}`, group, thumb: `story/activity_record/parts/${ep.scriptId}.webp` };
 }
 
 /**

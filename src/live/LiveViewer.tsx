@@ -9,6 +9,7 @@ import { liveByChapter, liveSongs } from "./setlist";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
+import { DownloadButton } from "../downloads/DownloadButton";
 import ScreenshotPopover from "./ScreenshotPopover";
 import PhotoStudio from "./PhotoStudio";
 import VideoExportDialog from "./VideoExportDialog";
@@ -930,6 +931,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   // A Fes×LIVE held as several lives that evening (live_index.json slots): each part, linked where it's in the viewer
   const [parts, setParts] = useState<{ name: string; id: string | null; current: boolean }[]>([]);
+  // its archive entry's name and picture, for its download (the archive list's, so the Downloads tab shows the same)
+  const [archiveEntry, setArchiveEntry] = useState<{ name: string; thumb?: string } | null>(null);
   useEffect(() => {
     let live = true;
     // the whole archive index (~175 KB) for six lives' parts: once the page is idle, not alongside the live's own loads
@@ -939,7 +942,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           const own = ix.lives.find((l) => l.viewer?.id === liveId);
           const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
           const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
-          if (live) setParts(list.map((l) => ({ name: liveName(l.name), id: l.viewer?.id ?? null, current: l === own })));
+          if (!live) return;
+          setParts(list.map((l) => ({ name: liveName(l.name), id: l.viewer?.id ?? null, current: l === own })));
+          if (own) setArchiveEntry({ name: liveName(own.name), thumb: own.thumbnail ?? undefined });
         })
         .catch(() => {}); // no parts list without the index
     const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 15000 }) : null;
@@ -2135,6 +2140,19 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <Film size={12} />
             <span className="hidden sm:inline">Export MP4</span>
           </button>
+          {/* this live for offline (src/downloads): in the installed app, or in a browser tab that can install it, a hint to */}
+          {liveId && (archiveEntry || index?.title) && (
+            <DownloadButton
+              kind="live"
+              items={[{ key: liveId, title: archiveEntry?.name ?? liveTitle(index!.title), thumb: archiveEntry?.thumb }]}
+              what="this live"
+              plain={{
+                button: `relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2 ${TAP_MIN_44}`,
+                label: "hidden sm:inline",
+                icon: 12,
+              }}
+            />
+          )}
           <ShareButton
             liveId={liveId}
             title={index?.title && liveTitle(index.title)}

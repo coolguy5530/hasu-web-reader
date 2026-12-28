@@ -60,7 +60,8 @@ import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
 import { smartAdvance } from "./downloads/queue";
-import { partDownloadItem } from "./components/EpisodeTimeline";
+import { episodeDownloadItem, partDownloadItem } from "./components/EpisodeTimeline";
+import { DownloadButton } from "./downloads/DownloadButton";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
 import { readLine } from "./readReport";
@@ -1956,6 +1957,19 @@ export default function App() {
             >
               <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
             </button>
+            {/* this part for offline (src/downloads), where it's easy to find: in the installed app, or in a browser tab
+                that can install it, a hint to */}
+            {catalog[currentEpisodeIdx] && (
+              <DownloadButton
+                kind="story"
+                items={[episodeDownloadItem(catalog[currentEpisodeIdx])]}
+                what="this part"
+                plain={{
+                  button: `relative inline-flex items-center gap-1.5 h-9 min-w-9 justify-center rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 sm:px-3 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`,
+                  label: "hidden sm:inline",
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => {
