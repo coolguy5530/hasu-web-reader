@@ -1948,8 +1948,9 @@ the beta lane (`docs/beta.md`).
   longer stream) its card and stop in the menu, Up next and the script's foot open that video in a new tab ("YouTube" with
   an external mark); the three Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link): Up next passes
   them over, named as below, and the menu shows them locked, "Not in the 3D viewer".
-- **In the menu** (`StorySelector`): a live is a card of its own in the monthly carousel after the chapter it fell in
-  (its archive thumbnail, which has its date in a red frame, "Fes×LIVE", its name), and a stop on that chapter's line
+- **In the menu** (`StorySelector`): a live is a tile of its own in the monthly carousel after the chapter it fell in
+  (just its archive thumbnail, which has its date in a red frame, with a play, YouTube or lock mark in its corner; the
+  user, 2026-12-27: no box with blank space around it), and a stop on that chapter's line
   between the parts (the thumbnail in the parts' row, a square play node, its date), each a link to
   `live.html?live=<id>` (or its YouTube upload). The front page's Story tab is the same component inline. The monthly
   row and a chapter's part line have paging arrows over their edges for a mouse (`src/components/EdgeArrows.tsx`: only

@@ -10,7 +10,7 @@ import { cachedStoryIndex, cachedStoryLives, liveLabels, livesByPart, liveTarget
 import { EpisodeTimeline, PartTimeline, partDownloadItem } from "./EpisodeTimeline";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
-import { scrollCarouselTo } from "./scrollCarousel";
+import { revealInMiddle, scrollCarouselTo } from "./scrollCarousel";
 import { isJapanese, useLiveName } from "../i18n/liveNames";
 
 /**
@@ -217,6 +217,18 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     [index, segment, year]
   );
   const selected = shown.find((s) => s.id === seriesId) ?? shown[0] ?? null;
+
+  // A tap on a chapter's card (each time, not only when it changes the chapter) brings its parts row into view, to the
+  // middle of the screen, where it was below the bottom (a phone held upright) or scrolled away (the user, 2026-12-27)
+  const partsRef = useRef<HTMLDivElement>(null);
+  const [revealParts, setRevealParts] = useState(0);
+  const pickSeries = (id: number) => {
+    setSeriesId(id);
+    setRevealParts((n) => n + 1);
+  };
+  useEffect(() => {
+    if (revealParts && partsRef.current) revealInMiddle(partsRef.current);
+  }, [revealParts]);
 
   // Center the selected monthly card inside the horizontal carousel only (never scrolling the page).
   // While the drawer is still sliding in, jump there; once it's in view, scroll smoothly. The
@@ -429,27 +441,31 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
             <>
               {/* year carousel */}
               <div className="flex flex-wrap items-center justify-center gap-2">
-                {/* « years » stay on one row (Now reading may wrap below): below 375 px the years are tighter
-                    and the lines between them give way, so the row fits a 320 px phone */}
-                <div className="flex min-w-0 max-w-full items-center gap-2">
+                {/* « years » stay on one row (Now reading may wrap below). On a phone the four years ("102nd Term"
+                    …) share the width in even columns, without « » (every year is in view) or the lines between
+                    them, so the row fits a 320 px phone; the menu never scrolls sideways */}
+                <div className="flex w-full min-w-0 max-w-full items-center gap-2 sm:w-auto">
                   <button
                     type="button"
                     aria-label="Oldest year"
                     disabled={yearIdx <= 0}
                     onClick={() => selectYear(years[0].fiscalYear)}
-                    className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
+                    className={`hidden shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 sm:block ${FOCUS}`}
                   >
                     <ChevronsLeft className="h-4 w-4" />
                   </button>
-                  <div className="flex min-w-0 items-center">
+                  <div
+                    className="grid w-full gap-1.5 sm:flex sm:w-auto sm:min-w-0 sm:items-center sm:gap-0"
+                    style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}
+                  >
                     {years.map((y, i) => (
                       <React.Fragment key={y.fiscalYear}>
-                        {i > 0 && <span aria-hidden="true" className="h-px w-3 min-w-0.5 shrink sm:w-6 bg-slate-700" />}
+                        {i > 0 && <span aria-hidden="true" className="hidden h-px w-6 shrink bg-slate-700 sm:block" />}
                         <button
                           type="button"
                           onClick={() => selectYear(y.fiscalYear)}
                           aria-pressed={y.fiscalYear === year}
-                          className={`shrink-0 whitespace-nowrap rounded-full px-2 py-1 text-xs font-medium transition xs:px-3 sm:text-sm ${FOCUS} ${
+                          className={`min-w-0 whitespace-nowrap rounded-full px-1 py-1 text-[10px] font-medium transition xs:text-xs sm:shrink-0 sm:px-3 sm:text-sm ${FOCUS} ${
                             y.fiscalYear === year
                               ? "bg-action-gradient text-white shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
                               : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
@@ -465,7 +481,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                     aria-label="Latest year"
                     disabled={yearIdx === years.length - 1}
                     onClick={() => selectYear(years[years.length - 1].fiscalYear)}
-                    className={`shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 ${FOCUS}`}
+                    className={`hidden shrink-0 rounded-full p-1 text-slate-400 transition hover:text-white disabled:opacity-30 sm:block ${FOCUS}`}
                   >
                     <ChevronsRight className="h-4 w-4" />
                   </button>
@@ -500,7 +516,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                           else cardRefs.current.delete(s.id);
                         }}
                         type="button"
-                        onClick={() => setSeriesId(s.id)}
+                        onClick={() => pickSeries(s.id)}
                         aria-pressed={isSel}
                         // only width, opacity and colours animate (the width settles the centring), not the focus ring
                         className={`relative shrink-0 snap-center overflow-hidden rounded-2xl border text-left transition-[width,opacity,border-color,box-shadow] duration-300 ${FOCUS_INSET} ${
@@ -557,7 +573,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                   <button
                     key={s.id}
                     type="button"
-                    onClick={() => setSeriesId(s.id)}
+                    onClick={() => pickSeries(s.id)}
                     aria-pressed={isSel}
                     className={`relative overflow-hidden rounded-2xl border text-left transition ${FOCUS_INSET} ${
                       isSel
@@ -616,18 +632,20 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{selected.descriptionEn}</p>
                 )}
               </div>
-              <PartTimeline
-                series={selected}
-                readable={readable}
-                catalogByScript={catalog ? byScript : undefined}
-                activeScriptId={currentScriptId}
-                library={library}
-                onSelect={onSelect}
-                onPrewarm={onHoverPart}
-                hrefFor={partHref}
-                formatDuration={formatDuration}
-                lives={segment === 0 ? livesAfter : undefined}
-              />
+              <div ref={partsRef}>
+                <PartTimeline
+                  series={selected}
+                  readable={readable}
+                  catalogByScript={catalog ? byScript : undefined}
+                  activeScriptId={currentScriptId}
+                  library={library}
+                  onSelect={onSelect}
+                  onPrewarm={onHoverPart}
+                  hrefFor={partHref}
+                  formatDuration={formatDuration}
+                  lives={segment === 0 ? livesAfter : undefined}
+                />
+              </div>
             </section>
           )}
         </div>
@@ -711,45 +729,41 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 };
 
 /**
- * A Fes×LIVE in the monthly carousel, after the chapter it was streamed in: as tall as a chapter's card, the archive's
- * thumbnail (16:9, its date in the frame), "Fes×LIVE" and its name. Opens the live in the 3D viewer, or its archive upload
- * on YouTube where the viewer doesn't have it (public/data/live_youtube.json); a live with neither is shown locked, as
- * the parts the reader doesn't have are.
+ * A Fes×LIVE in the monthly carousel, after the chapter it was streamed in: just the archive's thumbnail (16:9, its date
+ * in the frame), level with the chapters' cards at the bottom, a small mark in its corner. Opens the live in the 3D
+ * viewer, or its archive upload on YouTube where the viewer doesn't have it (public/data/live_youtube.json); a live with
+ * neither is shown locked, as the parts the reader doesn't have are. Its name and date are the tooltip and, for a
+ * screen reader, hidden text.
  */
 function LiveCard({ live }: { live: StoryLive }) {
-  const liveName = useLiveName();
+  const liveName = useLiveName(); // loads the English names and draws again when they arrive (liveLabels reads them)
+  const name = liveName(live.name);
   const target = liveTarget(live);
   const labels = liveLabels(live);
   const open = !!target;
   const Tag = open ? "a" : "div";
+  const Mark = !open ? Lock : labels.external ? ExternalLink : Play;
   return (
     <Tag
       {...(target ? targetAttrs(target) : { "aria-disabled": true })}
       title={labels.title}
-      className={`relative flex h-[163px] w-32 shrink-0 snap-center flex-col gap-1.5 overflow-hidden rounded-2xl border p-1.5 text-left transition sm:h-[190px] sm:w-36 sm:p-2 ${FOCUS_INSET} ${
-        open ? "border-action/40 bg-[#101a2b] hover:border-action" : "cursor-not-allowed border-slate-800 bg-[#0c131f]"
+      className={`relative block aspect-video w-48 shrink-0 snap-center overflow-hidden rounded-xl bg-slate-900 transition sm:w-56 ${FOCUS_INSET} ${
+        open ? "hover:brightness-110" : "cursor-not-allowed"
       }`}
     >
-      <span className={`flex items-center gap-1 text-[10px] font-medium uppercase tracking-wider ${open ? "text-action" : "text-slate-500"}`}>
-        {open ? <Play className="h-2.5 w-2.5 fill-current" /> : <Lock className="h-2.5 w-2.5" />}
-        Fes×LIVE
+      {live.thumbnail && (
+        <img
+          src={assetUrl(`/assets/${live.thumbnail}`)}
+          alt=""
+          loading="lazy"
+          className={`h-full w-full object-cover ${open ? "" : "opacity-40 grayscale"}`}
+        />
+      )}
+      <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white">
+        <Mark className={`h-2.5 w-2.5 ${Mark === Play ? "fill-current" : ""}`} aria-hidden />
       </span>
-      <span className="relative block aspect-video w-full overflow-hidden rounded-lg bg-slate-900">
-        {live.thumbnail && (
-          <img
-            src={assetUrl(`/assets/${live.thumbnail}`)}
-            alt=""
-            loading="lazy"
-            className={`h-full w-full object-cover ${open ? "" : "opacity-40 grayscale"}`}
-          />
-        )}
-      </span>
-      <span lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
-        {liveName(live.name)}
-      </span>
-      <span className="mt-auto flex items-center gap-1 text-[10px] text-slate-400">
-        {labels.note}
-        {labels.external && <ExternalLink className="h-2.5 w-2.5 shrink-0" aria-hidden />}
+      <span className="sr-only">
+        <span lang={isJapanese(name) ? "ja" : undefined}>{name}</span>, {labels.note}
       </span>
     </Tag>
   );
