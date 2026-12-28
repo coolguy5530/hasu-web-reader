@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { loadStoryFont } from "../characters/storyLine";
 import type { CampusData, CampusNpc, CampusTalk } from "./npcs";
 import { readerLink } from "./npcs";
@@ -17,6 +17,9 @@ export function Dialogue({ data, npc, talk, onLine, onClose }: {
   onClose: () => void;
 }) {
   const [i, setI] = useState(0);
+  // (the line shown, for a key repeat that comes before React has drawn the last one: each line plays once)
+  const shown = useRef(0);
+  shown.current = i;
   const [font, setFont] = useState<string | undefined>(undefined);
   useEffect(() => {
     void loadStoryFont().then(setFont);
@@ -28,15 +31,17 @@ export function Dialogue({ data, npc, talk, onLine, onClose }: {
       // (on a focused button or link, Enter and Space are that control's)
       else if ((e.code === "Space" || e.code === "Enter") && !(e.target instanceof HTMLElement && e.target.closest("a,button"))) {
         e.preventDefault();
-        if (i < talk.lines.length - 1) {
-          setI(i + 1);
-          onLine(i + 1);
+        const n = shown.current;
+        if (n < talk.lines.length - 1) {
+          shown.current = n + 1;
+          setI(n + 1);
+          onLine(n + 1);
         }
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [talk, i, onLine, onClose]);
+  }, [talk, onLine, onClose]);
   const line = talk.lines[i];
   const last = i === talk.lines.length - 1;
   const part = data.parts[talk.p];
@@ -52,9 +57,11 @@ export function Dialogue({ data, npc, talk, onLine, onClose }: {
       style={{ background: "linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0))" }}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => {
-        if (last) return;
-        setI(i + 1);
-        onLine(i + 1);
+        const n = shown.current;
+        if (n >= talk.lines.length - 1) return;
+        shown.current = n + 1;
+        setI(n + 1);
+        onLine(n + 1);
       }}
     >
       <p className="text-[clamp(1rem,3.6vw,1.6rem)] font-semibold text-white" style={{ fontFamily: font, textShadow: outline }}>

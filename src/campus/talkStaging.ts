@@ -39,7 +39,7 @@ export class TalkStaging {
   /** The motion each of the cast is in (or waiting for), the latest asked for (a load that comes in after another's ask is dropped), and the expression she was last given. */
   private motionOf = new Map<CampusMember, string>();
   private asked = new Map<CampusMember, number>();
-  private emotionOf = new Map<CampusMember, string>();
+  private emotionOf = new Map<CampusMember, { e: string; sec: number }>();
   /** The line's timed commands still to run, its clock (s since it was shown), and the voiceless flaps it started (until when). */
   private timed: { at: number; cid: number; ev: CampusEvent }[] = [];
   private lineClock = 0;
@@ -81,15 +81,17 @@ export class TalkStaging {
         const face = m.startStoryFace(data);
         // (the line's expression, asked for while the face loaded)
         const e = this.emotionOf.get(m);
-        if (face && e) face.play(e);
+        if (face && e) face.play(e.e, true, e.sec);
       });
     }
     // the voices, so the lines after the first start as they're shown (decoded where AudioMixer plays decoded clips)
-    for (const line of talk.lines) {
-      const v = line[5];
-      if (!v) continue;
-      const url = voiceUrl(typeof v === "string" ? v : v[0]);
-      if (!AudioMixer.prefetchClip(url)) void fetch(url, { cache: "force-cache" }).catch(() => {});
+    const urls = new Set(talk.lines.flatMap((l) => (l[5] ? [voiceUrl(typeof l[5] === "string" ? l[5] : l[5][0])] : [])));
+    for (const url of urls) {
+      if (!AudioMixer.prefetchClip(url)) {
+        void fetch(url, { cache: "force-cache" })
+          .then((r) => r.arrayBuffer())
+          .catch(() => {});
+      }
     }
   }
 
@@ -180,8 +182,8 @@ export class TalkStaging {
   }
 
   private express(m: CampusMember, emotion: string, sec: number) {
-    if (this.emotionOf.get(m) === emotion) return;
-    this.emotionOf.set(m, emotion);
+    if (this.emotionOf.get(m)?.e === emotion) return;
+    this.emotionOf.set(m, { e: emotion, sec });
     m.storyFace?.play(emotion, true, sec);
   }
 

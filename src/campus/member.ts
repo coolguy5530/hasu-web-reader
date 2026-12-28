@@ -137,7 +137,8 @@ export class CampusMember {
   private talkClips = new Map<string, Promise<THREE.AnimationClip[] | null>>();
   private fade: PoseFade | null = null;
   /** The story's face in a talk, and how long until the live rig draws again once it's going back (-1: it isn't). */
-  private story: { face: StoryEmotion; data: EmotionData } | null = null;
+  /** (with every morph weight as the talk found them, put back when the live rig draws again) */
+  private story: { face: StoryEmotion; data: EmotionData; before: [THREE.Mesh, Float32Array | number[]][] } | null = null;
   private storyLeft = -1;
 
   private constructor(
@@ -317,15 +318,24 @@ export class CampusMember {
       return this.story.face;
     }
     const shapes = new Set<string>();
+    const before: [THREE.Mesh, number[]][] = [];
     this.model.traverse((o) => {
-      for (const name of Object.keys((o as THREE.Mesh).morphTargetDictionary ?? {})) shapes.add(name);
+      const m = o as THREE.Mesh;
+      for (const name of Object.keys(m.morphTargetDictionary ?? {})) shapes.add(name);
+      if (m.morphTargetInfluences) before.push([m, [...m.morphTargetInfluences]]);
     });
     const first = data.Emotions[0];
-    if (!this.face || !first || !first.Keys.every((k) => shapes.has(k.Name))) {
+    if (!first || !first.Keys.every((k) => shapes.has(k.Name))) {
       console.warn(`[campus] ${this.key}: her costume lacks ${data.AvatarName}'s shapes; her live face stays for the talk`);
       return null;
     }
-    this.story = { face: new StoryEmotion(this.model, data), data };
+    // from the live face as drawn, its eyes open (a frame mid-blink would leave them half shut: the story's blink
+    // opens back to where it closed from)
+    if (this.face) {
+      this.drawLiveFace(0);
+      for (const entry of before) entry[1] = [...entry[0].morphTargetInfluences!];
+    }
+    this.story = { face: new StoryEmotion(this.model, data), data, before };
     return this.story.face;
   }
 
@@ -387,19 +397,27 @@ export class CampusMember {
     if (this.story) {
       // (the voice's flap, voiceActive, came before this: StageCanvas's order)
       this.story.face.update(dt);
-      if (this.storyLeft >= 0 && (this.storyLeft -= dt) < 0) [this.story, this.storyLeft] = [null, -1];
+      if (this.storyLeft >= 0 && (this.storyLeft -= dt) < 0) {
+        // (shapes the live rig doesn't draw go back to where the talk found them)
+        for (const [m, w] of this.story.before) m.morphTargetInfluences?.splice(0, w.length, ...w);
+        [this.story, this.storyLeft] = [null, -1];
+      }
     }
-    if (this.face && !this.story) {
-      const e = this.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
-      const index = e?.index ?? 0;
-      this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, blinkAt(this.cid, this.clock));
-    }
+    if (!this.story) this.drawLiveFace(blinkAt(this.cid, this.clock));
     this.stand.updateMatrixWorld(true);
     this.cloth?.update(dt);
     if (this.hips) {
       const p = this.hips.getWorldPosition(new THREE.Vector3());
       this.shadow.position.set(p.x, this.stand.position.y + 0.02, p.z);
     }
+  }
+
+  /** The live rig's face: her expression, the mouth at rest, the blink's weight. */
+  private drawLiveFace(blink: number) {
+    if (!this.face) return;
+    const e = this.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
+    const index = e?.index ?? 0;
+    this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, blink);
   }
 
   /** Set her down somewhere new (her cloth settles from rest there). */
