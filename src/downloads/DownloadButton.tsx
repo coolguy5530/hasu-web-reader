@@ -279,15 +279,17 @@ export function DownloadButton({
           plain
             ? `${plain.button} ${className}`
             : compact
-            ? `relative flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm ${className}`
+            ? // no position of its own, so the caller's (absolute on a picture's corner) holds: a relative here came after
+              // absolute in Tailwind's CSS and won, leaving the button in the row beside a part's picture
+              `flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm ${className}`
             : `inline-flex items-center gap-1.5 rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800 ${className}`
         }
       >
         {compact ? (
-          <>
+          <span className="relative flex h-full w-full items-center justify-center">
             {ring && <ProgressRing pct={pct} size={small ? 28 : 32} />}
             {icon}
-          </>
+          </span>
         ) : plain ? (
           <>
             <span className="relative flex shrink-0 items-center justify-center" style={{ width: big + 8, height: big + 8, margin: "-4px 0" }}>
