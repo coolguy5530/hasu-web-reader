@@ -16,7 +16,7 @@ import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
 import { type RunAsk, GpError, finishRun, noAnswer, rehearse, startRun } from "../gp/api";
 import { GrandPrixBanner, StartConfirm, logoUrl } from "./GrandPrixPanel";
-import { AreaMap, AreaTicket, DailyCard, GradeTicket, areaStars } from "./GameLists";
+import { AreaMap, AreaTicket, DailyCard, GradeTicket, GrandPrixCalendar, areaStars } from "./GameLists";
 import { GameLock, GameStars, ModeBanner, ModeMenu, bannerOf, modeColour } from "./ModeMenu";
 import { isLive, keepRun, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
 
@@ -95,7 +95,7 @@ export function App() {
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-1">
           {stage || at.mode ? (
-            <button type="button" onClick={stage ? leaveStage : leaveMode} aria-label={stage ? "Back to the stages" : "Back to the modes"} className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
+            <button type="button" onClick={stage ? leaveStage : at.group ? () => go({ ...at, group: 0 }) : leaveMode} aria-label={stage ? "Back to the stages" : at.group ? "Back to the list" : "Back to the modes"} className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
           ) : <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:text-fg ${FOCUS}`} />}
           <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : at.mode ? MODES.find((m) => m.id === at.mode)!.label : "School Idol Stage"}</h1>
         </div>
@@ -185,7 +185,10 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
                 className={`h-11 w-full rounded-md border border-line bg-surface pl-9 pr-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
             </label>
           )}
-          {sections.map(([title, gs]) => gs.length > 0 && (
+          {mode === "grandprix" ? (
+            <GrandPrixCalendar groups={list} group={group} terms={terms} onGroup={onGroup}
+              badge={(g) => (gp.season?.id === g.id ? (gp.status === "open" ? "Live now" : gp.status === "results" ? "Results" : "Up next") : null)} />
+          ) : sections.map(([title, gs]) => gs.length > 0 && (
             <section key={title}>
               {title && <h2 className="flex items-center gap-2 pb-1 pt-4 text-sm font-medium text-muted"><span aria-hidden className="h-3.5 w-1 rounded-full" style={{ background: colour }} />{title}</h2>}
               {mode === "standard" ? (
@@ -237,9 +240,12 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
         <div className={group ? "" : "hidden md:block"}>
           {group ? (
             <>
-              <button type="button" onClick={() => onGroup(0)} className={`-ml-2 mb-1 flex h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:text-fg md:hidden ${FOCUS}`}><ChevronLeft size={16} aria-hidden /> Back</button>
-              <h2 className="flex items-center gap-2 pb-1 text-base font-medium"><span aria-hidden className="h-4 w-1 rounded-full" style={{ background: colour }} /><Words ja={group.name} /></h2>
-              {mode === "standard" ? <AreaMap group={group} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} /> : stageRows}
+              {mode === "standard" ? <AreaMap group={group} title={<Words ja={group.name} />} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} /> : (
+                <>
+                  <h2 className="flex items-center gap-2 pb-1 text-base font-medium"><span aria-hidden className="h-4 w-1 rounded-full" style={{ background: colour }} /><Words ja={group.name} /></h2>
+                  {stageRows}
+                </>
+              )}
             </>
           ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
         </div>

@@ -8,6 +8,7 @@ import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
 import type { StageGroup, StageRef } from "../library";
 import { menuPicture } from "./ModeMenu";
+import { logoUrl } from "./GrandPrixPanel";
 
 const pad4 = (n: number) => String(n).padStart(4, "0");
 /** a Quest Live area's season, its pictures' set: StandardQuestAreas.ImageType, the same as its id's season digits for all 60 (2026-12-28) */
@@ -50,7 +51,9 @@ const [MW, MH] = [1080, 3840];
  * level, its stars earned and its name under it (AreaMapQuestIcon's layout), and the pin 90 above the stage to play next
  * (QuestSelectPanel.SetMapPin). Scrolled to the pin as it opens. `fallback` shows if the map's data can't be had.
  */
-export function AreaMap({ group, best, onStage, fallback }: { group: StageGroup; best: (id: number) => bigint; onStage: (id: number) => void; fallback: React.ReactNode }) {
+export function AreaMap({ group, title, best, onStage, fallback }: {
+  group: StageGroup; title: React.ReactNode; best: (id: number) => bigint; onStage: (id: number) => void; fallback: React.ReactNode;
+}) {
   const [data, setData] = useState<Maps | "failed" | null>(null);
   useEffect(() => void loadMaps().then(setData, () => setData("failed")), []);
   const season = seasonOf(group.id);
@@ -64,6 +67,10 @@ export function AreaMap({ group, best, onStage, fallback }: { group: StageGroup;
   return (
     <div className="relative mx-auto aspect-[810/2880] w-full max-w-[540px] overflow-hidden rounded-lg bg-[#9ccf8a] [container-type:inline-size]">
       <img src={assetUrl(`/assets/live/idol-stage/map/${group.id}.webp`)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
+      {/* the area's name in the game's title tab over the map's top (SelectLiveTitlePanel's ui_sukusute_obi_title) */}
+      <h2 className="absolute left-0 top-[1.2%] z-10 flex items-center whitespace-nowrap pl-[5%] pr-[11%] font-extrabold text-[#323232]"
+        style={{ height: u(92), fontSize: u(42), borderStyle: "solid", borderColor: "transparent", borderWidth: 0,
+          borderImage: `url(${menuPicture("ui_sukusute_obi_title")}) 0 90 0 10 fill / 0 ${u(70)} 0 ${u(8)} stretch` }}>{title}</h2>
       {at && group.stages.map((s, i) => {
         if (!at[i]) return null;
         const n = stars(s, best(s.id));
@@ -72,15 +79,14 @@ export function AreaMap({ group, best, onStage, fallback }: { group: StageGroup;
             className={`absolute -translate-x-1/2 -translate-y-1/2 select-none rounded-full transition-transform active:scale-95 ${FOCUS}`}
             style={{ ...pos(at[i][0], at[i][1]), width: u(104), height: u(80) }}>
             <img src={menuPicture(`image_quest_live_stage_icon_on_${pad4(season)}`)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
-            <span aria-hidden className="absolute inset-x-0 text-center font-black leading-none text-white [text-shadow:0_1px_0_rgba(0,60,120,.6),0_0_2px_rgba(0,60,120,.6)]"
-              style={{ top: `calc(50% - ${u(10)} - ${u(13)})`, fontSize: u(30) }}>{levelOf(s)}</span>
+            <span aria-hidden className="absolute inset-x-0 text-center leading-none text-white" style={{ ...POP, top: `calc(50% - ${u(10)} - ${u(13)})`, fontSize: u(30), WebkitTextStroke: `${u(5)} ${LEVEL_EDGE[season] ?? "#b3466f"}` }}>{levelOf(s)}</span>
             {n > 0 && (
               <span aria-hidden className="absolute left-1/2 flex -translate-x-1/2" style={{ top: `calc(50% + ${u(32)} - ${u(14)})`, height: u(28) }}>
                 {Array.from({ length: n }, (_, k) => <img key={k} src={menuPicture("ui_stageselect_star_on")} alt="" style={{ width: u(28), height: u(28) }} />)}
               </span>
             )}
-            <span aria-hidden className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap font-extrabold leading-none text-white [text-shadow:0_0_3px_#2b2b2b,0_1px_2px_#2b2b2b]"
-              style={{ top: `calc(50% + ${u(83)} - ${u(16)})`, fontSize: u(30) }}>{s.name}</span>
+            <span aria-hidden className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap leading-none text-white"
+              style={{ ...POP, top: `calc(50% + ${u(83)} - ${u(18)})`, fontSize: u(34), WebkitTextStroke: `${u(7)} #563500`, filter: "drop-shadow(0 0 1px rgba(0,0,0,.5))" }}>{s.name}</span>
             {i === next && (
               <span ref={pin} aria-hidden className="absolute left-1/2 -translate-x-1/2"
                 style={{ width: u(86), height: u(112), top: `calc(50% - ${u(90)} - ${u(56)})` }}>
@@ -93,6 +99,11 @@ export function AreaMap({ group, best, onStage, fallback }: { group: StageGroup;
     </div>
   );
 }
+/** AreaMapQuestIcon's QuestName: MochiyPopPOne SDF, white with a brown outline (_OutlineColor 0.337 0.208 0, width 0.22) and a half-black
+ *  underlay; the outline drawn behind the face, as an SDF outline sits */
+const POP: React.CSSProperties = { fontFamily: "'Mochiy Pop P One', sans-serif", paintOrder: "stroke fill" };
+/** the level's edge, a darker shade of each season's heart (the game draws it with a sprite font, num_stage_lv_on: not exported) */
+const LEVEL_EDGE: Record<number, string> = { 1: "#c2457a", 2: "#3f9a3b", 3: "#8a4bc0", 4: "#2f7fb8" };
 /** a Quest Live stage's QuestLevel (StandardQuestStages; the library keeps a Grand Prix stage's as `level`, a standard one's not yet) */
 const levelOf = (s: StageRef) => s.level ?? "";
 
@@ -110,3 +121,56 @@ export function DailyCard({ group, chosen, onClick }: { group: StageGroup; chose
 export const GradeTicket = ({ season }: { season: number }) => (
   <img src={menuPicture(`image_grade_live_area_${season}`)} alt="" className="block aspect-[585/228] w-full max-w-[20rem] select-none" draggable={false} loading="lazy" />
 );
+
+const MONTHS = ["Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb", "Mar"];
+/** a masterdata time (UTC) as its game day in JST (a day from 04:00: docs/grand-prix.md, R8) */
+const jstDay = (utc: string) => new Date(Date.parse(`${utc.replace(" ", "T")}Z`) + 5 * 3600_000);
+
+/**
+ * The Live Grand Prix as each term's school year (April to March, as the game's 期 ran) in months, each Grand Prix's logo in the month it
+ * began, with its days; `badge` marks the one the site runs now or next
+ */
+export function GrandPrixCalendar({ groups, group, terms, badge, onGroup }: {
+  groups: StageGroup[]; group: StageGroup | null; terms: Record<number, string>; badge: (g: StageGroup) => string | null; onGroup: (id: number) => void;
+}) {
+  const byTerm = [...new Set(groups.map((g) => g.term!))].sort((a, b) => b - a);
+  return (
+    <>
+      {byTerm.map((term) => {
+        const gs = groups.filter((g) => g.term === term).map((g) => ({ g, from: jstDay(g.grandPrix!.times[0]), to: jstDay(g.grandPrix!.times[1]) }));
+        // its school year: from the April before its first Grand Prix
+        const first = gs.reduce((m, x) => (x.from < m ? x.from : m), gs[0].from);
+        const year = first.getUTCMonth() >= 3 ? first.getUTCFullYear() : first.getUTCFullYear() - 1;
+        const slot = (d: Date) => (d.getUTCFullYear() - year) * 12 + d.getUTCMonth() - 3;
+        return (
+          <section key={term} className="pt-4">
+            <h2 className="pb-2 text-sm font-medium text-muted">{terms[term] ? `${terms[term]} term` : "After the 105th term"} <span className="font-normal">· Apr {year} – Mar {year + 1}</span></h2>
+            <ol className="grid grid-cols-3 gap-1.5 lg:grid-cols-4">
+              {MONTHS.map((m, i) => {
+                const here = gs.filter((x) => slot(x.from) === i);
+                // (a term of a few: only its months)
+                if (!here.length && gs.length < 4) return null;
+                return (
+                  <li key={m} className={`flex min-h-[5.5rem] flex-col rounded-md p-1.5 ${here.length ? "bg-surface" : "border border-dashed border-line"}`}>
+                    <span className={`text-[11px] font-medium ${here.length ? "text-fg" : "text-muted"}`}>{m}</span>
+                    {here.map(({ g, from, to }) => {
+                      const b = badge(g);
+                      return (
+                        <button key={g.id} type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} aria-label={`${g.name}, ${from.getUTCDate()}–${to.getUTCDate()} ${m}`}
+                          className={`relative mt-0.5 block w-full rounded ${group?.id === g.id ? "outline outline-2 outline-offset-1 outline-action" : ""} ${FOCUS}`}>
+                          <img src={logoUrl(g.id)} alt="" loading="lazy" className="aspect-[782/316] w-full object-contain" />
+                          <span className="block text-center text-[10px] tabular-nums text-muted">{from.getUTCDate()}–{to.getUTCDate()}</span>
+                          {b && <span className="absolute -right-1 -top-1 rounded bg-action-gradient px-1 text-[9px] font-semibold leading-4 text-white">{b}</span>}
+                        </button>
+                      );
+                    })}
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
+        );
+      })}
+    </>
+  );
+}

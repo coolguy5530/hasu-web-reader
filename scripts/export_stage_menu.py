@@ -29,7 +29,9 @@ MODES = ["questlive", "dailylive", "gradelive", "learninglive", "dreamlive", "li
 WANT = {
     "level32": [f"ui_sukusute_btn_top_{m}_{s}" for m in MODES for s in ("on", "off")] + [f"ui_sukusute_icon_top_{m}" for m in MODES],
     "level49": ["grade_quest", "grade_challenge"],
-    "level31": ["ui_stageselect_star_on", "ui_stageselect_star_off", "ui_stageselect_star_special", "ui_sukusute_icon_lock_s"],
+    "level31": ["ui_stageselect_star_on", "ui_stageselect_star_off", "ui_stageselect_star_special", "ui_sukusute_icon_lock_s",
+                # the title tab (SelectLiveTitlePanel's TitleBase), sliced 10 / 90 at its sides
+                "ui_sukusute_obi_title"],
 }
 
 # from the bundles (by the names the game's code builds: StandardQuestAreasRecord.GetQuestLiveStageSelect*Address, the area select's
