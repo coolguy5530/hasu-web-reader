@@ -400,22 +400,29 @@ export default function Home() {
         />
       )}
       {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
-          description, in index.html / live.html) */}
-      <div className={`px-5 pt-6 ${PAGE_X} ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
-        {!wide && (
-          <div className="mb-1 flex items-start justify-between gap-3">
-            <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
-            <div className="flex shrink-0">
-              <InstallButton className="-mt-1.5" />
-              {themeButton}
+          description, in index.html / live.html); the tagline on the home tab (Lives) only, the other tabs need the room
+          (the user, 2026-12-28) */}
+      {(!wide || tab === "lives") && (
+        <div className={`px-5 pt-6 ${PAGE_X} ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
+          {!wide && (
+            <div className={`flex items-start justify-between gap-3 ${tab === "lives" ? "mb-1" : ""}`}>
+              <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
+              <div className="flex shrink-0">
+                <InstallButton className="-mt-1.5" />
+                {themeButton}
+              </div>
             </div>
-          </div>
-        )}
-        <p className="max-w-2xl text-[15px] leading-snug">
-          If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
-        </p>
-        <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
-      </div>
+          )}
+          {tab === "lives" && (
+            <>
+              <p className="max-w-2xl text-[15px] leading-snug">
+                If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
+              </p>
+              <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
+            </>
+          )}
+        </div>
+      )}
       {!wide && <PhoneTabBar tab={tab} onChange={openTab} menu={menu.button} className={rise(1).className} style={rise(1).style} />}
       {menu.menu}
 

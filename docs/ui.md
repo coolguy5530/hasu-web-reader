@@ -279,7 +279,8 @@ the page (one set of ids for the panel's `aria-labelledby`):
   controls are inside its frame and scroll with it.
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left (`<h1>` on the front page, link home on subpages), the sections as 14 px text tabs (three on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
-  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page.
+  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page's Lives tab only (the
+  other tabs need the room, the user 2026-12-28; on a phone the title row stays on every tab).
   From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
   we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
   (`TabIcon`, `HEADER_ICON`). Not at 768 px, where the text alone only just fits.

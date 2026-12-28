@@ -3,6 +3,7 @@ import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, P
 import { assetUrl } from "../remoteAssets";
 import { DownloadButton } from "../downloads/DownloadButton";
 import { useTermLabel } from "../i18n/terms";
+import { useUiLang } from "../i18n/lang";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
@@ -99,6 +100,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 }) => {
   // term labels in the UI language: drawn again when it changes (src/i18n/terms.ts)
   const termLabel = useTermLabel();
+  const uiLang = useUiLang();
   const inline = variant === "inline";
   // the drawer's column; in the front page it takes the page's width (the page sets its gutters)
   const column = inline ? "" : "mx-auto max-w-5xl";
@@ -627,9 +629,12 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                     <span className="ml-2 text-xs sm:text-sm font-medium text-slate-300">{selectedTitleEn}</span>
                   )}
                 </h3>
-                <p lang="ja" className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
-                {selected.descriptionEn && (
-                  <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{selected.descriptionEn}</p>
+                {/* the synopsis in the UI language only (both read as clutter, the user 2026-12-28); English falls back
+                    to the Japanese where there's no translation */}
+                {uiLang === "en" && selected.descriptionEn ? (
+                  <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.descriptionEn}</p>
+                ) : (
+                  <p lang="ja" className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
                 )}
               </div>
               <div ref={partsRef}>
