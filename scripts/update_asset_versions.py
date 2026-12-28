@@ -139,6 +139,8 @@ def main() -> None:
         inside = parse(listing((folder,), False))
         if inside:
             beta_v[folder] = fingerprint([f"{name}\t{fp}" for name, fp in inside])
+        else:
+            print(f"warning: nothing under {BUCKET}/{folder}/: it's left out of {OUT_BETA.relative_to(ROOT)}", file=sys.stderr)
     OUT.write_text(module("ASSET_VERSIONS", main_v, "A content hash per bucket directory, appended to asset URLs as ?v= (remoteAssets.ts)."))
     OUT_BETA.write_text(module("BETA_ASSET_VERSIONS", beta_v, "The beta lane's folders, read only by the beta build (assetPaths.ts; #310)."))
     OUT_GACHA.write_text(module("GACHA_ASSET_VERSIONS", gacha_v, "The gacha's folders, registered by its pages only (assetPaths.ts addAssetVersions)."))
