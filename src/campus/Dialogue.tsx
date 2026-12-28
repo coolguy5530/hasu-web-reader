@@ -6,10 +6,16 @@ import { readerLink } from "./npcs";
 /**
  * A talk with a member, in the story's message window (storyLine.ts, StoryUIWindow): no box behind it, each line's
  * speaker in brackets over the line, white Klee One SemiBold with a thin black outline, at the foot of the screen; the
- * reader's English under the Japanese. No voice. A tap goes to the next line; after the last, the way to the scene in
- * the reader and the way out.
+ * reader's English under the Japanese. A tap goes to the next line (onLine: the stage plays it, its voice too, so it's
+ * called from the tap itself); after the last, the way to the scene in the reader and the way out.
  */
-export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: CampusNpc; talk: CampusTalk; onClose: () => void }) {
+export function Dialogue({ data, npc, talk, onLine, onClose }: {
+  data: CampusData;
+  npc: CampusNpc;
+  talk: CampusTalk;
+  onLine: (i: number) => void;
+  onClose: () => void;
+}) {
   const [i, setI] = useState(0);
   const [font, setFont] = useState<string | undefined>(undefined);
   useEffect(() => {
@@ -22,12 +28,15 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
       // (on a focused button or link, Enter and Space are that control's)
       else if ((e.code === "Space" || e.code === "Enter") && !(e.target instanceof HTMLElement && e.target.closest("a,button"))) {
         e.preventDefault();
-        setI((n) => (n < talk.lines.length - 1 ? n + 1 : n));
+        if (i < talk.lines.length - 1) {
+          setI(i + 1);
+          onLine(i + 1);
+        }
       }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [talk, onClose]);
+  }, [talk, i, onLine, onClose]);
   const line = talk.lines[i];
   const last = i === talk.lines.length - 1;
   const part = data.parts[talk.p];
@@ -42,7 +51,11 @@ export function Dialogue({ data, npc, talk, onClose }: { data: CampusData; npc: 
       className="absolute inset-x-0 bottom-0 flex cursor-pointer flex-col items-center px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-10 text-center"
       style={{ background: "linear-gradient(to top, rgba(0,0,0,0.55), rgba(0,0,0,0))" }}
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => !last && setI(i + 1)}
+      onClick={() => {
+        if (last) return;
+        setI(i + 1);
+        onLine(i + 1);
+      }}
     >
       <p className="text-[clamp(1rem,3.6vw,1.6rem)] font-semibold text-white" style={{ fontFamily: font, textShadow: outline }}>
         [{speaker}]
