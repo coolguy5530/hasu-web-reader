@@ -15,7 +15,7 @@ const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
 
 /**
  * The campus walk (docs/campus.md): the game's campus on the night of The Buds, to walk round as a member, from behind,
- * meeting the members who performed it and hearing (reading) what the story has them say there. A joystick on touch
+ * meeting the members who performed it and hearing what the story has them say there, as the story plays it. A joystick on touch
  * screens (WASD or the arrow keys elsewhere, Shift to walk), a drag turns the view, a pinch or the wheel zooms; Talk (or
  * E) when someone's near.
  */
@@ -70,7 +70,7 @@ export default function CampusGame() {
   const startTalk = useCallback((n: Npc) => {
     const t = nextTalk(n.data, data?.as);
     if (!t || !stage.current) return;
-    stage.current.setTalking(n);
+    stage.current.setTalking(n, t);
     setTalk({ npc: n, talk: t });
   }, [data?.as]);
   const endTalk = useCallback(() => {
@@ -125,7 +125,9 @@ export default function CampusGame() {
           Talk to {near.data.name}
         </button>
       )}
-      {talk && data && <Dialogue data={data} npc={talk.npc.data} talk={talk.talk} onClose={endTalk} />}
+      {talk && data && (
+        <Dialogue data={data} npc={talk.npc.data} talk={talk.talk} onLine={(i) => stage.current?.talkLine(i)} onClose={endTalk} />
+      )}
     </div>
   );
 }

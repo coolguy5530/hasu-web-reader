@@ -85,17 +85,45 @@ at the gym), in her most common standing motion there. What she says depends on 
   one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
   (123 talks, 72 kB).
 
-Since 2026-12-28 (hasu-campus #50 and #124) the files also carry what the Unity walk uses and the browser doesn't read
-yet: a talk's `at`, the outdoor campus place its lines are at in the story where it's one of `gate`, `front`,
-`courtyard`, `hall2`, `gym` or `cafeteria` (a place, not a zone: no one stands at the cafeteria, and the Unity walk
-plays its exchanges outside it); each member's `meet`, up to two of the pair's exchanges at each such place; and a 5th
-element on a line, each member's staging on it by `characterId` (`m` motion, `s` 1 where it starts on the line, else
-`t` how long it has run; `e` expression; `ev` her timed commands during the line; the full list is in the tool's
-`line_cues`; since hasu-campus #130 `ev` also has the story's lip flap commands, `[t, "l", sec, interval]`); and
-(#130) a 6th, the line's voice: the clip's id, or `[id, start, end]` in seconds for the part of a recording shared by
-several lines (end null: to the clip's end), with `{}` as the 5th on a voiced line without cues. Every line is voiced:
-across the nine files, 2,775 talk lines with 1,994 clips (3,447 lines and 2,117 clips counting the `meet` exchanges). About half of each per-player file is these; the browser reads lines by index
-(`Dialogue.tsx`), so they change nothing on screen yet (hasu-campus #129 stages them).
+Since 2026-12-28 (hasu-campus #50 and #124) the files also carry: a talk's `at`, the outdoor campus place its lines are
+at in the story where it's one of `gate`, `front`, `courtyard`, `hall2`, `gym` or `cafeteria` (a place, not a zone: no
+one stands at the cafeteria, and the Unity walk plays its exchanges outside it), and each member's `meet`, up to two of
+the pair's exchanges at each such place (both the Unity walk's; the browser doesn't read them); a 5th element on a line,
+each member's staging on it by `characterId` (`CampusCue` in `npcs.ts`: `m` motion, `s` 1 where it starts on the line,
+else `t` how long it has run; `e` expression; `ev` her timed commands during the line, since hasu-campus #130 with the
+story's lip flap commands `[t, "l", sec, interval]`; the full list is in the tool's `line_cues`); and (#130) a 6th, the
+line's voice: the clip's id, or `[id, start, end]` in seconds for the part of a recording shared by several lines (end
+null: to the clip's end), with `{}` as the 5th on a voiced line without cues. Every line is voiced: across the nine
+files, 2,775 talk lines with 1,994 clips (3,447 lines and 2,117 clips counting the `meet` exchanges). About half of each
+per-player file is these.
+
+### Talks as the story plays them (hasu-campus #129, 2026-12-28)
+
+A talk plays each line as the Unity walk's `TalkStaging.cs` does (hasu-campus's roadmap, M5 and M5b), with the reader's
+own code (`src/campus/talkStaging.ts`):
+
+- **Motions** (`storyMotion.ts` on each member's mixer, `CampusMember.act`): her and, in an exchange, you. A motion that
+  starts on the line plays as its command does (playType's state, its breathing weight, a 即時再生 cut to its normalized
+  time); one under way since an earlier line comes in where the game's skip seeks it (`t`), or at its `@l` where that
+  isn't known. A line's timed commands run at their times from when it's shown; tapping on before they've run leaves them
+  to the next line, whose snapshot has them done. A motion still loading starts when it's in (each is fetched as the talk
+  starts, `3d/motions/<id>.glb`, retargeted to her). Motion sounds (`motionSe.ts`) aren't played, as in the Unity walk.
+- **Faces** (`StoryEmotion`, `CampusMember.startStoryFace`): the story's for the talk only, from the face the live rig drew,
+  for those with cues in it and whoever speaks a voiced line; each line's expression over its transition, the story's
+  blink. No line has an `ec` (another EmotionData), so it's not read.
+- **Voices** (`AudioMixer`, as the reader plays them): the line's clip (`story/voice/<id>.webm`), or its part of a shared
+  recording, started from the tap or key that shows the line (a phone starts sound only then) and stopped at the next
+  line or Bye. While it's audible (the reader's gate: AudioMixer's level over 0.08) the speaker's story face flaps its
+  mouth (`voiceActive`, the game's `PlayABLip`). A line's [キャラ口パク開始] flaps without a voice and closes where the line
+  is left before its end. The talk's voices are fetched as it starts.
+- **Composed, approved 2026-12-28 for the browser too** (rows in `docs/data-not-from-the-dump.md`): after the talk both
+  fade back to standing (or walking off) over the story's 0.5 s switch blend, from the pose on screen; the story face goes
+  to NORMAL_TUUJO over its transition before the live rig draws again; a speaker the story keeps off screen (26 voiced
+  lines) flaps with the lip data of the emotion her face is at (`StoryEmotion.takeLipOfTarget`).
+
+Checked in headless Chrome (2026-12-28) on Kaho's first talk with Ginko: both in their lines' motions and story faces,
+Kaho's and then Ginko's mouth flapping on their voices, Ginko's 2.0 s command starting `mot_00_00270`, and after Bye both
+back on their gaits with the live face.
 
 Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
 her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones),
@@ -176,6 +204,6 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
 
 ## Not done yet
 
-The motion on each line (in the data, not played), story expressions (the story's `EmotionData` keys don't map onto the
-live face rig), the crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving: `docs/followups.md`
-(hasu-campus #3–#8).
+The crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving (hasu-campus #3–#8); the members' own
+chats on the walk (hasu-campus #127), blush and tears in talks (#128); the Unity walk's looping gaits (`40420@l`,
+`01280@l`, hasu-campus's roadmap M12) and story-mode blink outside talks (the walk keeps the old schedule).

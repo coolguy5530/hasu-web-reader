@@ -3,7 +3,16 @@ import type { CostumeKit } from "../live/costumeKit";
 import { FaceRig, type FaceJson, type Mouth } from "../live/face";
 import type { CostumeCloth } from "../engine/cloth";
 import { createSubBoneController } from "../engine/subBoneController";
-import { pickStoryMotionClips, storyMotionClipList } from "../engine/storyMotion";
+import {
+  MOTION_SWITCH_BLEND_SEC,
+  pickStoryMotionClips,
+  playStoryMotion,
+  storyMotionClipList,
+  updateStoryMotion,
+  type MotionHost,
+  type StoryMotionStart,
+} from "../engine/storyMotion";
+import { StoryEmotion, type EmotionData } from "../engine/storyEmotion";
 import { retargetMotionClips } from "../engine/UberToonMaterial";
 import { BREATHING, contactShadow, loadMotion } from "../live/costumePreview";
 import { characterOf } from "../live/wardrobe";
@@ -34,6 +43,53 @@ const REST_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
 const BLEND_S = 0.18;
 /** How fast she turns to face where she's going (rad/s). */
 const TURN_RATE = 10;
+/** Tecotec SECONDS_TO_END_LIP_SYNC: how long a flap takes to close after its last pulse. */
+const LIP_END_S = 0.2;
+
+/**
+ * A fade from a pose frozen on screen into what her mixer plays, over the story's switch blend: into a talk's first
+ * story motion and back out to her gaits (storyMotion.ts blends between story motions the same way, from the pose on
+ * screen).
+ */
+class PoseFade {
+  private q: THREE.Quaternion[];
+  private p: THREE.Vector3[];
+  private liveQ: THREE.Quaternion[] | null = null;
+  private liveP: THREE.Vector3[] | null = null;
+  private t = 0;
+
+  constructor(private nodes: THREE.Object3D[]) {
+    this.q = nodes.map((n) => n.quaternion.clone());
+    this.p = nodes.map((n) => n.position.clone());
+  }
+
+  /** Before the mixer's update: what it last applied, back (it writes only the values that change). */
+  restore() {
+    if (!this.liveQ || !this.liveP) return;
+    for (let i = 0; i < this.nodes.length; i++) {
+      this.nodes[i].quaternion.copy(this.liveQ[i]);
+      this.nodes[i].position.copy(this.liveP[i]);
+    }
+  }
+
+  /** After it: the frozen pose blended into its output. false once the fade is over (the scene holds the output). */
+  apply(dt: number): boolean {
+    this.t += dt;
+    const k = this.t / MOTION_SWITCH_BLEND_SEC;
+    if (k >= 1) {
+      this.liveQ = this.liveP = null;
+      return false;
+    }
+    this.liveQ ??= this.nodes.map(() => new THREE.Quaternion());
+    this.liveP ??= this.nodes.map(() => new THREE.Vector3());
+    for (let i = 0; i < this.nodes.length; i++) {
+      const n = this.nodes[i];
+      n.quaternion.slerpQuaternions(this.q[i], this.liveQ[i].copy(n.quaternion), k);
+      n.position.lerpVectors(this.p[i], this.liveP[i].copy(n.position), k);
+    }
+    return true;
+  }
+}
 
 /**
  * One member on the campus: her costume built by CostumeKit as the character viewer builds one (CharacterStage.model:
@@ -43,6 +99,12 @@ const TURN_RATE = 10;
  * She stands in a story motion (its @l on repeat with the additive breathing layer, as a script's playType 2 leaves her
  * once its @a is over), and moves on the gaits (gait.ts): standing, walking and running are blended by how fast she's
  * asked to go, each action's time running on her own clock, all on her AnimationMixer.
+ *
+ * In a talk (talkStaging.ts) she plays its lines' story motions instead (act: storyMotion.ts on the same mixer, the
+ * gaits' weights held at 0) and wears the story's face (startStoryFace: StoryEmotion, from the face the live rig drew).
+ * Going into the first motion and back out to the gaits after the talk fade from the pose on screen over the story's
+ * 0.5 s switch blend; the face goes to NORMAL_TUUJO over its transition before the live rig draws again (both composed:
+ * rows in docs/data-not-from-the-dump.md).
  */
 export class CampusMember {
   readonly stand = new THREE.Group();
@@ -68,6 +130,16 @@ export class CampusMember {
   private run: { action: THREE.AnimationAction; gait: Gait } | null = null;
   private weights = { idle: 1, walk: 0, run: 0 };
   private hips: THREE.Object3D | null = null;
+  private bones: THREE.Object3D[] = [];
+  /** A talk's story motion (storyMotion.ts plays it on her mixer), or null: her gaits. */
+  private acting: MotionHost | null = null;
+  /** The talk's motions, retargeted to her (the same clips each time a motion plays, as playStoryMotion asks). */
+  private talkClips = new Map<string, Promise<THREE.AnimationClip[] | null>>();
+  private fade: PoseFade | null = null;
+  /** The story's face in a talk, and how long until the live rig draws again once it's going back (-1: it isn't). */
+  /** (with every morph weight as the talk found them, put back when the live rig draws again) */
+  private story: { face: StoryEmotion; data: EmotionData; before: [THREE.Mesh, Float32Array | number[]][] } | null = null;
+  private storyLeft = -1;
 
   private constructor(
     readonly key: string,
@@ -85,6 +157,7 @@ export class CampusMember {
     model.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; // skinned bounds don't follow the motion
       if (!this.hips && o.name.endsWith("_Hips")) this.hips = o;
+      if ((o as THREE.Bone).isBone) this.bones.push(o);
     });
     this.model.visible = false; // until her standing motion is on
     this.stand.add(model);
@@ -167,11 +240,111 @@ export class CampusMember {
   }
 
   private applyWeights() {
+    // (in a talk's story motion the gaits are held at 0: it alone is on her mixer)
+    const on = this.acting ? 0 : 1;
     const w = this.weights;
-    this.idle?.setEffectiveWeight(w.idle);
-    this.breathing?.setEffectiveWeight(BREATHING * w.idle);
-    this.walk?.action.setEffectiveWeight(w.walk);
-    this.run?.action.setEffectiveWeight(w.run);
+    this.idle?.setEffectiveWeight(w.idle * on);
+    this.breathing?.setEffectiveWeight(BREATHING * w.idle * on);
+    this.walk?.action.setEffectiveWeight(w.walk * on);
+    this.run?.action.setEffectiveWeight(w.run * on);
+  }
+
+  /** A talk's story motion, retargeted to her: loaded once a talk, the same clips each time (null: it didn't load). */
+  talkMotion(id: string): Promise<THREE.AnimationClip[] | null> {
+    let p = this.talkClips.get(id);
+    if (!p) {
+      p = this.clips(id);
+      this.talkClips.set(id, p);
+    }
+    return p;
+  }
+
+  /** Whether she's in a talk's story motion. */
+  get inAct(): boolean {
+    return this.acting !== null;
+  }
+
+  /**
+   * Play a talk line's story motion as playStoryMotion plays a script's: the first one fades in from her stand (or
+   * stride) over the story's switch blend (unless it cuts in: 即時再生), the rest blend as storyMotion.ts blends them.
+   */
+  act(clips: THREE.AnimationClip[], id: string, start: StoryMotionStart) {
+    if (!this.acting) {
+      if (start.blend) this.freeze();
+      this.acting = { mixer: this.mixer };
+      this.applyWeights();
+      playStoryMotion(this.acting, clips, id, { ...start, blend: false }); // (under the fade)
+    } else playStoryMotion(this.acting, clips, id, start);
+  }
+
+  /** The talk's over: back to her gaits (standing, or walking off) over the switch blend; its motions go. */
+  endAct() {
+    const host = this.acting;
+    if (host) {
+      this.freeze();
+      const s = host.storyMotion;
+      for (const a of s?.steps ?? []) a.stop();
+      if (s?.breathing) {
+        s.breathing.stop();
+        this.mixer.uncacheClip(s.breathing.getClip());
+      }
+      this.acting = null;
+      this.applyWeights();
+    }
+    // (a later talk retargets its own copies)
+    for (const p of this.talkClips.values()) void p.then((clips) => clips?.forEach((c) => this.mixer.uncacheClip(c)));
+    this.talkClips.clear();
+  }
+
+  /** Start a fade from the pose on screen (a fade under way stops where it had got to). */
+  private freeze() {
+    const old = this.fade;
+    this.fade = new PoseFade(this.bones);
+    old?.restore(); // (the mixer's own output back in the scene under the new fade)
+  }
+
+  /** Her face the story's in a talk (null: none). */
+  get storyFace(): StoryEmotion | null {
+    return this.story && this.storyLeft < 0 ? this.story.face : null;
+  }
+
+  /**
+   * Her face the story's (a talk), driven by her EmotionData, from what the live rig drew (one going back carries on
+   * from where it got to). null, and the live face stays, where her costume lacks the data's shapes.
+   */
+  startStoryFace(data: EmotionData): StoryEmotion | null {
+    if (this.story) {
+      this.storyLeft = -1;
+      return this.story.face;
+    }
+    const shapes = new Set<string>();
+    const before: [THREE.Mesh, number[]][] = [];
+    this.model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      for (const name of Object.keys(m.morphTargetDictionary ?? {})) shapes.add(name);
+      if (m.morphTargetInfluences) before.push([m, [...m.morphTargetInfluences]]);
+    });
+    const first = data.Emotions[0];
+    if (!first || !first.Keys.every((k) => shapes.has(k.Name))) {
+      console.warn(`[campus] ${this.key}: her costume lacks ${data.AvatarName}'s shapes; her live face stays for the talk`);
+      return null;
+    }
+    // from the live face as drawn, its eyes open (a frame mid-blink would leave them half shut: the story's blink
+    // opens back to where it closed from)
+    if (this.face) {
+      this.drawLiveFace(0);
+      for (const entry of before) entry[1] = [...entry[0].morphTargetInfluences!];
+    }
+    this.story = { face: new StoryEmotion(this.model, data), data, before };
+    return this.story.face;
+  }
+
+  /** Back to her live face: the story's goes to its first emotion (NORMAL_TUUJO) over its transition, its flap closes. */
+  endStoryFace() {
+    if (!this.story || this.storyLeft >= 0) return;
+    const { face, data } = this.story;
+    face.play(data.Emotions[0].Name);
+    this.storyLeft = Math.max(data.TransitionTime, LIP_END_S);
   }
 
   /**
@@ -209,26 +382,42 @@ export class CampusMember {
       this.run.action.time = phase * this.run.gait.clip.duration;
       this.walk.action.timeScale = this.run.action.timeScale = 0; // their times are set here
     }
-    this.mixer.update(dt);
-    // the speed her feet carry her at, from the gaits' own speeds and their weights
-    return (this.weights.walk * walk + this.weights.run * run) * dt;
+    this.fade?.restore();
+    if (this.acting) updateStoryMotion(this.acting, dt);
+    else this.mixer.update(dt);
+    if (this.fade && !this.fade.apply(dt)) this.fade = null;
+    // the speed her feet carry her at, from the gaits' own speeds and their weights (none in a story motion)
+    return this.acting ? 0 : (this.weights.walk * walk + this.weights.run * run) * dt;
   }
 
   /** After the bones are posed and she's been moved: helper bones, face, cloth, shadow. */
   finish(dt: number) {
     this.subBones?.();
     this.copyFaceBones?.();
-    if (this.face) {
-      const e = this.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
-      const index = e?.index ?? 0;
-      this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, blinkAt(this.cid, this.clock));
+    if (this.story) {
+      // (the voice's flap, voiceActive, came before this: StageCanvas's order)
+      this.story.face.update(dt);
+      if (this.storyLeft >= 0 && (this.storyLeft -= dt) < 0) {
+        // (shapes the live rig doesn't draw go back to where the talk found them)
+        for (const [m, w] of this.story.before) m.morphTargetInfluences?.splice(0, w.length, ...w);
+        [this.story, this.storyLeft] = [null, -1];
+      }
     }
+    if (!this.story) this.drawLiveFace(blinkAt(this.cid, this.clock));
     this.stand.updateMatrixWorld(true);
     this.cloth?.update(dt);
     if (this.hips) {
       const p = this.hips.getWorldPosition(new THREE.Vector3());
       this.shadow.position.set(p.x, this.stand.position.y + 0.02, p.z);
     }
+  }
+
+  /** The live rig's face: her expression, the mouth at rest, the blink's weight. */
+  private drawLiveFace(blink: number) {
+    if (!this.face) return;
+    const e = this.faceJson?.expressions.find((x) => x.key === (this.expression ?? "expression_normal") && x.enable);
+    const index = e?.index ?? 0;
+    this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, blink);
   }
 
   /** Set her down somewhere new (her cloth settles from rest there). */

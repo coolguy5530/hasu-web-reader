@@ -14,8 +14,10 @@ import { LiveVenue, type VenueParts } from "../live/liveVenue";
 import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
 import { Ground } from "./ground";
+import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember } from "./member";
-import { campusCostume, type CampusData, type CampusNpc } from "./npcs";
+import { campusCostume, type CampusData, type CampusNpc, type CampusTalk } from "./npcs";
+import { TalkStaging } from "./talkStaging";
 
 /**
  * The campus walk's 3D stage (docs/campus.md): the game's own campus, stage 38 (学校前2512, the school building, gate,
@@ -89,6 +91,8 @@ export class CampusStage {
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
   readonly npcs: Npc[] = [];
   talking: Npc | null = null;
+  /** The talk's lines played as the story plays them (motions, faces, voices). */
+  private staging = new TalkStaging();
   private building = false;
   private npcCheck = 0;
   private raf = 0;
@@ -221,6 +225,7 @@ export class CampusStage {
       if (!standing || player.walkSpeed <= 0) throw new Error(`${playerKey}: no standing motion or walk`);
       this.player = player;
       player = null;
+      void loadEmotionData(this.player.cid); // (her story face in talks)
       this.ground.add(this.player.stand, this.player.shadow);
       const start = this.walkable?.openSpotNear(at.x, at.z, at.y) ?? new THREE.Vector3(at.x, at.y, at.z);
       this.player.placeAt(start, at.yaw);
@@ -279,6 +284,7 @@ export class CampusStage {
       }
       m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
       this.ground.add(m.stand, m.shadow);
+      void loadEmotionData(n.data.cid); // (her story face in talks)
       n.member = m;
       this.members.push(m);
     } catch (e) {
@@ -288,10 +294,19 @@ export class CampusStage {
     }
   }
 
-  /** Talk to her (null: the talk's over): she turns to you, and the camera looks at her over your shoulder. */
-  setTalking(n: Npc | null) {
+  /**
+   * Talk to her (null: the talk's over): she turns to you, the camera looks at her over your shoulder, and the talk's
+   * first line is played (talkStaging.ts; call it from the tap or key that starts the talk, so a phone lets its voice
+   * play). The talk's over: everyone back to standing and their live faces.
+   */
+  setTalking(n: Npc | null, talk?: CampusTalk) {
     this.talking = n;
     this.stick = { x: 0, y: 0 };
+    this.staging.end();
+    if (n && talk) {
+      this.staging.begin(talk, n.data.cid, n.member, this.player);
+      this.staging.line(0);
+    }
     if (!n) {
       // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked)
       if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
@@ -304,6 +319,11 @@ export class CampusStage {
     this.camYaw = Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z) + TALK_VIEW.turn;
     this.camPitch = TALK_VIEW.pitch;
     this.camDistance = TALK_VIEW.distance;
+  }
+
+  /** The talk's line `index` is shown (from the tap or key that shows it). */
+  talkLine(index: number) {
+    this.staging.line(index);
   }
 
   /** The member near enough to talk to, the nearest (null: nobody). */
@@ -483,6 +503,7 @@ export class CampusStage {
         : THREE.MathUtils.degToRad(n.data.yaw);
     }
     for (const m of this.members) this.moveMember(m, dt);
+    this.staging.update(dt);
     for (const m of this.everyone()) m.finish(dt);
     setToonTime(now / 1000);
     this.placeCamera(dt);
@@ -532,6 +553,7 @@ export class CampusStage {
     window.removeEventListener("keydown", this.keyDown);
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
+    this.staging.end();
     for (const m of this.everyone()) m.dispose();
     this.members = [];
     this.player = null;

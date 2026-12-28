@@ -7,17 +7,44 @@ import { assetUrl } from "../remoteAssets";
  * anyone else falls back to npcs.json (her own lines from her zone).
  */
 /**
+ * A member's timed command during a line, at t s from its start: a motion [t, "m", motion, playType, immediate (0/1),
+ * normalizedTime, breathing or null], an expression [t, "e", expression, transition s or -1], or the mouth flapping
+ * without a voice [t, "l", s, interval s] ([キャラ口パク開始]).
+ */
+export type CampusEvent =
+  | [number, "m", string, number, number, number | null, number | null]
+  | [number, "e", string, number]
+  | [number, "l", number, number];
+/**
+ * What the story has a member doing on a line (hasu-campus's make_campus_npcs.py line_cues), from its snapshot as the
+ * message appears: her motion `m` (playType `p` where it isn't 2; `s` 1 where it starts on this line, `n` its normalized
+ * time where that was 即時再生, else `t` how long it has run, where known; `b` the breathing weight where given), her
+ * expression `e` (transition `et` where given; `ec` an EmotionData that isn't her usual, which no line has), and `ev`
+ * her commands during the line. Only for members shown at the line's start.
+ */
+export interface CampusCue {
+  m?: string;
+  p?: number;
+  s?: 1;
+  n?: number;
+  t?: number;
+  b?: number;
+  e?: string;
+  et?: number;
+  ec?: string;
+  ev?: CampusEvent[];
+}
+/**
  * A line: Japanese, English (the reader's, or null), the story motion on it (or null), the speaker's cid (absent in
  * older files), each member's staging on it by cid, and its voice: the clip's id, or [id, start, end] in seconds for
- * the part of a shared recording (end null: to the clip's end). The last two are the Unity walk's; not read here yet
- * (docs/campus.md).
+ * the part of a shared recording (end null: to the clip's end). talkStaging.ts plays the last two.
  */
 export type CampusLine = [
   string,
   string | null,
   string | null,
   number?,
-  Record<string, unknown>?,
+  Record<string, CampusCue>?,
   (string | [string, number, number | null])?,
 ];
 export interface CampusTalk {
