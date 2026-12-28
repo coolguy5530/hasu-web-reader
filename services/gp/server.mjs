@@ -77,7 +77,7 @@ export function readToken(token, secret, now) {
 
 const err = (status, message) => Object.assign(new Error(message), { status, expose: true });
 const isInt = (v) => Number.isInteger(v);
-/** A deck as the page sends it (library.ts Deck), checked for shape; what's in it is buildSet's and hasDrCard's to judge */
+/** A deck as the page sends it (library.ts Deck), checked for shape; what's in it is buildSet's, hasDrCard's and notOutYet's to judge */
 function cleanDeck(d) {
   if (!d || !isInt(d.term) || !isInt(d.ace) || !Array.isArray(d.slots) || d.slots.length > 16) throw err(400, "bad deck");
   const slots = d.slots.map((s) => (Array.isArray(s) && s.length === 4 && s.every(isInt) ? s : null));
@@ -292,6 +292,9 @@ export function createApp({ store, data, secret, clientId, publicUrl = "", origi
     const deck = cleanDeck(body.deck);
     const support = isInt(body.support) && data.cards.has(body.support) ? body.support : 0;
     if (E.hasDrCard(data.lib, deck, support)) throw err(400, "DR cards can’t be used in the Live Grand Prix.");
+    // only the cards the game had when it ran (#686), for counted runs and rehearsals alike
+    const later = E.notOutYet(data.lib, deck, support, s.gp.times[0]);
+    if (later.length) throw err(400, `Not in the game yet when this ran: ${later.map((c) => c.name).join(", ")}.`);
     try {
       E.buildSet(data.lib, song, stage, [], deck, undefined, support, s.gp.times[0]);
     } catch (e) {

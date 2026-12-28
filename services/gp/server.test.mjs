@@ -221,6 +221,13 @@ test("a changed record, another run's record, a stage still locked and a DR card
   const dr = data.lib.cards.cards.find((c) => c.rarity === 8 && c.chara === p.deck.slots[0][0]);
   const withDr = { ...p.deck, slots: p.deck.slots.map((s, i) => (i === 0 ? [s[0], dr.id, s[2], s[3]] : s)) };
   assert.equal((await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withDr }, token)).status, 400);
+  // a card that came out after the Grand Prix began (#686): refused for a counted run and a rehearsal alike
+  const later = data.lib.cards.cards.find((c) => c.rarity !== 8 && c.since > p.gp.times[0] && c.chara === p.deck.slots[0][0] && !c.fits);
+  const withLater = { ...p.deck, slots: p.deck.slots.map((s, i) => (i === 0 ? [s[0], later.id, s[2], s[3]] : s)) };
+  const refused = await call("POST", "/run/start", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withLater }, token);
+  assert.equal(refused.status, 400);
+  assert.match(refused.body.error, /Not in the game yet/);
+  assert.equal((await call("POST", "/run/rehearsal", { season: SEASON, stage: p.stage.id, song: p.song.id, deck: withLater, log: next.log }, token)).status, 400);
   assert.equal((await call("POST", "/run/start", { season: "803101-2027", stage: p.stage.id, song: p.song.id, deck: p.deck }, token)).status, 409);
 });
 

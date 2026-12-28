@@ -4,7 +4,7 @@ import { HomeLink } from "../../components/HomeLink";
 import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import type { StageSet } from "../engine/data";
-import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem, hasDrCard } from "../library";
+import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem, hasDrCard, notOutYet } from "../library";
 import { type PlayOptions, bestLove, collectFrom, switches } from "../play";
 import type { StageCast } from "../view/stage";
 import { DeckPanel } from "./DeckPanel";
@@ -280,7 +280,10 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const [refused, setRefused] = useState<string | null>(null);
   // a Live Grand Prix: no DR card, and a stage opens once the one before it is cleared (a link can lead past the list's lock)
   const shut = group.grandPrix ? opener(group, stage, ranked && gp.player ? gp.mine?.clears : undefined) : null;
-  const wrong = deckProblem(lib, deck) ?? (group.grandPrix && hasDrCard(lib, deck, support) ? "dr" : null) ?? (shut ? "locked" : null);
+  // and only the cards the game had when it ran (#686): a copy of the deck without the others keeps the deck itself as it is
+  const notOut = useMemo(() => (group.grandPrix ? notOutYet(lib, deck, support, group.grandPrix.times[0]) : []), [lib, deck, support, group]);
+  const wrong = deckProblem(lib, deck) ?? (group.grandPrix && hasDrCard(lib, deck, support) ? "dr" : null) ?? (notOut.length ? "later" : null)
+    ?? (shut ? "locked" : null);
   const live = lib.sections.lives[stage.live];
   const best = bestLove(stage.id);
 
@@ -289,6 +292,13 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
     saveDecks(next);
     setSaved(next);
     redraw((n) => n + 1);
+  };
+  const copyWithout = () => {
+    const out = new Set(notOut.map((c) => c.id));
+    const slots = deck.slots.map(([chara, ...ids]) => [chara, ...ids.map((id) => (out.has(id) ? 0 : id))] as typeof deck.slots[number]);
+    const copy: NamedDeck = { ...deck, id: `mine-${Date.now().toString(36)}`, name: `${deck.name} (Grand Prix)`, lent: false, slots, ace: out.has(deck.ace) ? 0 : deck.ace };
+    if (out.has(support)) chooseSupport(0);
+    keep([...saved, copy], copy.id);
   };
   // gone back, or on to another stage, before its chart came
   const here = useRef<object | null>(null);
@@ -411,10 +421,16 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         </p>
       </div>
       <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
-        <div className="mx-auto flex max-w-5xl items-center gap-3">
-          <p role="status" className="min-w-0 flex-1 whitespace-pre-line text-xs text-muted">{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR) : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2">
+          {/* (the cards not out yet take a line of their own over the buttons) */}
+          <p role="status" className={`min-w-0 flex-1 whitespace-pre-line text-xs text-muted ${wrong === "later" ? "basis-full" : ""}`}>{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR)
+            : wrong === "later" ? <>Not in the game yet when this ran: {notOut.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Words ja={c.name} /></span>)}</>
+            : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
             : refused ? refused : ranked && left === 0 ? "No plays left today. You can still rehearse." : ranked && !gp.player ? "Sign in to play ranked." : ""}</p>
-          {ranked && (
+          {wrong === "later" && (
+            <button type="button" onClick={copyWithout} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-surface px-4 text-sm ${FOCUS}`}>Copy without them</button>
+          )}
+          {ranked && wrong !== "later" && (
             <button type="button" disabled={!!wrong || starting === "busy" || deckComing} onClick={() => void play(false)}
               className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
           )}
