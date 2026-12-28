@@ -138,9 +138,10 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
         const { width, height } = el.getBoundingClientRect();
         const senses = sensesRef.current;
         // the height with the whole sense list (up to its own max-h-48), however much it is squeezed now
-        const natural = senses
-          ? height - senses.clientHeight + Math.min(senses.scrollHeight, parseFloat(getComputedStyle(senses).maxHeight))
-          : height;
+        const fixed = height - (senses?.clientHeight ?? 0);
+        const listCap = senses ? parseFloat(getComputedStyle(senses).maxHeight) || Infinity : 0;
+        // rounded so a squeezed list's sub-pixel remeasure can't flip the side every frame
+        const natural = Math.round(senses ? fixed + Math.min(senses.scrollHeight, listCap) : height);
         const key = `${anchor.left},${anchor.top},${anchor.bottom},${width},${natural},${window.innerWidth},${window.innerHeight}`;
         if (key !== last) {
           last = key;
@@ -149,9 +150,11 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
           const roomAbove = anchor.top - gap - margin;
           const roomBelow = window.innerHeight - anchor.bottom - gap - margin;
           const below = natural > roomAbove && roomBelow > roomAbove;
-          const maxHeight = Math.max(120, below ? roomBelow : roomAbove);
+          // at least the headword, chips and links with a couple of senses, even if that covers the word
+          const maxHeight = Math.max(Math.ceil(fixed) + 48, below ? roomBelow : roomAbove);
           const shown = Math.min(natural, maxHeight);
-          const top = Math.max(margin, below ? anchor.bottom + gap : anchor.top - shown - gap);
+          const want = below ? anchor.bottom + gap : anchor.top - shown - gap;
+          const top = Math.max(margin, Math.min(want, window.innerHeight - shown - margin));
           const centerX = anchor.left + anchor.width / 2;
           const left = Math.min(Math.max(margin, centerX - width / 2), window.innerWidth - width - margin);
           setPos({ left, top, arrowX: Math.min(Math.max(14, centerX - left), width - 14), below, maxHeight });
@@ -162,6 +165,11 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
     place();
     return () => cancelAnimationFrame(raf);
   }, [anchorEl, idx, token]);
+
+  // a new entry starts at its first sense, not where the last one's list was scrolled to
+  useLayoutEffect(() => {
+    if (sensesRef.current) sensesRef.current.scrollTop = 0;
+  }, [idx, token]);
 
   if (!entry || !match || !hw) return null;
 
