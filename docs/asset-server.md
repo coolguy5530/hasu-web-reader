@@ -87,7 +87,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
-| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,759 | 2.9 GB | yes (the beta's page only) |
+| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,759 | 2.9 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -424,13 +424,16 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those URLs. The page
   sets that to `v=<version>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the player at
   `<cdn>/campus-web/StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). With prefix
-  signing off (the rollback) the page points the player at the signer instead: a round trip per file.
+  signing off (the rollback) the page points the player at the signer instead: a round trip per file, about 1,664
+  redirects for a start, and the build's 11,759 files can fill half of the signer's 20,000-entry link cache.
 - **One version for the folder** (`WHOLE_FOLDERS` in `update_asset_versions.py`, `"campus-web"` in
   `src/assetVersionsBeta.ts`): the player adds the same query to every URL, so a version per directory couldn't be used.
   The CDN's cache key is path + `v`, so after a re-upload regenerate the versions and deploy the beta; every file of
   the build is then fetched again once (from the bucket into the CDN, and by each browser). Without that the CDN keeps the
   old files for up to 7 days, or purge them: `gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn
   --project=hasu-archive --path="/campus-web/*"`.
+- **No `Cache-Control` on the objects** (uploaded by hasu-campus, not `upload_assets_gcs.sh`): the CDN's `FORCE_CACHE_ALL`
+  gives browsers its 7-day client TTL anyway, but a link to GCS itself (`SIGNING_MODE=gcs`, or unversioned) isn't cached.
 - **Exposure.** Its prefix signature opens all 2.9 GB, the game's bundles included, to whoever forges an allowed `Origin`
   for a week (as every served prefix is: "Prefix signatures", "Exposure"). Taking `campus-web/` off `ALLOWED_PREFIXES`
   and redeploying the signer stops new links; links already handed out work until they expire.
