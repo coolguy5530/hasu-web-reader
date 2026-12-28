@@ -2048,6 +2048,7 @@ export default function App() {
         catalog={catalog}
         library={library}
         formatDuration={formatMmSs}
+        synopsisLang={settings.subtitleLanguages}
         onClose={() => setSidebarOpen(false)}
         onSelect={openPart}
         onHoverPart={(scriptId) => {

@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from "react";
+import { flushSync } from "react-dom";
 import { ChevronRight, ExternalLink, ListMusic, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
 import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
@@ -140,10 +141,15 @@ export default function Home() {
   /**
    * Another tab: its panel from its top. Once the page has scrolled past the panel's top, it goes back up to it (under the
    * wide header), or the new panel would open part-way down (or at the clamped end of a short one). The menu closes.
+   * Rendered first, so the top is measured in the new layout (the tagline is on Lives only).
    */
+  // the site's tagline: on the home tab only (the other tabs need the room, the user 2026-12-28)
+  const tagline = tab === "lives";
   const openTab = (t: typeof tab) => {
-    menu.close(false);
-    setTab(t);
+    flushSync(() => {
+      menu.close(false);
+      setTab(t);
+    });
     const p = panelRef.current;
     const top = p ? p.getBoundingClientRect().top + window.scrollY - (wide ? HEADER_PX : 0) : 0;
     if (window.scrollY > top) window.scrollTo({ top });
@@ -400,12 +406,11 @@ export default function Home() {
         />
       )}
       {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
-          description, in index.html / live.html); the tagline on the home tab (Lives) only, the other tabs need the room
-          (the user, 2026-12-28) */}
-      {(!wide || tab === "lives") && (
+          description, in index.html / live.html) */}
+      {(!wide || tagline) && (
         <div className={`px-5 pt-6 ${PAGE_X} ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
           {!wide && (
-            <div className={`flex items-start justify-between gap-3 ${tab === "lives" ? "mb-1" : ""}`}>
+            <div className="flex items-start justify-between gap-3">
               <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
               <div className="flex shrink-0">
                 <InstallButton className="-mt-1.5" />
@@ -413,9 +418,9 @@ export default function Home() {
               </div>
             </div>
           )}
-          {tab === "lives" && (
+          {tagline && (
             <>
-              <p className="max-w-2xl text-[15px] leading-snug">
+              <p className={`max-w-2xl text-[15px] leading-snug ${wide ? "" : "mt-1"}`}>
                 If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
               </p>
               <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>

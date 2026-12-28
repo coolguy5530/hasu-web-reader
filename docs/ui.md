@@ -389,7 +389,9 @@ was the 440 px 活動記録 carousel with the 活動記録 button beside it): a 
 Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its thumbnail, the chapter, the part and line;
 `?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
 (edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among
-them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. Each part is a
+them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. The synopsis
+shows in one language (the user, 2026-12-28: both read as clutter): the UI language's here, the reader's subtitle
+languages in its drawer (where "both" keeps both); English falls back to the Japanese where Hasu-KO has none. Each part is a
 link to the reader (`?story=<slug>`, with `&resume=1` for a part left mid-way so the reader finds its saved line by its
 text, as Continue reading's `?resume=1` does). The tab loads `story_index.json` once and hands it to the menu (one
 request, and one note if it fails). The 440 px
