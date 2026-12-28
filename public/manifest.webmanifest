@@ -1,6 +1,10 @@
 {
+  "id": "./",
   "name": "Hasunosora Archive",
   "short_name": "Hasu Archive",
+  "description": "The story in 3D with English beside the Japanese, and the lives as they were streamed.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "background_color": "#0b0e14",
   "theme_color": "#0b0e14",

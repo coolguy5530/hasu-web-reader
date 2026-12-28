@@ -15,6 +15,12 @@
 window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiver = "http://127.0.0.1:8799", size = [300, 400] } = {}) => {
   const stage = window.__liveStage;
   if (!stage) throw new Error("no __liveStage: open a live first");
+  // each frame as playing: paused, a jump or a costume's first frame would start the stage's own cloth run-in
+  // (LiveStage PREROLL_S, drawn only when done) instead of the reset the run-up below starts from
+  const draw = (at) => {
+    stage.playback.playing = true;
+    stage.update(at);
+  };
   const catalog = await fetch("/data/live_costumes.json").then((r) => r.json());
   const todo = ids ?? catalog.costumes.filter((c) => c.exported).map((c) => c.id);
   for (const m of stage.members.values()) stage.setVisible(m.cid, m.cid === slot);
@@ -34,8 +40,8 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   const from = t - LEAD;
   const loaded = (at) => stage.store.isReady(at) && stage.lips.ready(at) && (!stage.subBones || stage.subs.ready(at));
   for (const start = performance.now(); ; await new Promise((r) => setTimeout(r, 250))) {
-    stage.update(from);
-    stage.update(t);
+    draw(from);
+    draw(t);
     if (loaded(from) && loaded(t)) break;
     if (performance.now() - start > 60000) throw new Error(`the motion from ${from} to ${t} s didn't load`);
   }
@@ -48,7 +54,7 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
     const start = performance.now();
     // the model, its textures' top mip level (a lo GLB's: deferredMip0.ts), and a frame drawn with it (textures uploaded)
     while ((stage.pendingStageModels(t).length || stage.rigsLoading() || stage.topMipsPending?.()) && performance.now() - start < 90000) {
-      stage.update(t);
+      draw(t);
       await new Promise((r) => setTimeout(r, 250));
     }
     const m = stage.members.get(slot);
@@ -61,16 +67,16 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
     stage.floor.visible = false;
     stage.grid.visible = false;
     for (let i = 0; i < 3; i++) {
-      stage.update(t); // a few frames: textures upload, the camera's damping settles
+      draw(t); // a few frames: textures upload, the camera's damping settles
       await new Promise((r) => requestAnimationFrame(r));
     }
-    for (let k = 0; k <= LEAD * 60; k++) stage.update(from + k / 60); // the cloth, at 60 fps, ending at t
+    for (let k = 0; k <= LEAD * 60; k++) draw(from + k / 60); // the cloth, at 60 fps, ending at t
     const target = m.hips.clone().setY(0.84);
     const a = stage.audience.clone().setY(0).normalize();
     stage.controls.target.copy(target);
     stage.camera.position.copy(target).addScaledVector(a, 3.2).add({ x: 0, y: 0.1, z: 0 });
     stage.controls.update();
-    stage.update(t);
+    draw(t);
     const src = stage.renderer.domElement; // read in the same task as the render (no preserveDrawingBuffer)
     const sh = src.height;
     const sw = (sh * size[0]) / size[1];

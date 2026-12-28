@@ -13,6 +13,7 @@ import { samplerCopiesOf } from "./gameToonMaterial";
 import { materialTextures, objectMaterials } from "./perfInfo";
 import { slowConnection } from "./slowLink";
 import { storedCopy } from "../assetCache";
+import { FROM_DOWNLOAD } from "../downloads/format";
 
 /**
  * A costume's ASTC GLB URL -> its lo GLB's (same directory, so the same ?v=); with `slow`, the one cut down to 256 px
@@ -138,7 +139,9 @@ export function upgradeDeferredMip0(
   async function upgrade() {
     const res = await fetch(sibling(url, info.uri), { signal });
     if (res.status === 404) {
-      noTopLevels.add(url);
+      // offline, the worker answers a file a download left out with a 404 of its own (sw/sw.ts): a Standard download keeps
+      // the 256 px GLB without its top levels (src/downloads/settings.ts), and it's still the one to load
+      if (!res.headers.has(FROM_DOWNLOAD)) noTopLevels.add(url);
       throw new NoMip0(`404 ${info.uri}`);
     }
     if (!res.ok) throw new Error(`${res.status} ${info.uri}`);

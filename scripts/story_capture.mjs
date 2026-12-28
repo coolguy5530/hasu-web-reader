@@ -46,7 +46,7 @@ if (!args.url || !lines.length || !(scale > 0) || lines.some((n) => !Number.isIn
 mkdirSync(out, { recursive: true });
 
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
-await holdHeavyLock("story_capture.mjs"); // one heavy browser at a time on the Mac
+await holdHeavyLock("story_capture.mjs"); // its turn on the Mac (heavy_lock.mjs)
 const browser = await chromium.launch({
   executablePath: args.chrome ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   args: [

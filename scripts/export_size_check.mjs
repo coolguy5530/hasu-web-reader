@@ -16,7 +16,7 @@ if (!out) {
   console.error("usage: node scripts/export_size_check.mjs <baseUrl> <live> <from> <to> <size> <fps> <target 0|1> <out.mp4> [codec]");
   process.exit(2);
 }
-await holdHeavyLock();
+await holdHeavyLock("export_size_check.mjs");
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy;
 const browser = await chromium.launch({
   executablePath: "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",

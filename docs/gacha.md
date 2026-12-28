@@ -3,7 +3,7 @@
 `gacha.html`: pull on any banner the game ran, at its own odds, with its own screens. Built in the beta lane
 (`docs/beta.md`); its release to the site, with the card view (`cards.html`), is PR #265 (2026-12-21, waiting on the
 user's go). The collection (`collection.html`) and the calendar stay beta only (built with `VITE_BETA=1` only; the menu's
-コレクション opens the card view on the site), and 解放 waits on its rework (#379). Decided with the user on 2026-12-18: the full pull
+コレクション opens the card view on the site), and so do limit breaks (解放, #381, docs/card-viewer.md "Limit breaks"). Decided with the user on 2026-12-18: the full pull
 animation in the first beta version, the banner top videos and UR card-get movies transcoded and uploaded, and a SIsCa
 tally, exchange points, pull history and a collection kept per device (the collection page, collection.html: docs/card-viewer.md "The collection").
 
@@ -14,7 +14,7 @@ tally, exchange points, pull history and a collection kept per device (the colle
 | Rates | `data-inspect/mega-metadata/gacha_details.zip` (MEGA `Metadata/gacha_details.zip`, jayjayli's dump): 215 JSONs, the game's `/v1/webview/gacha/get_detail` answer (`GetGachaDetailResponse`, 5.1.0 dump.cs 122636). `rates` is the card slots of one purchase: `{min 1, max 9}` and `{min 10, max 10}` on every banner. Each slot has `rarities`, `cards` (`rarity`, `name`, `description` = the member, `pickup`, `limited`, `odds`) and `items` (the gift bonus). Odds are in 1/10,000,000; every slot's cards add up to exactly that (the build checks). |
 | Dates, order, featured cards | masterdata `gachaseries.tsv` (`GachaSeriesRecord`, dump.cs 414442), same 215 ids. `StartTime`/`EndTime` are UTC (the Izumi birthday banner 1050323 opens 2025-11-30 15:00 = 00:00 JST). 1040401 and 1040402 have 2035-12-30 placeholders (the list sorts them after the banner before them by id and says their dates are unknown); 19 never closed (end 2035). `PickUpCardSeriesId_1..6` are the featured cards, in the game's order; the rates' `pickup` flag marks every rate-up card, SRs included. |
 | Prices | `giftbonusgachas.tsv` (174 banners; `GiftBonusGachasRecord` 414979) and `giftlessgachas.tsv` (33; 415204): `SingleGachaPrice` 200, `ConsectiveGachaPrice` 2000 for `ConsectiveGachaTimes` 10, the paid-SIsCa-only button (`PaidSIsCaOnlyGachaPrice` 50 for 1 card, `LimitedPaidGachaCount` 1, `LimitedPaidGachaResetType` 1: once a day; the notices say it resets at 04:00). The Welcome and PREMIUM banners have only a paid 10-pull (1000 / 3000), `LimitedPaidGachaResetType` 0: once ever. `ticketonlygachas.tsv` (8; 433115): `GachaTicketId`, `TicketNum`, `ConsectiveGachaTimes`. Whether a button is enabled also came from the server (`GachaSeries.IsSingleEnable`, `IsConsectiveEnable`, 119674), which no dump has: the simulator shows a button wherever the price table has a price. |
-| Cards | `carddatas.tsv` (`CardDatasRecord` 405672), `cardseries.tsv` (`LimitedType`: `CardSeriesMaster.eLimitedType` 397379), `cardrarities.tsv` (3 R, 4 SR, 5 UR, 7 LR, 8 DR, 9 BR, 93–99 mR/mSR/mUR/mBR). The rates name cards, not ids: matched on (card name, member, rarity) with all whitespace removed, since the masterdata writes 「夕霧\xa0綴理」 or 「乙宗梢」 where the rates write 「夕霧 綴理」. All 432 match exactly one card series. A duo or trio card (characters 1020, 1030, 1044, 1053) names its members 「A＆B」. |
+| Cards | `carddatas.tsv` (`CardDatasRecord` 405672), `cardseries.tsv` (`LimitedType`: `CardSeriesMaster.eLimitedType` 397379), `cardrarities.tsv` (3 R, 4 SR, 5 UR, 7 LR, 8 DR, 9 BR, 93–99 mR/mSR/mUR/mBR). The rates name cards, not ids: matched on (card name, member, rarity) with all whitespace removed, since the masterdata writes 「夕霧\xa0綴理」 or 「乙宗梢」 where the rates write 「夕霧 綴理」. All 432 match exactly one card series. A duo or trio card (characters 1020, 1030, 1044, 1053) names its members 「A＆B」; its members come from the character's `CharactersRecord.ContainedCharacters` (`characters.tsv` index 21, counting from 0: "1021,1022,1023"). 1053's, 1054 Maika and 1055 Aoi (the 106th term), have no card of their own, so their names are `characters.tsv`'s NameLast and NameFirst (B.G.P. 撮影係 1953401, #477). |
 | Exchange | `exchangepointrate.tsv` (`ExchangePointRateRecord` 413658): per `ExchangePointId` (= `gachaseries.GachaExchangePointId`; banners can share one) the cards (`ExchangeItemType` 2, a carddatas id) at 300 or 600 points. 1 point per card drawn, duplicates included (the notices' `guaranteeMessages`). `ExchangePointNoticeNum` is the total that brings up the "reached" popup. In the game leftover points turned into petal coins at the end; the simulator has no clock, so they stay. |
 | Pull-count prizes | `gachaprizes.tsv` (`GachaPrizesRecord` 414371: Id, GachaSeriesId, GachaPlayCount, OrderId; 40 rows) and `gachaprizedatas.tsv` (`GachaPrizeDatasRecord` 414270: Id, GachaPrizeId, ItemType, ItemId, ItemNum, OrderId; 106 rows), on the two banners whose `GachaSeriesRecord.IsGachaPrize` (0xA4, the last column) is 1: 1050318 (2.5th ANNIVERSARY COLLECTION PREMIUM, 2025-11-20 – 12-07 JST: ユメノチケット ×10 every 10 pulls to 300, ×60 at each 50) and 1050408 (2025 STANDARD COLLECTION MEGA with Prize!, 2025-12-10 – 2026-01-05: スタイルPt. ×1,000,000 at 10, then 証, 技能書, the four tiers of ピース, チャーム and at 100 an URセレクトチケット (通常/GP PRIZEのみ)); items by `items.tsv` (name, `Rarity` for the frame). "Pull-count prizes" below |
 | Duplicates | `petalcoinexchangerate.tsv` (R 1, SR 3, UR/BR/LR 20, mR 1, mSR 3, mUR/mBR 20 petal coins) and `limitbreakmaterialrate.tsv` (解放Pt. per card series: R 5, SR 10, UR 60, PARTY! and collab URs 100, BR 50), capped at the notices' 9,999 解放Pt. per card and 999,999,999 coins. A new card gives neither. Only 1050317 (2.5th ANNIVERSARY PRIME SELECTION) adds 解放Pt.×300 to its guaranteed 10th card, new or not; only its notice says so (`bonusLimitBreak`, parsed from it). |
@@ -40,7 +40,8 @@ rarity groups the animation plays and the duplicate rules.
 `src/gacha/state.ts`, localStorage `gacha:v1`: SIsCa spent (and the paid-only share), tickets used, the cards you have
 (the first pull's time: NEW), petal coins, 解放Pt. per card, exchange points per `ExchangePointId`, exchanged cards,
 the cards drawn on each prize banner and the prizes received (2026-12-20), the 解放Pt. each card has had from the
-petal coin exchange (`petalLb`, 2026-12-21), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
+petal coin exchange (`petalLb`, 2026-12-21), each card's limit breaks (`lbLv`, 2026-12-25, docs/card-viewer.md
+"Limit breaks"), and the last 1,000 pulls (the game's history was on its server). `storageWorks()` tells whether the
 browser keeps it at all; where it doesn't, the save lasts as long as the gacha page and the collection opens over it.
 
 ## The screen
@@ -166,8 +167,9 @@ The game's ペタルコイン交換所 (shops.tsv 3001, ShopType 4; asked for 20
   0x40D0D80), so a card's count (`TotalNum`, here `petalLb`) sets its next price; `GetCost` sums them for a count.
 - **Room.** A card takes up to the 解放Pt. its last limit break still needs: its `cardlimitbreakmaterials` CostNum
   summed (`limitBreakTotalNum`, PetalCoinExchangeInfo's .ctor 0x40D2478; R 100, SR 200, UR / LR 400, BR 300; the catalog's
-  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds. The simulator has no limit
-  breaks to spend 解放Pt. on, so that's `lbMax` less the save's `lb` (a card past it, from copies, has nothing to buy).
+  `lbMax`), less the Pt. its limit breaks used (`haveLimitBreakCostNum`) and the Pt. it holds: `lbMax` less the costs
+  of the save's `lbLv` breaks less its `lb` (`roomFor`; a card past it, from copies, has nothing to buy). Until the beta's
+  limit breaks (2026-12-25) the room was `lbMax` less `lb`, as it still is on the site, which has none.
 - **The confirm** (`TPopupPetalExchangeItemConfirm`, Init 0x4101C7C): the count starts at 1; + and MAX stop at the room
   and the coins, − and MIN at 1 (`decideButtonEnable` 0x4102978: + while held + count + used < total and the next Pt.'s
   price fits the coins; `SetExchangeCountMax` 0x4103014); 解放Pt.所持数, the coins before → after, the 単価 band and its
@@ -558,7 +560,10 @@ the art, as Apply gives in the game; but these all play the get movie where an R
 (`particles.json`, simulated by the live viewer's `particles.ts` and drawn by its `SystemDraw`) start when their object
 comes on in the hierarchy (`playOnAwake`) and stop when it goes off; each simulates in its own space and draws under its
 node, so the node's animated transform carries it (exact for Local simulation space; the live viewer's particle
-shaders skip the model matrix, so the gacha scene adds it). Play On Awake is shared by a whole effect, as Unity's
+shaders skip the model matrix, so the gacha scene adds it). Since #613 (2026-12-26) the camera passes its aspect, so Min / Max Particle
+Size go by the view's width at the particle's depth, as Unity's do (docs/live-viewer.md, "Size limits, 3D rotation and prewarm,
+measured"; the card-open burst stays under them at 390 × 844), and `particles.json` carries the 3D start angles: 36 of the LR
+background's petal systems are turned 15–90° on y (`effect_gacha_bira_lr_*`), the rest 0. Play On Awake is shared by a whole effect, as Unity's
 inspector marks it ("Play On Awake*"): the topmost system decides. The code also plays some itself: each card's
 background (CardAnimationPlayer turns on and plays `effect_bg_particle_r` / `sr` / `ur` / `lr` for the card's
 rarity: the pale blue R, the warm striped SR backgrounds) and the pack's background through a `GameParticleSystemTrack`.
@@ -635,7 +640,8 @@ doesn't stall the pull: a failed intro counts as ended, a failed loop leaves the
 silence on the same timing. Measured 2026-12-18 on the dev server: the pack's 22 files before the pull, the ten cards'
 files 35 ms after it, a UR intro 53 ms after it.
 
-**Waiting** (`src/gacha/loading.tsx`, asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
+**Waiting** (`src/gacha/loading.tsx`; the pill itself is `src/components/LoadingPill.tsx`'s light look, shared with the
+choreo viewer's dark one since 2026-12-24, and the streamed bytes `src/engine/download.ts`; asked for 2026-12-19: "just like Project SEKAI, loading bars in all parts of the
 gacha"). Project SEKAI 7.2.0 has two: `ScreenLayerNetworkIndicator`, a small spinner in the bottom-right corner while
 something loads, and `ScreenLayerLoading`, a full screen with a gauge filled by (files done + the current file's
 fraction) / count, never going down, shown when a batch must arrive before a screen (research in

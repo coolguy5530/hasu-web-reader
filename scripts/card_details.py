@@ -19,7 +19,7 @@ from functools import cache
 from pathlib import Path
 
 from build_live_index import DATA
-from import_kachagain_skills import template
+import translate_stage_text as stage_text
 
 ROOT = Path(__file__).resolve().parent.parent
 MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
@@ -33,6 +33,8 @@ LINKURA_EN = ROOT / "data_cache" / "linkura_skills_en.json"
 EXTRA_EN = ROOT / "data_cache" / "card_skills_en_extra.json"
 TITLES_EN = ROOT / "data_cache" / "card_titles_en.json"
 VOICES_JA = ROOT / "data_cache" / "card_voices_ja.json"
+# the Japanese lines' timings (scripts/align_card_voices.py --ja-only); beta's build pairs them with English instead
+VOICE_SUBS = ROOT / "data_cache" / "card_voice_subs_ja.json"
 JP_NUM_RE = re.compile(r"\$([^$]*)\$")
 HAS_JP_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
@@ -140,6 +142,7 @@ class CardDetails:
         self.extra_en = json.loads(EXTRA_EN.read_text(encoding="utf-8"))
         self.titles_en = json.loads(TITLES_EN.read_text(encoding="utf-8"))["titles"]
         self.voices_ja = json.loads(VOICES_JA.read_text(encoding="utf-8"))["cards"] if VOICES_JA.exists() else {}
+        self.voice_subs = json.loads(VOICE_SUBS.read_text(encoding="utf-8"))["cards"] if VOICE_SUBS.exists() else {}
 
         # GP prize exchange (gpprizeexchanges: a card, ProductItemType 2, for MaterialItemNum GP coins from StartTime)
         self.gp: dict[int, list[dict]] = defaultdict(list)
@@ -202,20 +205,24 @@ class CardDetails:
         """English card title and skill text for both game modes.
 
         Priority for each skill:
-        1. kachagain (credited 'k'): matched by slot and icon where template() verifies it matches 5.1.0 numbers.
-        2. linkura-master-translation (credited 'l'): template-matched across all levels of SIS, RG, Center, CenterAttr.
-        3. card_skills_en_extra.json (credited 'e'): curated fills for the final EOS cards.
+        0. School Idol Stage skills: the site's own English, built from the game's Japanese with one wording per effect
+           (scripts/translate_stage_text.py, 's'; #547, the user's call 2026-12-25), the same the card game shows.
+           Nothing else stands in for them (kachagain's skill text, 'k', is no longer used; its card names still are).
+        1. linkura-master-translation (credited 'l'): template-matched across all levels of RG, Center, CenterAttr.
+        2. card_skills_en_extra.json (credited 'e'): curated fills for the final EOS cards.
         """
         out: dict[str, dict] = {}
         sources: set[str] = set()
 
+        # every School Idol Stage skill is the site's own, or has no English: never a fan source's, so the credits stay exact
+        sis = {k for st in stages for k in st["sis"] if k}
+        for sid in sorted(sis):
+            name, tpl = stage_text.name(skills[sid]["n"]).en, stage_text.card_templates(skills[sid]["t"])
+            if name and tpl is not None:
+                out[sid] = {"n": name, "t": tpl}
+                sources.add("s")
+
         raw = self.skills_en.get(str(series))
-        if raw:
-            for slot, icon, name, text in raw["skills"]:
-                for sid in {st["sis"][slot] for st in stages if st["sis"][slot]}:
-                    if skills[sid].get("i") == icon and (tpl := template(text, skills[sid]["t"])):
-                        out[sid] = {"n": name, "t": tpl}
-                        sources.add("k")
 
         l_names = self.linkura_en["names"]
         l_tpls = self.linkura_en["templates"]
@@ -223,7 +230,7 @@ class CardDetails:
         e_tpls = self.extra_en["templates"]
 
         for sid, sk in skills.items():
-            if sid in out:
+            if sid in out or sid in sis:
                 continue
             jp_n = sk["n"]
             norm_t = JP_NUM_RE.sub("{#}", sk["t"][0])
@@ -280,11 +287,13 @@ class CardDetails:
         gacha_dates = sorted(d for g in entry.get("pool", []) + entry.get("fb", []) if (d := self.banner_dates.get(g)))
         en_data = self._english(series, entry["name"], stages, skills)
         vtext = self.voices_ja.get(str(series))
+        vsubs = self.voice_subs.get(str(series))
         out = {
             "style": int(rows[0]["Style"]), "mood": int(rows[0]["Mood"]),
             "stages": stages, "skills": skills,
             **({"voices": voices, "voiceLen": self.voices[str(series)]} if voices else {}),
             **({"voiceText": vtext} if vtext else {}),
+            **({"voiceSubs": vsubs} if vsubs else {}),
             **({"training": 1} if series in self.training_movie else {}),
             **({"movies": movies} if movies else {}),
             **({"gp": self.gp[series]} if series in self.gp else {}),

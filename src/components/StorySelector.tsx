@@ -1,14 +1,17 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, Play } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
+import { DownloadButton } from "../downloads/DownloadButton";
+import { useTermLabel } from "../i18n/terms";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
 import { cachedStoryIndex, cachedStoryLives, liveLabels, livesByPart, liveTarget, loadStoryIndex, loadStoryLives, targetAttrs, type StoryLive } from "../storyTimeline";
-import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
+import { EpisodeTimeline, PartTimeline, partDownloadItem } from "./EpisodeTimeline";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
 
 /**
  * Story selector modelled on the game's 活動記録 (activity record) screen, presented as a top
@@ -94,6 +97,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   formatDuration,
   headerExtras,
 }) => {
+  // term labels in the UI language: drawn again when it changes (src/i18n/terms.ts)
+  const termLabel = useTermLabel();
   const inline = variant === "inline";
   // the drawer's column; in the front page it takes the page's width (the page sets its gutters)
   const column = inline ? "" : "mx-auto max-w-5xl";
@@ -321,6 +326,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
 
       const t = e.target as HTMLElement | null;
       if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      // a popup or sheet over the menu (a download's size, Settings) has them
+      if (document.querySelector("[data-confirm-popup], [data-over-menu]")) return;
       if (e.key === "Escape") {
         onCloseRef.current();
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
@@ -363,7 +370,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
         <div className="flex flex-wrap items-center gap-3">
           <BookOpen className="h-4 w-4 text-action" />
           <div className="flex items-baseline gap-2">
-            <span className="text-sm font-medium text-white">活動記録</span>
+            <span lang="ja" className="text-sm font-medium text-white">活動記録</span>
             <span className="text-[10px] uppercase tracking-wider text-slate-400">Activity Records</span>
           </div>
           <div className="inline-flex rounded-full border border-slate-700 p-0.5" role="tablist">
@@ -455,7 +462,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                               : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
                           }`}
                         >
-                          {y.yearText}
+                          {termLabel(y.yearText)}
                         </button>
                       </React.Fragment>
                     ))}
@@ -520,7 +527,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                         )}
                         <div className="absolute inset-x-0 top-0 flex items-start justify-between bg-gradient-to-b from-black/65 to-transparent p-1.5 sm:p-2">
                           <div className="leading-tight">
-                            <div className="text-[10px] font-medium tracking-wider text-white/80">{s.yearText}</div>
+                            <div className="text-[10px] font-medium tracking-wider text-white/80">{termLabel(s.yearText)}</div>
                             <div className="text-xs sm:text-sm font-medium text-white">{s.monthText}</div>
                           </div>
                           <StateMark series={s} readable={readable} />
@@ -531,7 +538,8 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                               isSel ? "text-xs" : "text-[10px] sm:text-[11px]"
                             }`}
                           >
-                            {s.title}
+                            {/* the English title where there is one (Hasu-KO's), else the game's */}
+                            {s.titleEn ? s.titleEn : <span lang="ja">{s.title}</span>}
                           </div>
                           <div className="mt-0.5 text-[10px] text-slate-300">{s.parts.length} parts</div>
                         </div>
@@ -593,19 +601,27 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
               <div className={inline ? "max-w-4xl" : ""}>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                   <span className="text-xs font-medium text-action">
-                    {[selected.yearText, selected.monthText].filter(Boolean).join(" · ")}
+                    {[termLabel(selected.yearText), selected.monthText].filter(Boolean).join(" · ")}
                   </span>
                   <span className="text-[11px] text-slate-500">
                     {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
                   </span>
+                  {/* the episode's parts for offline, as the game downloaded a chapter (src/downloads); each part has its own */}
+                  <DownloadButton
+                    kind="story"
+                    items={selected.parts.filter((p) => readable.has(p.scriptId)).map((p) => partDownloadItem(selected, p))}
+                    what={readableCount(selected, readable) === 1 ? "this part" : `these ${readableCount(selected, readable)} parts`}
+                    label={readableCount(selected, readable) === 1 ? "Download" : "Download all"}
+                    className="ml-auto"
+                  />
                 </div>
                 <h3 className="mt-0.5 text-base sm:text-lg font-medium text-white">
-                  {selected.title}
+                  <span lang="ja">{selected.title}</span>
                   {selectedTitleEn && (
                     <span className="ml-2 text-xs sm:text-sm font-medium text-slate-300">{selectedTitleEn}</span>
                   )}
                 </h3>
-                <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
+                <p lang="ja" className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
                 {selected.descriptionEn && (
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{selected.descriptionEn}</p>
                 )}
@@ -659,7 +675,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   return (
     <div
       ref={wrapperRef}
-      className={`fixed inset-x-0 top-14 bottom-0 z-50 overflow-hidden ${
+      className={`fixed inset-x-0 top-14 bottom-0 z-[30] overflow-hidden md:top-[113px] ${
         open ? "pointer-events-auto" : "pointer-events-none"
       }`}
     >
@@ -711,6 +727,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
  * the parts the reader doesn't have are.
  */
 function LiveCard({ live }: { live: StoryLive }) {
+  const liveName = useLiveName();
   const target = liveTarget(live);
   const labels = liveLabels(live);
   const open = !!target;
@@ -737,8 +754,8 @@ function LiveCard({ live }: { live: StoryLive }) {
           />
         )}
       </span>
-      <span lang="ja" className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
-        {live.name}
+      <span lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className={`line-clamp-3 font-jp text-[10px] font-medium leading-snug sm:text-[11px] ${open ? "text-white" : "text-slate-400"}`}>
+        {liveName(live.name)}
       </span>
       <span className="mt-auto flex items-center gap-1 text-[10px] text-slate-400">
         {labels.note}

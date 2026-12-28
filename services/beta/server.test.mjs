@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { signSession } from "../shared/auth.mjs";
 import { createBetaStore } from "../shared/betaStore.mjs";
-import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, previewPath, siteObject } from "./server.mjs";
+import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, inviteToken, pastedPage, previewPath, siteObject } from "./server.mjs";
 
 let now = Date.UTC(2026, 11, 17, 12);
 const clock = () => now;
@@ -199,6 +199,22 @@ const fromInvite = { cookie: r.headers.get("set-cookie").split(";")[0] };
 assert.equal(await (await get("/characters.html?chara=1041", fromInvite)).text(), "<p>chara</p>");
 assert.deepEqual(await (await get("/api/me", fromInvite)).json(), { name: "Hana" });
 assert.equal((await get(`/?invite=${other.token}`)).headers.get("location"), "/");
+// an invite link pasted into the signed-out page's box (an installed app: its own cookies): its token, and the page it
+// was pasted on
+assert.equal(inviteToken(`https://hasu-beta.example/?invite=${friend.token}`), friend.token);
+assert.equal(inviteToken(`  https://x.example/live.html?live=fes-1&invite=${friend.token}&t=3  `), friend.token);
+assert.equal(inviteToken(friend.token), friend.token);
+assert.equal(inviteToken(`https://x.example/?invite=${friend.token}.`), friend.token); // a chat's full stop
+assert.equal(inviteToken(`<https://x.example/?invite=${friend.token}>`), friend.token);
+// it lands on the pasted link's page, never on another host
+assert.equal(pastedPage(`https://x.example/live.html?live=fes-1&invite=${friend.token}&t=3`), "/live.html?live=fes-1&t=3");
+assert.equal(pastedPage(`//evil.example.com/x?invite=${friend.token}`), "/x");
+assert.equal(pastedPage(friend.token), null);
+r = await get(`/live.html?invite=${encodeURIComponent(`https://hasu-beta.example/characters.html?chara=1041&invite=${friend.token}`)}`);
+assert.equal(r.status, 302);
+assert.equal(r.headers.get("location"), "/characters.html?chara=1041");
+assert.match(r.headers.get("set-cookie"), /^hasu_beta=/);
+assert.match(await (await get("/")).text(), /Or paste your invite link/);
 // never a redirect off the site, whatever the raw path
 const rawGet = (path, headers) =>
   new Promise((ok, fail) => http.get({ host: "127.0.0.1", port: server.address().port, path, headers }, (res) => ok(res.resume())).on("error", fail));
@@ -309,6 +325,42 @@ const huge = await fetch(base + "/api/feedback", {
 assert.equal(huge.status, 413);
 
 server.close();
+
+// filed as a GitHub issue: the report carries its link from the start; a filer that fails never loses the report
+{
+  const seen = [], withdrawn = [];
+  const issues = {
+    file: async (rep) => (seen.push(rep), rep.text === "boom" ? Promise.reject(new Error("GitHub down")) : { url: "https://github.com/o/r/issues/470", attached: Promise.resolve() }),
+    withdraw: async (url) => withdrawn.push(url),
+  };
+  const filing = createBetaHandler({ sessionSecret: SECRET, storage, store, clock, issues });
+  const s = http.createServer(filing);
+  await new Promise((ok) => s.listen(0, "127.0.0.1", ok));
+  const send = (body) =>
+    fetch(`http://127.0.0.1:${s.address().port}/api/feedback`, { method: "POST", headers: { "Content-Type": "application/json", ...as(other) }, body: JSON.stringify(body) });
+  let res = await send({ text: "The ring is hard to grab", context: { url: "https://beta/characters.html" } });
+  assert.equal(res.status, 200);
+  let rid = (await res.json()).id;
+  assert.equal(seen[0].id, rid); // the issue names the report's id
+  assert.equal(seen[0].tester, undefined); // and never the tester
+  let stored = (await store.reports()).reports.find((x) => x.id === rid);
+  assert.deepEqual([stored.issueUrl, stored.tester], ["https://github.com/o/r/issues/470", "Ruri"]);
+  res = await send({ text: "boom" });
+  assert.equal(res.status, 200);
+  rid = (await res.json()).id;
+  stored = (await store.reports()).reports.find((x) => x.id === rid);
+  assert.deepEqual([stored.text, stored.issueUrl], ["boom", ""]);
+  // filed, but the report couldn't be stored: its issue is withdrawn
+  const addReport = store.addReport;
+  store.addReport = async () => {
+    throw new Error("bucket down");
+  };
+  res = await send({ text: "lost after filing" });
+  assert.equal(res.status, 502);
+  assert.deepEqual(withdrawn, ["https://github.com/o/r/issues/470"]);
+  store.addReport = addReport;
+  s.close();
+}
 console.log("beta server tests passed");
 
 // signed-out preview lookups only for the site's pages and share pages (no bucket read for a made-up path)

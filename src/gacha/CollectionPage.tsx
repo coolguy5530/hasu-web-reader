@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { assetUrl } from "../remoteAssets";
 import { ArrowLeft } from "lucide-react";
-import { HomeLink } from "../components/HomeLink";
+import { HEADER_OUTER_PX, useSiteNav } from "../home/HomeNav";
 import { CharaIcon } from "./CharaIcon";
 import { Popup, RadioRow } from "../components/GamePopup";
 import { MEMBER_ORDER, loadGachaIndex, type GachaIndex } from "./catalog";
@@ -18,7 +18,8 @@ import { sliced as slice9, ui } from "./TPopup";
 
 /** a sprite 9-sliced at `u` px a unit, its borders as ui.json lists them ([left, bottom, right, top]) */
 const sliced = (name: string, u: number, [l, b, r, t]: number[]): CSSProperties => slice9(u, name, l, t, r, b);
-import { loadLang, storeLang, STRINGS, type Lang } from "./strings";
+import { storeLang, STRINGS, type Lang } from "./strings";
+import { setUiLang, useUiLang } from "../i18n/lang";
 
 /**
  * The card collection (collection.html, #156; docs/card-viewer.md "The collection"): the cards you have in the simulator
@@ -76,7 +77,7 @@ function fromUrl(search: string): State {
 }
 
 function toUrl(s: State): string {
-  const q = filtersToParams({ ...s.f, q: "", own: false, sort: "", asc: false });
+  const q = filtersToParams({ ...s.f, q: "", own: false, sort: "", asc: false, group: "rarity" });
   if (s.sort !== "time") q.set("sort", s.sort);
   if (s.asc) q.set("dir", "asc");
   if (s.card) q.set("c", String(s.card));
@@ -106,7 +107,11 @@ function sortView(sort: Exclude<CSort, "time">, series: number, c: CardEntry, sa
 export default function CollectionPage({ embedded }: {
   embedded?: { save: GachaSave; lang: Lang; onLang: () => void; onClose: () => void };
 } = {}) {
-  const [ownLang, setLang] = useState<Lang>(loadLang);
+  const nav = useSiteNav("cards", { enabled: !embedded });
+  const stageRef = useRef<HTMLDivElement>(null);
+  // the site's UI language, kept in step with Settings and the other pages (src/i18n/lang.ts)
+  const ownLang: Lang = useUiLang();
+  const setLang = setUiLang;
   const lang = embedded?.lang ?? ownLang;
   const t = TEXT[lang];
   const lt = LIST_TEXT[lang];
@@ -122,7 +127,7 @@ export default function CollectionPage({ embedded }: {
   const [failed, setFailed] = useState(false);
   const [listScroll, setListScroll] = useState(0);
   const [vw, setVw] = useState(() => innerWidth);
-  const [vh, setVh] = useState(() => innerHeight);
+  const [vh, setVh] = useState(() => Math.max(1, innerHeight - (!embedded && nav.wide ? HEADER_OUTER_PX : 0)));
   // the card window scrolls, not the page (as the game's grid): where it was is kept for coming back from a card
   const gridRef = useRef<HTMLDivElement>(null);
 
@@ -134,8 +139,14 @@ export default function CollectionPage({ embedded }: {
   useEffect(() => {
     loadGachaIndex().then(setIndex, () => {});
     const onResize = () => {
-      setVw(innerWidth);
-      setVh(innerHeight);
+      const el = stageRef.current;
+      if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+        setVw(el.clientWidth);
+        setVh(el.clientHeight);
+      } else {
+        setVw(innerWidth);
+        setVh(Math.max(1, innerHeight - (!embedded && nav.wide ? HEADER_OUTER_PX : 0)));
+      }
     };
     // another tab pulling, or back from the gacha in this tab: the list follows the save
     const off = onSaveChangedElsewhere(setSave);
@@ -144,7 +155,21 @@ export default function CollectionPage({ embedded }: {
       removeEventListener("resize", onResize);
       off();
     };
-  }, []);
+  }, [embedded, nav.wide]);
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const sync = () => {
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        setVw(el.clientWidth);
+        setVh(el.clientHeight);
+      }
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [embedded, nav.wide, st.card]);
   useEffect(() => {
     if (embedded) return;
     const url = toUrl(st);
@@ -228,28 +253,36 @@ export default function CollectionPage({ embedded }: {
 
   if (st.card && cards?.cards[st.card]) {
     return (
-      <CardPage
-        series={st.card}
-        cards={cards}
-        index={index}
-        lang={lang}
-        save={save}
-        list={order.includes(st.card) ? order : [st.card]}
-        onBack={back}
-        onOpen={open}
-        onMember={(m) => {
-          setListScroll(0);
-          const next = { ...st, f: { ...EMPTY, member: m }, card: null };
-          if (!embedded) history.pushState(null, "", toUrl(next));
-          setSt(next);
-        }}
-        gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
-        header={
-          <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
-            {s.switchLang}
-          </button>
-        }
-      />
+      <>
+        {nav.header}
+        <CardPage
+          series={st.card}
+          cards={cards}
+          index={index}
+          lang={lang}
+          save={save}
+          list={order.includes(st.card) ? order : [st.card]}
+          onBack={back}
+          onOpen={open}
+          onMember={(m) => {
+            setListScroll(0);
+            const next = { ...st, f: { ...EMPTY, member: m }, card: null };
+            if (!embedded) history.pushState(null, "", toUrl(next));
+            setSt(next);
+          }}
+          gachaHref={(g) => `${BASE}gacha.html?g=${g}`}
+          topOffset={!embedded && nav.wide ? HEADER_OUTER_PX : 0}
+          header={
+            <>
+              <button type="button" onClick={toggleLang} className={`h-11 shrink-0 rounded-md px-2.5 font-jp text-xs text-muted hover:bg-surface hover:text-fg ${FOCUS}`}>
+                {s.switchLang}
+              </button>
+              {!embedded && nav.mobileMenuButton({ size: 18, className: `h-11 w-11 rounded-md text-muted hover:bg-surface hover:text-fg ${FOCUS}` })}
+            </>
+          }
+        />
+        {nav.menu}
+      </>
     );
   }
 
@@ -325,21 +358,25 @@ export default function CollectionPage({ embedded }: {
 
   return (
     <div
-      className="fixed overflow-hidden text-[#312933]"
+      className={`${embedded ? "absolute" : "fixed"} inset-0 flex flex-col overflow-hidden bg-ink text-[#312933]`}
       lang={lang}
-      style={{
-        inset: 0,
-        paddingTop: "env(safe-area-inset-top)",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        paddingLeft: "env(safe-area-inset-left)",
-        paddingRight: "env(safe-area-inset-right)",
-        // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
-        // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
-        // the scene's scale would leave white at the sides of a wide phone
-        // (the old pale gradient under it, should the picture not load)
-        background: `url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat, linear-gradient(#eef1f7, #dfe5f0)`,
-      }}
     >
+      {nav.header}
+      <div
+        ref={stageRef}
+        className="relative min-h-0 flex-1 overflow-hidden"
+        style={{
+          paddingTop: !embedded && nav.wide ? undefined : "env(safe-area-inset-top)",
+          paddingBottom: "env(safe-area-inset-bottom)",
+          paddingLeft: "env(safe-area-inset-left)",
+          paddingRight: "env(safe-area-inset-right)",
+          // the scene's background (DeckEditBackground: BG_LiveTop, a 2048-unit square at the centre, untinted, over
+          // ImgBack's white), which the window's translucent rim is drawn to sit on; at least covering the screen, where
+          // the scene's scale would leave white at the sides of a wide phone
+          // (the old pale gradient under it, should the picture not load)
+          background: `url(${assetUrl(BG)}) center / ${bgSize}px ${bgSize}px no-repeat, linear-gradient(#eef1f7, #dfe5f0)`,
+        }}
+      >
       <div className="relative h-full w-full">
         {/* Title (429 × 156 at the top left): ui_sukusute_obi_title, sliced, 「カード一覧」 */}
         <div className="flex items-center" style={abs({ left: 0, top: 0, height: head, minWidth: px(429), ...sliced("ui_sukusute_obi_title", u, [10, 0, 90, 0]), paddingLeft: px(14), paddingRight: px(30) })}>
@@ -349,7 +386,7 @@ export default function CollectionPage({ embedded }: {
               <ArrowLeft size={Math.round(Math.max(22, px(48)))} />
             </button>
           ) : (
-            <HomeLink size={Math.round(Math.max(22, px(48)))} className={`mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}`} />
+            nav.homeOrMenu({ size: Math.round(Math.max(22, px(48))), className: `mr-1 flex items-center justify-center rounded-md text-[#312933] ${FOCUS}` })
           )}
           <h1 style={{ ...jp, fontSize: font(50), lineHeight: 1 }} className="whitespace-nowrap">
             {t.title}
@@ -535,7 +572,7 @@ export default function CollectionPage({ embedded }: {
       {/* the gacha page draws its own for its copy */}
       {!embedded && <CardHoverLayer lang={lang} />}
       {draft && (
-        <div className="fixed inset-0 z-40">
+        <div className="fixed inset-0 z-50">
           <Popup
             title={t.filter}
             labels={s}
@@ -551,7 +588,7 @@ export default function CollectionPage({ embedded }: {
         </div>
       )}
       {sorting && (
-        <div className="fixed inset-0 z-40">
+        <div className="fixed inset-0 z-50">
           <Popup
             title={t.sort}
             labels={s}
@@ -575,6 +612,8 @@ export default function CollectionPage({ embedded }: {
           </Popup>
         </div>
       )}
+      </div>
+      {nav.menu}
     </div>
   );
 }

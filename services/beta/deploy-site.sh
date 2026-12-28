@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the `beta` branch and upload it to the beta bucket's site/, which hasu-beta serves (docs/beta.md). Run it
-# from a checkout of `beta` with nothing uncommitted and in step with origin/beta, after every push to `beta`.
+# from a checkout of `beta` (or a detached one at origin/beta: services/beta/rebuild.sh's) with nothing uncommitted and
+# in step with origin/beta, after every push to `beta`.
 # Testers get the new build on their next page load (pages aren't cached; the hashed JS is).
 set -euo pipefail
 
@@ -11,7 +12,7 @@ SIGNER="${BETA_ASSET_BASE_URL:-https://hasu-asset-signer-396219585185.us-central
 die() { echo "deploy-site.sh: $*" >&2; exit 1; }
 cd "$(git rev-parse --show-toplevel)"
 git fetch -q origin beta
-[ "$(git rev-parse --abbrev-ref HEAD)" = "beta" ] || die "check out the beta branch first"
+case "$(git rev-parse --abbrev-ref HEAD)" in beta | HEAD) ;; *) die "check out the beta branch (or origin/beta detached) first" ;; esac
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "commit or drop the uncommitted changes first"
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/beta)" ] || die "HEAD isn't origin/beta: push or pull first"
 SHA="$(git rev-parse --short HEAD)"

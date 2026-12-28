@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { PillView, usePillShown, NOW_LOADING } from "./loading";
+import { PillView } from "../components/LoadingPill";
+import { usePillShown, NOW_LOADING } from "./loading";
 
 /**
  * Switching what a card's picture shows (the card viewer popup and the card page, #156): the view on screen stays until
@@ -99,17 +100,29 @@ export function CornerLoading({ waiting, progress, className = "bottom-3 right-3
  * together. After 3 s it's shown from its start if it's playing at all; where it can't play (autoplay refused: Low Power
  * Mode) its first frame is shown paused at once; and after 8 s, or on an error, it's shown whatever it has. `onPlaying`
  * once, when it starts on screen (the get movie's sound cue); `onProgress`, the fraction downloaded, for the corner pill.
+ * `startAt`: where it's shown from instead of its start (the card page's play bar seeking into a part not loaded yet);
+ * `elRef`: its element, for the play bar to pause, play and move it.
  */
-export function ViewVideo({ src, loop, className = "h-full w-full object-contain", onReady, onEnded, onPlaying, onProgress }: {
+export function ViewVideo({ src, loop, className = "h-full w-full object-contain", startAt = 0, elRef, onReady, onEnded, onPlaying, onProgress }: {
   src: string;
   loop: boolean;
   className?: string;
+  startAt?: number;
+  elRef?: (el: HTMLVideoElement | null) => void;
   onReady: () => void;
   onEnded?: () => void;
   onPlaying?: () => void;
   onProgress?: (fraction: number) => void;
 }) {
-  const el = useRef<HTMLVideoElement>(null);
+  const el = useRef<HTMLVideoElement | null>(null);
+  const from = useRef(startAt);
+  const onEl = useRef(elRef);
+  onEl.current = elRef;
+  // one callback for the element's life (a new one each render would detach and reattach it every render)
+  const setEl = useCallback((v: HTMLVideoElement | null) => {
+    el.current = v;
+    onEl.current?.(v);
+  }, []);
   const st = useRef({ shown: false, seeking: false });
   const cbs = useRef({ onReady, onPlaying });
   cbs.current = { onReady, onPlaying };
@@ -119,13 +132,13 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
     cbs.current.onReady();
     if (playing) cbs.current.onPlaying?.();
   }, []);
-  // ready to be seen: back to its start, shown when the seek lands (a movie at its start already shows at once)
+  // ready to be seen: back to its start (or `startAt`), shown when the seek lands (one already there shows at once)
   const restart = useCallback(() => {
     const v = el.current;
     if (!v || st.current.shown || st.current.seeking) return;
-    if (v.currentTime < 0.05) return show(true);
+    if (Math.abs(v.currentTime - from.current) < 0.05) return show(true);
     st.current.seeking = true;
-    v.currentTime = 0;
+    v.currentTime = from.current;
   }, [show]);
   useEffect(() => {
     const v = el.current;
@@ -149,7 +162,7 @@ export function ViewVideo({ src, loop, className = "h-full w-full object-contain
   };
   return (
     <video
-      ref={el}
+      ref={setEl}
       src={src}
       muted
       autoPlay

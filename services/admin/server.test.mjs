@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
+import { createDirStorage } from "../shared/dirStorage.mjs";
+import { createGpStore } from "../shared/gpStore.mjs";
 import {
   SESSION_COOKIE,
   createGoogleKeys,
@@ -10,7 +15,7 @@ import {
   signSession,
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
-import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeTabEnds, summarizeViewer } from "./server.mjs";
+import { countLiveOpens, createAdminHandler, createGithubPrs, dayRange, histPercentile, loadBucketMs, percentile, summarizeGacha, summarizeLoads, summarizeReading, summarizeStage, summarizeTabEnds, summarizeViewer } from "./server.mjs";
 
 const NOW = Date.UTC(2026, 11, 10, 12);
 const clock = () => NOW;
@@ -213,6 +218,46 @@ assert.equal(vw.crashCount, 2);
 assert.deepEqual(vw.crashes.map((c) => c.message), ["TypeError: boom", "RangeError: older"]); // newest first
 assert.equal(vw.crashes[0].secs, 40);
 
+// stage reports: each run's last report (highest n), by outcome, device, stage, song and card; failures newest first
+const sr = (over, timestamp = "2026-12-25T05:00:00Z") => ({
+  timestamp,
+  jsonPayload: {
+    event: "stage-report", page: "stage", site: "hasu-beta-57nolsptda-uc.a.run.app", s: "aaaaaaaa", n: 1, outcome: "cleared",
+    mode: "standard", stage: 103010101, song: 103102, deck: [10115014, 10205014], device: "phone", loadMs: 4000,
+    frames: 6000, secs: 100, slow: 60, long: 0, t: 106, ...over,
+  },
+});
+const st = summarizeStage([
+  sr({ n: 0, outcome: "playing" }),
+  sr({ n: 2 }), // run a: cleared
+  sr({ s: "bbbbbbbb", outcome: "missed", loadMs: 8000, deck: [10115014], long: 2 }),
+  sr({ s: "cccccccc", outcome: "load-failed", step: "chart", error: "HTTP 404", loadMs: undefined, frames: undefined, secs: undefined, t: undefined, deck: undefined }, "2026-12-25T04:00:00Z"),
+  sr({ s: "dddddddd", outcome: "killed", device: "desktop", loadMs: 2000, song: 303101, stage: 103010102, t: 40 }, "2026-12-25T06:00:00Z"),
+  sr({ s: "eeeeeeee", outcome: "left-loading", loadMs: 900 }),
+  sr({ s: "ffffffff", site: "localhost" }),
+  // killed while it loaded: a failure, not a started run
+  sr({ s: "hhhhhhhh", outcome: "killed", phase: "loading", device: "tablet", stage: 9, song: 9, loadMs: undefined, deck: undefined }, "2026-12-25T04:30:00Z"),
+  // a tie in n: the newer (listed first) stays
+  sr({ s: "gggggggg", n: 3, outcome: "killed", device: "tablet", stage: 9, song: 9, loadMs: undefined, deck: undefined }, "2026-12-25T07:00:00Z"),
+  sr({ s: "gggggggg", n: 3, outcome: "playing", device: "tablet", stage: 9, song: 9, glLost: true, loadMs: undefined, deck: undefined }, "2026-12-25T06:59:00Z"),
+  { timestamp: "2026-12-25T05:00:00Z", jsonPayload: { event: "viewer-report", page: "characters" } },
+]);
+assert.equal(st.runs, 7);
+assert.equal(st.started, 4);
+assert.deepEqual([st.devices.tablet.runs, st.devices.tablet.started, st.devices.tablet.killed], [2, 1, 1]);
+assert.deepEqual([st.failed, st.troubled], [4, 0]); // (the tied run's older report had the lost context)
+assert.deepEqual([st.outcomes.cleared, st.outcomes.missed, st.outcomes["load-failed"], st.outcomes.killed, st.outcomes["left-loading"], st.outcomes.playing], [1, 1, 1, 3, 1, 0]);
+assert.deepEqual([st.loadP50, st.loadP95], [4000, 8000]); // a load that failed or was left isn't a load time
+assert.deepEqual(st.devices.phone, { runs: 4, started: 2, cleared: 1, missed: 1, loadP50: 4000, loadP95: 8000, timed: 2, fps: 60, slow: 0.01, long: 1, reloaded: 0, killed: 0 });
+assert.equal(st.devices.desktop.killed, 1);
+assert.deepEqual(st.songs[0], { id: 103102, runs: 2, cleared: 1, missed: 1 });
+assert.deepEqual(st.stages[0], { id: 103010101, mode: "standard", runs: 2, cleared: 1, missed: 1 });
+assert.deepEqual(st.cards[0], { id: 10115014, runs: 3 });
+assert.equal(st.failureCount, 4);
+assert.deepEqual(st.failures.map((f) => f.outcome), ["killed", "killed", "killed", "load-failed"]); // newest first
+assert.equal(st.failures[2].phase, "loading");
+assert.equal(st.failures[3].step, "chart");
+
 // merged PRs from GitHub: the window's merged ones, newest first; paging stops once a page ends before the window
 let ghCalls = 0;
 const ghPage = (prs) => ({ ok: true, json: async () => prs });
@@ -295,7 +340,7 @@ assert.match(page.headers["content-security-policy"], /frame-ancestors 'none'/);
 assert.equal(page.headers["x-robots-tag"], "noindex, nofollow");
 
 // everything under /api needs a session
-for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/viewer", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
+for (const url of ["/api/me", "/api/overview", "/api/loads", "/api/reading", "/api/gacha", "/api/viewer", "/api/stage", "/api/events"]) assert.equal((await invoke({ url })).status, 401, url);
 
 // sign-in: a good token for an allowed address sets a Secure, HttpOnly, SameSite=Strict cookie
 const bad = await invoke({ method: "POST", url: "/auth/google", headers: json, body: { credential: idToken({ email: "intruder@example.com" }) } });
@@ -329,6 +374,8 @@ const rd = (await invoke({ url: "/api/reading?days=3", headers: session })).json
 assert.equal(rd.readers, 0);
 const vwApi = (await invoke({ url: "/api/viewer?days=60", headers: session })).json();
 assert.deepEqual([vwApi.days, vwApi.visits, vwApi.crashCount], [30, 0, 0]);
+const stApi = (await invoke({ url: "/api/stage?days=3", headers: session })).json();
+assert.deepEqual([stApi.days, stApi.runs, stApi.failureCount], [3, 0, 0]);
 const ev = (await invoke({ url: "/api/events?hours=24&severity=WARNING", headers: session })).json();
 assert.deepEqual(ev.events, []);
 
@@ -402,6 +449,70 @@ assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503
   assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com", group: null }]);
   assert.equal((await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: { ...write, origin: "https://evil.example.com" }, body: { action: "accept" } })).status, 403);
   assert.equal((await call({ method: "POST", url: "/api/fixes/nope", headers: write, body: { action: "reject" } })).status, 404);
+}
+
+// the Live Grand Prix: 503 without its bucket; with one, the seasons' boards and hiding a player (../shared/gpStore.mjs)
+assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
+{
+  const dir = mkdtempSync(join(tmpdir(), "admin-gp-"));
+  const storage = createDirStorage(dir);
+  const pt = (v) => ({ pt: String(v), love: "1", stage: 1, song: 1, at: 1, run: "r" });
+  await storage.put("days/803107-p2026-12-27/2026-12-27.json", JSON.stringify({ d1: { name: "Kaho", series: { 8031071: pt(500) } }, d3: { name: "A", series: { 8031071: pt(7) } } }));
+  await storage.put("days/803107-p2026-12-27/2026-12-28.json", JSON.stringify({ d2: { name: "Sayaka", series: { 8031072: pt(9) } } }));
+  // a run's file isn't a board
+  await storage.put("seasons/803107-p2026-12-27/runs/d1/r.json", "{}");
+  const gpHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    gp: createGpStore(storage), gpUrl: "https://gp.example",
+    fetchImpl: async (url) => (assert.equal(url, "https://gp.example/schedule"), new Response(JSON.stringify({ now: 5, tests: [] }))),
+  });
+  const call = (opts) => invokeWith(gpHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  const o = (await call({ url: "/api/gp", headers: session })).json();
+  assert.deepEqual(o.seasons.map((x) => [x.key, x.days.map((d) => d.day)]), [["803107-p2026-12-27", ["2026-12-28", "2026-12-27"]]]);
+  // the highest Pt. first
+  assert.deepEqual(o.seasons[0].days[1].players.map((p) => [p.user, p.series]), [["d1", { 8031071: "500" }], ["d3", { 8031071: "7" }]]);
+  assert.deepEqual(o.hidden, []);
+  assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: true } })).json(), { hidden: ["d1"] });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "moderation.json"), "utf8")), { hidden: ["d1"] });
+  assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "../x", hidden: true } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: { ...write, origin: "https://evil.example.com" }, body: { user: "d1", hidden: false } })).status, 403);
+  assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: false } })).json(), { hidden: [] });
+  // test events: the schedule as the service sees it, beside events.json; add, move a clock, take off, delete
+  assert.deepEqual((await call({ url: "/api/gp/schedule", headers: session })).json(), { schedule: { now: 5, tests: [] }, events: [] });
+  const ev = (body) => call({ method: "POST", url: "/api/gp/events", headers: write, body });
+  assert.equal((await ev({ action: "add", gp: 803107, first: "2026-12-27" })).status, 200);
+  assert.equal((await ev({ action: "add", gp: 803107, first: "2026-12-27" })).status, 409);
+  assert.equal((await ev({ action: "add", gp: 12, first: "2026-12-27" })).status, 400);
+  assert.equal((await ev({ action: "add", gp: 805112, first: "27 Dec" })).status, 400);
+  assert.equal((await ev({ action: "clock", key: "803107-p2026-12-27", offsetMs: 61 * 86_400_000 })).status, 400);
+  assert.equal((await ev({ action: "clock", key: "803107-p2026-12-27", offsetMs: 86_400_000 })).status, 200);
+  assert.equal((await ev({ action: "off", key: "803107-p2026-12-27", off: true })).status, 200);
+  assert.equal((await ev({ action: "clock", key: "nope", offsetMs: 1 })).status, 404);
+  assert.equal((await ev({ action: "explode", key: "803107-p2026-12-27" })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/events", headers: { ...write, origin: "https://evil.example.com" }, body: { action: "delete", key: "803107-p2026-12-27" } })).status, 403);
+  const saved = JSON.parse(readFileSync(join(dir, "events.json"), "utf8")).events;
+  assert.deepEqual(saved.map(({ gp, first, offsetMs, off }) => ({ gp, first, offsetMs, off })), [{ gp: 803107, first: "2026-12-27", offsetMs: 86_400_000, off: true }]);
+  assert.deepEqual((await ev({ action: "delete", key: "803107-p2026-12-27" })).json(), { events: [] });
+  for (let i = 0; i < 10; i++) await ev({ action: "add", gp: 803101 + i, first: "2026-12-27" });
+  assert.equal((await ev({ action: "add", gp: 805112, first: "2026-12-27" })).status, 409);
+  rmSync(dir, { recursive: true, force: true });
+  // a lost race with another edit (412) is read again and the edit made on what's there now
+  let stored = { data: { hidden: ["x"] }, generation: "1" };
+  let races = 1;
+  const racing = createGpStore({
+    getJson: async () => stored,
+    put: async (_name, body, _type, { ifGenerationMatch }) => {
+      if (races-- > 0) {
+        stored = { data: { hidden: ["x", "y"] }, generation: "2" };
+        throw Object.assign(new Error("precondition"), { status: 412 });
+      }
+      assert.equal(ifGenerationMatch, "2");
+      stored = { data: JSON.parse(body), generation: "3" };
+    },
+    list: async () => [],
+  });
+  assert.deepEqual(await racing.setHidden("z", true), ["x", "y", "z"]);
 }
 
 // sign-out clears the cookie

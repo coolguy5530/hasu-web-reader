@@ -18,6 +18,7 @@
 // Each scenario runs once to warm up, then --runs times; medians and p95 over all measured frames.
 // --cpu-throttle is CDP's Emulation.setCPUThrottlingRate (4 ≈ a mid-range phone's CPU against this Mac's).
 import { writeFileSync } from "node:fs";
+import { holdHeavyLock } from "./heavy_lock.mjs";
 import { launchChrome, openLiveAt, sleep } from "./headless_live.mjs";
 
 const args = {};
@@ -158,6 +159,7 @@ function topFunctions(prof, n) {
 let browser = null;
 
 async function main() {
+  await holdHeavyLock("live_perf.mjs", { kind: "exclusive" }); // measures frame times, so it runs alone (launchChrome's own call is then a no-op)
   browser = await launchChrome({ width, height, chrome });
   const { send, evaluate } = browser;
   if (dpr !== 1) await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });

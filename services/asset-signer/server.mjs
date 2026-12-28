@@ -5,11 +5,13 @@ import {
   GACHA_REPORT_PATH,
   LOAD_REPORT_PATH,
   READ_REPORT_PATH,
+  STAGE_REPORT_PATH,
   VIEWER_REPORT_PATH,
   createGachaReportHandler,
   createLoadReportHandler,
   createReadReportHandler,
   createReportLimit,
+  createStageReportHandler,
   createViewerReportHandler,
 } from "./loadReport.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
@@ -486,7 +488,7 @@ export function createSignerHandler({
   browserMaxAgeSec = BROWSER_MAX_AGE_SEC,
   stableWindowSec = STABLE_WINDOW_SEC,
   clock = () => Date.now(),
-  // the load, read, viewer and gacha reports share one cap: 120 logged a minute per instance between them
+  // the load, read, viewer, gacha and stage reports share one cap: 120 logged a minute per instance between them
   reportLimit = createReportLimit(120, clock),
   reportOpts = {
     allowedHosts,
@@ -499,6 +501,7 @@ export function createSignerHandler({
   readReport = createReadReportHandler(reportOpts),
   viewerReport = createViewerReportHandler(reportOpts),
   gachaReport = createGachaReportHandler(reportOpts),
+  stageReport = createStageReportHandler(reportOpts),
   // POST /karaoke-fix (karaokeFix.mjs): a handler, or null where no fixes store is configured (answered 503)
   karaokeFix = null,
   prefixSigning = process.env.PREFIX_SIGNING || "on",
@@ -591,6 +594,7 @@ export function createSignerHandler({
       return;
     }
     if (rawPathname === GACHA_REPORT_PATH && req.method === "POST") return gachaReport(req, res);
+    if (rawPathname === STAGE_REPORT_PATH && req.method === "POST") return stageReport(req, res);
 
     if (rawPathname === SIGN_PREFIXES_PATH && (req.method === "GET" || req.method === "HEAD")) {
       if (!checkRequestOrigin(req.headers, allowedHosts)) {

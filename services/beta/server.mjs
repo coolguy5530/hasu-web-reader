@@ -3,7 +3,8 @@
 // cookie and redirects to the same address without it, so an invite added to a deep link lands on that page. With
 // the cookie, every path is a file of the built `beta` branch under site/ in the bucket; without it, pages say to
 // open the invite link, carrying the page's own link-preview tags (chat apps' crawlers have no cookie). POST
-// /api/feedback stores the in-app feedback button's reports (src/beta/).
+// /api/feedback stores the in-app feedback button's reports (src/beta/), each filed as a GitHub issue too when the
+// service has a token (feedbackIssue.mjs).
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -14,6 +15,7 @@ import { parseCookies, readSession, sessionCookie, signSession } from "../shared
 import { createMetadataAuth, createStorage } from "../shared/gcp.mjs";
 import { SITE_PREFIX, createBetaStore } from "../shared/betaStore.mjs";
 import { isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
+import { createIssueFiler, parseParents } from "./feedbackIssue.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 export const BETA_COOKIE = "hasu_beta";
@@ -38,7 +40,7 @@ const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
 const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 /** The signed-out page: our stylesheet and nothing else. */
 const INVITE_PAGE_HEADERS = {
-  "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+  "Content-Security-Policy": "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
   "Referrer-Policy": "no-referrer",
   "X-Content-Type-Options": "nosniff",
   ...COMMON,
@@ -96,6 +98,33 @@ export function siteObject(path) {
   return SITE_PREFIX + (p.endsWith("/") ? `${p.slice(1)}index.html` : p.slice(1));
 }
 
+/**
+ * The token of `?invite=`: the token itself, or a whole invite link pasted into the signed-out page's box (an installed
+ * app has cookies of its own, so a tester pastes the link they were sent: docs/beta.md, "The installed beta").
+ */
+export function inviteToken(value) {
+  const v = (value ?? "").trim();
+  // a token is base64url (betaStore.mjs): a pasted link's trailing "." or ">" from the chat it came from isn't one
+  const m = /[?&]invite=([A-Za-z0-9_-]+)/.exec(v);
+  return m ? m[1] : v;
+}
+
+/**
+ * The page a pasted invite link points to, as a path on this site (its host is never used): where the tester lands, as
+ * opening the link would have. null when the value isn't a link.
+ */
+export function pastedPage(value) {
+  const v = (value ?? "").trim();
+  if (!/[?&]invite=/.test(v) || !/^(https?:\/\/|\/)/i.test(v)) return null;
+  try {
+    const u = new URL(v, "https://beta.invalid");
+    u.searchParams.delete("invite");
+    return u.pathname.replace(/^\/+/, "/") + u.search;
+  } catch {
+    return null;
+  }
+}
+
 /** The page whose preview a signed-out request gets: gacha.html?g=<id> -> /gacha/<id>.html, else the path itself. */
 export function previewPath(path, params) {
   const share = SHARE_PAGES[path];
@@ -149,7 +178,8 @@ export function createCaps({ perTester = PER_TESTER_PER_DAY, all = ALL_PER_DAY, 
   };
 }
 
-export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now() }) {
+/** `issues`: files each report as a GitHub issue (feedbackIssue.mjs createIssueFiler); null to file none. */
+export function createBetaHandler({ sessionSecret, storage, store, clock = () => Date.now(), issues = null }) {
   // the testers by id (whose sessions count) and by invite token; re-read every minute, so taking a tester off ends
   // their access within one. A failed read keeps the last list (nobody before the first) and tries again next time.
   let testers = { byId: new Map(), byToken: new Map(), until: 0 };
@@ -212,7 +242,7 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
    */
   async function acceptInvite(req, res, url, signedIn) {
     const list = await testerList();
-    const tester = list.byToken.get(url.searchParams.get("invite"));
+    const tester = list.byToken.get(inviteToken(url.searchParams.get("invite")));
     if (!tester && !signedIn) {
       // nothing read yet (a bucket error since the start): the link may be fine, so don't call it dead
       if (!list.until) return invitePage(req, res, MESSAGES.unavailable, 503);
@@ -220,11 +250,12 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       return invitePage(req, res, MESSAGES.badInvite);
     }
     if (tester) log("NOTICE", `beta invite opened: ${tester.name}`, { event: "beta-login", outcome: "ok", tester: tester.name });
+    const pasted = pastedPage(url.searchParams.get("invite"));
     url.searchParams.delete("invite");
     // the session holds the tester's id (signSession's "email" is just the identity it signs). One leading slash:
     // a path like "/.//host" parses to "//host", which would send the browser to another site.
     res.writeHead(302, {
-      Location: url.pathname.replace(/^\/+/, "/") + url.search,
+      Location: pasted ?? url.pathname.replace(/^\/+/, "/") + url.search,
       ...(tester && {
         "Set-Cookie": sessionCookie(signSession(tester.id, sessionSecret, { clock, seconds: BETA_SESSION_SECONDS }), {
           name: BETA_COOKIE,
@@ -294,12 +325,18 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
     if (!text && !jpeg) return send(res, 400, { error: "Write something first." });
     if (!caps.take(tester.id)) return send(res, 429, { error: "That's a lot of reports today. Try again tomorrow." });
     const context = cleanContext(body.context);
-    let id;
+    let id = store.newReportId();
+    // its issue first (the report carries the link: the service can't rewrite a stored report), never failing the report
+    const filed = issues
+      ? await issues.file({ id, text, context, screenshot: Boolean(jpeg) }).catch(() => ({ url: "", attached: Promise.resolve() }))
+      : { url: "", attached: Promise.resolve() };
     try {
-      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString() };
-      id = await store.addReport(report, jpeg);
+      const report = { tester: tester.name, testerId: tester.id, text, context, createdAt: new Date(clock()).toISOString(), issueUrl: filed.url };
+      [id] = await Promise.all([store.addReport(report, jpeg, id), filed.attached]);
     } catch (e) {
       caps.give(tester.id);
+      // the tester sees an error and sends again: the issue for this one, whose report isn't stored, goes
+      if (filed.url) await issues.withdraw(filed.url);
       throw e;
     }
     log("NOTICE", `beta feedback from ${tester.name}`, { event: "beta-feedback", id, tester: tester.name, url: context.url, screenshot: Boolean(jpeg) });
@@ -358,7 +395,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const storage = localDir
     ? (await import("../shared/dirStorage.mjs")).createDirStorage(localDir)
     : createStorage({ bucket: process.env.BETA_BUCKET || "hasu-archive-beta", getAccessToken });
-  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage) });
+  // a GitHub issue per report (GITHUB_TOKEN from Secret Manager: deploy.sh; none locally or before it exists)
+  const issues = createIssueFiler({
+    token: process.env.GITHUB_TOKEN || "",
+    repo: process.env.GITHUB_REPO || "",
+    parents: parseParents(process.env.BETA_FEEDBACK_PARENTS),
+    log,
+  });
+  const handler = createBetaHandler({ sessionSecret, storage, store: createBetaStore(storage), issues });
   const port = Number(process.env.PORT) || 8080;
   http.createServer(handler).listen(port, () => log("INFO", `[hasu-beta] listening on :${port}`));
 }

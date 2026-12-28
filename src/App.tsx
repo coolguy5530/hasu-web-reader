@@ -13,8 +13,8 @@ import {
   Columns,
   ExternalLink,
   Info,
+  Languages,
   Maximize2,
-  Menu,
   Minimize2,
   Music,
   Pause,
@@ -55,10 +55,12 @@ import { CastPanel, CastStrip } from "./components/CastStrip";
 import { castParam, useCastState } from "./castSwapStore";
 import { setParam } from "./live/wardrobe";
 import { GameRange } from "./components/GameRange";
-import { HomeLink } from "./components/HomeLink";
+import { HEADER_OUTER_PX, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
+import { smartAdvance } from "./downloads/queue";
+import { partDownloadItem } from "./components/EpisodeTimeline";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
 import { readLine } from "./readReport";
@@ -92,8 +94,8 @@ const DEFAULT_SCRIPT_ID = "10300101";
 const BOOKMARKED_FILTER = "__bookmarked__";
 
 /** Translation shown until the reader picks one: Riimuda where it exists (103 Ep9 onward), else
- *  Idol Story, else Hasu-KO. */
-const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
+ *  Idol Story, else Hasu-KO, else (102期 Shades of Stars, no person's English) the credited machine translation. */
+const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko", "en_mt"];
 import { AudioMixer } from "./AudioMixerSingleton";
 import { noteTabPosition } from "./tabEnds";
 import {
@@ -105,46 +107,8 @@ import {
   ScenarioData,
   StageResolution,
 } from "./typesProxy";
-
-const SCENE_LOCATION_EN: Record<string, string> = {
-  金沢駅前: "In Front of Kanazawa Station",
-  "蓮ノ空女学院（学校）校庭・体育館外観昼": "Hasunosora Schoolyard & Gym Exterior (Day)",
-  "学校 屋上": "School Rooftop",
-  "市内バス車内（朝）": "Inside City Bus (Morning)",
-  "市内バス車内（昼）": "Inside City Bus (Day)",
-  "蓮ノ空女学院 正門前": "Hasunosora Main Gate",
-  "学校(蓮ノ空女学院)正門前(パン演出用の青空込)": "Hasunosora Main Gate",
-  "学生寮 食堂": "Dormitory Dining Hall",
-  "学校 教室（朝）": "Classroom (Morning)",
-  "学校 教室（昼）": "Classroom (Day)",
-  "学校 廊下": "School Corridor",
-  "学校 中庭": "School Courtyard",
-  "学校 部室（昼）": "School Idol Clubroom (Day)",
-  "学校 部室（夕）": "School Idol Clubroom (Evening)",
-  "学校 音楽堂": "School Music Hall",
-  "学生寮 廊下（夜）": "Dormitory Corridor (Night)",
-  "学校 中庭（夜）": "School Courtyard (Night)",
-};
-
-function translateSceneComment(commentJp: string | null): string {
-  if (!commentJp) return "";
-  if (SCENE_LOCATION_EN[commentJp]) return SCENE_LOCATION_EN[commentJp];
-  return commentJp
-    .replace("蓮ノ空女学院", "Hasunosora")
-    .replace("学校", "School")
-    .replace("学生寮", "Dormitory")
-    .replace("市内バス車内", "Inside City Bus")
-    .replace("正門前", "Main Gate")
-    .replace("教室", "Classroom")
-    .replace("部室", "Clubroom")
-    .replace("屋上", "Rooftop")
-    .replace("中庭", "Courtyard")
-    .replace("廊下", "Corridor")
-    .replace("（朝）", " (Morning)")
-    .replace("（昼）", " (Day)")
-    .replace("（夕）", " (Evening)")
-    .replace("（夜）", " (Night)");
-}
+import { isJapanese, liveName } from "./i18n/liveNames";
+import { useStoryTerms } from "./i18n/storyTerms";
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
 const LINE_START_TIMEOUT_MS = 2000;
@@ -168,6 +132,8 @@ const SUBTITLE_LANGUAGE_OPTIONS = (
 );
 
 export default function App() {
+  // the story's backgrounds and BGM titles in English (src/i18n/storyTerms.ts)
+  const storyTerms = useStoryTerms();
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
   // Opened without a `?story=` link: go back to the part last left mid-way. With `?story=<slug>&resume=1` (a part in the
@@ -198,6 +164,7 @@ export default function App() {
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [fakeFullscreen, setFakeFullscreen] = useState(false);
   const isFullscreen = nativeFullscreen || fakeFullscreen;
+  const nav = useSiteNav("story", { enabled: !isFullscreen });
   // the front page's links into the reader: `?menu=1` (the Story card) opens it on its chapter
   // menu, as the game does; both it and `?resume=1` (Continue reading) resume the part left mid-way (initialResume)
   const [sidebarOpen, setSidebarOpen] = useState(() => new URLSearchParams(window.location.search).get("menu") === "1");
@@ -262,7 +229,7 @@ export default function App() {
   const [scenarioLoadingSlug, setScenarioLoadingSlug] = useState<string | null>(null);
   const [stageLoadProgress, setStageLoadProgress] = useState<StageLoadProgress | null>(null);
   const [firstTurnReady, setFirstTurnReady] = useState(false);
-  const [visibleStatusPill, setVisibleStatusPill] = useState<string | null>(null);
+  const [visibleStatusPill, setVisibleStatusPill] = useState<{ text: string; asset?: string } | null>(null);
 
   // Audio volume & BGM mini-player UI state
   const [masterVol, setMasterVol] = useState(0.85);
@@ -712,15 +679,16 @@ export default function App() {
   }, [firstTurnReady, scenario, scenarioLoadingSlug, settings.enable3DStage]);
 
   // Cleista top-center loading status pill (#stageJpLoading) with 80ms show grace & 200ms hide debounce
+  // (the asset's name apart, as the pill shortens it first)
   const rawStatusText = useMemo(() => {
     if (scenarioLoadingSlug) {
-      return `Loading ${scenarioLoadingSlug}…`;
+      return { text: `Loading ${scenarioLoadingSlug}…` };
     }
     if (!stageReady && !openingPlaying && currentTurn && scenario) {
       if (stageLoadProgress && stageLoadProgress.total > 0) {
-        return `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total} · ${stageLoadProgress.assetName}…`;
+        return { text: `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total}`, asset: `${stageLoadProgress.assetName}…` };
       }
-      return `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…`;
+      return { text: `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…` };
     }
     return null;
   }, [scenarioLoadingSlug, stageReady, openingPlaying, currentTurn, scenario, stageLoadProgress]);
@@ -848,6 +816,28 @@ export default function App() {
     !closingAhead &&
     !!scenario &&
     currentTurnIndex >= scenario.turns.length - 1;
+  // Smart Downloads (src/downloads/queue.ts): a downloaded part read to its last line makes way for the next part. Read
+  // to it here, from an earlier line (not opened there: a reload, a shared link), and once the timeline and the catalog
+  // are in, so "no next part" means there's none
+  const atLastLine = !!scenario && !!currentTurn && currentTurn.lineNumber >= scenario.turns.length;
+  const smartDone = useRef<string | null>(null);
+  const readFrom = useRef<{ slug: string; line: number } | null>(null);
+  useEffect(() => {
+    if (!scenario || !currentTurn) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (readFrom.current?.slug !== slug) readFrom.current = { slug, line: currentTurn.lineNumber };
+    else readFrom.current.line = Math.min(readFrom.current.line, currentTurn.lineNumber);
+  }, [scenario, currentTurn]);
+  useEffect(() => {
+    if (!atLastLine || !scenario || !timelineData || !catalogIds.size) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (smartDone.current === slug || readFrom.current?.slug !== slug || readFrom.current.line >= scenario.turns.length) return;
+    smartDone.current = slug;
+    const next = upNextFound?.part ? partDownloadItem(upNextFound.part.series, upNextFound.part.part) : null;
+    void smartAdvance(slug, next && { key: next.key, title: next.title, meta: { thumb: next.thumb, group: next.group } }).catch((e) =>
+      console.warn("[downloads] Smart Downloads:", e)
+    );
+  }, [atLastLine, scenario, timelineData, catalogIds, upNextFound]);
   const currentSeriesId = useMemo(
     () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
     [timelineData, scenarioScriptId]
@@ -1525,11 +1515,15 @@ export default function App() {
 
   if (!scenario || !currentTurn) {
     return (
-      <div className="min-h-screen bg-[#080d14] text-slate-100 flex items-center justify-center">
-        <div className="flex items-center gap-3 text-sm text-slate-300">
-          <span className="h-3 w-3 rounded-full bg-action animate-ping" />
-          Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
+      <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
+        {nav.header}
+        <div className="flex flex-1 items-center justify-center">
+          <div className="flex items-center gap-3 text-sm text-slate-300">
+            <span className="h-3 w-3 rounded-full bg-action animate-ping" />
+            Loading Link! Like! Love Live! Bilingual 3D Scenario Player…
+          </div>
         </div>
+        {nav.menu}
       </div>
     );
   }
@@ -1654,7 +1648,7 @@ export default function App() {
 
       {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
       {showJapaneseSubtitle && (
-        <div className="font-jp">
+        <div className="font-jp" lang="ja">
           {currentTurn.speakerJp && (
             <div>
               <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
@@ -1715,11 +1709,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
+      {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
-      <header className="sticky top-0 z-[60] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center">
+      <header
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center"
+        style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
+      >
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
           <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
-            <HomeLink className={`h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`} />
+            {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
               <button
@@ -1819,7 +1817,7 @@ export default function App() {
                       className="h-8 w-8 rounded-full border border-slate-700/80 bg-[#182436] text-slate-200 hover:bg-slate-700 flex items-center justify-center shrink-0 transition"
                       title={
                         currentTurn.stateBefore.audio.bgmTitle
-                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${currentTurn.stateBefore.audio.bgmTitle})`
+                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)})`
                           : "BGM Play/Pause"
                       }
                     >
@@ -1853,7 +1851,7 @@ export default function App() {
                     <div className="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
                       <Music className="w-3 h-3 text-action shrink-0" />
                       <span className="truncate">
-                        BGM: <span className="text-slate-200">{currentTurn.stateBefore.audio.bgmTitle}</span>
+                        BGM: <span className="text-slate-200">{storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)}</span>
                       </span>
                     </div>
                   )}
@@ -1925,7 +1923,7 @@ export default function App() {
                 }}
                 className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
-                <BookOpen className="w-3.5 h-3.5 text-action" />
+                <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
@@ -2108,9 +2106,9 @@ export default function App() {
                   ? "border-action bg-[#162235] text-white shadow-[0_0_16px_var(--tw-shadow-color)] shadow-action/45"
                   : "border-slate-700/80 bg-[#111927] text-slate-200 hover:bg-[#182336]"
               }`}
-              title={sidebarOpen ? "Close chapters menu" : "Episodes & Navigation Menu"}
+              title={sidebarOpen ? "Close chapters" : "Chapters"}
             >
-              {sidebarOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+              {sidebarOpen ? <X className="w-4 h-4" /> : <BookOpen className="w-4 h-4" />}
             </button>
           </div>
         </div>
@@ -2206,7 +2204,7 @@ export default function App() {
           <div
             className={
               twoColPageLayout
-                ? "xl:col-span-7 xl:sticky xl:top-16 flex flex-col gap-3"
+                ? "xl:col-span-7 xl:sticky xl:top-[121px] flex flex-col gap-3"
                 : "flex flex-col gap-3"
             }
           >
@@ -2258,7 +2256,8 @@ export default function App() {
                 renderNovelPage={renderNovelPage}
               />
               </div>
-              {/* The story's fades (StageCanvas sets its colour and opacity): over the whole stage, so in full screen
+              {/* The story's fades (StageCanvas's applyFade sets its colour and opacity, or for ブラックアウト, ブラックアウトフロムレフト
+                  and 円 a gradient, --story-wipe and data-wipe): over the whole stage, so in full screen
                   they cover the letterbox bars too, and never the page (a fixed layer inside StageCanvas covered the
                   whole window until 2026-12-16: container-type doesn't make the stage its containing block). Right
                   after the picture, before the overlays below: over the 3D view, novel view and movie, under the
@@ -2324,25 +2323,13 @@ export default function App() {
                 </button>
               )}
 
-              {/* Cleista top-center loading status pill (#stageJpLoading) */}
-              {visibleStatusPill && (
-                <div
-                  id="stageJpLoading"
-                  role="status"
-                  aria-live="polite"
-                  // phones: under the button row (it's as wide as the stage there)
-                  className="pointer-events-none absolute top-[3.75rem] sm:top-3 left-1/2 -translate-x-1/2 z-40 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap"
-                >
-                  {visibleStatusPill}
-                </div>
-              )}
-
               {/* Floating White Pill Controls on Stage Canvas (exact pjsk.cleista.cc layout) */}
-              {/* above the subtitles (z-30), so a long line can't cover them or take their taps. A phone's row is six
+              {/* above the subtitles (z-30, on each button: the row itself has no z-index, so the loading pill in it can
+                  go over Up next), so a long line can't cover them or take their taps. A phone's row is six
                   (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
                   ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
                   settings' */}
-              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
+              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
                   type="button"
@@ -2355,7 +2342,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className={`pointer-events-auto h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                  className={`pointer-events-auto z-30 h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -2370,7 +2357,7 @@ export default function App() {
                     e.stopPropagation();
                     setCastStripOpen((o) => !o);
                   }}
-                  className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                  className={`pointer-events-auto z-30 h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                     castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
@@ -2378,8 +2365,30 @@ export default function App() {
                   <Users className="w-4 h-4" />
                 </button>
 
+                {/* Cleista's top-center loading status pill (#stageJpLoading), in the gap between the buttons, which it
+                    shrinks to fit (the asset's name first) instead of covering them; a narrow stage's gap is too small, so
+                    it goes under the row there (index.css .stage-status-pill), beside the cast strip while that's open and
+                    under the settings panel (z-30) while that is */}
+                {/* -mx-1: the row's two gaps beside an empty slot add up to one */}
+                <div className="-mx-1 flex min-w-0 flex-1 justify-center">
+                  {visibleStatusPill && (
+                    <div
+                      id="stageJpLoading"
+                      role="status"
+                      aria-live="polite"
+                      className={`stage-status-pill ${castStripOpen ? "beside-cast" : ""} ${stageSettingsOpen ? "under-panel" : ""} pointer-events-none flex min-w-0 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap`}
+                    >
+                      {/* the asset's name gives way first, all of it before the line's count (which, shrinking by a fraction of a
+                          pixel with it, lost its last digits to the ellipsis); a no-break space, as a flex item drops a
+                          leading one */}
+                      <span className="min-w-0 max-w-full shrink-0 truncate">{visibleStatusPill.text}</span>
+                      {visibleStatusPill.asset && <span className="min-w-0 truncate">{`\u00a0· ${visibleStatusPill.asset}`}</span>}
+                    </div>
+                  )}
+                </div>
+
                 {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
-                <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+                <div className="pointer-events-auto z-30 flex shrink-0 items-center gap-2">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -2790,7 +2799,7 @@ export default function App() {
                   )
                 ) : shortStage ? (
                   // a phone's short stage (either way up): one compact row, so the picture stays visible; under the
-                  // buttons' tap areas, and under the loading pill (z-40)
+                  // buttons' tap areas, and under the loading pill (z-40, under the row on a narrow stage)
                   upNextCard("absolute z-30 flex left-3 right-3 top-14 max-w-[26rem]", true)
                 ) : (
                   upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-3 sm:left-4 top-14")
@@ -3352,7 +3361,8 @@ export default function App() {
                   prevTurn.stateBefore.background.comment !==
                     t.stateBefore.background.comment;
                 const sceneCommentJp = t.stateBefore.background.comment;
-                const sceneCommentEn = translateSceneComment(sceneCommentJp);
+                // (machine translation of the game's names: src/i18n/storyTerms.ts)
+                const sceneCommentEn = sceneCommentJp ? storyTerms.background(sceneCommentJp) : "";
 
                 return (
                   <React.Fragment key={t.index}>
@@ -3368,10 +3378,11 @@ export default function App() {
                       >
                         <div className="flex items-center gap-2 font-medium text-slate-300">
                           <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
-                          <span>{sceneCommentEn}</span>
+                          {/* a background with no English yet stays the game's Japanese, marked so */}
+                          <span lang={sceneCommentEn === sceneCommentJp ? "ja" : undefined}>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
-                          <div className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
+                          <div lang="ja" className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
                             <span className="inline-flex items-center gap-2">
                               <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                               {sceneCommentJp}
@@ -3449,7 +3460,7 @@ export default function App() {
                         </div>
 
                         {/* Right: Official Japanese Column */}
-                        <div className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
+                        <div lang="ja" className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
                               className="text-xs font-medium"
@@ -3527,7 +3538,7 @@ export default function App() {
                       {/* a live streamed in between that can't be watched: said here too (the compact Up next has no room) */}
                       {!!upNextFound?.passed.length && (
                         <div className="basis-full text-right text-[11px] text-slate-400">
-                          After {upNextFound.passed.map((l) => l.name).join(", ")} (not in the 3D viewer)
+                          After {upNextFound.passed.map((l) => liveName(l.name)).join(", ")} (not in the 3D viewer)
                         </div>
                       )}
                       {upNext?.kind === "live" && (
@@ -3538,7 +3549,7 @@ export default function App() {
                           <div className="flex items-center justify-end gap-1 text-action">
                             Fes×LIVE{liveTarget(upNext.live)?.external ? <> · YouTube<ExternalLink className="h-3 w-3" aria-hidden /></> : " →"}
                           </div>
-                          <div lang="ja" className="font-jp font-medium text-white mt-0.5">{upNext.live.name}</div>
+                          <div lang={isJapanese(liveName(upNext.live.name)) ? "ja" : undefined} className="font-jp font-medium text-white mt-0.5">{liveName(upNext.live.name)}</div>
                         </a>
                       )}
                       {footerNext && (
@@ -3582,6 +3593,7 @@ export default function App() {
           onClose={() => setCreditsOpen(false)}
         />
       )}
+      {nav.menu}
     </div>
   );
 }

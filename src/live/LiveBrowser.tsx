@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowDownWideNarrow, ArrowUpNarrowWide, CircleHelp, Film, Filter, Lock, Play, TriangleAlert, X } from "lucide-react";
 import { assetUrl, dataUrl } from "../remoteAssets";
-import { HomeLink } from "../components/HomeLink";
+import { DownloadButton } from "../downloads/DownloadButton";
+import { setUiLang, uiLang, useUiLang, type UiLang } from "../i18n/lang";
+import { isJapanese, loadLiveNames, useLiveName } from "../i18n/liveNames";
+import { useSiteNav } from "../home/HomeNav";
 import { MEMBER_NAMES_EN } from "./memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { Popup, RadioRow, SectionLabel } from "../components/GamePopup";
@@ -82,9 +85,9 @@ interface FilterState {
 
 const STORAGE_KEY = "live-browser:list";
 
-/** UI language, flipped with the header's EN / 日本語 button (archive names stay as the game wrote them). */
-type Lang = "ja" | "en";
-const LANG_KEY = "live-browser:lang";
+/** UI language (the site's: src/i18n/lang.ts), flipped with the header's EN / 日本語 button; in English the archive names
+ * are machine translations (src/i18n/liveNames.ts), in Japanese as the game wrote them. */
+type Lang = UiLang;
 
 const STRINGS = {
   ja: {
@@ -206,13 +209,6 @@ const STRINGS = {
 };
 type Strings = (typeof STRINGS)["ja"];
 
-function loadLang(): Lang {
-  try {
-    return localStorage.getItem(LANG_KEY) === "en" ? "en" : "ja";
-  } catch {
-    return "ja";
-  }
-}
 const EMPTY_FILTER: FilterState = { liveType: 0, after: 0, characters: {}, viewer: 0, motion: 0, video: 0 };
 
 /** The list's type tabs, in the popup's order (LiveTypeFilterItem: 指定なし, With×MEETS, Fes×LIVE). */
@@ -252,10 +248,14 @@ function loadStored(): Stored {
 let indexPromise: Promise<LiveIndexFile> | null = null;
 export function loadLiveIndex(): Promise<LiveIndexFile> {
   if (!indexPromise) {
-    indexPromise = fetch(dataUrl("live_index.json")).then((r) => {
-      if (!r.ok) throw new Error(`live_index.json: HTTP ${r.status}`);
-      return r.json() as Promise<LiveIndexFile>;
-    });
+    // (in English, with the lives' English names in by the time it resolves: src/i18n/liveNames.ts)
+    indexPromise = Promise.all([
+      fetch(dataUrl("live_index.json")).then((r) => {
+        if (!r.ok) throw new Error(`live_index.json: HTTP ${r.status}`);
+        return r.json() as Promise<LiveIndexFile>;
+      }),
+      uiLang() === "en" ? loadLiveNames() : null,
+    ]).then(([index]) => index);
     indexPromise.catch(() => {
       indexPromise = null;
     });
@@ -315,7 +315,7 @@ function watchVisible(el: Element, onChange: (visible: boolean) => void): () => 
  * second copy following so the text wraps round. (The prefab may override those defaults.)
  * `textClassName` goes on the text itself (an underline set on the box doesn't reach into the flex track).
  */
-function MarqueeText({ text, className, textClassName = "" }: { text: string; className?: string; textClassName?: string }) {
+function MarqueeText({ text, className, textClassName = "", lang }: { text: string; className?: string; textClassName?: string; lang?: string }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLSpanElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -371,7 +371,7 @@ function MarqueeText({ text, className, textClassName = "" }: { text: string; cl
     return () => anim.cancel();
   }, [overflow, visible, text, fontsReady]);
   return (
-    <div ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
+    <div lang={lang} ref={boxRef} className={`overflow-hidden whitespace-nowrap ${className ?? ""}`} title={text}>
       <div ref={trackRef} className="inline-flex">
         <span ref={textRef} className={textClassName}>
           {text}
@@ -453,10 +453,12 @@ function statusTip(live: LiveIndexEntry, status: LiveStatus, t: Strings): string
 
 /** onReturn: clicking the live already on screen just closes the browser instead of reloading it. */
 function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; current: boolean; onReturn?: () => void; t: Strings }) {
+  const liveName = useLiveName();
+  const name = liveName(live.name);
   const status = liveStatus(live);
   const available = status === "viewer";
   const tip = [
-    live.name,
+    name,
     jstDate(live.liveStart),
     live.venue && t.stage(live.venue),
     live.hasAfter && t.afterBadgeTip,
@@ -486,7 +488,8 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
         {current && <span aria-hidden className="absolute inset-0 rounded-lg shadow-[inset_0_0_0_2px_theme(colors.action),inset_0_0_0_4px_theme(colors.ink)]" />}
       </div>
       <MarqueeText
-        text={live.name}
+        text={name}
+        lang={isJapanese(name) ? "ja" : undefined}
         // pb: room for the hover underline inside the clipping box
         className={`mt-2 pb-0.5 font-jp text-[13px] font-medium leading-snug sm:text-sm ${available ? "text-fg" : "text-muted"}`}
         textClassName={available ? "underline-offset-2 group-hover:underline" : ""}
@@ -512,23 +515,27 @@ function ArchiveCell({ live, current, onReturn, t }: { live: LiveIndexEntry; cur
     );
   }
   return (
-    <a
-      href={`?live=${encodeURIComponent(live.viewer!.id)}`}
-      title={tip}
-      aria-current={current ? "page" : undefined}
-      data-live={live.viewer!.id}
-      onClick={
-        current && onReturn
-          ? (e) => {
-              e.preventDefault();
-              onReturn();
-            }
-          : undefined
-      }
-      className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4 ${lazy}`}
-    >
-      {body}
-    </a>
+    // the installed app's download button sits on the thumbnail's corner, beside the link rather than in it
+    <div className={`relative ${lazy}`}>
+      <a
+        href={`?live=${encodeURIComponent(live.viewer!.id)}`}
+        title={tip}
+        aria-current={current ? "page" : undefined}
+        data-live={live.viewer!.id}
+        onClick={
+          current && onReturn
+            ? (e) => {
+                e.preventDefault();
+                onReturn();
+              }
+            : undefined
+        }
+        className={`group block rounded-lg ${FOCUS} focus-visible:outline-offset-4`}
+      >
+        {body}
+      </a>
+      <DownloadButton compact kind="live" items={[{ key: live.viewer!.id, title: name, thumb: live.thumbnail ?? undefined }]} what="this live" className="absolute right-1.5 top-1.5" />
+    </div>
   );
 }
 
@@ -547,17 +554,10 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
   const [popup, setPopup] = useState<"filter" | null>(null);
   const [draftFilter, setDraftFilter] = useState<FilterState>(EMPTY_FILTER);
   const { filter, descending } = stored;
-  const [lang, setLang] = useState<Lang>(loadLang);
+  // the site's UI language (src/i18n/lang.ts), flipped here too
+  const lang: Lang = useUiLang();
   const t = STRINGS[lang];
-  const toggleLang = useCallback(() => {
-    const next: Lang = lang === "ja" ? "en" : "ja";
-    try {
-      localStorage.setItem(LANG_KEY, next);
-    } catch {
-      // storage blocked or full: the choice just lasts for this page
-    }
-    setLang(next);
-  }, [lang]);
+  const toggleLang = useCallback(() => setUiLang(lang === "ja" ? "en" : "ja"), [lang]);
 
   useEffect(() => {
     try {
@@ -627,10 +627,14 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (popupRef.current) setPopup(null);
-        else onCloseRef.current?.();
-        e.preventDefault();
-      } else if (e.key === "Tab" && dialogRef.current) {
+        if (popupRef.current) {
+          setPopup(null);
+          e.preventDefault();
+        } else if (onCloseRef.current) {
+          onCloseRef.current();
+          e.preventDefault();
+        }
+      } else if (e.key === "Tab" && dialogRef.current && (onCloseRef.current || popupRef.current)) {
         const root = dialogRef.current.querySelector<HTMLElement>('[role="dialog"]') ?? dialogRef.current; // the popup, if open
         const items = [...root.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])')];
         if (!items.length) return;
@@ -661,30 +665,30 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
     setPopup("filter");
   }, [filter]);
 
+  const standalone = !onClose;
+  const nav = useSiteNav("lives", { enabled: open && standalone });
+
   if (!open) return null;
 
   const filtering = isFiltering(filter);
-  const standalone = !onClose;
   const Title = standalone ? "h1" : "h2";
 
-  return (
-    // no blur behind the panel: it's opaque, and the dimmed live around it needs none
-    <div className={`fixed inset-0 z-50 flex justify-center ${standalone ? "bg-ink" : "bg-black/70"}`} onClick={onClose}>
-      <div
-        ref={dialogRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t.dialog}
-        lang={lang}
-        onClick={(e) => e.stopPropagation()}
-        // the whole page is wider (more columns); over a live it leaves the live showing on either side
-        className={`relative flex h-full w-full flex-col bg-ink text-fg outline-none ${standalone ? "max-w-6xl" : "max-w-4xl md:border-x md:border-line"}`}
-      >
-        <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
-          {standalone && <HomeLink size={18} className={ICON_BUTTON} />}
-          {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
-          <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
+  const panel = (
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role={standalone ? undefined : "dialog"}
+      aria-modal={standalone ? undefined : "true"}
+      aria-label={standalone ? undefined : t.dialog}
+      lang={lang}
+      onClick={(e) => e.stopPropagation()}
+      // the whole page is wider (more columns); over a live it leaves the live showing on either side
+      className={`relative flex h-full w-full flex-col bg-ink text-fg outline-none ${standalone ? "max-w-6xl" : "max-w-4xl md:border-x md:border-line"}`}
+    >
+      <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1 sm:px-2.5">
+        {standalone && nav.homeOrMenu({ size: 18, className: ICON_BUTTON })}
+        {/* the tabs below name both types, so the title stands alone; the page's heading only when it is the page */}
+        <Title className={`font-jp text-base font-medium ${standalone ? "" : "pl-2.5"}`}>{t.archive}</Title>
           <span className="hidden min-w-0 truncate font-jp text-xs text-muted sm:inline">{index && t.viewerCount(viewerCount, index.lives.length)}</span>
           <div className="ml-auto flex items-center gap-1">
             <button
@@ -811,70 +815,89 @@ export default function LiveBrowser({ open, currentLiveId, onClose }: LiveBrowse
         </div>
 
         {popup === "filter" && index && (
-          <Popup
-            title={t.filter}
-            labels={t}
-            onCancel={() => setPopup(null)}
-            onReset={() => setDraftFilter(EMPTY_FILTER)}
-            onOk={() => {
-              applyFilter(draftFilter);
-              setPopup(null);
-            }}
-          >
-            <SectionLabel>{t.liveType}</SectionLabel>
-            <RadioRow
-              label={t.type}
-              value={draftFilter.liveType}
-              onChange={(v) => setDraftFilter((f) => withLiveType(f, v))}
-              options={LIVE_TYPE_TABS.map((value) => ({ value, label: LIVE_TYPE_NAMES[value] || t.any }))}
-            />
-            <RadioRow
-              label={t.afterRow}
-              value={draftFilter.after}
-              onChange={(v) => setDraftFilter((f) => ({ ...f, after: v }))}
-              options={([[0, t.any], [1, t.afterYes], [2, t.afterNo]] as [AfterExist, string][]).map(([value, label]) => ({
-                value, label, disabled: draftFilter.liveType !== 2, title: draftFilter.liveType !== 2 ? t.afterTip : undefined,
-              }))}
-            />
-            <SectionLabel>{t.dataSection}</SectionLabel>
-            {(
-              [
-                ["viewer", t.dataViewer, t.dataViewerTip],
-                ["motion", t.dataMotion, t.dataMotionTip],
-                ["video", t.dataVideo, t.dataVideoTip],
-              ] as const
-            ).map(([key, label, tip]) => (
+          <div className="fixed inset-0 z-50">
+            <Popup
+              title={t.filter}
+              labels={t}
+              onCancel={() => setPopup(null)}
+              onReset={() => setDraftFilter(EMPTY_FILTER)}
+              onOk={() => {
+                applyFilter(draftFilter);
+                setPopup(null);
+              }}
+            >
+              <SectionLabel>{t.liveType}</SectionLabel>
               <RadioRow
-                key={key}
-                label={<span title={tip}>{label}</span>}
-                value={draftFilter[key]}
-                onChange={(v) => setDraftFilter((f) => ({ ...f, [key]: v }))}
-                options={([[0, t.any], [1, t.have], [2, t.haveNot]] as [Have, string][]).map(([value, label]) => ({ value, label, title: tip }))}
+                label={t.type}
+                value={draftFilter.liveType}
+                onChange={(v) => setDraftFilter((f) => withLiveType(f, v))}
+                options={LIVE_TYPE_TABS.map((value) => ({ value, label: LIVE_TYPE_NAMES[value] || t.any }))}
               />
-            ))}
-            <SectionLabel>{t.members}</SectionLabel>
-            {index.filterableCharacters.map((c) => (
               <RadioRow
-                key={c.characterId}
-                label={
-                  <span className="flex items-center gap-1.5">
-                    <MemberBadge characterId={c.characterId} decorative />
-                    {t.memberName(c.characterId, c.label)}
-                  </span>
-                }
-                value={draftFilter.characters[c.characterId] ?? 0}
-                onChange={(v) => setDraftFilter((f) => ({ ...f, characters: { ...f.characters, [c.characterId]: v } }))}
-                options={[
-                  { value: 0 as Casting, label: t.any },
-                  { value: 1 as Casting, label: t.appears },
-                  { value: 2 as Casting, label: t.absent },
-                ]}
+                label={t.afterRow}
+                value={draftFilter.after}
+                onChange={(v) => setDraftFilter((f) => ({ ...f, after: v }))}
+                options={([[0, t.any], [1, t.afterYes], [2, t.afterNo]] as [AfterExist, string][]).map(([value, label]) => ({
+                  value, label, disabled: draftFilter.liveType !== 2, title: draftFilter.liveType !== 2 ? t.afterTip : undefined,
+                }))}
               />
-            ))}
-          </Popup>
+              <SectionLabel>{t.dataSection}</SectionLabel>
+              {(
+                [
+                  ["viewer", t.dataViewer, t.dataViewerTip],
+                  ["motion", t.dataMotion, t.dataMotionTip],
+                  ["video", t.dataVideo, t.dataVideoTip],
+                ] as const
+              ).map(([key, label, tip]) => (
+                <RadioRow
+                  key={key}
+                  label={<span title={tip}>{label}</span>}
+                  value={draftFilter[key]}
+                  onChange={(v) => setDraftFilter((f) => ({ ...f, [key]: v }))}
+                  options={([[0, t.any], [1, t.have], [2, t.haveNot]] as [Have, string][]).map(([value, label]) => ({ value, label, title: tip }))}
+                />
+              ))}
+              <SectionLabel>{t.members}</SectionLabel>
+              {index.filterableCharacters.map((c) => (
+                <RadioRow
+                  key={c.characterId}
+                  label={
+                    <span className="flex items-center gap-1.5">
+                      <MemberBadge characterId={c.characterId} decorative />
+                      {t.memberName(c.characterId, c.label)}
+                    </span>
+                  }
+                  value={draftFilter.characters[c.characterId] ?? 0}
+                  onChange={(v) => setDraftFilter((f) => ({ ...f, characters: { ...f.characters, [c.characterId]: v } }))}
+                  options={[
+                    { value: 0 as Casting, label: t.any },
+                    { value: 1 as Casting, label: t.appears },
+                    { value: 2 as Casting, label: t.absent },
+                  ]}
+                />
+              ))}
+            </Popup>
+          </div>
         )}
-
       </div>
+  );
+
+  if (standalone) {
+    return (
+      <div className="fixed inset-0 flex flex-col bg-ink text-fg">
+        {nav.header}
+        <div className="flex min-h-0 flex-1 justify-center">
+          {panel}
+        </div>
+        {nav.menu}
+      </div>
+    );
+  }
+
+  return (
+    // no blur behind the panel: it's opaque, and the dimmed live around it needs none
+    <div className="fixed inset-0 z-50 flex justify-center bg-black/70" onClick={onClose}>
+      {panel}
     </div>
   );
 }

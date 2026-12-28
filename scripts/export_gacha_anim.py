@@ -782,6 +782,10 @@ class Clips:
 
         paths = self._paths.get(root, {})
         n_stream, n_dense, const = sc["curveCount"], dc["m_CurveCount"], list(cc["data"])
+        if sc.get("discreteCurveCount", 0):
+            # int / sprite-swap curves sit after the streamed floats (UA.decode_clip); the rows below would take the
+            # wrong bindings, and no gacha clip had any (2026-12-25), so stop rather than write them wrong
+            raise SystemExit(f"{ct['m_Name']}: {sc['discreteCurveCount']} streamed int curves, which this exporter doesn't handle yet")
         streamed = UA._streamed_keys(sc["data"])
         dense = None
         if n_dense:
