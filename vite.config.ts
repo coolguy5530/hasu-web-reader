@@ -299,7 +299,13 @@ export default defineConfig(({ command, mode }) => {
           // School Idol Stage, the card game (docs/school-idol-stage.md): the beta's only
           ...(beta ? { stage: fileURLToPath(new URL("./stage.html", import.meta.url)) } : {}),
           // the campus walk (docs/campus.md): the beta's only until the user releases it
-          ...(beta ? { campus: fileURLToPath(new URL("./campus.html", import.meta.url)) } : {}),
+          // and its Unity version, the full campus from the bucket's campus-web/ (docs/campus.md, "The full campus")
+          ...(beta
+            ? {
+                campus: fileURLToPath(new URL("./campus.html", import.meta.url)),
+                "campus-full": fileURLToPath(new URL("./campus-full.html", import.meta.url)),
+              }
+            : {}),
         },
       },
     },
