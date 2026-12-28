@@ -54,9 +54,11 @@ const HOME_TABS: readonly TabDef[] = ALL_TABS.filter((t) => t.id !== "sekai" && 
 const DOWNLOADS_TAB = ALL_TABS.find((t) => t.id === "downloads")!;
 /**
  * The phone's bar: six slots around MENU, the tabs left of it, the Gacha and Cards links right of it, then Downloads at
- * the right end (as a phone's video app has it), in every browser so MENU stays in the middle
+ * the right end (as a phone's video app has it), in every browser so MENU stays in the middle. On the beta, School Idol
+ * Stage (a link, BAR_LEFT_LINKS) takes the 3D Viewer's slot (the user, 2026-12-27); the 3D Viewer is MENU's Collection tile there
  */
-const BAR_TABS: readonly TabDef[] = [...HOME_TABS, DOWNLOADS_TAB];
+const BAR_HOME_TABS: readonly TabDef[] = __BETA__ ? HOME_TABS.filter((t) => t.id !== "characters") : HOME_TABS;
+const BAR_TABS: readonly TabDef[] = [...BAR_HOME_TABS, DOWNLOADS_TAB];
 /** The wide header's tabs, with Downloads last where downloads run (the installed app) */
 const withDownloads = (tabs: readonly TabDef[], dl: boolean): readonly TabDef[] => (dl ? [...tabs, DOWNLOADS_TAB] : tabs);
 /**
@@ -67,6 +69,13 @@ const LINKS = [
   { id: "gacha", label: "Gacha", href: `${BASE}gacha.html?today=1` },
   { id: "cards", label: "Cards", href: `${BASE}cards.html` },
 ] as const;
+/** School Idol Stage, the card game (stage.html, #490): on the beta only. In the wide header, a row of the menu, and the
+ * phone bar's third slot */
+const STAGE_HREF = `${BASE}stage.html`;
+const STAGE_LINK = { id: "stage", label: "Stage", name: "School Idol Stage", href: STAGE_HREF } as const;
+type BarLink = typeof STAGE_LINK | (typeof LINKS)[number];
+/** The phone bar's links left of MENU (the beta's Stage); the gacha and the card view (LINKS) are right of it */
+const BAR_LEFT_LINKS: readonly BarLink[] = __BETA__ ? [STAGE_LINK] : [];
 /** Any top-level section highlighted in the site navigation (tabs and linked pages alike). */
 export type SiteSection = HomeTab | (typeof LINKS)[number]["id"];
 
@@ -313,7 +322,7 @@ function MenuToggle({
 
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
  * mode its own #9cacb4). `size`: the phone bar's (BAR_ICON), the wide header's (beside 14 px text) or the drawer's */
-function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size: string }) {
+function TabIcon({ id, on, size }: { id: HomeTab | BarLink["id"]; on: boolean; size: string }) {
   // the game had no downloads section, so no icon of its own: Lucide's, in the chosen tab's blue or `muted`
   if (id === "downloads")
     return <Download aria-hidden strokeWidth={2.25} className={`${size} shrink-0 ${on ? "text-action light:text-fg" : "text-muted light:text-game-gray"}`} />;
@@ -326,12 +335,12 @@ function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"];
   );
 }
 /**
- * The phone bar's slots, in order: the tabs left of MENU, MENU, the links, Downloads. The long labels' slots (58 px DOWNLOADS,
- * 47 px 3D VIEWER at 9 px) are wider, the rest narrower, so with one long label each side MENU stays in the middle and
- * DOWNLOADS fits from a 340 px screen
+ * The phone bar's slots, in order: the tabs left of MENU (and the beta's Stage), MENU, the links, Downloads. The long
+ * labels' slots (58 px DOWNLOADS, 47 px 3D VIEWER at 9 px; Stage in the 3D Viewer's) are wider, the rest narrower, so
+ * with one wide slot each side MENU stays in the middle and DOWNLOADS fits from a 340 px screen
  */
-const BAR_SLOTS = [...HOME_TABS.map((t) => t.id), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
-const LONG_LABEL = new Set<string>(["characters", "downloads"]);
+const BAR_SLOTS = [...BAR_HOME_TABS.map((t) => t.id), ...BAR_LEFT_LINKS.map((l) => l.id), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
+const LONG_LABEL = new Set<string>(["characters", "stage", "downloads"]);
 const SLOT_FR = BAR_SLOTS.map((id) => (id === "menu" ? 1 : LONG_LABEL.has(id) ? 1.2 : 0.9));
 const slotOf = (id: string) => BAR_SLOTS.indexOf(id);
 /** The phone bar's icons: 25 x 20, a size under the game's 28 x 22, for seven slots */
@@ -368,6 +377,23 @@ export function PhoneTabBar({
     `max-w-full truncate font-poppins text-[9px] font-medium uppercase leading-none ${
       on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"
     }`;
+  const barLink = (l: BarLink) => {
+    const on = l.id === tab;
+    return (
+      <a
+        key={l.id}
+        href={l.href}
+        onClick={onLeave}
+        aria-current={on ? "page" : undefined}
+        aria-label={"name" in l ? l.name : undefined}
+        className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
+        style={slotAt(slotOf(l.id))}
+      >
+        <TabIcon id={l.id} on={on} size={BAR_ICON} />
+        <span className={labelClass(on)}>{l.label}</span>
+      </a>
+    );
+  };
   return (
     <nav
       aria-label="Sections"
@@ -413,26 +439,13 @@ export function PhoneTabBar({
             );
           })}
         </div>
+        {/* the links, their own pages (outside the tablist, as MENU is), in the page's order as on screen: the beta's Stage
+            before MENU, the gacha and the card view after it */}
+        {BAR_LEFT_LINKS.map(barLink)}
         <div className="absolute inset-y-0" style={slotAt(slotOf("menu"))}>
           {menu}
         </div>
-        {/* the gacha and the card view, their own pages (outside the tablist, as MENU is) */}
-        {LINKS.map((l) => {
-          const on = l.id === tab;
-          return (
-            <a
-              key={l.id}
-              href={l.href}
-              onClick={onLeave}
-              aria-current={on ? "page" : undefined}
-              className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-              style={slotAt(slotOf(l.id))}
-            >
-              <TabIcon id={l.id} on={on} size={BAR_ICON} />
-              <span className={labelClass(on)}>{l.label}</span>
-            </a>
-          );
-        })}
+        {LINKS.map(barLink)}
       </div>
     </nav>
   );
@@ -510,11 +523,21 @@ export function WideHeader({
               })}
             </div>
             {LINKS.map(renderLink)}
+            {__BETA__ && (
+              <a href={STAGE_HREF} className={`flex items-center whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
+                Stage
+              </a>
+            )}
           </div>
         ) : (
           <nav aria-label="Sections" className="flex min-w-0 flex-1 items-stretch gap-1">
             {tabs.map((t) => renderLink({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) }))}
             {LINKS.map(renderLink)}
+            {__BETA__ && (
+              <a href={STAGE_HREF} onClick={onLeave} className={`flex items-center whitespace-nowrap px-3 text-sm font-medium text-muted transition-colors hover:text-fg ${FOCUS} focus-visible:-outline-offset-2`}>
+                Stage
+              </a>
+            )}
           </nav>
         )}
         {menu}
@@ -530,13 +553,23 @@ export function WideHeader({
  * The window (HomeMenuPanel, 964 units wide, its corners the content sprite's 60). The game's is 1590 tall, its boxes
  * from the top: スクールアイドルコネクト (882 x 218, its top 42 under the window's), 活動記録 60 under it, the gacha button
  * 57 under that, then the rhythm game's widget (stamina, School Idol Stage and Show) and, 60 under the widget, the Icons
- * grid (962 x 436, on the window's foot). The site keeps all but the widget, the grid 60 under the gacha button.
+ * grid (962 x 436, on the window's foot). The site keeps all but the widget, the grid 60 under the gacha button; the
+ * beta keeps the widget's two halves too.
  */
 const PANEL_W = 964;
 const BOX = { w: 882, h: 218, top: 42, gap1: 60, gap2: 57 };
 /** The Icons grid: 962 x 436 on the window's foot, eight 168 x 168 tiles (their centres 84 and 312 under its top) */
 const ICONS_H = 436;
 const ICONS_GAP = 60;
+/**
+ * The beta's game widget (GameWidget, 882 x 218, 63 under the gacha button): School Idol Stage's picture in its left half
+ * and School Idol Show's in its right, 441 x 218 each (launcher_4_0, launcher_5_0: LauncherBannerImage.ImagePath's when no
+ * launcherbanners.tsv row runs). Left out: its stamina gauge, between the halves' notches, and its white 70 % plate,
+ * which only shows on the game's white window.
+ */
+const WIDGET = { w: 441, h: 218, gap: 63 };
+/** A caption under its box, in English: its 36-unit line 10 under the box */
+const CAPTION_BELOW = 46;
 /** スクールアイドルコネクト's badges (TodayBadge: 29 units over the button's top right corner, its pivot top right) */
 const BADGE_RISE = 29;
 const BADGE_GAP = 16;
@@ -743,6 +776,7 @@ function MenuBox({
   pic,
   onClick,
   caption,
+  captionBelow,
   children,
 }: {
   top: number;
@@ -756,6 +790,8 @@ function MenuBox({
   onClick?: (e: React.MouseEvent) => void;
   /** in English, what the picture's own Japanese says (docs/standalone-app.md: captions beside the game's sprites) */
   caption?: string;
+  /** the caption under the box (CAPTION_BELOW tall) rather than over its picture's foot */
+  captionBelow?: boolean;
   children?: ReactNode;
 }) {
   const lang = useUiLang();
@@ -781,7 +817,17 @@ function MenuBox({
         className="pointer-events-none max-w-none transition-[filter] duration-100 group-hover:brightness-[0.96] group-active:brightness-[0.784]"
         style={{ width: u(pic.w), height: u(pic.h) }}
       />
-      {caption && lang === "en" && (
+      {caption && lang === "en" && captionBelow && (
+        <span
+          data-caption
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 text-center font-medium text-muted light:text-game-gray"
+          style={{ top: `calc(100% + ${u(CAPTION_BELOW - 36)})`, fontSize: u(30), lineHeight: u(36) }}
+        >
+          {caption}
+        </span>
+      )}
+      {caption && lang === "en" && !captionBelow && (
         <span
           data-caption
           aria-hidden
@@ -793,6 +839,39 @@ function MenuBox({
       )}
       {children}
     </a>
+  );
+}
+
+/**
+ * The game widget's right half, School Idol Show (the rhythm game), not archived: the grid's look for it (black at 40 %,
+ * a 70-unit #5e6c75 band, cut to the picture's shape). The band is low, beside the notch (where the game's own
+ * unavailable picture, launcher_5_1, has its label), so the SCHOOL IDOL SHOW logo shows.
+ */
+function ShowHalf({ top, left }: { top: number; left: number }) {
+  const src = assetUrl(`${UI}/launcher_5_0.webp`);
+  const shape = `url("${src}")`;
+  return (
+    <span
+      role="button"
+      aria-label="School Idol Show: not archived"
+      aria-disabled="true"
+      className="absolute cursor-default"
+      style={{ top: u(top), left: u(left), width: u(WIDGET.w), height: u(WIDGET.h) }}
+    >
+      {/* black at 40 % as a filter, so the picture needs no mask (only the band does); fetched with CORS like the mask, so
+          the two share one request */}
+      <img src={src} alt="" draggable={false} crossOrigin="anonymous" className="absolute inset-0 h-full w-full max-w-none brightness-[0.6]" />
+      <span
+        aria-hidden
+        className="absolute inset-0 flex items-end justify-center font-jp font-medium text-white"
+        style={{ maskImage: shape, WebkitMaskImage: shape, maskSize: "100% 100%", WebkitMaskSize: "100% 100%" }}
+      >
+        {/* the notch's edge is 172-205 units in over these rows: centred on the rest */}
+        <span className="flex w-full items-center justify-center bg-[#5e6c75]" style={{ height: u(70), marginBottom: u(WIDGET.h - 143 - 70), paddingLeft: u(180), fontSize: u(26) }}>
+          Not archived
+        </span>
+      </span>
+    </span>
   );
 }
 
@@ -820,6 +899,7 @@ export function GameMenu({
   onLeave?: (e: React.MouseEvent) => void;
   returnFocus: RefObject<HTMLButtonElement>;
 }) {
+  const lang = useUiLang();
   const [shown, setShown] = useState(open);
   const [launcher, setLauncher] = useState<Launcher | null>(null);
   // the SubMenu tile's settings sheet (src/app/SettingsSheet.tsx)
@@ -880,7 +960,11 @@ export function GameMenu({
 
   const gachaTop = BOX.top + 2 * BOX.h + BOX.gap1 + BOX.gap2;
   // the Icons grid 60 under the last box (the gacha button, once its picture is in, or 活動記録)
-  const iconsTop = (launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2) + ICONS_GAP;
+  const lastBottom = launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2;
+  const stageTop = lastBottom + WIDGET.gap;
+  // School Idol Stage's caption, in English, under its picture: the grid moves down for it
+  const stageCaption = lang === "en" ? "School Idol Stage" : undefined;
+  const iconsTop = __BETA__ ? stageTop + WIDGET.h + (stageCaption ? CAPTION_BELOW : 0) + ICONS_GAP : lastBottom + ICONS_GAP;
   const panelH = iconsTop + ICONS_H;
 
   // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation), set before the first paint so the window
@@ -1091,6 +1175,24 @@ export function GameMenu({
               {/* the year it's from, in the look of the lives box's badges */}
               <TextBadge>On this day in {launcher.year}</TextBadge>
             </MenuBox>
+          )}
+          {__BETA__ && (
+            <>
+              <MenuBox
+                top={stageTop}
+                w={WIDGET.w}
+                h={WIDGET.h}
+                left={(PANEL_W - BOX.w) / 2}
+                href={STAGE_HREF}
+                label="School Idol Stage, the card game"
+                caption={stageCaption}
+                // its picture's foot, beside the notch, is too narrow for it (the user: not over the picture)
+                captionBelow
+                pic={{ src: assetUrl(`${UI}/launcher_4_0.webp`), w: WIDGET.w, h: WIDGET.h }}
+                onClick={onLeave}
+              />
+              <ShowHalf top={stageTop} left={(PANEL_W - BOX.w) / 2 + WIDGET.w} />
+            </>
           )}
           {/* the Icons grid; Collection opens the 3D Viewer tab (in place on the front page) */}
           <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} onSettings={() => setSettings(true)} />
