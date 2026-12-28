@@ -32,8 +32,10 @@ uv run --no-project --with torch --with numpy python -I tools/movie/calibrate.py
 # nothing moves (twice was enough), then fit.
 $U tools/movie/place.py --song hanasakeba && $U tools/movie/rekey.py --song hanasakeba --skip 0,90
 python3 tools/movie/camera.py --song hanasakeba && $U tools/movie/place.py --song hanasakeba
+# --prior: the members' motion kept like their own in the concerts (M19; needs tools/motion_prior's prior.pt and
+# stats.json, its README).
 uv run --no-project --with torch --with numpy --with scipy --with opencv-python-headless python -I \
-  tools/movie/fit.py --song hanasakeba
+  tools/movie/fit.py --song hanasakeba --prior
 HANASAKEBA_DANCE=1 HANASAKEBA_MEASURE=1 node tools/run_unity.mjs -runTests -testPlatform PlayMode \
   -testFilter CampusHanaSakebaTest.Dance -testResults "$PWD/out/dance.xml" -logFile "$PWD/out/dance.log"
 $U tools/movie/refine.py --song hanasakeba

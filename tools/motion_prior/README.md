@@ -38,6 +38,58 @@ uv run --no-project --with numpy --with matplotlib --with pillow python -I tools
   twice its spine, against MovieDance's chest equal to it and half on the upper chest). The held-out songs are scored the same way, as the
   reference.
 
+The prior itself (`model.py`, `train.py`) is a small masked temporal autoencoder of 2 s windows:
+- **Inputs:** the free arm, both legs, spine, head and the root's three rates.
+- **Training:** about 2 minutes on Metal, under the heavy lock. It writes `Local/motion-prior/prior.pt`, plus
+  `out/motion-prior/prior.md` with its tests on the held-out songs.
+- **What it does well:**
+  - It fills a hidden leg, the spine or the root's motion far better than an average pose would.
+  - Its energy flags jitter.
+  - It flags about a third of the film tracks' windows, against 1% of the concerts'.
+- **What it can't do:** it treats stillness as natural, and the body says little about what a hidden arm does. Hanging
+  arms need another cue, like the beat or the members dancing in unison.
+
+```sh
+node tools/heavy.mjs uv run --no-project --with torch --with numpy python -I tools/motion_prior/train.py \
+  --films Local/hanasakeba-dance.bin ~/.cache/hasu-campus/hikari-dance.bin
+```
+
+For hanging arms there's `unison.py`: a hidden arm does what the shown members' arms do, the same or mirrored, per
+take. It's weighted by how far the shown members agree with each other, because the members aren't always in unison.
+Where the shown members agree (a fifth of the concerts' frames), copying them misses by 0.56 of what the song's average
+arm misses by. Where they disagree, copying is no better than the average.
+
+```sh
+uv run --no-project --with numpy python -I tools/motion_prior/unison.py Local/hanasakeba-dance.bin
+```
+
+`tools/movie/fit.py --prior` adds three terms (`hookup.py`), and the fit then writes the track as usual:
+- **Natural:** the prior's energy over 2 s windows of every member, once per arm, weight `FIT_NATURAL` (25).
+- **Unison:** hidden arms pulled toward the unison cue, weight `FIT_UNISON` (1).
+- **Limits:** the concerts' muscle limits in place of the fit's hand-set ones. They're wider where the film needs it,
+  and Unity measures those poses closer to the film, though the fit's skeleton networks extrapolate there (`hookup.py`).
+
+`fitcheck.py` scores a fit on its held-back frames before Unity draws it.
+
+For Hana Sakeba (2026-12-27), Unity's bones against the film:
+
+| | before | with the prior |
+|---|---|---|
+| Held back | 1.61% | 1.53% |
+| Against the smoothed film | 1.01% | 0.96% |
+| All joints | 12.38 px | 11.74 px |
+
+The motion against the concerts:
+
+| | before | with the prior |
+|---|---|---|
+| Arms at the resting pose | 69% | 39% |
+| Spine out of range | 11% | 0.3% |
+| Spine speed | 3.9× | 1.6× |
+| Head speed | 3.0× | 1.8× |
+
+Weights 10–60 were tried. Heavier ones move more like the concerts but lose the film's joints.
+
 What the concerts can't say:
 - **The microphone.** The members hold a microphone in the concerts and the film's MVs have none. The left arm is the
   slower, more bent one, so an arm prior should learn from the free arm.
