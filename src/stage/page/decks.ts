@@ -1,4 +1,4 @@
-import { type Deck, type DeckSlot, type Library, type LibraryCard, CLOSED, canPlace, isFree, sideSlots } from "../library";
+import { type Deck, type DeckSlot, type Library, type LibraryCard, CLOSED, DR, canPlace, isFree, outBy, sideSlots } from "../library";
 
 /** A deck as the page keeps it: the game's lent ones, or one made here */
 export interface NamedDeck extends Deck {
@@ -34,12 +34,14 @@ export const chooseSupport = (id: number) => localStorage.setItem(SUPPORT, Strin
 const total = (c: LibraryCard) => c.smile + c.pure + c.cool;
 
 /** every empty place filled with the highest numbers that fit it and aren't in the deck: main cards first, then the side ones */
-export function fill(lib: Library, deck: Deck): DeckSlot[] {
+/** `from`: a Live Grand Prix's start, for only the cards the game had then (library.ts outBy) */
+export function fill(lib: Library, deck: Deck, from?: string): DeckSlot[] {
   const places = lib.cards.places[deck.term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slots = places.map((chara): DeckSlot => [...(deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0])] as DeckSlot);
   const byId = new Map(lib.cards.cards.map((c) => [c.id, c]));
   const used = new Set(slots.flatMap((s) => s.slice(1)).map((id) => byId.get(id)?.series));
-  const best = [...lib.cards.cards].filter((c) => c.skill).sort((a, b) => total(b) - total(a));
+  // (a Grand Prix takes no DR card either)
+  const best = [...lib.cards.cards].filter((c) => c.skill && (!from || (c.rarity !== DR && outBy(lib, c, from)))).sort((a, b) => total(b) - total(a));
   const put = (slot: DeckSlot, i: 1 | 2 | 3) => {
     if (slot[i]) return;
     const c = best.find((x) => !used.has(x.series) && canPlace(lib, x, deck.term, slot[0], i > 1));

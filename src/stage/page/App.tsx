@@ -295,9 +295,11 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   };
   const copyWithout = () => {
     const out = new Set(notOut.map((c) => c.id));
+    if (out.has(support)) chooseSupport(0);
+    // only the lent card: nothing of the deck to copy
+    if (!deck.slots.some((sl) => sl.slice(1).some((id) => out.has(id)))) return redraw((n) => n + 1);
     const slots = deck.slots.map(([chara, ...ids]) => [chara, ...ids.map((id) => (out.has(id) ? 0 : id))] as typeof deck.slots[number]);
     const copy: NamedDeck = { ...deck, id: `mine-${Date.now().toString(36)}`, name: `${deck.name} (Grand Prix)`, lent: false, slots, ace: out.has(deck.ace) ? 0 : deck.ace };
-    if (out.has(support)) chooseSupport(0);
     keep([...saved, copy], copy.id);
   };
   // gone back, or on to another stage, before its chart came
@@ -399,7 +401,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
       </div>
       <div>
         <h2 className="mb-2 text-sm font-medium text-muted">Deck</h2>
-        <DeckPanel lib={lib} term={song.term} decks={decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
+        <DeckPanel lib={lib} term={song.term} from={group.grandPrix?.times[0]} decks={decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
           onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
           onSave={(d) => keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id)}
           onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} onLoading={setDeckComing} />
@@ -424,7 +426,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2">
           {/* (the cards not out yet take a line of their own over the buttons) */}
           <p role="status" className={`min-w-0 flex-1 whitespace-pre-line text-xs text-muted ${wrong === "later" ? "basis-full" : ""}`}>{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR)
-            : wrong === "later" ? <>Not in the game yet when this ran: {notOut.map((c, i) => <span key={c.id}>{i > 0 && ", "}<Words ja={c.name} /></span>)}</>
+            : wrong === "later" ? <>Not in the game yet when this ran: {notOut.slice(0, 3).map((c, i) => <span key={c.id}>{i > 0 && ", "}<Words ja={c.name} />{CAST_NAMES_EN[c.chara] ? ` (${CAST_NAMES_EN[c.chara]})` : ""}</span>)}{notOut.length > 3 && ` and ${notOut.length - 3} more`}</>
             : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
             : refused ? refused : ranked && left === 0 ? "No plays left today. You can still rehearse." : ranked && !gp.player ? "Sign in to play ranked." : ""}</p>
           {wrong === "later" && (

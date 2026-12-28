@@ -150,7 +150,7 @@ export function canPlay(stage: StageRef, song: Song, from?: string): boolean {
 }
 
 /** Every eActionType a card's skills can run: their effects, and the effects and skills those name in their details (a branch's
- *  children, a mode's two skills, a ドレスカード's) */
+ *  children, a mode's two skills, a ドレスカード's, an extra special appeal set's) */
 function reachedActions(lib: Library, c: LibraryCard): Set<number> {
   const { skills, effects } = lib.cards;
   let bySeries = skillKeys.get(skills);
@@ -177,6 +177,8 @@ function reachedActions(lib: Library, c: LibraryCard): Set<number> {
     for (const n of [...Object.values(e.d).flat(), ...Object.values(e.p ?? {}).flat()]) {
       effect(String(n));
       for (const k of bySeries.get(String(n)) ?? []) skill(k);
+      // an extra special appeal set's own skills (AddSpecialAppealTokenSkill)
+      for (const r of lib.cards.appealTokens[String(n)] ?? []) for (const k of bySeries.get(String(r.skill)) ?? []) skill(k);
     }
   };
   for (const key of [c.sa, c.skill, c.ability]) if (key) skill(key);
@@ -190,10 +192,15 @@ const skillKeys = new WeakMap<object, Map<string, string[]>>();
  * banner by its start (`since`), and running no effect its client lacked (rules.ts `lacks`). The deck's and the lent card's that aren't.
  */
 export function notOutYet(lib: Library, deck: Deck, support: number, from: string): LibraryCard[] {
-  const lacks = new Set(RULES[rulesAt(from)].lacks);
   const byId = new Map(lib.cards.cards.map((c) => [c.id, c]));
   const ids = [...new Set([...deck.slots.flatMap((s) => s.slice(1)), support])];
-  return ids.map((id) => byId.get(id)).filter((c): c is LibraryCard => !!c && ((!!c.since && c.since > from) || [...reachedActions(lib, c)].some((a) => lacks.has(a))));
+  return ids.map((id) => byId.get(id)).filter((c): c is LibraryCard => !!c && !outBy(lib, c, from));
+}
+/** whether the game had `c` by `from` (notOutYet's test for one card) */
+export function outBy(lib: Library, c: LibraryCard, from: string): boolean {
+  if (c.since && c.since > from) return false;
+  const lacks = RULES[rulesAt(from)].lacks;
+  return ![...reachedActions(lib, c)].some((a) => lacks.includes(a));
 }
 
 /** DR is rarity 8 */
