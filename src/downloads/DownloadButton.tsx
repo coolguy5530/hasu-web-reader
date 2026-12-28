@@ -44,16 +44,23 @@ export function useDownloadsAvailable(): boolean {
 // every download's record, read once for all the buttons on the page and again when downloads change
 let records: DownloadRecord[] | null = null;
 let reading = false;
+/** a change came while reading: read again after (what was read may be from before it) */
+let again = false;
 const recordListeners = new Set<() => void>();
 function readRecords() {
-  if (reading) return;
+  if (reading) {
+    again = true;
+    return;
+  }
   reading = true;
+  again = false;
   void listDownloads()
     .then((r) => (records = r))
     .catch(() => (records = []))
     .finally(() => {
       reading = false;
       recordListeners.forEach((f) => f());
+      if (again) readRecords();
     });
 }
 let watching = false;
@@ -236,10 +243,10 @@ export function DownloadButton({
       actions.push({
         label: "Resume",
         onClick: () => {
-          // a job in the queue goes on; an unfinished record with none (from before the queue) is queued again
+          // a job in the queue goes on; an unfinished record with none (the app closed on it before the queue) is queued
           const queued = new Set(jobs.map((j) => j.id));
           active.filter((id) => queued.has(id)).forEach(resumeJob);
-          if (active.some((id) => !queued.has(id))) void check();
+          enqueue(items.filter((i) => active.includes(downloadId(kind, i.key)) && !queued.has(downloadId(kind, i.key))).map((i) => ({ kind, ...i })));
         },
       });
     if (many && states.some((x) => x.s === "none")) actions.push({ label: "Download the rest", onClick: () => void check() });

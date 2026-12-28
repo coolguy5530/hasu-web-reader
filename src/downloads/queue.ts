@@ -119,9 +119,14 @@ async function pump(): Promise<void> {
     try {
       const plan = plans.get(job.id) ?? (await planDownload(job.kind, job.key, job.title, { thumb: job.thumb, group: job.group }));
       plans.delete(job.id);
+      // (four times a second at most: every button on the page draws again with it)
+      let shown = 0;
       await runDownload(
         plan,
         (p) => {
+          const now = performance.now();
+          if (now - shown < 250 && p.done < p.total) return;
+          shown = now;
           set({ progress: { ...state.progress, [job.id]: p } });
           channel?.postMessage({ type: "progress", id: job.id, ...p });
         },
@@ -143,23 +148,35 @@ async function pump(): Promise<void> {
       set({ progress: rest });
     }
   };
+  // another window holding the lock runs the queue: this one goes on when it says the jobs changed (the channel)
+  let ran = false;
   const locks = (navigator as Navigator & { locks?: LockManager }).locks;
-  if (locks) await locks.request(LOCK, { ifAvailable: true }, async (lock) => (lock ? run() : undefined));
-  else await run();
-  if (!mine) void pump();
+  if (locks) await locks.request(LOCK, { ifAvailable: true }, async (lock) => (lock ? ((ran = true), run()) : undefined));
+  else await ((ran = true), run());
+  if (ran && !mine) void pump();
 }
 
-/** Queue downloads (the confirm popup's plans), after any already queued. */
-export function enqueue(list: DownloadPlan[], replaces?: string): void {
+/** What to queue: a part or a live, planned when its turn comes (offline, it waits like the rest). */
+export interface QueueItem extends DownloadMeta {
+  kind: DownloadKind;
+  key: string;
+  title: string;
+}
+
+/** Queue downloads, after any already queued; `plans` (the confirm popup's) are used for their first run. */
+export function enqueue(list: (QueueItem | DownloadPlan)[], replaces?: string): void {
   const have = new Set(state.jobs.map((j) => j.id));
+  const ids = new Set<string>();
   const added: Job[] = [];
   for (const p of list) {
-    plans.set(p.id, p);
-    if (have.has(p.id)) continue;
-    added.push({ id: p.id, kind: p.kind, key: p.key, title: p.title, thumb: p.thumb, group: p.group, status: "queued", replaces });
+    const id = downloadId(p.kind, p.key);
+    ids.add(id);
+    if ("files" in p) plans.set(id, p);
+    if (have.has(id)) continue;
+    added.push({ id, kind: p.kind, key: p.key, title: p.title, thumb: p.thumb, group: p.group, status: "queued", replaces });
   }
   // a paused or failed one asked for again goes on
-  writeJobs([...state.jobs.map((j) => (list.some((p) => p.id === j.id) && j.status !== "running" ? { ...j, status: "queued" as const } : j)), ...added]);
+  writeJobs([...state.jobs.map((j) => (ids.has(j.id) && j.status !== "running" ? { ...j, status: "queued" as const } : j)), ...added]);
   void pump();
 }
 
@@ -209,7 +226,7 @@ export async function smartAdvance(finishedKey: string, next: { key: string; tit
   // queued already (asked for, or by an earlier call): the finished part goes once it's in
   const queued = state.jobs.find((j) => j.id === nextId);
   if (queued) return queued.replaces ? undefined : update(nextId, { replaces: finished });
-  enqueue([await planDownload("story", next.key, next.title, next.meta ?? {})], finished);
+  enqueue([{ kind: "story", key: next.key, title: next.title, ...next.meta }], finished);
 }
 
 // a queue left from before goes on once downloads can run, and whenever the connection or the settings change

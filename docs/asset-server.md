@@ -767,8 +767,10 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
   (`astcSmall`, the `_astc_lo256.glb` alone). `downloads.ts` takes one choice by the device and the quality setting:
   High takes the lo GLB with its top mips, Standard the 256 px one (on 2026-12-28, all 398 parts: 25.1 GB High,
   13.4 GB Standard; all 165 lives 18.3 GB and 16.9 GB, being mostly motion and audio). Offline, a Standard costume
-  stays at 256 px (`deferredMip0.ts` doesn't count the worker's 404 for its top levels as missing). **Re-run the script and commit `public/data/downloads/` after an upload that adds files a part or a
-  live loads.**
+  stays at 256 px: the worker's own 404 for its top levels carries `x-hasu-download`, which `deferredMip0.ts` doesn't
+  count as missing. Online, the worker doesn't add a page's fetch of top levels (`_astc_mip0`, `_astc_top256`:
+  `isTopLevels`) to a download, so a Standard one stays Standard. **Re-run the script and commit
+  `public/data/downloads/` after an upload that adds files a part or a live loads.**
   - A story part's list: everything its scenario names, cloth, avatars, motion sound effects, tears, reverbs, the
     reflection cubemap and the novel font. Its scenario JSON is stored with it.
   - A live's list: its folder, less `lighting/`, `keyposes`, `beats`, `moves` and PNGs with a WebP twin. Plus its venue,
@@ -787,8 +789,9 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
     cancel reaches the window running it through the channel.
   - **Settings** (`settings.ts`, `hasu-downloads-v1.settings`): Smart Downloads (off by default), Wi-Fi only (on), and
     quality (High; shown only where the device draws ASTC).
-  - **Smart Downloads:** the reader's last line of a downloaded part queues the timeline's next part (`smartAdvance`),
-    and the finished part is removed once the next is in, or at once when there's no next part.
+  - **Smart Downloads:** reading a downloaded part to its last line (from an earlier line: not opening it there, a
+    reload or a shared link) queues the timeline's next part (`smartAdvance`, planned when its turn comes, so it waits
+    offline), and the finished part is removed once the next is in, or at once when there's no next part.
   - Files go into the `hasu-downloads-v1` cache, in the same format and under the same keys as `assetCache.ts`'s copies
     (`src/downloads/format.ts`). A file already in `hasu-assets-v1` is copied rather than fetched again.
   - Each part or live gets a record, and a file two downloads share is stored once. A download unopened for 14 days is

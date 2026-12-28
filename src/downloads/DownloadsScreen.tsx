@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ConfirmPopup } from "../components/GamePopup";
 import { assetUrl } from "../remoteAssets";
 import { ProgressRing, downloadState, useRecords } from "./DownloadButton";
-import { downloadHref, downloadsSpace, formatMB, formatSize, planDownload, removeAllDownloads, removeDownload, type DownloadRecord } from "./downloads";
+import { downloadHref, downloadsSpace, formatMB, formatSize, removeAllDownloads, removeDownload, type DownloadRecord } from "./downloads";
 import { EXPIRE_MS, type DownloadKind } from "./format";
 import { cancelJob, enqueue, pauseJob, resumeJob, useQueue, type Blocked, type Job } from "./queue";
 import { hasQualityChoice, knowsConnectionType, setDownloadSettings, useDownloadSettings } from "./settings";
@@ -170,10 +170,7 @@ function QueueRow({
   const inQueue = jobs.some((j) => j.id === item.id);
   const kind = item.kind;
   const key = item.id.slice(kind.length + 1);
-  const resume = () => {
-    if (inQueue) resumeJob(item.id);
-    else void planDownload(kind, key, item.title, { thumb: item.thumb, group: item.group }).then((p) => enqueue([p]));
-  };
+  const resume = () => (inQueue ? resumeJob(item.id) : enqueue([{ kind, key, title: item.title, thumb: item.thumb, group: item.group }]));
   const status =
     st.s === "running" ? `${st.pct}%` : st.s === "queued" ? (blocked ? "Waiting" : "Up next") : st.s === "failed" ? "Stopped: tap to try again" : "Paused";
   return (

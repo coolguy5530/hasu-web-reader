@@ -202,12 +202,15 @@ export function ActionPopup({
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // (the latest onClose, without the focus moving back to the box at each of the parent's draws: a download's progress)
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
     ref.current?.focus({ preventScroll: true });
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close.current();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [onClose]);
+  }, []);
   // on the page's body, as ConfirmPopup
   return createPortal(
     <div

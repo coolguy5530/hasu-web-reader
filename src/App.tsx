@@ -749,20 +749,28 @@ export default function App() {
     [timelineData, scenarioScriptId, catalogIds]
   );
   const upNext = upNextFound?.item ?? null;
-  // Smart Downloads (src/downloads/queue.ts): a downloaded part read to its last line makes way for the next part, once
-  // the timeline (and so what's next) is in
+  // Smart Downloads (src/downloads/queue.ts): a downloaded part read to its last line makes way for the next part. Read
+  // to it here, from an earlier line (not opened there: a reload, a shared link), and once the timeline and the catalog
+  // are in, so "no next part" means there's none
   const atLastLine = !!scenario && !!currentTurn && currentTurn.lineNumber >= scenario.turns.length;
   const smartDone = useRef<string | null>(null);
+  const readFrom = useRef<{ slug: string; line: number } | null>(null);
   useEffect(() => {
-    if (!atLastLine || !scenario || !timelineData) return;
+    if (!scenario || !currentTurn) return;
     const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
-    if (smartDone.current === slug) return;
+    if (readFrom.current?.slug !== slug) readFrom.current = { slug, line: currentTurn.lineNumber };
+    else readFrom.current.line = Math.min(readFrom.current.line, currentTurn.lineNumber);
+  }, [scenario, currentTurn]);
+  useEffect(() => {
+    if (!atLastLine || !scenario || !timelineData || !catalogIds.size) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (smartDone.current === slug || readFrom.current?.slug !== slug || readFrom.current.line >= scenario.turns.length) return;
     smartDone.current = slug;
     const next = upNextFound?.part ? partDownloadItem(upNextFound.part.series, upNextFound.part.part) : null;
     void smartAdvance(slug, next && { key: next.key, title: next.title, meta: { thumb: next.thumb, group: next.group } }).catch((e) =>
       console.warn("[downloads] Smart Downloads:", e)
     );
-  }, [atLastLine, scenario, timelineData, upNextFound]);
+  }, [atLastLine, scenario, timelineData, catalogIds, upNextFound]);
   const currentSeriesId = useMemo(
     () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
     [timelineData, scenarioScriptId]

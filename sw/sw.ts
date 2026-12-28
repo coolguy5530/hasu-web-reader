@@ -37,8 +37,10 @@ import { createPartialResponse } from "workbox-range-requests";
 import { CacheFirst, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from "workbox-strategies";
 import {
   DOWNLOADS_CACHE,
+  FROM_DOWNLOAD,
   downloadKey,
   isLiveOpen,
+  isTopLevels,
   isRecordUrl,
   recordUrl,
   storedResponse,
@@ -188,8 +190,15 @@ registerRoute(
       try {
         const res = await fetch(request);
         // what a downloaded page fetches that its download has no version of (not the download manager's own fetches,
-        // which skip the HTTP cache: downloads.ts; nor a newer export of a file it has, which stays as downloaded)
-        if (res.ok && request.cache !== "no-cache" && request.cache !== "reload" && !(await readByPath()).has(unversioned(key))) {
+        // which skip the HTTP cache: downloads.ts; nor a newer export of a file it has, which stays as downloaded; nor a
+        // costume's top texture levels, which the quality setting left out)
+        if (
+          res.ok &&
+          request.cache !== "no-cache" &&
+          request.cache !== "reload" &&
+          !isTopLevels(key) &&
+          !(await readByPath()).has(unversioned(key))
+        ) {
           const rec = await pageDownload(fetchEvent);
           if (rec) addToDownload(fetchEvent, rec, key, res);
         }
@@ -201,7 +210,9 @@ registerRoute(
         if (!hit) {
           // a downloaded part or live has every file it needs (its list is the bucket's): one it lacks isn't in the
           // bucket either (a live without dmx.json), so it gets the 404 the bucket would give, not a network error
-          if (await pageDownload(fetchEvent)) return new Response(null, { status: 404, statusText: "Not Found" });
+          // (marked as the worker's, so the costume loader doesn't take a Standard download's missing top levels for a
+          // file the bucket lacks: deferredMip0.ts)
+          if (await pageDownload(fetchEvent)) return new Response(null, { status: 404, statusText: "Not Found", headers: { [FROM_DOWNLOAD]: "1" } });
           throw e;
         }
       }

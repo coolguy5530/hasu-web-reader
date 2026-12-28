@@ -171,15 +171,20 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
     let done = 0;
     const queue = [...plan.files];
     const got: string[] = [...rec.files];
+    // one fetcher failing stops the others (with the caller's stop): the record is written once they've all let go
+    const stop = new AbortController();
+    const onStop = () => stop.abort();
+    signal?.addEventListener("abort", onStop);
+    if (signal?.aborted) stop.abort();
     const worker = async () => {
       for (let f = queue.shift(); f; f = queue.shift()) {
-        if (signal?.aborted) throw new DOMException("aborted", "AbortError");
+        if (stop.signal.aborted) throw new DOMException("aborted", "AbortError");
         if (!(await cache.match(f.key))) {
           const copy = await site.match(f.key, { ignoreVary: true });
           if (copy) await cache.put(f.key, copy);
           else {
             // past the site's own copies (a no-cache request isn't kept there) and the HTTP cache's stale entries
-            const res = await fetch(f.key, { cache: "no-cache", signal });
+            const res = await fetch(f.key, { cache: "no-cache", signal: stop.signal });
             if (res.status === 404) {
               void res.body?.cancel();
               done += f.size;
@@ -195,14 +200,22 @@ export function runDownload(plan: DownloadPlan, onProgress: (p: DownloadProgress
         onProgress({ done, total });
       }
     };
-    try {
-      await Promise.all(Array.from({ length: PARALLEL }, worker));
-    } catch (e) {
+    const results = await Promise.allSettled(
+      Array.from({ length: PARALLEL }, () =>
+        worker().catch((e) => {
+          stop.abort();
+          throw e;
+        })
+      )
+    );
+    signal?.removeEventListener("abort", onStop);
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected").map((r) => r.reason as Error);
+    if (failed.length) {
       // stopped (paused, cancelled, or a failure): the record lists what's in, so removing it removes those too
       rec.files = got;
       await writeRecord(cache, rec);
       changed();
-      throw e;
+      throw failed.find((e) => e?.name !== "AbortError") ?? failed[0];
     }
     // a part's scenario (the site's data/, not the bucket), under the address the worker keeps data/ by (no ?b=)
     if (plan.kind === "story") {
