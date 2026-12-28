@@ -60,7 +60,10 @@ export function AreaMap({ group, title, best, onStage, fallback }: {
   const at = data && data !== "failed" ? data[group.id]?.stages : undefined;
   const next = useMemo(() => group.stages.findIndex((s) => stars(s, best(s.id)) === 0), [group, best]);
   const pin = useRef<HTMLSpanElement>(null);
-  useEffect(() => pin.current?.scrollIntoView({ block: "center" }), [at, group.id]);
+  // (braced: Chrome's scrollIntoView returns a promise now, which React would take for the effect's cleanup and call)
+  useEffect(() => {
+    pin.current?.scrollIntoView({ block: "center" });
+  }, [at, group.id]);
   if (data === "failed" || (data && !at)) return <>{fallback}</>;
   const pos = (x: number, y: number) => ({ left: `${((MW / 2 + x) / MW) * 100}%`, top: `${((MH / 2 - y) / MH) * 100}%` });
   const u = (v: number) => `${(v / MW) * 100}cqw`;
