@@ -1,5 +1,6 @@
 // One exported game screen (scripts/export_stage_ui.py's JSON) drawn on its own, as the live draws its UI: a tool for looking at the
-// game's own layouts (?screen=<name>, and &hide=<node>,<node> to leave nodes out). Not part of the site's build.
+// game's own layouts (?screen=<name>, &hide=<node>,<node> to leave nodes out, &w=&h= the design size it's fitted into: 1080 × 1920, a
+// phone's canvas, unless asked). Not part of the site's build.
 import * as THREE from "three";
 import { Screen } from "../../view/ui/screen";
 
@@ -15,12 +16,13 @@ const dpr = Math.min(devicePixelRatio, 2);
 const [cw, ch] = [canvas.clientWidth, canvas.clientHeight];
 renderer.setPixelRatio(dpr);
 renderer.setSize(cw, ch, false);
-const unit = Math.min(cw / 1080, ch / 1920);
+const [bw, bh] = [Number(q.get("w")) || 1080, Number(q.get("h")) || 1920];
+const unit = Math.min(cw / bw, ch / bh);
 const [w, h] = [cw / unit, ch / unit];
 Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
 camera.updateProjectionMatrix();
 screen.pixels = unit * dpr;
-screen.unit = 19.2 / h;
+screen.unit = (bh / 100) / h;
 // the top canvases: nodes without a parent that carry a RectTransform
 const roots = screen.nodes.filter((n) => !n.parent && n.def.r);
 let last = performance.now();

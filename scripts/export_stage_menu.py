@@ -5,8 +5,9 @@
 
 Reads the client's built-in scenes the way export_stage_ui.py does (level32 holds the スクールアイドルステージ top's mode buttons,
 StandardLiveQuestSelectSceneView; level49 the Grade Live top's Grade Quest / Grade Challenge cards, GradeLiveTopSceneView; level31 the stage
-select's stars and lock) and writes public/assets/live/idol-stage/menu/<sprite>.webp: each sprite whole (a packed one padded back to its
-rect), lossless. STAGE_MENU_OUT writes elsewhere.
+select's stars and lock), and the bundles' pictures the game names in code (BUNDLED: Quest Live's seasonal tickets, hearts and pins, the
+Daily Live cells, the Grade Live areas), and writes public/assets/live/idol-stage/menu/<sprite>.webp: each sprite whole (a packed one
+padded back to its rect), lossless. STAGE_MENU_OUT writes elsewhere.
 """
 
 from __future__ import annotations
@@ -31,13 +32,26 @@ WANT = {
     "level31": ["ui_stageselect_star_on", "ui_stageselect_star_off", "ui_stageselect_star_special", "ui_sukusute_icon_lock_s"],
 }
 
+# from the bundles (by the names the game's code builds: StandardQuestAreasRecord.GetQuestLiveStageSelect*Address, the area select's
+# tickets by ImageType 1–4, the Daily Live cells, the Grade Live areas)
+BUNDLED = ([f"image_quest_live_area_button_{k}_{i:04d}" for k in ("normal", "select", "lock") for i in range(1, 5)]
+           + [f"image_quest_live_stage_{k}_{i:04d}" for k in ("icon_on", "icon_off", "select") for i in range(1, 5)]
+           + [f"image_daily_quest_area_select_{d}_{k}" for d in range(3030101, 3030106) for k in (0, 1)]
+           + [f"image_grade_live_area_{k}{i}" for k in ("", "lock_") for i in range(1, 6)])
+
 
 def main() -> None:
+    from export_stage_cards import sprite, whole
+
+    OUT.mkdir(parents=True, exist_ok=True)
+    for name in BUNDLED:
+        save_webp(whole(sprite(name).read()).convert("RGBA"), OUT / f"{name}.webp")
+    print(f"{len(BUNDLED)} from the bundles")
+
     tmp = Path(tempfile.mkdtemp(prefix="stage-menu-"))
     os.environ["STAGE_UI_OUT"] = str(tmp)
     import export_stage_ui as ui  # (reads STAGE_UI_OUT as it loads)
 
-    OUT.mkdir(parents=True, exist_ok=True)
     for level, names in WANT.items():
         ui.Exporter(level).run(level)
         j = json.loads((tmp / f"{level}.json").read_text())

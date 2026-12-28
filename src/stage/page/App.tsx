@@ -15,7 +15,8 @@ import { SectionList, Sheet, Words, jacketUrl } from "./parts";
 import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
 import { type RunAsk, GpError, finishRun, noAnswer, rehearse, startRun } from "../gp/api";
-import { GrandPrixBanner, StartConfirm } from "./GrandPrixPanel";
+import { GrandPrixBanner, StartConfirm, logoUrl } from "./GrandPrixPanel";
+import { AreaMap, AreaTicket, DailyCard, GradeTicket, areaStars } from "./GameLists";
 import { GameLock, GameStars, ModeBanner, ModeMenu, bannerOf, modeColour } from "./ModeMenu";
 import { isLive, keepRun, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
 
@@ -170,6 +171,7 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
   const byTerm = (ts: number[]) => ts.map((t): [string, StageGroup[]] => [terms[t] ? `${terms[t]} term` : "After the 105th term", list.filter((g) => g.term === t)]);
   const sections: [string, StageGroup[]][] = mode === "standard" ? byTerm([105, 104, 103])
     : mode === "grandprix" ? byTerm([...new Set(list.map((g) => g.term!))].sort((a, b) => b - a)) : [["", list]];
+  const stageRows = group && <StageList lib={lib} mode={mode} group={group} clears={clears} songs={songs} onStage={onStage} />;
   return (
     <>
       <div className={`max-w-[22rem] ${group ? "hidden md:block" : ""}`}><ModeBanner banner={bannerOf(mode).banner} label={bannerOf(mode).label} /></div>
@@ -186,13 +188,37 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
           {sections.map(([title, gs]) => gs.length > 0 && (
             <section key={title}>
               {title && <h2 className="flex items-center gap-2 pb-1 pt-4 text-sm font-medium text-muted"><span aria-hidden className="h-3.5 w-1 rounded-full" style={{ background: colour }} />{title}</h2>}
+              {mode === "standard" ? (
+                <div className="grid gap-2.5 pt-1 sm:grid-cols-2 md:grid-cols-1 lg:grid-cols-2">
+                  {gs.map((g) => <AreaTicket key={g.id} group={g} chosen={group?.id === g.id} got={areaStars(g, bestLove)} of={g.stages.length * 3} onClick={() => onGroup(g.id)} />)}
+                </div>
+              ) : mode === "daily" ? (
+                <div className="space-y-2.5 pt-1">{gs.map((g) => <DailyCard key={g.id} group={g} chosen={group?.id === g.id} onClick={() => onGroup(g.id)} />)}</div>
+              ) : mode === "learning" ? (
+                <ul className="grid grid-cols-3 gap-x-2.5 gap-y-3 pt-1 sm:grid-cols-4 md:grid-cols-3 lg:grid-cols-4">
+                  {gs.map((g) => {
+                    const song = songs.get(g.song!);
+                    return (
+                      <li key={g.id}>
+                        <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`block w-full text-left ${FOCUS} rounded-md`}>
+                          {song && <img src={jacketUrl(song)} alt="" loading="lazy" className={`aspect-square w-full rounded-md object-cover ${group?.id === g.id ? "outline outline-2 outline-offset-2 outline-action" : ""}`} />}
+                          <Words ja={g.name} className="mt-1 line-clamp-2 block text-xs leading-snug" />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : mode === "grade" ? (
+                <GradeSeasons groups={gs} group={group} colour={colour} onGroup={onGroup} />
+              ) : (
               <ul>
                 {gs.map((g) => {
                   const song = g.song ? songs.get(g.song) : undefined;
                   return (
                     <li key={g.id}>
                       <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
-                        {song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+                        {g.grandPrix ? <img src={logoUrl(g.id)} alt="" width={96} height={39} loading="lazy" className="h-[39px] w-24 shrink-0 object-contain" />
+                          : song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
                         <span className="min-w-0 flex-1">
                           <Words ja={g.name} className="block truncate text-sm" />
                           <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
@@ -203,6 +229,7 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
                   );
                 })}
               </ul>
+              )}
             </section>
           ))}
           {!list.length && <p className="py-6 text-sm text-muted">No song matches.</p>}
@@ -212,6 +239,20 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
             <>
               <button type="button" onClick={() => onGroup(0)} className={`-ml-2 mb-1 flex h-11 items-center gap-1 rounded-md px-2 text-sm text-muted hover:text-fg md:hidden ${FOCUS}`}><ChevronLeft size={16} aria-hidden /> Back</button>
               <h2 className="flex items-center gap-2 pb-1 text-base font-medium"><span aria-hidden className="h-4 w-1 rounded-full" style={{ background: colour }} /><Words ja={group.name} /></h2>
+              {mode === "standard" ? <AreaMap group={group} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} /> : stageRows}
+            </>
+          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** The plain list of a group's stages: Grand Prix stages with their level and lock, songs' jackets, the game's stars */
+function StageList({ lib, mode, group, clears, songs, onStage }: {
+  lib: Library; mode: Mode; group: StageGroup; clears: number[] | undefined; songs: Map<number, Song>; onStage: (group: number, stage: number) => void;
+}) {
+  return (
               <ul>
                 {group.stages.map((s, i) => {
                   const song = s.songs[0] === 2 ? songs.get(s.songs[1]) : undefined;
@@ -226,7 +267,7 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
                           {mode === "learning" ? <span className="block truncate text-sm">Lv. {i + 1}</span> : <Words ja={s.name} className="block truncate text-sm" />}
                           {mode === "learning" || song ? <Words ja={mode === "learning" ? lib.sections.lives[s.live].place : song!.title} className="block truncate text-xs text-muted" />
                             : <span className="block truncate text-xs text-muted">{songRule(s.songs)}</span>}
-                          {s.level !== undefined && <span className="block text-xs text-muted">{shut ? lockedText(shut) : `Lv. ${s.level}`}</span>}
+                          {group.grandPrix && s.level !== undefined && <span className="block text-xs text-muted">{shut ? lockedText(shut) : `Lv. ${s.level}`}</span>}
                         </span>
                         {shut ? <GameLock /> : <GameStars scores={s.scores} love={best} />}
                       </button>
@@ -234,10 +275,26 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
                   );
                 })}
               </ul>
-            </>
-          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
+  );
+}
+
+/** Grade Live's ranks, by term and season under the season's ticket (a group's id: term, season 1–4, rank) */
+function GradeSeasons({ groups, group, colour, onGroup }: { groups: StageGroup[]; group: StageGroup | null; colour: string; onGroup: (id: number) => void }) {
+  const seasons = [...new Set(groups.map((g) => Math.floor(g.id / 10)))];
+  return (
+    <>
+      {seasons.map((ts) => (
+        <div key={ts} className="pt-3">
+          <GradeTicket season={ts % 10} />
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {groups.filter((g) => Math.floor(g.id / 10) === ts).map((g) => (
+              <button key={g.id} type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined}
+                className={`flex h-10 min-w-[5.5rem] items-center justify-center rounded-md px-3 text-xs font-medium ${FOCUS} ${group?.id === g.id ? "text-white" : "bg-surface text-fg hover:bg-surface/70"}`}
+                style={group?.id === g.id ? { background: colour } : undefined}>Rank {g.id % 10}</button>
+            ))}
+          </div>
         </div>
-      </div>
+      ))}
     </>
   );
 }
