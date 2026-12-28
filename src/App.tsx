@@ -2196,17 +2196,18 @@ export default function App() {
 
               {/* Start button while the first line waits for a user gesture (the browser blocked
                   autoplay); the window-level gesture listener does the starting, this only swallows
-                  the click */}
+                  the click. Centred below the top row of buttons (pt-14), smaller on a phone, so a short
+                  stage doesn't put it over them */}
               {awaitingStart && firstTurnReady && !scenarioLoadingSlug && (
                 <button
                   id="stageStart"
                   type="button"
                   aria-label="Start playback"
                   onClick={(e) => e.stopPropagation()}
-                  className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-3 bg-black/35 cursor-pointer"
+                  className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-2 sm:gap-3 pt-14 bg-black/35 cursor-pointer"
                 >
-                  <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
-                    <Play className="ml-1 h-7 w-7 fill-current" />
+                  <span className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
+                    <Play className="ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
                   </span>
                   <span className="rounded-full bg-black/55 px-3 py-1 text-[13px] font-medium text-white/85">
                     Click to start with sound
