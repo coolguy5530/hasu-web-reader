@@ -18,25 +18,92 @@ using Object = UnityEngine.Object;
 ///   node tools/run_unity.mjs -runTests -testPlatform PlayMode -testFilter CampusBudsLightingTest \
 ///     -testResults "$PWD/out/buds-lighting.xml" -logFile "$PWD/out/buds-lighting.log"
 /// The members aren't loaded here (CampusBudsTest plays Otome Anthology with them): the avatar tracks' values are compared
-/// as values, and the song cameras' and follow spots' tracking points have no one to follow.
+/// as values, and the song cameras' and follow spots' tracking points have no one to follow. The 2nd music hall's two
+/// lit concerts (M17c: 竜胆祭's 14 timelines on stage 37, Bloom Garden Party's 21 on 39) go through the same comparison
+/// (CampusHall2LightingTest, `AgainstTheBrowser`).
 /// </summary>
 public class CampusBudsLightingTest : CampusPlayModeTest
 {
-    static JObject Reference()
+    internal static JObject Reference(string live)
     {
-        var file = Path.Combine(BundleStore.OutDir, "live-reference", BudsShow.LiveId + "-lighting.json");
-        if (!File.Exists(file)) Assert.Inconclusive($"No reference at {file}: run node --experimental-transform-types tools/lighting_reference.mjs");
+        var file = Path.Combine(BundleStore.OutDir, "live-reference", live + "-lighting.json");
+        if (!File.Exists(file)) Assert.Inconclusive($"No reference at {file}: run node --experimental-transform-types tools/lighting_reference.mjs {live}");
         return JObject.Parse(File.ReadAllText(file));
     }
 
     static bool Near(float a, float b, float abs, float rel = 1e-4f) => Mathf.Abs(a - b) <= abs + rel * Mathf.Abs(b);
+
+    /// <summary>
+    /// The members' CharacterLighting values against the browser's at one time: every track in force on either side, the
+    /// same values (colours, floats, vectors). Tracks are keyed by name and occurrence on both sides, but a timeline with two
+    /// tracks of one name may list them in another order than Unity's (the browser's export walks a group's tracks where the
+    /// group is, Unity's GetOutputTracks the root tracks first: Bloom Garden Party's mctodark_2603 has two MatcapColor), so
+    /// the tracks of one name are matched by their values, each to one of the other side's.
+    /// </summary>
+    internal static List<string> AvatarMismatches(Dictionary<string, (Color?[] colors, float?[] floats, Vector4?[] vectors)> mine, JObject theirs)
+    {
+        var errors = new List<string>();
+        string Name(string key) => key.Substring(0, key.LastIndexOf('#'));
+        bool Same((Color?[] colors, float?[] floats, Vector4?[] vectors) m, JToken want, List<string> why)
+        {
+            var cs = (JArray)want["colors"];
+            for (int i = 0; i < cs.Count; i++)
+            {
+                if (cs[i].Type == JTokenType.Null) continue;
+                var c = i < m.colors.Length ? m.colors[i] : null;
+                if (!c.HasValue || !Near(c.Value.r, (float)cs[i][0], 1e-4f) || !Near(c.Value.g, (float)cs[i][1], 1e-4f) || !Near(c.Value.b, (float)cs[i][2], 1e-4f) || !Near(c.Value.a, (float)cs[i][3], 1e-4f))
+                    why?.Add($"colour {i}: {c} vs browser {cs[i].ToString(Newtonsoft.Json.Formatting.None)}");
+            }
+            var fs = (JArray)want["floats"];
+            for (int i = 0; i < fs.Count; i++)
+            {
+                var f = i < m.floats.Length ? m.floats[i] : null;
+                if (fs[i].Type != JTokenType.Null && (!f.HasValue || !Near(f.Value, (float)fs[i], 1e-4f))) why?.Add($"float {i}: {f} vs browser {fs[i]}");
+            }
+            var vs = (JArray)want["vectors"];
+            for (int i = 0; i < vs.Count; i++)
+            {
+                var v = i < m.vectors.Length ? m.vectors[i] : null;
+                if (vs[i].Type != JTokenType.Null && (!v.HasValue || Vector4.Distance(v.Value, new Vector4((float)vs[i][0], (float)vs[i][1], (float)vs[i][2], (float)vs[i][3])) > 1e-3f))
+                    why?.Add($"vector {i}: {v} vs browser {vs[i]}");
+            }
+            return why == null || why.Count == 0;
+        }
+        bool Matches((Color?[], float?[], Vector4?[]) m, JToken want)
+        {
+            var why = new List<string>();
+            return Same(m, want, why);
+        }
+        foreach (var name in theirs.Properties().Select(p => Name(p.Name)).Concat(mine.Keys.Select(Name)).Distinct())
+        {
+            var want = theirs.Properties().Where(p => Name(p.Name) == name).ToList();
+            var have = mine.Where(kv => Name(kv.Key) == name).ToList();
+            if (want.Count != have.Count)
+            {
+                errors.Add($"avatar {name}: {have.Count} in force here, {want.Count} in the browser");
+                continue;
+            }
+            var left = have.ToList();
+            foreach (var w in want)
+            {
+                int k = left.FindIndex(h => Matches(h.Value, w.Value));
+                if (k >= 0) { left.RemoveAt(k); continue; }
+                // (none matches: the one of its own key, for the message)
+                var why = new List<string>();
+                var own = have.FirstOrDefault(h => h.Key == w.Name);
+                Same(own.Key != null ? own.Value : left[0].Value, w.Value, why);
+                errors.Add($"avatar {w.Name} {string.Join(", ", why)}");
+            }
+        }
+        return errors;
+    }
 
     [UnityTest, Timeout(3600000)]
     public IEnumerator AllTimelinesAgainstTheBrowser()
     {
         LogAssert.ignoreFailingMessages = true; // Missing scripts in the game bundles.
         Time.captureFramerate = 30;
-        var reference = Reference();
+        var reference = Reference(BudsShow.LiveId);
         if (!DmxConsole.LoadForms(out var formsError)) Assert.Inconclusive(formsError);
         var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         var boot = new GameObject("Campus").AddComponent<CampusBootstrap>();
@@ -45,8 +112,18 @@ public class CampusBudsLightingTest : CampusPlayModeTest
         for (int i = 0; i < 27000 && boot.state == CampusBootstrap.State.Loading; i++) yield return null;
         Assert.AreEqual(CampusBootstrap.State.Ready, boot.state);
         if (boot.Buds == null) Assert.Inconclusive("No Buds concert: the local live store is missing");
-        var venue = boot.PlaceScene;
-        var arena = boot.Buds.Cameras[0];
+        // (the fireworks of 2508's timelines aren't on stage 38)
+        yield return AgainstTheBrowser(reference, boot.PlaceScene, cam, boot.Buds.Cameras[0], "m17b", 13, u => u.Contains("FireWorks_2508"), true);
+    }
+
+    /// <summary>
+    /// Every timeline of a lighting reference on a venue scene against the browser's values (none may differ), a picture
+    /// of each (out/unity_&lt;prefix&gt;_&lt;timeline&gt;*.png), and the venue back bit for bit after each; `unboundOk` names
+    /// the tracks whose objects the venue may lack, and `screensShow` asks for a bright frame on a screen somewhere.
+    /// </summary>
+    internal static IEnumerator AgainstTheBrowser(JObject reference, UnityEngine.SceneManagement.Scene venue, Camera cam,
+        LiveShow.FixedCamera arena, string prefix, int expected, Func<string, bool> unboundOk, bool screensShow)
+    {
         var shot = new GameObject("Picture").AddComponent<Camera>();
         shot.CopyFrom(cam);
         shot.enabled = false;
@@ -63,6 +140,7 @@ public class CampusBudsLightingTest : CampusPlayModeTest
         var venueDiffs = new List<string>();
         float brightestScreen = 0;
         int venueChecks = 0, avatarChecks = 0, dmxChecks = 0, timelines = 0;
+        var unboundSeen = new HashSet<string>();
         foreach (JObject tl in reference["timelines"])
         {
             string name = (string)tl["timeline"];
@@ -75,9 +153,14 @@ public class CampusBudsLightingTest : CampusPlayModeTest
             try
             {
                 Assert.Greater(stage.Lighting.VenueTracks, 0, $"{name}: its venue tracks");
-                Assert.AreEqual(154, stage.Lights.Fixtures, $"{name}: stage 38's fixtures");
-                Assert.IsEmpty(stage.Timeline.Unbound.Where(u => !u.Contains("FireWorks_2508")), $"{name}: tracks bound by name");
                 var samples = (JArray)tl["samples"];
+                // (the venue's fixtures, as many as the browser's engine has; Bloom Garden Party's dmx.json, exported before
+                // the lasers were, calls stage 39's 24 lasers "other", which its engine leaves out: compared without them)
+                int theirFixtures = ((JObject)samples[0]["dmx"]["fixtures"]).Count, lasers = stage.Lights.Count(DmxConsole.Kind.Laser);
+                if (theirFixtures != stage.Lights.Fixtures)
+                    Assert.AreEqual(theirFixtures, stage.Lights.Fixtures - lasers, $"{name}: the venue's fixtures ({lasers} lasers)");
+                foreach (var u in stage.Timeline.Unbound) unboundSeen.Add(u.Substring(u.IndexOf(':') + 2));
+                Assert.IsEmpty(stage.Timeline.Unbound.Where(u => !unboundOk(u)), $"{name}: tracks bound by name");
                 foreach (JObject sample in samples)
                 {
                     float t = (float)sample["t"];
@@ -102,28 +185,8 @@ public class CampusBudsLightingTest : CampusPlayModeTest
                     // the members' CharacterLighting values
                     var avatar = stage.Lighting.AvatarValues(t);
                     var theirs = (JObject)sample["avatar"];
-                    foreach (var kv in theirs)
-                    {
-                        avatarChecks++;
-                        if (!avatar.TryGetValue(kv.Key, out var m)) { mismatches.Add($"{name} {t}: avatar {kv.Key}: not in force here"); continue; }
-                        var cs = (JArray)kv.Value["colors"];
-                        for (int i = 0; i < cs.Count; i++)
-                        {
-                            if (cs[i].Type == JTokenType.Null) continue;
-                            var c = m.colors[i];
-                            if (!c.HasValue || !Near(c.Value.r, (float)cs[i][0], 1e-4f) || !Near(c.Value.g, (float)cs[i][1], 1e-4f) || !Near(c.Value.b, (float)cs[i][2], 1e-4f) || !Near(c.Value.a, (float)cs[i][3], 1e-4f))
-                                mismatches.Add($"{name} {t}: avatar {kv.Key} colour {i}: {c} vs browser {cs[i].ToString(Newtonsoft.Json.Formatting.None)}");
-                        }
-                        var fs = (JArray)kv.Value["floats"];
-                        for (int i = 0; i < fs.Count; i++)
-                            if (fs[i].Type != JTokenType.Null && (!m.floats[i].HasValue || !Near(m.floats[i].Value, (float)fs[i], 1e-4f)))
-                                mismatches.Add($"{name} {t}: avatar {kv.Key} float {i}: {m.floats[i]} vs browser {fs[i]}");
-                        var vs = (JArray)kv.Value["vectors"];
-                        for (int i = 0; i < vs.Count; i++)
-                            if (vs[i].Type != JTokenType.Null && (!m.vectors[i].HasValue || Vector4.Distance(m.vectors[i].Value, new Vector4((float)vs[i][0], (float)vs[i][1], (float)vs[i][2], (float)vs[i][3])) > 1e-3f))
-                                mismatches.Add($"{name} {t}: avatar {kv.Key} vector {i}: {m.vectors[i]} vs browser {vs[i]}");
-                    }
-                    foreach (var key in avatar.Keys) if (theirs[key] == null) mismatches.Add($"{name} {t}: avatar {key}: in force here, not in the browser");
+                    avatarChecks += theirs.Count;
+                    mismatches.AddRange(AvatarMismatches(avatar, theirs).Select(m => $"{name} {t}: {m}"));
                     // the moving lights (a segment without cues carries the last one's state in the browser: not compared)
                     var dmx = sample["dmx"];
                     if ((bool)dmx["sequences"])
@@ -174,7 +237,7 @@ public class CampusBudsLightingTest : CampusPlayModeTest
                     var pixels = px.GetPixels32();
                     float mean = (float)pixels.Average(c => (c.r + c.g + c.b) / 3.0);
                     int magenta = pixels.Count(c => c.r > 240 && c.b > 240 && c.g < 20);
-                    System.IO.File.WriteAllBytes(Path.Combine(BundleStore.OutDir, $"unity_m17b_{name.Substring("3d_timeline_".Length)}_screen.png"), px.EncodeToPNG());
+                    System.IO.File.WriteAllBytes(Path.Combine(BundleStore.OutDir, $"unity_{prefix}_{name.Substring("3d_timeline_".Length)}_screen.png"), px.EncodeToPNG());
                     Object.Destroy(px);
                     Debug.Log($"CAMPUS lighting {name} screens: {stage.Screens.ClipName} at {stage.Screens.VideoTime:F2} s (frame {stage.Screens.Frame}; {stage.Screens.State}), mean {mean:F1}, {magenta} magenta pixels");
                     if (magenta > pixels.Length / 100) mismatches.Add($"{name}: the screens' texture is magenta ({magenta} pixels)");
@@ -196,11 +259,11 @@ public class CampusBudsLightingTest : CampusPlayModeTest
                 }
                 Debug.Log($"CAMPUS lighting {name} at {mid:F1} s: {(pose.HasValue ? pose.Value.camera : "Arena")}, {stage.Lights.BeamsOn} beams, " +
                           $"{stage.Lights.PoolsOn} pools, {stage.Lights.ColorsOn} Densyoku lights on; screens {stage.Screens.ClipName ?? "none"} at {stage.Screens.VideoTime:F1}");
-                Shot(shot, $"unity_m17b_{name.Substring("3d_timeline_".Length)}", 960, 540);
+                Shot(shot, $"unity_{prefix}_{name.Substring("3d_timeline_".Length)}", 960, 540);
                 // and the Arena view
                 shot.transform.SetPositionAndRotation(arena.position, Quaternion.Euler(arena.euler));
                 shot.fieldOfView = arena.fov;
-                Shot(shot, $"unity_m17b_{name.Substring("3d_timeline_".Length)}_arena", 960, 540);
+                Shot(shot, $"unity_{prefix}_{name.Substring("3d_timeline_".Length)}_arena", 960, 540);
             }
             finally
             {
@@ -212,10 +275,11 @@ public class CampusBudsLightingTest : CampusPlayModeTest
             if (diff.Count > 0) venueDiffs.Add($"{name}: the venue after the timeline\n{string.Join("\n", diff)}");
         }
         TimelineLighting.RoundLikeTheBrowsersExport = false;
-        Debug.Log($"CAMPUS lighting {timelines} timelines: {venueChecks} venue values, {avatarChecks} avatar track values, {dmxChecks} fixture states compared; {mismatches.Count} mismatches");
+        Debug.Log($"CAMPUS lighting {reference["live"]} {timelines} timelines: {venueChecks} venue values, {avatarChecks} avatar track values, {dmxChecks} fixture states compared; {mismatches.Count} mismatches" +
+                  (unboundSeen.Count > 0 ? $"; tracks without their object on the venue: {string.Join(", ", unboundSeen)}" : ""));
         foreach (var m in mismatches.Take(200)) Debug.Log("CAMPUS lighting mismatch " + m);
-        Assert.AreEqual(13, timelines, "The Buds' 13 timelines");
-        Assert.Greater(brightestScreen, 10, "the projection's video on the screens' texture");
+        Assert.AreEqual(expected, timelines, $"{reference["live"]}'s {expected} timelines");
+        if (screensShow) Assert.Greater(brightestScreen, 10, "the projection's video on the screens' texture");
         foreach (var d in venueDiffs) Debug.Log("CAMPUS lighting venue diff " + d);
         Assert.IsEmpty(mismatches, $"against the browser's ({mismatches.Count}): {string.Join("; ", mismatches.Take(10))}");
         // (a shader the Metal compiler couldn't build here turns unsupported, and its materials' queue with it: a cold cache)

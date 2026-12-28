@@ -68,14 +68,14 @@ public class CampusHallConcertTest : CampusPlayModeTest
     /// <summary>Into the 1st music hall (its version for the season), the hall's venue there.</summary>
     static IEnumerator IntoTheHall(CampusBootstrap boot, string version)
     {
-        yield return boot.GoTo(HallConcerts.Place);
+        yield return boot.GoTo(HallConcerts.First.Place);
         Assert.AreEqual(version, boot.Place, "the season's version of the hall");
-        Assert.AreEqual(HallConcerts.Place, boot.LogicalPlace);
+        Assert.AreEqual(HallConcerts.First.Place, boot.LogicalPlace);
         if (HallVenue(boot) == null) Assert.Inconclusive("No hall concerts: the local live store, the hall's figures or stageCameras.json is missing");
     }
 
     static PerformanceVenues.Venue HallVenue(CampusBootstrap boot) =>
-        boot.Performances.Venues.All.FirstOrDefault(v => v.Id == HallConcerts.VenueId && v.Place == boot.Place);
+        boot.Performances.Venues.All.FirstOrDefault(v => v.Id == HallConcerts.First.VenueId && v.Place == boot.Place);
 
     /// <summary>The hall's floor in front of the stage, a few rows back, under the Arena camera.</summary>
     static Vector3 Floor()
@@ -85,7 +85,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
     }
 
     /// <summary>How much of a picture is the error shader's magenta, and whether one colour covers nearly all of it.</summary>
-    static void CheckPicture(Texture2D image, string name)
+    internal static void CheckPicture(Texture2D image, string name)
     {
         var px = image.GetPixels32();
         int magenta = px.Count(p => p.r > 240 && p.b > 240 && p.g < 20);
@@ -120,7 +120,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
         yield return null;
         boot.KeyDown = _ => false;
         Assert.IsTrue(boot.Menu.Open, "the concerts");
-        Assert.AreEqual(HallConcerts.Lives.Length, boot.Menu.Count, "all four concerts in every version of the hall (D7)");
+        Assert.AreEqual(HallConcerts.First.Lives.Length, boot.Menu.Count, "all four concerts in every version of the hall (D7)");
         yield return Frames(10);
         boot.Menu.Pick(show);
         Assert.IsTrue(boot.Menu.Open, "its songs");
@@ -155,11 +155,11 @@ public class CampusHallConcertTest : CampusPlayModeTest
             yield return IntoTheHall(boot, "22");
             var venue = HallVenue(boot);
             var shows = venue.Shows.Cast<LiveShow>().ToList();
-            CollectionAssert.AreEqual(HallConcerts.Lives, shows.Select(s => s.LiveId), "the four, in date order");
+            CollectionAssert.AreEqual(HallConcerts.First.Lives, shows.Select(s => s.LiveId), "the four, in date order");
             CollectionAssert.AreEqual(new[] { "19", "18", "22", "25" }, shows.Select(s => s.Stage), "each on the hall's version it was held in (第2部 on 18, not its timelines' 20)");
             CollectionAssert.AreEqual(new[] { 6, 3, 5, 6 }, shows.Select(s => s.Songs.Count), "their songs");
             CollectionAssert.AreEqual(new[] { "103期10月度Fes×LIVE 第1部", "103期10月度Fes×LIVE 第2部", "103期12月度Fes×LIVE", "103期2月度Fes×LIVE" }, shows.Select(s => s.Title));
-            Assert.IsTrue(shows.All(s => !s.HasCrowd && s.Songs.All(x => x.Note == HallConcerts.Note)), "no crowd tracks, and the chip says no song lighting or crowd tracks");
+            Assert.IsTrue(shows.All(s => !s.HasCrowd && s.Songs.All(x => x.Note == HallConcerts.First.Note)), "no crowd tracks, and the chip says no song lighting or crowd tracks");
             Assert.IsTrue(shows.All(s => s.Songs.All(x => !x.Recording.GapDuring(x.Start, x.End))), "no song falls in a gap of its recording");
             CollectionAssert.AreEqual(new[] { false, false, false, true }, shows.Select(s => s.Recording.TwistDistribution), "the 2023 recordings keep their twist");
             Assert.AreEqual("Overture", shows[3].Songs[0].Title, "2月度's Overture keeps its chapter's name");
@@ -173,7 +173,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
             boot.Follow.yaw = 180;
             boot.Follow.pitch = 8;
             yield return Frames(20);
-            Assert.AreEqual(HallConcerts.VenueId, boot.Performances.VenueHere?.Id);
+            Assert.AreEqual(HallConcerts.First.VenueId, boot.Performances.VenueHere?.Id);
             Assert.AreEqual("Start performance", boot.Hud.PromptText);
             var at = boot.Player.transform.position;
             float yaw = boot.Player.transform.eulerAngles.y;
@@ -205,7 +205,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
                 Assert.IsFalse(boot.Player.held, when);
                 Assert.AreEqual(lens, cam.fieldOfView, 0.01f, $"{when}: the lens");
                 Assert.IsFalse(boot.Player.GetComponentsInChildren<Renderer>().Any(r => r.forceRenderingOff), $"{when}: she's shown");
-                Assert.AreEqual(HallConcerts.VenueId, boot.Performances.VenueHere?.Id, $"{when}: in reach again");
+                Assert.AreEqual(HallConcerts.First.VenueId, boot.Performances.VenueHere?.Id, $"{when}: in reach again");
                 Assert.IsTrue(boot.ActiveDoors.All(d => d.marker.activeSelf), $"{when}: the discs back");
             }
 
@@ -240,7 +240,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
                 yield return Frames(2);
                 Assert.AreEqual(song.Title, boot.Hud.ConcertTitle);
                 Assert.IsTrue(boot.ActiveDoors.Count > 0 && boot.ActiveDoors.All(d => !d.marker.activeSelf), $"{live}: the walk's discs out of sight (the way out is on the stage)");
-                Assert.AreEqual(HallConcerts.Note, boot.Hud.ConcertNote);
+                Assert.AreEqual(HallConcerts.First.Note, boot.Hud.ConcertNote);
                 Assert.AreEqual("Arena", boot.Hud.ConcertView);
                 Assert.AreEqual("Walk in the audience", boot.Hud.ConcertWalk);
                 Assert.Less(Vector3.Distance(cam.transform.position, show.Cameras[0].position), 1e-3f, $"{live}: the Arena camera");
@@ -469,7 +469,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
 
             // before the gap: moving, the songs' chip
             for (int i = 0; i < 60; i++) { clock.seconds = gap.from - 3 + i / 30f - stretch.Start; yield return null; }
-            Assert.AreEqual(HallConcerts.Note, boot.Hud.ConcertNote);
+            Assert.AreEqual(HallConcerts.First.Note, boot.Hud.ConcertNote);
             var before = Snapshot();
             // in it: everyone held on her last frame, "No recording here"
             clock.seconds = gap.from + 1 - stretch.Start;
@@ -491,7 +491,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
             Assert.AreEqual(PerformanceSong.NoRecording, boot.Hud.ConcertNote);
             // after it: moving again, the chip gone back
             for (int i = 0; i < 90; i++) { clock.seconds = gap.to + 0.5f + i / 30f - stretch.Start; yield return null; }
-            Assert.AreEqual(HallConcerts.Note, boot.Hud.ConcertNote, "the chip after the gap");
+            Assert.AreEqual(HallConcerts.First.Note, boot.Hud.ConcertNote, "the chip after the gap");
             Assert.Greater(Moved(held, Snapshot()), 0.01f, "moving after the gap");
             Assert.Greater(Moved(before, held), 0, "moving before the gap");
             clip.End();
@@ -517,7 +517,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
     }
 
     /// <summary>How far b lags a (samples), by cross-correlation within ±window samples (positive: b is late).</summary>
-    static int Lag(float[] a, float[] b, int window)
+    internal static int Lag(float[] a, float[] b, int window)
     {
         int best = 0;
         double bestValue = double.MinValue;
@@ -531,7 +531,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
         return best;
     }
 
-    static float[] Mono(float[] data, int channels, int from, int count, int step)
+    internal static float[] Mono(float[] data, int channels, int from, int count, int step)
     {
         var o = new float[count / step];
         for (int i = 0; i < o.Length; i++)
@@ -545,7 +545,7 @@ public class CampusHallConcertTest : CampusPlayModeTest
     }
 
     /// <summary>Unity's decode of a song's Ogg against the show's audio (ms; positive: late).</summary>
-    static float DecodeLag(AudioClip clip, string refFile)
+    internal static float DecodeLag(AudioClip clip, string refFile)
     {
         var bytes = File.ReadAllBytes(refFile);
         var reference = new float[bytes.Length / 4];

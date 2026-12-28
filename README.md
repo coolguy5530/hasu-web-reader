@@ -64,23 +64,26 @@ game dump, the bundle index, the asset store and the Mac's heavy-job lock; the c
      combo digits, its judgement words (PERFECT, GOOD, MISS), its ring gauges and clock icon, its rank hexagon, its RESULT
      letters, its speech bubble and its glossy square button (the key caps), with their nine-slice borders in
      `borders.json`. Never committed (game data), like the fonts.
-   - `uv run --with numpy python -I tools/make_live_audio.py fes-20251228 fes-20231030 fes-20231030-2 fes-20231228 fes-20240229`:
-     each song of The Buds after Snowmelt (M17a) and of the 1st music hall's four concerts (M17d) cut from the show's
-     `audio.m4a` in the local live store into `~/.cache/hasu-campus/live/<live>/<timeline>.ogg` (ffmpeg; never committed
-     or uploaded), with a 20 s reference of each song's start decoded straight from the show's audio beside it
-     (`.ref.f32`, for `CampusBudsTest` and `CampusHallConcertTest`). Without a song's Ogg, that song refuses to start.
+   - `uv run --with numpy python -I tools/make_live_audio.py fes-20251228 fes-20231030 fes-20231030-2 fes-20231228 fes-20240229 fes-20240328 fes-20241028 fes-20241028-2 fes-20250330 fes-20250430 fes-20250629 fes-20251031 fes-20260330`:
+     each song of The Buds after Snowmelt (M17a), of the 1st music hall's four concerts (M17d) and of the 2nd's eight
+     (M17c) cut from the show's `audio.m4a` in the local live store into `~/.cache/hasu-campus/live/<live>/<timeline>.ogg`
+     (a timeline a show sings twice, 竜胆祭's Dream Believers: `<timeline>_<its start's second>.ogg`; ffmpeg; never
+     committed or uploaded), with a 20 s reference of each song's start decoded straight from the show's audio beside it
+     (`.ref.f32`, for `CampusBudsTest`, `CampusHallConcertTest` and `CampusHall2ConcertTest`). Without a song's Ogg, that
+     song refuses to start.
    - For the checks only: `node --experimental-transform-types tools/live_reference.mjs <live>` (once for each of the five
-     above) runs hasu-web-reader's own live viewer parsers and solver (its `src/live` at `origin/main`, read with
+     above, and for fes-20251031 and fes-20260330) runs hasu-web-reader's own live viewer parsers and solver (its `src/live` at `origin/main`, read with
      `git show`, copied to a scratch folder) on the same chunks and writes what they give to
-     `out/live-reference/<live>.json` (git-ignored), which `LiveChunksTest`, `CampusBudsTest` and
-     `CampusHallConcertTest` compare against.
+     `out/live-reference/<live>.json` (git-ignored), which `LiveChunksTest`, `CampusBudsTest`,
+     `CampusHallConcertTest` and `CampusHall2ConcertTest` compare against.
    - `uv run --with UnityPy==1.25.4 python -I tools/make_dmx_forms.py`: the moving lights' waveforms (the game's
      `XmlExportedForms`, read from the client APK as `make_game_fonts.py` reads it) → `Local/dmx_forms.json` (never
      committed). Without it the concert's songs play on the venue's own materials and the bar's chip says so (M17b).
-   - For the checks only: `node --experimental-transform-types tools/lighting_reference.mjs` runs hasu-web-reader's own
-     `stageLighting.ts`, `dmx.ts` and `lightLookAt.ts` (read with `git show`, as above) on the concert's exported lighting
-     at fixed times of every timeline → `out/live-reference/fes-20251228-lighting.json`, which `CampusBudsLightingTest`
-     compares against.
+   - For the checks only: `node --experimental-transform-types tools/lighting_reference.mjs [live]` runs hasu-web-reader's
+     own `stageLighting.ts`, `dmx.ts` and `lightLookAt.ts` (read with `git show`, as above) on the concert's exported
+     lighting at fixed times of every timeline → `out/live-reference/<live>-lighting.json` (The Buds' by default; also
+     fes-20251031 and fes-20260330), which `CampusBudsLightingTest`, `CampusHall2LightingTest` and
+     `CampusHall2ConcertTest` compare against.
 4. Open this folder in Unity, open `Assets/Campus/Campus.unity` (or menu **Campus ▸ Make the scene**), press Play.
 
 **Controls**: WASD or the arrow keys (keys run, Shift walks), drag with a mouse button to turn the view, the wheel zooms.
@@ -230,6 +233,24 @@ it (`LivePerformer.TwistKept`), as the browser's solver skips Unity's twist dist
 changes nothing: their costumes keep 1, 0, 1, 0 and their forearms and shins carry no roll). Where a recording
 has a gap the performers hold their last frame under "No recording here" (no song has one). Run
 `tools/make_manifest.py` again for the concerts' costumes and props, and `tools/make_live_audio.py` for their songs.
+
+**The 2nd music hall's concerts** (M17c, #66): the eight Fes×LIVEs held in 八重咲ステージ, each from its recording in
+the version of the hall its index names: on 26, the undecorated hall, 103期3月度 (2024-03-28), AUTUMN LINKED CARNIVAL
+第1部 and 第2部 (2024-10-28) and 蓮華祭 (2025-03-30); 105期OPENING！ (2025-04-30) on 33; 撫子祭 (2025-06-29) on 35; 竜胆祭
+(2025-10-31) on 37; Bloom Garden Party (2026-03-30, eleven members; not the field stage of M14) on 39. In any version of
+the hall, walk down to the floor right before the stage, the crowd's front block, and press **E** or **Start
+performance**: the list has all eight, and one held in another version reloads the hall in it (you stay where you stood,
+the season / date stays, and the season's version comes back after), as in the 1st hall. This also reaches stage 26's
+four, which fall in months the season picker resolves to 39 and 37. While a song plays, the hall's own crowd
+(`3d_stage_NN_audience.json`, the game's seven rigs and 1,819 seats) shows and plays the show's penlights, body colour
+and moves. 竜胆祭 and Bloom Garden Party have their songs' own timelines in the game's bundles, so they play with their
+own lighting, moving lights, the hall's laser fans, follow spots, effects and lyric screens, and their song cameras;
+Bloom Garden Party's first view is the broadcast's own switcher (**On air**, its `camera.json`: the song cameras, and
+the fixed cameras it cut to at each song's start and end), then the song cameras. The other six have no song lighting in
+the data: the hall keeps its own materials and the bar's chip says so (the browser borrows partial stand-ins from other
+hall stages for 3月度, ALC 第2部 and 撫子祭; they aren't used here). Run `tools/make_manifest.py` again for their
+costumes, props and timelines and `tools/make_live_audio.py` for their songs. Inside the halls the campus's members
+aren't loaded, so there are no walking copies to hide.
 
 **Performances in general** (M17.0, #63): Hikari is the first show on a shared framework that M17's recorded
 concerts plug into. A place registers its venues as it loads (`PerformanceVenues`: a place, a volume to stand in and
@@ -626,6 +647,19 @@ gap under "No recording here" (`hall1-gap`); `AudioOnTheShowsClock` checks each 
 audio, the clock, a failure mid-song in another version and missing audio (refused before the hall reloads).
 `LiveChunksTest` reads the four's chunks against the browser's too, and checks their stages, gaps, twist setting and
 2月度's re-packed muscles.
+`CampusHall2ConcertTest` (M17c) plays the 2nd music hall's eight through the real walk from December's hall (26):
+`EightConcertsStartAndLeave` checks all eight in the list, the crowd's layout and rigs, Start performance only on the
+front block, each concert started from the picker (four reloading the hall in their own version, December's back after,
+the season unchanged), the crowd shown with the song's penlights, the chip or the game's cameras, the Stand camera,
+walking in the crowd, the walk given back each time, then the season picker in the hall (`out/unity_hall2_*.png`, the
+`hall2-montage` clip of the six without song lighting); `RindouAndBloomAtTheirFixedTimes` plays 竜胆祭's Hajimari no
+Hane Oto on 37 and Bloom Garden Party's Ima, Kako, Mirai no Sangenshoku (reloading into 39) on a fixed clock: every
+performer's hips, head, elbows and wrists at five fixed times against the browser's LiveStage (within 2 cm) and her limbs
+within 1°, the song's venue and member lighting at the browser's sample times (none may differ), On air's cuts, the
+frame time with eleven on stage, and the clips `hall2-rindou` and `hall2-bloom`; `AudioOnTheShowsClock` checks a song of
+each concert's Ogg against the show's audio, the clock, a failure mid-song in another version and missing audio.
+`CampusHall2LightingTest` runs `CampusBudsLightingTest`'s comparison on 竜胆祭's 14 timelines (stage 37) and Bloom
+Garden Party's 21 (stage 39), the fixtures' states included (`out/unity_hall2lit_*.png`).
 `CampusCrowdTest` checks the default-off roaming state, toggles The Buds' crowd via `B`, verifies animated rigs,
 records `out/unity_crowd_off.png`, `out/unity_crowd_on.png` and the 90-frame `crowd-off` and `crowd` clips (one path, before and after), walks straight through a
 dense crowd cluster (zero colliders), checks the desktop/mobile performance truth table and verifies a room round-trip.
@@ -689,7 +723,8 @@ record `walk-run` (CampusWalkTest), `talk-ginko` (CampusParityTest), `wardrobe` 
 `council` and `dorm` (CampusCouncilTest), `hikari` (CampusHikariStageTest), `hikari-performance` (CampusPerformanceTest),
 `hanasakeba` (CampusHanaSakebaTest),
 `performance-framework` (CampusPerformanceSessionTest),
-`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `hall1-<live>` and `hall1-gap` (CampusHallConcertTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest),
+`crowd-off` and `crowd` (CampusCrowdTest), `buds-otome` and `buds-songs` (CampusBudsTest), `hall1-<live>` and `hall1-gap` (CampusHallConcertTest), `hall2-montage`,
+`hall2-rindou` and `hall2-bloom` (CampusHall2ConcertTest), `m6-living` (CampusLivingTest), `m4-places` (CampusPlacesTest),
 `tea` (CampusTeaTest), `boxes` (CampusBoxesTest), `fishing` (CampusFishingTest) and `rafting` (CampusRaftingTest).
 A new visible change records its own. Upload the MP4 to the docs bucket and link it in the PR, like the pictures.
 

@@ -76,13 +76,16 @@ const expressions = JSON.parse(readFileSync(join(base, "expressions.json"), "utf
 
 // The song (index timelines, kind song) whose fixed times are checked, one per concert: The Buds' Otome Anthology (M17a);
 // in the 1st music hall (M17d) 10月度 第1部's Runway, 第2部's Nonfiction Hero Show, 12月度's On your mark and 2月度's
-// Trick & Cute (each with every performer on stage at its fixed times)
+// Trick & Cute; in the 2nd (M17c) 竜胆祭's Hajimari no Hane Oto (its eight) and Bloom Garden Party's Ima, Kako, Mirai no
+// Sangenshoku (its eleven) (each with every performer on stage at its fixed times)
 const SONGS = {
   "fes-20251228": "3d_timeline_0050162381",
   "fes-20231030": "3d_timeline_0031971191",
   "fes-20231030-2": "3d_timeline_0031832201",
   "fes-20231228": "3d_timeline_3031016221",
   "fes-20240229": "3d_timeline_3031136251",
+  "fes-20251031": "3d_timeline_0050158371",
+  "fes-20260330": "3d_timeline_0050259391",
 };
 const songTimeline = process.env.LIVE_REF_SONG ?? SONGS[live];
 if (!songTimeline) throw new Error(`no song for ${live}: set LIVE_REF_SONG`);

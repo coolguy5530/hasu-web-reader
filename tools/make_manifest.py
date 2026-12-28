@@ -68,10 +68,15 @@ FISH_PROPS = ["ppadv303_fishingrod_tsuzuri", "ppadv613_getfish"]
 # and the broken one, the human-sized splash
 RAFT_MOTIONS = ["mot_00_04320", "mot_00_04321", "mot_00_04330", "mot_00_04322"]
 RAFT_PROPS = ["ppadv328_raft", "ppadv337_watersplash_rack", "ppadv329_woodstick", "ppadv331_woodstick_broke", "ppadv346_watersplash_humansize"]
-# M17a/M17d: the recorded Fes×LIVE concerts the walk plays (LiveShow: The Buds after Snowmelt on stage 38, the four in
-# the 1st music hall), from the local live store: each member's costumes (index.json members[].costumes) and hand props
-# (items.json: 3d_item_<id:D9>, as the browser's items.ts itemAssetId)
-LIVES = ["fes-20251228", "fes-20231030", "fes-20231030-2", "fes-20231228", "fes-20240229"]
+# M17a/M17c/M17d: the recorded Fes×LIVE concerts the walk plays (LiveShow: The Buds after Snowmelt on stage 38, the four
+# in the 1st music hall, the eight in the 2nd), from the local live store: each member's costumes (index.json
+# members[].costumes) and hand props (items.json: 3d_item_<id:D9>, as the browser's items.ts itemAssetId)
+LIVES = ["fes-20251228", "fes-20231030", "fes-20231030-2", "fes-20231228", "fes-20240229",
+         "fes-20240328", "fes-20241028", "fes-20241028-2", "fes-20250330", "fes-20250430", "fes-20250629",
+         "fes-20251031", "fes-20260330"]
+# M17b/M17c: the concerts whose show timelines survive in the game's bundles (The Buds', 竜胆祭's, Bloom Garden Party's;
+# none of the others' is in the bundle index)
+LIT = ["fes-20251228", "fes-20251031", "fes-20260330"]
 
 
 def live_assets(live: str) -> list[str]:
@@ -161,10 +166,10 @@ def main():
     # The Buds' left-hand LiveMic props, liveitems 1171031 .. 1171052.
     wanted += [(mic, mic) for cid in (1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052)
                for mic in [f"3d_item_00117{cid}"]]
-    # M17a's and M17d's concerts: their costumes and hand props (most already listed above; dict.fromkeys below drops repeats)
+    # M17's concerts: their costumes and hand props (most already listed above; dict.fromkeys below drops repeats)
     wanted += [(a, a) for live in LIVES for a in live_assets(live)]
-    # M17b: their show timelines (the songs' lighting, cameras and effects)
-    wanted += [(t, t) for live in LIVES for t in live_timelines(live)]
+    # M17b/M17c: the lit ones' show timelines (the songs' lighting, cameras and effects)
+    wanted += [(t, t) for live in LIT for t in live_timelines(live)]
     wanted = list(dict.fromkeys(wanted))
     # M4. 043 is the empty room, 053 its door. Load the originals as textures in Unity.
     wanted += [(asset, asset) for asset in ("story_bg_image_043", "story_bg_image_053",

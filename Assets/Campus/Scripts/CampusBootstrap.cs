@@ -26,7 +26,8 @@ namespace HasuCampus
     /// viewer's Outfit list names them), and she walks on in the one picked. F opens it anywhere in her room.
     ///
     /// Performances (M16, M17): a place registers its venues when it loads (Performances.Venues: the campus, Hikari at
-    /// the amphitheater and The Buds after Snowmelt at its stage; each version of the 1st music hall, its four concerts);
+    /// the amphitheater and The Buds after Snowmelt at its stage; each version of the 1st music hall, its four concerts, and
+    /// of the 2nd, its eight and its crowd);
     /// in reach of one, E (Start performance) hands the walk to the PerformanceSession, which gives it back as it was.
     /// This is its host (IPerformanceHost): the camera, her, the living campus, the crowd and the menu. A hall concert of
     /// another version of the hall reloads the hall in its version first and the season's back after (D7).
@@ -424,9 +425,11 @@ namespace HasuCampus
                     if (def.isMemberRoom) { Fail(report); yield break; }
                     failed = report;
                 }
-                // the 1st music hall's four concerts, in each of its versions (M17d)
-                if (failed == null && HallConcerts.IsVersion(assetId))
-                    HallConcerts.Register(Performances.Venues, scene, assetId, Performances, StartInHallVersion);
+                // the music halls' concerts, in each of their versions (M17d: the 1st's four; M17c: the 2nd's eight, its crowd
+                // playing their tracks)
+                if (failed == null && HallConcerts.Of(assetId) is HallConcerts concerts &&
+                    concerts.Register(Performances.Venues, scene, assetId, Performances, StartInHallVersion, () => Crowd) != null && concerts.HasCrowd)
+                    Crowd = CampusCrowd.Load(scene, false, $"3d_stage_{assetId}");
                 if (report != null && failed == null) Debug.Log("[campus] " + report);
             }
 
@@ -470,7 +473,8 @@ namespace HasuCampus
             if (releaseStage) savedSet = Stage.Current;
             if (Crowd != null)
             {
-                savedCrowdToggle = Crowd.UserEnabled;
+                // (the campus's toggle: a hall's crowd shows only while a song plays)
+                if (Place == Campus) savedCrowdToggle = Crowd.UserEnabled;
                 Destroy(Crowd.gameObject);
                 Crowd = null;
             }
@@ -515,7 +519,7 @@ namespace HasuCampus
         public IEnumerator GoTo(string id, bool throughDoor = false) => Go(id, throughDoor, false);
 
         /// <summary>
-        /// Go to a place (Go above); `version`, a version of it other than the season's (the 1st hall's concerts, D7: the
+        /// Go to a place (Go above); `version`, a version of it other than the season's (the halls' concerts, D7: the
         /// season stays); `at`, where she stands and the camera looks from there instead of where she'd come in.
         /// </summary>
         IEnumerator Go(string id, bool throughDoor, bool reload, string version = null, WalkPose? at = null)
@@ -620,7 +624,7 @@ namespace HasuCampus
         /// </summary>
         bool StartInHallVersion(IPerformanceShow show, int song)
         {
-            if (!(show is LiveShow live) || live.Stage == Place || !HallConcerts.IsVersion(live.Stage)) return false;
+            if (!(show is LiveShow live) || live.Stage == Place || HallConcerts.Of(Place)?.IsVersion(live.Stage) != true) return false;
             if (Busy || state != State.Ready) return false; // (the session's Begin refuses or plays it here)
             var s = live.Songs[song];
             if (!live.HasAudio(s))
@@ -661,7 +665,7 @@ namespace HasuCampus
             for (int i = 0; i < 6000 && InConcertVersion && (Busy || state != State.Ready); i++) yield return null;
             if (!InConcertVersion || Busy || state != State.Ready) yield break;
             InConcertVersion = false;
-            if (!HallConcerts.IsVersion(Place)) yield break; // (she's somewhere else by now)
+            if (HallConcerts.Of(Place) == null) yield break; // (she's somewhere else by now)
             var back = CampusSeason.Resolve(LogicalPlace, Season);
             if (back != Place && CampusPlaces.Of(back) != null)
                 yield return Go(LogicalPlace, false, true, back, ((IPerformanceHost)this).Pose);

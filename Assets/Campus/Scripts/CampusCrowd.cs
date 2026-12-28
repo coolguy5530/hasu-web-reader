@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -9,9 +10,10 @@ using UnityEngine.SceneManagement;
 namespace HasuCampus
 {
     /// <summary>
-    /// Stage 38's audience ("The Buds' crowd" on the road in from the main gate, M7 #7): reads the game's exported
-    /// crowd layout (live/crowd/3d_stage_38_audience.json, format live-audience-stage/1) from AssetStore.Root and
-    /// clones the 7 base character Animator rigs directly from the loaded 3d_stage_38 scene.
+    /// A stage's audience: stage 38's ("The Buds' crowd" on the road in from the main gate, M7 #7), and since M17c (#66)
+    /// the 2nd music hall's in each of its versions (26, 33, 35, 37, 39). Reads the game's exported crowd layout
+    /// (live/crowd/3d_stage_NN_audience.json, format live-audience-stage/1) from AssetStore.Root and clones the 7 base
+    /// character Animator rigs directly from the loaded 3d_stage_NN scene.
     ///
     /// Follows the game's AudienceRenderer / AudienceCullingAndLODComputeShader pipeline:
     /// - Frustum-cull each seat's 1.0 x 3.6 x 1.0 m bounds against the camera.
@@ -26,7 +28,8 @@ namespace HasuCampus
     /// </summary>
     public sealed class CampusCrowd : MonoBehaviour
     {
-        const string StageName = "3d_stage_38";
+        /// <summary>The Buds' stage, the campus's crowd.</summary>
+        public const string Campus = "3d_stage_38";
         const string ExpectedFormat = "live-audience-stage/1";
         const int BatchSize = 1023;
         const int MaxColors = 128;
@@ -129,15 +132,16 @@ namespace HasuCampus
         readonly float[] packedNextOffset = new float[MaxAreas];
         readonly float[] packedNextLength = new float[MaxAreas];
 
-        // The parsed crowd JSON, kept across visits to the campus (each return from a room builds the crowd again).
-        static string cachedPath;
-        static DateTime cachedTime;
-        static JObject cachedJson;
+        // The parsed crowd JSONs by path, kept across visits (each return to the campus or a hall builds its crowd again).
+        static readonly Dictionary<string, (DateTime time, JObject json)> cachedJson = new Dictionary<string, (DateTime, JObject)>();
 
-        /// <summary>Stage 38's crowd layout (3d_stage_38_audience.json), or null without it (the venue's reach reads its seats too).</summary>
-        internal static JObject Layout()
+        /// <summary>The stage the crowd stands at ("3d_stage_38").</summary>
+        public string Stage { get; private set; } = Campus;
+
+        /// <summary>A stage's crowd layout (3d_stage_NN_audience.json), or null without it (the venues' reach reads its seats too).</summary>
+        internal static JObject Layout(string stage = Campus)
         {
-            string path = Path.Combine(AssetStore.Root, "live", "crowd", $"{StageName}_audience.json");
+            string path = Path.Combine(AssetStore.Root, "live", "crowd", $"{stage}_audience.json");
             try { return File.Exists(path) ? ReadJson(path) : null; }
             catch (Exception e) { Debug.LogWarning($"[campus] {path}: {e.Message}"); return null; }
         }
@@ -145,24 +149,45 @@ namespace HasuCampus
         static JObject ReadJson(string path)
         {
             var time = File.GetLastWriteTimeUtc(path);
-            if (cachedJson == null || cachedPath != path || cachedTime != time)
-            {
-                cachedJson = JObject.Parse(File.ReadAllText(path));
-                cachedPath = path;
-                cachedTime = time;
-            }
-            return cachedJson;
+            if (!cachedJson.TryGetValue(path, out var c) || c.time != time)
+                cachedJson[path] = c = (time, JObject.Parse(File.ReadAllText(path)));
+            return c.json;
         }
 
         /// <summary>
-        /// Build Stage 38's crowd from AssetStore.Root/live/crowd/3d_stage_38_audience.json and the loaded scene's
-        /// base character Animators. Returns a dormant component (Available == false) if the crowd JSON is missing.
+        /// An area's seats' footprint (x, z) with their axis offsets and a margin round them, and the seats' mean floor
+        /// height: where a venue's Start performance is (The Buds' and the 2nd hall's front block, area 0); false without it.
         /// </summary>
-        public static CampusCrowd Load(Scene placeScene, bool initialUserEnabled = false)
+        internal static bool AreaBounds(JObject layout, int area, float margin, out Rect bounds, out float y)
         {
-            var go = new GameObject("The Buds Crowd");
+            bounds = default;
+            y = 0;
+            var a = (layout?["areas"] as JArray)?.FirstOrDefault(x => (int?)x["area"] == area);
+            if (!(a?["seats"] is JArray seats) || seats.Count == 0) return false;
+            float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue, ys = 0;
+            foreach (var s in seats)
+            {
+                float x = (float)s[0], z = (float)s[2];
+                x0 = Mathf.Min(x0, x); x1 = Mathf.Max(x1, x); z0 = Mathf.Min(z0, z); z1 = Mathf.Max(z1, z);
+                ys += (float)s[1];
+            }
+            var ax = a["axisOffset"] as JArray;
+            float Off(int k, int end) => ax != null && ax.Count > k ? (float)ax[k][end] : 0;
+            y = ys / seats.Count;
+            bounds = Rect.MinMaxRect(x0 + Off(0, 0) - margin, z0 + Off(2, 0) - margin, x1 + Off(0, 1) + margin, z1 + Off(2, 1) + margin);
+            return true;
+        }
+
+        /// <summary>
+        /// Build a stage's crowd (stage 38's by default) from AssetStore.Root/live/crowd/&lt;stage&gt;_audience.json and the
+        /// loaded scene's base character Animators. Returns a dormant component (Available == false) if the crowd JSON is missing.
+        /// </summary>
+        public static CampusCrowd Load(Scene placeScene, bool initialUserEnabled = false, string stage = Campus)
+        {
+            var go = new GameObject(stage == Campus ? "The Buds Crowd" : $"Crowd ({stage})");
             if (placeScene.IsValid() && placeScene.isLoaded) SceneManager.MoveGameObjectToScene(go, placeScene);
             var crowd = go.AddComponent<CampusCrowd>();
+            crowd.Stage = stage;
             crowd.UserEnabled = initialUserEnabled;
             crowd.Initialize(placeScene);
             return crowd;
@@ -172,7 +197,7 @@ namespace HasuCampus
         {
             penlightMpb = new MaterialPropertyBlock();
 
-            string jsonPath = Path.Combine(AssetStore.Root, "live", "crowd", $"{StageName}_audience.json");
+            string jsonPath = Path.Combine(AssetStore.Root, "live", "crowd", $"{Stage}_audience.json");
             if (!File.Exists(jsonPath))
             {
                 Debug.LogWarning($"[campus] Crowd data missing at {jsonPath}; staying dormant.");
@@ -212,7 +237,7 @@ namespace HasuCampus
                 lod1Threshold = (float)lodArr[1];
             }
 
-            string stagePrefix = ((string)json["stage"] ?? StageName) + "_audience_";
+            string stagePrefix = ((string)json["stage"] ?? Stage) + "_audience_";
             var loadedTextures = Resources.FindObjectsOfTypeAll<Texture2D>();
             var bodyTex = ResolveTexture((string)json["body"]?["textures"]?["_MainTex"], stagePrefix, loadedTextures);
             var cardTex = ResolveTexture((string)json["card"]?["textures"]?["_MainTex"], stagePrefix, loadedTextures) ?? bodyTex;
@@ -426,7 +451,7 @@ namespace HasuCampus
             lastVisible = !Visible; // force ApplyVisibility on initial setup
             ApplyVisibility(Visible);
 
-            Debug.Log($"[campus] crowd ready: {BaseCount} bases, {SeatCount} seats across {defaultAreaColors.Count} areas (visible: {Visible})");
+            Debug.Log($"[campus] crowd ({Stage}) ready: {BaseCount} bases, {SeatCount} seats across {defaultAreaColors.Count} areas (visible: {Visible})");
         }
 
         // ------------------------------------------------------------------ public API & M17 #34 hooks
@@ -439,7 +464,7 @@ namespace HasuCampus
             SyncVisibility();
         }
 
-        /// <summary>Hook for Stage 38 performances (#34 / #6): shows crowd on non-mobile unless user opted in.</summary>
+        /// <summary>Hook for the stage's performances (#34 / #6): shows crowd on non-mobile unless user opted in.</summary>
         public void SetPerformanceActive(bool active)
         {
             PerformanceActive = active;
@@ -508,7 +533,7 @@ namespace HasuCampus
             }
         }
 
-        /// <summary>Restore the venue's default per-area HDR penlight palettes from 3d_stage_38_audience.json.</summary>
+        /// <summary>Restore the venue's default per-area HDR penlight palettes from its 3d_stage_NN_audience.json.</summary>
         public void ResetPenlightColors()
         {
             var perArea = new IReadOnlyList<Vector4>[defaultAreaColors.Count];
@@ -519,7 +544,7 @@ namespace HasuCampus
         /// <summary>The areas' ids (the JSON's `area`, which a penlight clip in area mode names), in the order the colour lists take.</summary>
         public IReadOnlyList<int> AreaIds => areaIds;
 
-        /// <summary>An area's own HDR penlight palette (3d_stage_38_audience.json), by its index in AreaIds.</summary>
+        /// <summary>An area's own HDR penlight palette (its 3d_stage_NN_audience.json), by its index in AreaIds.</summary>
         public IReadOnlyList<Vector4> DefaultAreaColors(int area) => defaultAreaColors[area];
 
         /// <summary>How many base rigs the JSON lists (a trigger's base index; those not found in the scene do nothing).</summary>

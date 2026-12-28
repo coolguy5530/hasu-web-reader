@@ -13,9 +13,10 @@ namespace HasuCampus
 {
     /// <summary>
     /// The venue's moving lights during a song (M17b): the game's Inspix.Dmx lighting console, played from the song
-    /// timeline's own cues (FixtureSequenceTrack clips naming the FixtureCues under the track's bound object) on stage 38's
-    /// own fixtures (Fixture: each property's default and range, its gobo and beam textures; its setter: the pan/tilt
-    /// transforms, the BeamCylinder cone, the BeamDecal pool, the Densyoku meshes), all read from the stubs
+    /// timeline's own cues (FixtureSequenceTrack clips naming the FixtureCues under the track's bound object) on the venue's
+    /// own fixtures (stage 38's; since M17c the 2nd music hall's. Fixture: each property's default and range, its gobo and
+    /// beam textures; its setter: the pan/tilt transforms, the BeamCylinder cone, the BeamDecal pool, the Densyoku meshes,
+    /// the 2nd hall's laser fans), all read from the stubs
     /// (GameScripts/DmxTypes.cs). The cue playback is a port of hasu-web-reader's src/live/dmx.ts (the game's
     /// FixtureSequenceMixerBehaviour.ProcessFrame 0x4FCBA28, FixtureCue.PlayCues 0x4FB1850, WeightData 0x4FB69B8 /
     /// 0x4FB2BB0, Fixture.AddProgrammerValue 0x4FB0254, EffectLayerData.GetValue 0x4FB29DC; RVAs in the 5.1.0
@@ -98,7 +99,7 @@ namespace HasuCampus
             public int[] last = { -1, -1, -1, -1 };
         }
 
-        public enum Kind { Beam, Color }
+        public enum Kind { Beam, Color, Laser }
 
         /// <summary>A fixture: the game's Fixture state (both layers) and its setter's, and the scene objects it draws on.</summary>
         sealed class Head
@@ -594,7 +595,8 @@ namespace HasuCampus
                 Kind kind;
                 if (shader.Contains("BeamCylinder")) kind = Kind.Beam;
                 else if (shader.Contains("Densyoku")) kind = Kind.Color;
-                else continue; // lasers and anything else: not on stage 38
+                else if (shader.Contains("noribenLaserLightSc")) kind = Kind.Laser; // the 2nd hall's 24 laser fans (竜胆祭's stage 37)
+                else continue; // anything else (stage 39's 24 others), as the browser's engine leaves them out
                 if (lights.ContainsKey(f.FixtureId)) continue;
                 lights[f.FixtureId] = new Head(f, fps, setter, kind);
             }
@@ -828,6 +830,9 @@ namespace HasuCampus
         public int BeamsOn { get; private set; }
         public int PoolsOn { get; private set; }
         public int ColorsOn { get; private set; }
+        public int LasersOn { get; private set; }
+        /// <summary>The fixtures of a kind on the venue (for the log and the checks).</summary>
+        public int Count(Kind kind) => lights.Values.Count(f => f.kind == kind);
 
         void Snapshot()
         {
@@ -868,7 +873,7 @@ namespace HasuCampus
         {
             Shader.SetGlobalFloat(BeamIntensity, BeamIntensityValue);
             Shader.SetGlobalFloat(GoboIntensity, GoboIntensityValue);
-            int beams = 0, pools = 0, colors = 0;
+            int beams = 0, pools = 0, colors = 0, lasers = 0;
             foreach (var f in lights.Values)
             {
                 var s = f.s;
@@ -902,6 +907,21 @@ namespace HasuCampus
                         r.enabled = on;
                         m.SetColor(BaseColor, color);
                         if (on) colors++;
+                    }
+                    continue;
+                }
+                if (f.kind == Kind.Laser)
+                {
+                    // a laser fan (LaserLightQuad, the game's Noriben/noribenLaserLightSc): the setter drives it as a beam cone,
+                    // its colour (alpha the dimmer) and zoom, the renderer on above minimumDim (dmxRender.ts); its other floats
+                    // are the timeline's AnimationTracks on the quad, which play natively, and its flicker the shader's _Time
+                    var lr = setter.beamRenderer;
+                    if (lr && copies.TryGetValue(lr, out var lm))
+                    {
+                        lr.enabled = on;
+                        lm.SetColor(BaseColor, color);
+                        lm.SetFloat(Zoom, s.beamScale[3]);
+                        if (on) lasers++;
                     }
                     continue;
                 }
@@ -962,6 +982,7 @@ namespace HasuCampus
             BeamsOn = beams;
             PoolsOn = pools;
             ColorsOn = colors;
+            LasersOn = lasers;
         }
 
         /// <summary>The fixtures' renderers that draw now (for the render passes).</summary>

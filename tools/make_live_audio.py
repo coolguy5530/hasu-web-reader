@@ -4,7 +4,7 @@
 A concert's audio is one file for the whole show (the live store's <live>/audio.m4a, AAC, already on the recordings'
 motion clock: the exporter baked the offsets in). Unity plays only WAV and Ogg, and a 70-minute show would be about
 1.5 GB as PCM, so each song (index.json `timelines`, kind "song", from its start to the next entry's) is cut from it
-with ffmpeg into ~/.cache/hasu-campus/live/<live>/<timeline>.ogg, outside the repo and never committed (CLAUDE.md:
+with ffmpeg into ~/.cache/hasu-campus/live/<live>/<timeline>.ogg (a timeline sung twice: songs() below), outside the repo and never committed (CLAUDE.md:
 audio stays local). Second 0 of a song's file is its start in the show, so the walk's clock is the song's start plus
 the file's position.
 
@@ -18,6 +18,7 @@ Usage: uv run --with numpy python -I tools/make_live_audio.py [live ...]   (defa
 from __future__ import annotations
 
 import json
+import math
 import os
 import subprocess
 import sys
@@ -55,14 +56,19 @@ def lag_ms(a: np.ndarray, b: np.ndarray, window: float = 0.25) -> float:
 
 
 def songs(index: dict) -> list[tuple[str, float, float, str]]:
-    """(timeline, start, length, title) of each song: to the next entry's start, or the show's end."""
+    """(file name, start, length, title) of each song: to the next entry's start, or the show's end. The name is its
+    timeline's, and where a show sings one timeline twice (竜胆祭's Dream Believers at 660.7 s and 3341.4 s) each
+    takes its start's whole second too, `<timeline>_<s>` (LiveShow.LiveSong.AudioPath names them the same way)."""
     tls = index["timelines"]
     out = []
+    sung = [t["timeline"] for t in tls if t.get("kind") == "song"]
     for i, t in enumerate(tls):
         if t.get("kind") != "song":
             continue
         end = tls[i + 1]["start"] if i + 1 < len(tls) else index["duration"]
-        out.append((t["timeline"], float(t["start"]), float(end - t["start"]), t.get("titleEn") or t.get("label", "")))
+        # (the start as the walk reads it, a 32-bit float, so a start just short of a whole second names the same file)
+        name = t["timeline"] if sung.count(t["timeline"]) == 1 else f"{t['timeline']}_{math.floor(np.float32(t['start']))}"
+        out.append((name, float(t["start"]), float(end - t["start"]), t.get("titleEn") or t.get("label", "")))
     return out
 
 

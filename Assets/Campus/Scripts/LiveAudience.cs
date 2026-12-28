@@ -79,17 +79,26 @@ namespace HasuCampus
 
         LiveAudience(LiveRecording recording) => this.recording = recording;
 
-        /// <summary>The concert's audience tracks from the local store, or null where it has none.</summary>
+        /// <summary>How many of the concert's timelines have crowd tracks of its own here.</summary>
+        public int Timelines => timelines.Count;
+
+        /// <summary>
+        /// The concert's audience tracks from the local store, or null where it has no audience.json. Only its own: the
+        /// timelines hasu-web-reader borrowed from another hall stage (`standIns`: ALC 第2部's and 撫子祭's talks, from 37)
+        /// are left out, as are its composed `penlights` and `derivedPenlight` lists (D4, D5: the user, 2026-12-25), so
+        /// a concert without tracks of its own leaves the crowd its venue's own colours.
+        /// </summary>
         public static LiveAudience Load(LiveRecording recording)
         {
             var file = Path.Combine(recording.Directory, "audience.json");
             if (!File.Exists(file)) return null;
             var a = new LiveAudience(recording);
             var json = JObject.Parse(File.ReadAllText(file));
+            var borrowed = new HashSet<string>((json["standIns"] as JObject)?.Properties().Select(p => p.Name) ?? Enumerable.Empty<string>());
             if (json["timelines"] is JObject map)
                 foreach (var p in map.Properties())
                 {
-                    if (p.Value.Type != JTokenType.String) continue;
+                    if (p.Value.Type != JTokenType.String || borrowed.Contains(p.Name)) continue;
                     var path = Path.Combine(recording.Directory, (string)p.Value);
                     if (File.Exists(path)) a.timelines[p.Name] = ReadTimeline(JObject.Parse(File.ReadAllText(path)));
                 }

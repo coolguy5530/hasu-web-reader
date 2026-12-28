@@ -79,7 +79,7 @@ namespace HasuCampus
         IReadOnlyList<PerformanceSong> Songs { get; }
         /// <summary>Members (character ids) whose walking copies the living campus hides during a song (its performers).</summary>
         IReadOnlyCollection<int> HiddenMembers(PerformanceSong song);
-        /// <summary>Whether the campus's crowd shows while it plays (CampusCrowd.SetPerformanceActive: The Buds').</summary>
+        /// <summary>Whether the venue's crowd shows while it plays (CampusCrowd.SetPerformanceActive: The Buds', the 2nd hall's).</summary>
         bool Crowd { get; }
         /// <summary>Still loading what Begin started (Hikari's dancers): the clock waits, up to PerformanceSession.PrepareTimeout.</summary>
         bool Preparing { get; }
