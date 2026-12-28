@@ -5,7 +5,8 @@
  * From fan guides written for real lives (MIX_SOURCES), copied with their wording; a chant the guides disagree on is a
  * `slot` with alternatives. Tiers: mainstream = what call guides that skip MIX keep; established = the standard MIX and
  * 口上 forms a guide places; hardcore = joke MIX (train lines, food, puns) and calls a guide says not to do, kept here but
- * in neither view (Calls, Calls + MIX) since 2026-12-19. A placement's layer picks the view: `call` (during the singing)
+ * in neither view (Calls, Calls + MIX) since 2026-12-19 (ド！ド！ド！'s ラスサビ2 可変3連MIX excepted: established, the user's
+ * call, 2026-12-27). A placement's layer picks the view: `call` (during the singing)
  * shows in both, `mix` (the chants in the gaps) only in Calls + MIX.
  * Vulgar chants and lines naming real people are left out entirely (not even here): where a guide has
  * one, a comment marks the spot. Lyric cues are a few words only, never whole lines. ○○ in 口上 is the unit's short name
@@ -23,7 +24,7 @@ export const MIX_SOURCES: Record<string, { name: string; url: string }> = {
   connect: { name: "ハスソラコネクト", url: "https://note.com/hasusoraconnect/n/n333d51b1b7d0" },
 };
 
-/** Credited for the codex shape (paired kana/romaji rows); none of its data is copied. */
+/** Credited for the codex shape (paired kana/romaji rows) and 可変3連MIX's beats (its rhythm.json); nothing else is copied. */
 export const MIXDEX = { name: "MIXDEX", url: "https://hamproductions.github.io/vibe-code-creations/mixdex/" };
 
 /** The chants' English names and romaji (Taigā, Jinzō, Myōhontusuke…) follow it, where it has the chant (the user, 2026-12-19). */
@@ -427,8 +428,8 @@ export const MIX_SONGS: Record<number, SongMix> = {
       // 音質派: "not a place for calls" (though many do); shown in Calls + MIX all the same (the user, 2026-12-27)
       {
         section: "ラスサビ2",
-        // the 16 bars before 突破じゃい (フレフレ comes in about two beats after the first)
-        anchor: { from: { line: "フレフレ私たちへ" }, to: { line: "フレンドシップ", edge: "next" } },
+        // counted back from 突破じゃい over the 16 bars before it (フレフレ comes in about two beats after the first)
+        anchor: { from: { line: "フレフレ私たちへ" }, to: { line: "突破じゃい", nth: 2 } },
         mix: "kahen-3ren",
         layer: "mix",
         tier: "established",
