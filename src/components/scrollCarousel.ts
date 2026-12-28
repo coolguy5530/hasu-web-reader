@@ -19,12 +19,13 @@ export function scrollCarouselTo(row: HTMLElement, card: HTMLElement, align: "st
  */
 export function revealInMiddle(el: HTMLElement) {
   let box: HTMLElement | null = el.parentElement;
-  while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+  // (a sideways row computes overflow-y auto too, and may overflow by a rounding pixel: not a scroller to use)
+  while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight - box.clientHeight > 2)) box = box.parentElement;
   if (box === document.body || box === document.documentElement) box = null;
   const pad = getComputedStyle(box ?? document.documentElement);
   const area = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-  const top = area.top + (parseFloat(pad.scrollPaddingTop) || 0);
-  const bottom = area.bottom - (parseFloat(pad.scrollPaddingBottom) || 0);
+  const top = Math.max(area.top, 0) + (parseFloat(pad.scrollPaddingTop) || 0);
+  const bottom = Math.min(area.bottom, window.innerHeight) - (parseFloat(pad.scrollPaddingBottom) || 0);
   const r = el.getBoundingClientRect();
   if (r.top >= top && r.bottom <= bottom) return;
   const d = r.height > bottom - top ? r.top - top : (r.top + r.bottom) / 2 - (top + bottom) / 2;

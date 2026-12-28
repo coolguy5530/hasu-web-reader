@@ -11,6 +11,7 @@ import { EpisodeTimeline, PartTimeline, partDownloadItem } from "./EpisodeTimeli
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { revealInMiddle, scrollCarouselTo } from "./scrollCarousel";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
 
 /**
  * Story selector modelled on the game's 活動記録 (activity record) screen, presented as a top
@@ -460,7 +461,10 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                   >
                     <ChevronsLeft className="h-4 w-4" />
                   </button>
-                  <div className="grid w-full grid-cols-4 gap-1.5 sm:flex sm:w-auto sm:min-w-0 sm:items-center sm:gap-0">
+                  <div
+                    className="grid w-full gap-1.5 sm:flex sm:w-auto sm:min-w-0 sm:items-center sm:gap-0"
+                    style={{ gridTemplateColumns: `repeat(${years.length}, minmax(0, 1fr))` }}
+                  >
                     {years.map((y, i) => (
                       <React.Fragment key={y.fiscalYear}>
                         {i > 0 && <span aria-hidden="true" className="hidden h-px w-6 shrink bg-slate-700 sm:block" />}
@@ -468,7 +472,7 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                           type="button"
                           onClick={() => selectYear(y.fiscalYear)}
                           aria-pressed={y.fiscalYear === year}
-                          className={`min-w-0 whitespace-nowrap rounded-full px-1 py-1 text-[11px] font-medium transition xs:text-xs sm:shrink-0 sm:px-3 sm:text-sm ${FOCUS} ${
+                          className={`min-w-0 whitespace-nowrap rounded-full px-1 py-1 text-[10px] font-medium transition xs:text-xs sm:shrink-0 sm:px-3 sm:text-sm ${FOCUS} ${
                             y.fiscalYear === year
                               ? "bg-action-gradient text-white shadow-[0_0_12px_var(--tw-shadow-color)] shadow-action/35"
                               : "border border-slate-700 text-slate-300 hover:border-slate-500 hover:text-white"
@@ -738,9 +742,12 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
  * A Fes×LIVE in the monthly carousel, after the chapter it was streamed in: just the archive's thumbnail (16:9, its date
  * in the frame), level with the chapters' cards at the bottom, a small mark in its corner. Opens the live in the 3D
  * viewer, or its archive upload on YouTube where the viewer doesn't have it (public/data/live_youtube.json); a live with
- * neither is shown locked, as the parts the reader doesn't have are. Its name is the link's label and tooltip.
+ * neither is shown locked, as the parts the reader doesn't have are. Its name and date are the tooltip and, for a
+ * screen reader, hidden text.
  */
 function LiveCard({ live }: { live: StoryLive }) {
+  const liveName = useLiveName(); // loads the English names and draws again when they arrive (liveLabels reads them)
+  const name = liveName(live.name);
   const target = liveTarget(live);
   const labels = liveLabels(live);
   const open = !!target;
@@ -750,7 +757,6 @@ function LiveCard({ live }: { live: StoryLive }) {
     <Tag
       {...(target ? targetAttrs(target) : { "aria-disabled": true })}
       title={labels.title}
-      aria-label={labels.title}
       className={`relative block aspect-video w-48 shrink-0 snap-center overflow-hidden rounded-xl bg-slate-900 transition sm:w-56 ${FOCUS_INSET} ${
         open ? "hover:brightness-110" : "cursor-not-allowed"
       }`}
@@ -765,6 +771,9 @@ function LiveCard({ live }: { live: StoryLive }) {
       )}
       <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/60 text-white">
         <Mark className={`h-2.5 w-2.5 ${Mark === Play ? "fill-current" : ""}`} aria-hidden />
+      </span>
+      <span className="sr-only">
+        <span lang={isJapanese(name) ? "ja" : undefined}>{name}</span>, {labels.note}
       </span>
     </Tag>
   );
