@@ -231,7 +231,7 @@ PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12
 day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
 window with its gacha button and icon grid and light mode
 (docs/ui.md, "Navigation" and "Light mode"). The 3D Viewer tab (with the demo and Members row, and MENU's Collection tile)
-joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: This
+joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: the 3D Viewer tab's Walk the campus link (2026-12-27), and This
 week's calendar link and mini calendar (the SEKAI tab was too until 2026-12-27, when the MVs went to the site behind the
 stamp instead). The beta-only section's module isn't on `main`, so `src/Home.tsx` finds it with `import.meta.glob`
 (`BETA_PARTS`) and a `main` build has none.

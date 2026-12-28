@@ -62,6 +62,9 @@ const HOME_UI = "/assets/live/ui/home";
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
+/** the 3D Viewer tab's pill buttons */
+const PILL_LINK =
+  "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]";
 /** Text links in running text (the footer, a section's "all" link). */
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
 
@@ -652,29 +655,24 @@ export default function Home() {
                 // no demo (home_viewer_demo.json missing): the viewer as it starts
                 <a
                   href={`${BASE}characters.html`}
-                  className="inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                  className={`${PILL_LINK} justify-self-start`}
                 >
                   Open the 3D viewer
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              {__BETA__ ? (
-                // the campus walk, the beta's only (docs/campus.md on its slice): the full campus on a computer, which
-                // sends phones and touch screens on to the three.js walk; with the members row, so the wide layout's two
-                // columns stay as they are
-                <div className="space-y-6">
-                  <a
-                    href={`${BASE}campus-full.html`}
-                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
-                  >
+              <div className="space-y-6">
+                {__BETA__ && (
+                  // the campus walk, the beta's only (docs/campus.md on its slice): the full campus on a computer, which
+                  // sends phones and touch screens on to the three.js walk; with the members row, so the wide layout's
+                  // two columns stay as they are
+                  <a href={`${BASE}campus-full.html`} className={PILL_LINK}>
                     Walk the campus
                     <ChevronRight size={16} aria-hidden />
                   </a>
-                  <MembersRow wrapWide />
-                </div>
-              ) : (
+                )}
                 <MembersRow wrapWide />
-              )}
+              </div>
             </div>
           )}
 
