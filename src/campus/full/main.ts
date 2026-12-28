@@ -57,23 +57,35 @@ async function source(): Promise<{ base: string; query: string }> {
 
 /** the player's progress through its start-up files (hasu-campus logs it every 5%): "[campus] loading 53% of 209 MB" */
 const LOADING_LINE = /\[campus\] loading (\d+(?:\.\d+)?)% of (\d+(?:\.\d+)?) MB/;
+/** then through the walk's start, 0–99, only up (players from hasu-campus #145): "[campus] starting 34% · Loading Kaho" */
+const STARTING_LINE = /\[campus\] starting (\d+(?:\.\d+)?)%\s*[·:-]\s*(.+?)\s*…?$/;
+
+interface Progress {
+  ready(): void;
+  /** the start-up files */
+  loading(percent: number, mb: number): void;
+  /** the walk's start */
+  starting(percent: number, step: string): void;
+  crash(): void;
+}
 
 /**
- * The walk is up when the player says so on the console ("[campus] ready, walking as …"), its start-up files' progress
- * shows there, and a crash too (the player's other "[campus]" errors aren't fatal). -> a function that puts the console
- * back.
+ * The walk is up when the player says so on the console ("[campus] ready, walking as …"), its progress shows there, and a
+ * crash too (the player's other "[campus]" errors aren't fatal). -> a function that puts the console back.
  */
-function watchConsole(onReady: () => void, onLoading: (percent: number, mb: number) => void, onCrash: () => void): () => void {
+function watchConsole(on: Progress): () => void {
   const kept = (["log", "warn", "error"] as const).map((k) => [k, console[k]] as const);
   for (const [k, was] of kept) {
     console[k] = (...args: unknown[]) => {
       try {
         const line = args.filter((a) => typeof a === "string").join(" ");
         const loading = LOADING_LINE.exec(line);
-        if (line.includes("[campus] ready")) onReady();
-        else if (loading) onLoading(Number(loading[1]), Number(loading[2]));
+        const starting = STARTING_LINE.exec(line);
+        if (line.includes("[campus] ready")) on.ready();
+        else if (loading) on.loading(Number(loading[1]), Number(loading[2]));
+        else if (starting) on.starting(Number(starting[1]), starting[2]);
         // (the player's own failure: its start-up files didn't all come, and it stops there; WebBoot.cs)
-        else if (/out of memory|RuntimeError|Aborted\(|\[campus\] web files: \d+ failed/.test(line)) onCrash();
+        else if (/out of memory|RuntimeError|Aborted\(|\[campus\] web files: \d+ failed/.test(line)) on.crash();
       } catch {
         // never in the way of the line itself
       }
@@ -123,6 +135,78 @@ function mayDownload(): Promise<void> {
   });
 }
 
+/** The bar's three stages, sized roughly by how long each takes: the player's 14 MB, its start-up files, the walk's start. */
+const STAGES = { player: [0, 0.1], files: [0.1, 0.4], starting: [0.4, 1] } as const;
+/** a line overdue by this long shows the page is still working (the seconds since the last one, the bar pulsing) */
+const QUIET_MS = 10_000;
+/** and by this long, that something may be wrong */
+const STUCK_MS = 180_000;
+/** without the walk's start lines (a player from before them), how fast the bar creeps across that stage: two thirds in this */
+const CREEP_MS = 45_000;
+
+/**
+ * The loading bar and its label (docs/campus.md, "The full campus"). It only moves forward, no stage fills while work
+ * remains in it, and with no news for a while it says how long it's been, so it never looks frozen.
+ */
+function loadingBar() {
+  const fillEl = $("bar-fill") as HTMLElement;
+  const quiet = $("quiet");
+  let share = 0;
+  let last = Date.now();
+  let creepFrom = 0; // when the start-up files finished, for a player without the start's lines
+  let ended = false;
+  const show = (to: number, label: string) => {
+    if (ended) return;
+    share = Math.max(share, Math.min(to, 0.995));
+    fillEl.style.width = `${(share * 100).toFixed(1)}%`;
+    say(label);
+    last = Date.now();
+    creepFrom = 0;
+    quiet.hidden = true;
+    fillEl.classList.remove("animate-pulse");
+  };
+  const at = (stage: keyof typeof STAGES, fraction: number) => STAGES[stage][0] + (STAGES[stage][1] - STAGES[stage][0]) * Math.min(Math.max(fraction, 0), 1);
+  const timer = setInterval(() => {
+    if (ended) return;
+    const now = Date.now();
+    if (creepFrom) {
+      // the start's own lines missing: creep through its stage, slower and slower, never to its end
+      share = Math.max(share, at("starting", 0.95 * (1 - Math.exp(-(now - creepFrom) / CREEP_MS))));
+      fillEl.style.width = `${(share * 100).toFixed(1)}%`;
+    }
+    const idle = now - last;
+    if (idle < QUIET_MS) return;
+    quiet.hidden = false;
+    fillEl.classList.add("animate-pulse");
+    quiet.textContent = idle >= STUCK_MS ? "This is taking longer than usual: reload to try again." : `Still working… ${Math.round(idle / 1000)} s`;
+  }, 1000);
+  return {
+    player: (p: number) => {
+      if (share < STAGES.player[1]) show(at("player", p), `Loading the player… ${Math.round(p * 100)}%`);
+    },
+    /** the player is up; a player without any progress lines says no more than this until it's ready */
+    playerUp: () => {
+      if (share <= STAGES.player[1]) show(STAGES.player[1], "Loading the campus…");
+    },
+    files: (percent: number, mb: number) => {
+      if (percent < 100) return show(at("files", percent / 100), `Downloading the campus's files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
+      // the files are in: the walk's start comes next, said by its own lines, or crept through without them
+      show(STAGES.files[1], "Starting the walk (up to a minute)…");
+      creepFrom = Date.now();
+    },
+    starting: (percent: number, step: string) => show(at("starting", percent / 100), `${step}… ${Math.round(percent)}%`),
+    fail: (label: string) => {
+      show(share, label);
+      ended = true;
+      clearInterval(timer);
+    },
+    stop: () => {
+      ended = true;
+      clearInterval(timer);
+    },
+  };
+}
+
 async function start() {
   // a phone or a touch screen: the three.js walk instead (it says why)
   if (!playsFullCampus()) {
@@ -137,33 +221,21 @@ async function start() {
   const { base, query } = await source();
   window.hasuAssetQuery = query;
   const url = (path: string) => `${base}${path}${query ? `?${query}` : ""}`;
-  let done = false;
-  /** the player's share of the bar: its 14 MB come first, then the campus's files (about 209 MB) the rest */
-  const PLAYER_SHARE = 0.1;
-  const fill = (share: number) => (($("bar-fill") as HTMLElement).style.width = `${Math.round(share * 100)}%`);
-  let filesSeen = false;
-  const unwatch = watchConsole(
-    () => {
-      done = true;
+  const bar = loadingBar();
+  const unwatch = watchConsole({
+    ready() {
+      bar.stop();
       unwatch();
       document.getElementById("overlay")?.remove();
       $("unity-canvas").focus();
     },
-    (percent, mb) => {
-      if (done) return;
-      filesSeen = true;
-      fill(PLAYER_SHARE + (1 - PLAYER_SHARE) * Math.min(percent, 100) / 100);
-      // (past the files the player still builds the place it starts in)
-      say(percent >= 100 ? "Starting the walk…" : `Downloading the campus's files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
-    },
-    () => {
-      if (!done) say("Couldn't load the campus. Reload the page to try again.");
-      done = true;
-    }
-  );
+    loading: bar.files,
+    starting: bar.starting,
+    crash: () => bar.fail("Couldn't load the campus. Reload the page to try again."),
+  });
   const script = document.createElement("script");
   script.src = url("Build/CampusWeb.loader.js");
-  script.onerror = () => say("Couldn't load the campus.");
+  script.onerror = () => bar.fail("Couldn't load the campus.");
   script.onload = () => {
     window.createUnityInstance!(
       $("unity-canvas") as HTMLCanvasElement,
@@ -176,22 +248,11 @@ async function start() {
         productName: "Hasunosora Campus Walk",
         productVersion: "1.0",
       },
-      (p) => {
-        if (filesSeen) return;
-        fill(PLAYER_SHARE * p);
-        if (p < 1) say(`Loading the player… ${Math.round(p * 100)}%`);
-      }
-    ).then(
-      () => {
-        // (a player from before the progress lines says no more than this until it's ready)
-        if (!done && !filesSeen) say("Loading the campus…");
-      },
-      (e) => {
-        console.warn("[campus-full]", e);
-        done = true;
-        say("Couldn't load the campus.");
-      }
-    );
+      bar.player
+    ).then(bar.playerUp, (e) => {
+      console.warn("[campus-full]", e);
+      bar.fail("Couldn't load the campus.");
+    });
   };
   document.body.appendChild(script);
 }

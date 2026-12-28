@@ -41,6 +41,8 @@
           <div id="bar-fill" class="h-full w-0 bg-game-grad transition-[width]"></div>
         </div>
         <p id="status" class="mt-2 text-slate-300">Loading…</p>
+        <!-- no news from the player for a while: how long, so the bar never looks frozen (src/campus/full/main.ts) -->
+        <p id="quiet" hidden class="mt-1 text-xs text-slate-400"></p>
         <!-- the three.js walk: a much smaller download, and the way in where this one doesn't run (docs/campus.md) -->
         <a href="%BASE_URL%campus.html?walk=three" class="mt-3 inline-block text-xs text-slate-400 underline">Or the lighter walk</a>
       </div>

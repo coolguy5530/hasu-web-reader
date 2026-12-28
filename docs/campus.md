@@ -147,12 +147,18 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
   data, framework and wasm (14 MB) from `<cdn>/campus-web/Build/` with that query; the player appends it to every
   StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Then the player fetches
   `files.json` and its start-up files (209 MB in the first build) and the bundles of the place it starts in, and logs
-  `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then `[campus] ready, walking as …`. The page
-  watches the console for those (and for a crash: out of memory, `RuntimeError`, `Aborted(`): its bar is the player's 14
-  MB for its first 10%, then the start-up files ("Downloading the campus's files… 53% of 209 MB", then "Starting the
-  walk…" at 100% while it builds the place), and the overlay stays until ready; the player's own failure line
-  (`[campus] web files: N failed`, after which it stops) says "Couldn't load the campus. Reload the page to try again." A player without the progress lines leaves the bar at 10% saying "Loading the campus…" until ready (on
-  2026-12-27 a tester took the full bar and that label for stuck). Without a signature for `campus-web/` (prefix signing off, the
+  `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then its progress through the walk's start,
+  `[campus] starting N% · <step>` (0–99, only up; hasu-campus #145: downloading stage 38's bundles, opening the campus,
+  dressing the stages, the walk's motions, Kaho, the members' paths), then `[campus] ready, walking as …`. The page watches
+  the console for those (and for a crash: out of memory, `RuntimeError`, `Aborted(`, or the player's own
+  `[campus] web files: N failed`, which say "Couldn't load the campus. Reload the page to try again."). Its bar has three
+  stages, sized roughly by how long each takes (`STAGES` in `src/campus/full/main.ts`): the player's 14 MB 0–10%, the
+  start-up files 10–40% ("Downloading the campus's files… 53% of 99 MB"), the walk's start 40–100% (the step and its
+  percent, "Loading Kaho… 80%"). It only moves forward, and no stage fills while work remains: on 2026-12-27 and 28 testers
+  took a full bar for stuck (the old bar sat full at "Loading the campus…", then at "Starting the walk…" for about a
+  minute). A player without the start's lines (before #145) gets "Starting the walk (up to a minute)…" and the bar creeping
+  through that stage, never to its end. When no line has come for 10 s it says "Still working… 23 s" and the bar pulses;
+  after 3 minutes, "This is taking longer than usual: reload to try again." The overlay stays until ready. Without a signature for `campus-web/` (prefix signing off, the
   signer's rollback) it loads every file through the signer, a round trip each.
 - **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a
   `VITE_BETA=1` dev server on localhost, with hasu-campus's `tools/web_walk_shots.mjs`'s steps: ready 87 s after opening
