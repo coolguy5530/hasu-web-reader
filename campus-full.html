@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <link rel="icon" href="%BASE_URL%favicon.ico" sizes="any" />
+    <link rel="icon" href="%BASE_URL%favicon.png" type="image/png" />
+    <meta name="theme-color" content="#0b0e14" />
+    <title>The full campus — Hasunosora Archive</title>
+    <meta name="description" content="The campus walk's Unity version, in the browser." />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@500&family=Noto+Sans+JP:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="overflow-hidden bg-[#0b0e14] text-slate-100 antialiased">
+    <!-- the campus walk's Unity WebGL build (docs/campus.md, "The full campus"), drawn here by src/campus/full/main.ts -->
+    <canvas id="unity-canvas" class="fixed inset-0 h-full w-full outline-none" tabindex="-1"></canvas>
+    <div id="overlay" class="pointer-events-none fixed inset-0 flex items-center justify-center p-6">
+      <div class="pointer-events-auto w-full max-w-sm rounded-2xl bg-black/70 p-5 text-center text-sm">
+        <p class="text-base font-medium">The full campus</p>
+        <p id="note" class="mt-2 text-slate-300">
+          For a computer (tested in Chrome on a Mac). It downloads about 300 MB, and more as you walk to new places.
+          WASD to walk, drag to look.
+        </p>
+        <div id="bar" class="mt-4 h-1.5 overflow-hidden rounded-full bg-white/20">
+          <div id="bar-fill" class="h-full w-0 bg-game-grad transition-[width]"></div>
+        </div>
+        <p id="status" class="mt-2 text-slate-300">Loading…</p>
+      </div>
+    </div>
+    <!-- top middle: the player's own buttons are in the corners -->
+    <a
+      href="%BASE_URL%campus.html"
+      class="fixed left-1/2 top-3 -translate-x-1/2 rounded-full bg-black/60 px-3 py-1.5 text-sm text-white shadow"
+    >
+      ← Campus walk
+    </a>
+    <script type="module" src="/src/campus/full/main.ts"></script>
+  </body>
+</html>
