@@ -91,9 +91,10 @@ yet: a talk's `at`, the outdoor campus place its lines are at in the story where
 plays its exchanges outside it); each member's `meet`, up to two of the pair's exchanges at each such place; and a 5th
 element on a line, each member's staging on it by `characterId` (`m` motion, `s` 1 where it starts on the line, else
 `t` how long it has run; `e` expression; `ev` her timed commands during the line; the full list is in the tool's
-`line_cues`); and (hasu-campus #130) a 6th, the line's voice: the clip's id, or `[id, start, end]` for the part of a
-recording shared by several lines (end null: to the clip's end), with `{}` as the 5th on a voiced line without cues.
-All 3,447 lines are voiced (2,117 clips). About half of each per-player file is these; the browser reads lines by index
+`line_cues`; since hasu-campus #130 `ev` also has the story's lip flap commands, `[t, "l", sec, interval]`); and
+(#130) a 6th, the line's voice: the clip's id, or `[id, start, end]` in seconds for the part of a recording shared by
+several lines (end null: to the clip's end), with `{}` as the 5th on a voiced line without cues. Every line is voiced:
+across the nine files, 2,775 talk lines with 1,994 clips (3,447 lines and 2,117 clips counting the `meet` exchanges). About half of each per-player file is these; the browser reads lines by index
 (`Dialogue.tsx`), so they change nothing on screen yet (hasu-campus #129 stages them).
 
 Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
