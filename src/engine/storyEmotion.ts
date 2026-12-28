@@ -238,7 +238,7 @@ export class StoryEmotion {
 
   /**
    * Not the game's (the beta's campus walk, a row in docs/data-not-from-the-dump.md): the lip data of the emotion the
-   * face is at (SetData's first, NORMAL_TUUJO) taken without playing it, for a speaker the story never gave an
+   * face is at (SetData's first, NORMAL_TUUJO, while none has been played) taken without playing it, for a speaker the story never gave an
    * expression (an off-screen voice), so her mouth can flap where she's shown. Her face's weights are left as they are.
    */
   takeLipOfTarget() {

@@ -5,7 +5,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { StoryEmotion } from "./storyEmotion.ts";
 
-const SHAPES = ["Face_.Mouth_A", "Face_.A", "Face_.I", "Face_.U", "Face_.E", "Face_.O", "Face_.Smile"];
+// (as in every emotion_*.json, the A vowel is the flap's own shape)
+const SHAPES = ["Face_.Mouth_A", "Face_.Mouth_I", "Face_.Mouth_U", "Face_.Mouth_E", "Face_.Mouth_O", "Face_.Smile"];
 const key = (Name, BlendShapeValue = 0) => ({ Name, BlendShapeKeyIndex: SHAPES.indexOf(Name), BlendShapeValue });
 
 function face() {
@@ -25,8 +26,8 @@ const DATA = {
   BlinkData: null,
   LipSyncData: [{
     Name: "Base",
-    LipVowelA: key("Face_.A"), LipVowelI: key("Face_.I"), LipVowelU: key("Face_.U"),
-    LipVowelE: key("Face_.E"), LipVowelO: key("Face_.O"),
+    LipVowelA: key("Face_.Mouth_A"), LipVowelI: key("Face_.Mouth_I"), LipVowelU: key("Face_.Mouth_U"),
+    LipVowelE: key("Face_.Mouth_E"), LipVowelO: key("Face_.Mouth_O"),
   }],
   LipABData: [{ Name: "Base", LipVowel: key("Face_.Mouth_A"), LipWeights: [0, 40, 70], LipInterval: 0.125 }],
   Emotions: [{
@@ -49,10 +50,16 @@ test("no flap before an expression is played; with the lip data taken, it flaps 
   }
   for (const w of seen) assert.ok([0, 40, 70].includes(w), `flap weight ${w}`);
   assert.ok(seen.size > 1);
-  assert.equal(mesh.morphTargetInfluences[6], 0.3); // NORMAL_TUUJO wasn't played over the smile
-  // 0.2 s after the last pulse the vowels go back
+  assert.equal(mesh.morphTargetInfluences[5], 0.3); // NORMAL_TUUJO wasn't played over the smile
+  // (end on an open mouth)
+  for (let i = 0; i < 40 && mesh.morphTargetInfluences[0] === 0; i++) {
+    e.voiceActive();
+    e.update(1 / 60);
+  }
+  assert.ok(mesh.morphTargetInfluences[0] > 0);
+  // 0.2 s after the last pulse the mouth goes back to the weight it had before the first
   for (let i = 0; i < 20; i++) e.update(1 / 60);
-  assert.equal(mesh.morphTargetInfluences[1], 0);
+  assert.equal(mesh.morphTargetInfluences[0], 0);
 });
 
 test("an expression played first keeps its own lip data", () => {
