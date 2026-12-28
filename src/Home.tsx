@@ -446,7 +446,8 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it), SEKAI none at all (the stamp)
+          // SEKAI has no tab anywhere (the stamp opens it); on the beta, the 3D Viewer none in the phone's bar (Stage has its
+          // slot; the menu's Collection tile opens it)
           {...(hasTabButton(tab, wide, downloadsHere) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
