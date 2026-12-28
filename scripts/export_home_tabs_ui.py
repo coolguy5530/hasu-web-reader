@@ -28,19 +28,28 @@ The home menu (HeadFootCanvas's Footer/HomeMenu, src/home/HomeNav.tsx), at full 
 
 Writes <out>/<name>.png; upload them to the bucket's live/ui/home/ (docs/asset-server.md).
 
+`--launchers` writes the game widget's two pictures instead, from the asset bundles (the iOS bundle index), as WebP:
+launcher_4_0 (School Idol Stage) and launcher_5_0 (School Idol Show), 441 x 218 each, the pictures
+LauncherBannerImage.ImagePath gives when no launcherbanners.tsv row is running (GameDefine.eDisplayPosition 4 and 5).
+
 Usage:
   uv run python -I scripts/export_home_tabs_ui.py .inspect-tmp/llll-alfa/dl/L4-5.1.0-localify-patched.apk
+  uv run python -I scripts/export_home_tabs_ui.py --launchers
 """
 
 from __future__ import annotations
 
 import argparse
 import io
+import sys
 import zipfile
 from pathlib import Path
 
-import UnityPy
-from PIL import Image
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import unity_assets as UA  # noqa: E402
+import UnityPy  # noqa: E402
+from build_live_index import DATA  # noqa: E402
+from PIL import Image  # noqa: E402
 
 # the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), also from a worktree
 DEFAULT_OUT = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live" / "ui" / "home"
@@ -73,6 +82,8 @@ OUTPUTS = [
     ("ui_homemenu_settingicon_mini", "ui_homemenu_settingicon_mini", False),
     ("ui_homemenu_etcicon_mini", "ui_homemenu_etcicon_mini", False),
 ]
+# the game widget's halves (HomeMenu's GameWidget: SchoolIdolStage, SchoolIdolShow), in the asset bundles
+LAUNCHERS = ["launcher_4_0", "launcher_5_0"]
 SPRITES: dict[str, list[tuple[str, bool]]] = {}
 for _sprite, _name, _cut in OUTPUTS:
     SPRITES.setdefault(_sprite, []).append((_name, _cut))
@@ -93,17 +104,35 @@ def top_band(img: Image.Image) -> Image.Image:
     return img.crop(img.getbbox())
 
 
+def export_launchers(out: Path) -> None:
+    """The game widget's pictures, as the menu's other launcher pictures are stored (WebP, lossy)."""
+    index = UA.BundleIndex(str(DATA / ".inspect-tmp" / "ios_index.jsonl"))
+    for name in LAUNCHERS:
+        sprite = next(o.read() for o in index.load_env(name).objects if o.type.name == "Sprite")
+        img = sprite.image.convert("RGBA")
+        buf = io.BytesIO()
+        img.save(buf, "WEBP", quality=90, method=6)
+        (out / f"{name}.webp").write_bytes(buf.getvalue())
+        print(f"{name}.webp {img.width}x{img.height}, {len(buf.getvalue())} bytes")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("apk", type=Path, help="the client APK, or its assets/bin/Data/data.unity3d")
+    ap.add_argument("apk", type=Path, nargs="?", help="the client APK, or its assets/bin/Data/data.unity3d")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
+    ap.add_argument("--launchers", action="store_true", help="the game widget's pictures, from the asset bundles")
     args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.launchers:
+        export_launchers(args.out)
+        return
+    if args.apk is None:
+        ap.error("the APK is needed (or --launchers)")
     if args.apk.suffix == ".apk":
         with zipfile.ZipFile(args.apk) as z:
             env = UnityPy.load(z.read("assets/bin/Data/data.unity3d"))
     else:
         env = UnityPy.load(str(args.apk))
-    args.out.mkdir(parents=True, exist_ok=True)
     found = set()
     for obj in env.objects:
         if obj.type.name != "Sprite" or obj.peek_name() not in SPRITES or obj.peek_name() in found:
