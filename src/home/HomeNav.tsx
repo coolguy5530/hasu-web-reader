@@ -821,7 +821,7 @@ function MenuBox({
 
 /**
  * The game widget's right half, School Idol Show (the rhythm game), not archived: the grid's look for it (black at 40 %,
- * a 70-unit #5e6c75 band), cut to the picture's shape. The band is low, beside the notch (where the game's own
+ * a 70-unit #5e6c75 band, cut to the picture's shape). The band is low, beside the notch (where the game's own
  * unavailable picture, launcher_5_1, has its label), so the SCHOOL IDOL SHOW logo shows.
  */
 function ShowHalf({ top, left }: { top: number; left: number }) {
@@ -833,17 +833,20 @@ function ShowHalf({ top, left }: { top: number; left: number }) {
       aria-label="School Idol Show: not archived"
       aria-disabled="true"
       className="absolute cursor-default"
-      style={{ top: u(top), left: u(left), width: u(WIDGET.w), height: u(WIDGET.h), maskImage: shape, WebkitMaskImage: shape, maskSize: "100% 100%", WebkitMaskSize: "100% 100%" }}
+      style={{ top: u(top), left: u(left), width: u(WIDGET.w), height: u(WIDGET.h) }}
     >
-      <img src={src} alt="" draggable={false} className="absolute inset-0 h-full w-full max-w-none" />
-      <span aria-hidden className="absolute inset-0 bg-black/40" />
+      {/* black at 40 % as a filter, so the picture needs no mask (only the band does); fetched with CORS like the mask, so
+          the two share one request */}
+      <img src={src} alt="" draggable={false} crossOrigin="anonymous" className="absolute inset-0 h-full w-full max-w-none brightness-[0.6]" />
       <span
         aria-hidden
-        className="absolute inset-x-0 flex items-center justify-center bg-[#5e6c75] font-jp font-medium text-white"
-        // the notch's edge is 172-205 units in over these rows: centred on the rest
-        style={{ top: u(143), height: u(70), paddingLeft: u(180), fontSize: u(26) }}
+        className="absolute inset-0 flex items-end justify-center font-jp font-medium text-white"
+        style={{ maskImage: shape, WebkitMaskImage: shape, maskSize: "100% 100%", WebkitMaskSize: "100% 100%" }}
       >
-        Not archived
+        {/* the notch's edge is 172-205 units in over these rows: centred on the rest */}
+        <span className="flex w-full items-center justify-center bg-[#5e6c75]" style={{ height: u(70), marginBottom: u(WIDGET.h - 143 - 70), paddingLeft: u(180), fontSize: u(26) }}>
+          Not archived
+        </span>
       </span>
     </span>
   );
@@ -936,7 +939,9 @@ export function GameMenu({
   // the Icons grid 60 under the last box (the gacha button, once its picture is in, or 活動記録)
   const lastBottom = launcher ? gachaTop + BOX.h : gachaTop - BOX.gap2;
   const stageTop = lastBottom + WIDGET.gap;
-  const iconsTop = __BETA__ ? stageTop + WIDGET.h + (lang === "en" ? CAPTION_BELOW : 0) + ICONS_GAP : lastBottom + ICONS_GAP;
+  // School Idol Stage's caption, in English, under its picture: the grid moves down for it
+  const stageCaption = lang === "en" ? "School Idol Stage" : undefined;
+  const iconsTop = __BETA__ ? stageTop + WIDGET.h + (stageCaption ? CAPTION_BELOW : 0) + ICONS_GAP : lastBottom + ICONS_GAP;
   const panelH = iconsTop + ICONS_H;
 
   // the open and close tweens (HomeMenu.PlayOpenAnimation / PlayCloseAnimation), set before the first paint so the window
@@ -1157,7 +1162,7 @@ export function GameMenu({
                 left={(PANEL_W - BOX.w) / 2}
                 href={STAGE_HREF}
                 label="School Idol Stage, the card game"
-                caption="School Idol Stage"
+                caption={stageCaption}
                 // its picture's foot, beside the notch, is too narrow for it (the user: not over the picture)
                 captionBelow
                 pic={{ src: assetUrl(`${UI}/launcher_4_0.webp`), w: WIDGET.w, h: WIDGET.h }}

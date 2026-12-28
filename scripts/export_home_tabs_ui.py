@@ -45,11 +45,8 @@ import sys
 import zipfile
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import unity_assets as UA  # noqa: E402
-import UnityPy  # noqa: E402
-from build_live_index import DATA  # noqa: E402
-from PIL import Image  # noqa: E402
+import UnityPy
+from PIL import Image
 
 # the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), also from a worktree
 DEFAULT_OUT = Path.home() / "github" / "hasu-web-reader" / "public" / "assets" / "live" / "ui" / "home"
@@ -106,9 +103,16 @@ def top_band(img: Image.Image) -> Image.Image:
 
 def export_launchers(out: Path) -> None:
     """The game widget's pictures, as the menu's other launcher pictures are stored (WebP, lossy)."""
+    # the bundle index (and the data root) only for this mode
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import unity_assets as UA
+    from build_live_index import DATA
+
     index = UA.BundleIndex(str(DATA / ".inspect-tmp" / "ios_index.jsonl"))
     for name in LAUNCHERS:
-        sprite = next(o.read() for o in index.load_env(name).objects if o.type.name == "Sprite")
+        sprite = next((o.read() for o in index.load_env(name).objects if o.type.name == "Sprite" and o.peek_name() == name), None)
+        if sprite is None:
+            raise SystemExit(f"no sprite {name} in its bundle")
         img = sprite.image.convert("RGBA")
         buf = io.BytesIO()
         img.save(buf, "WEBP", quality=90, method=6)
@@ -124,6 +128,8 @@ def main() -> None:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     if args.launchers:
+        if args.apk is not None:
+            ap.error("--launchers reads the asset bundles, not the APK: run them separately")
         export_launchers(args.out)
         return
     if args.apk is None:
