@@ -26,6 +26,8 @@ import { setUiLang, useUiLang } from "../i18n/lang";
  */
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+const SELECT = "absolute inset-0 cursor-pointer appearance-none rounded-full opacity-0 outline-none";
+const SELECT_FOCUS = "has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-action";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -266,9 +268,11 @@ export default function CardsPage() {
               {t.filter}
               {filterCount > 0 && <span className="rounded-full bg-action-gradient px-1.5 text-[10px] text-white">{filterCount}</span>}
             </button>
-            <label className={`${chip(f.group !== "rarity")} relative pr-2`}>
+            {/* the label is plain text and the select an invisible layer over the chip: a select is as wide as its longest option, which pushed a short label off centre */}
+            <label className={`${chip(f.group !== "rarity")} relative ${SELECT_FOCUS}`}>
               <span className="sr-only">{t.group}</span>
-              <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value as Group })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
+              <span aria-hidden>{t.groups[f.group]}</span>
+              <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value as Group })} className={SELECT}>
                 {GROUPS.map((o) => (
                   <option key={o} value={o} className="bg-surface text-fg">
                     {t.groups[o]}
@@ -276,9 +280,10 @@ export default function CardsPage() {
                 ))}
               </select>
             </label>
-            <label className={`${chip(!!f.sort)} relative pr-2`}>
+            <label className={`${chip(!!f.sort)} relative ${SELECT_FOCUS}`}>
               <span className="sr-only">{t.sort}</span>
-              <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value as Sort, asc: false })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
+              <span aria-hidden>{t.sorts[f.sort]}</span>
+              <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value as Sort, asc: false })} className={SELECT}>
                 {SORTS.map((o) => (
                   <option key={o} value={o} className="bg-surface text-fg">
                     {t.sorts[o]}
