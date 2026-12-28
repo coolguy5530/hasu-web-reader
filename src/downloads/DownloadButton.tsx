@@ -141,6 +141,8 @@ export function DownloadButton({
   compact = false,
   small = false,
   plain,
+  here = false,
+  resolveItems,
   label = "Download",
   className = "",
 }: {
@@ -153,8 +155,13 @@ export function DownloadButton({
   /** compact, 28 px rather than 32 (a story part's picture, 44 px tall) */
   small?: boolean;
   /** a viewer's own toolbar look: `button` its classes whole, `label` its word's (e.g. hidden on a phone), `icon` its
-   * icons' size (16 px; the ring 4 px out from it, overhanging the button's height rather than adding to it) */
+   * icons' size (16 px; the ring round it, overhanging the button's height rather than adding to it) */
   plain?: { button: string; label: string; icon?: number };
+  /** the viewer showing it: no Play (it's on screen; opening it again would start it over) */
+  here?: boolean;
+  /** the items as they should be saved, fetched when Download is tapped (the live viewer's archive entry, which loads
+   * once the page is idle: its picture); `items` until then, and if it fails */
+  resolveItems?: () => Promise<DownloadItem[]>;
   /** the full button's word before anything is downloaded ("Download all" for an episode) */
   label?: string;
   className?: string;
@@ -184,15 +191,16 @@ export function DownloadButton({
     try {
       // the ones not downloaded whole yet (an episode with some done: only the rest)
       const done = new Set((await listDownloads()).filter((r) => r.complete).map((r) => r.id));
+      const want = resolveItems ? await resolveItems().catch(() => items) : items;
       const plans = await Promise.all(
-        items.filter((i) => !done.has(downloadId(kind, i.key))).map((i) => planDownload(kind, i.key, i.title, { thumb: i.thumb, group: i.group }))
+        want.filter((i) => !done.has(downloadId(kind, i.key))).map((i) => planDownload(kind, i.key, i.title, { thumb: i.thumb, group: i.group }))
       );
       setPopup({ plans });
     } catch (e) {
       console.warn("[downloads] couldn't size the download:", e);
       setPopup("failed");
     }
-  }, [items, kind]);
+  }, [items, kind, resolveItems]);
 
   if (!items.length || (!available && !install)) return null;
 
@@ -242,7 +250,7 @@ export function DownloadButton({
   const active = ids.filter((id, i) => states[i].s !== "done" && states[i].s !== "none");
   const actions: { label: string; onClick: () => void; danger?: boolean }[] = [];
   if (state.s === "done") {
-    if (!many) actions.push({ label: "Play", onClick: () => location.assign(downloadHref(kind, items[0].key)) });
+    if (!many && !here) actions.push({ label: "Play", onClick: () => location.assign(downloadHref(kind, items[0].key)) });
     actions.push({ label: many ? "Remove these downloads" : "Remove download", danger: true, onClick: () => void Promise.all(ids.map(removeDownload)) });
   } else {
     if (state.s === "running" || state.s === "queued") actions.push({ label: "Pause", onClick: () => active.forEach(pauseJob) });
@@ -266,10 +274,10 @@ export function DownloadButton({
         type="button"
         onClick={onClick}
         aria-label={aria}
-        title={aria}
+        title={compact ? aria : undefined}
         className={
           plain
-            ? plain.button
+            ? `${plain.button} ${className}`
             : compact
             ? `relative flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm ${className}`
             : `inline-flex items-center gap-1.5 rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800 ${className}`
@@ -282,8 +290,9 @@ export function DownloadButton({
           </>
         ) : plain ? (
           <>
-            <span className="relative flex shrink-0 items-center justify-center" style={{ width: big + 4, height: big + 4, margin: "-2px 0" }}>
-              {ring && <ProgressRing pct={pct} size={big + 4} />}
+            <span className="relative flex shrink-0 items-center justify-center" style={{ width: big + 8, height: big + 8, margin: "-4px 0" }}>
+              {/* (clear of the icon: the ring's stroke starts past its half-width) */}
+              {ring && <ProgressRing pct={pct} size={big + 8} />}
               {icon}
             </span>
             <span aria-hidden className={plain.label}>
