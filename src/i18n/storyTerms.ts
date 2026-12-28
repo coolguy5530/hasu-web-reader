@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
-import { dataUrl } from "../remoteAssets";
-import { uiLang } from "./lang";
+import { useUiLang } from "./lang";
+import { lazyJson } from "./lazyJson";
 
 /**
  * English for the story's background names and Japanese BGM titles, as the reader shows them, and the lives' venues
@@ -12,18 +11,7 @@ interface Terms {
   bgm: Record<string, string>;
   venues: Record<string, string>;
 }
-let terms: Terms | null = null;
-let loading: Promise<Terms> | null = null;
-const waiting = new Set<() => void>();
-
-function load(): Promise<Terms> {
-  loading ??= fetch(dataUrl("story_terms_en.json"))
-    .then((r) => (r.ok ? (r.json() as Promise<Terms>) : { backgrounds: {}, bgm: {}, venues: {} }))
-    .catch(() => ({ backgrounds: {}, bgm: {}, venues: {} }))
-    .then((t) => (terms = t))
-    .finally(() => waiting.forEach((f) => f()));
-  return loading;
-}
+const file = lazyJson<Terms>("story_terms_en.json", { backgrounds: {}, bgm: {}, venues: {} });
 
 export interface StoryTerms {
   /** a background's English (the transcript's English column shows it in either UI language), else its Japanese */
@@ -34,17 +22,10 @@ export interface StoryTerms {
   venue: (jp: string) => string;
 }
 
-/** The terms, for a component: it draws again once they're in. */
+/** The terms, for a component: it draws again once they're in and when the language changes. */
 export function useStoryTerms(): StoryTerms {
-  const [, bump] = useState(0);
-  useEffect(() => {
-    if (terms) return;
-    const f = () => bump((n) => n + 1);
-    waiting.add(f);
-    void load();
-    return () => void waiting.delete(f);
-  }, []);
-  const en = uiLang() === "en";
+  const en = useUiLang() === "en";
+  const terms = file.use();
   return {
     background: (jp) => terms?.backgrounds[jp] ?? jp,
     bgm: (jp) => (en ? (terms?.bgm[jp] ?? jp) : jp),

@@ -26,6 +26,8 @@ const SCREENS = [
   { name: "archive list", url: "live.html" },
   { name: "live viewer", url: "live.html?live=wm-20250120&t=60" },
   { name: "story reader", url: "?story=103-ep1-part1&line=12" },
+  // a part with only the machine translation (data_cache/mt_en)
+  { name: "story reader: 102", url: "?story=102-ep501-part1&line=12" },
   { name: "reader menu", url: "?story=103-ep1-part1&menu=1" },
   { name: "gacha", url: "gacha.html" },
   { name: "cards", url: "cards.html" },

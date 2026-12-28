@@ -251,9 +251,14 @@ function SetlistRibbon({ setlist, duration, t }: { setlist: SetlistSong[]; durat
 export function LiveContext({ venue, after }: { venue?: string; after?: StageLive["after"] }) {
   const terms = useStoryTerms();
   if (!venue && !after) return null;
+  const place = venue && terms.venue(venue);
   return (
     <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
-      {venue && <span className="font-jp">{terms.venue(venue)}</span>}
+      {place && (
+        <span lang={isJapanese(place) ? "ja" : undefined} className={isJapanese(place) ? "font-jp" : undefined}>
+          {place}
+        </span>
+      )}
       {venue && after && <span aria-hidden>·</span>}
       {after && (
         // the reader at the part the live comes after (its 44 px tap height out of the line's)

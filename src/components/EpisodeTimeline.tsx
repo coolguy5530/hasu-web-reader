@@ -9,6 +9,7 @@ import { FOCUS_INSET } from "./readerFocus";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { useTermLabel } from "../i18n/terms";
 import { useUiLang } from "../i18n/lang";
+import { isJapanese } from "../i18n/liveNames";
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -166,6 +167,7 @@ export const PartTimeline: React.FC<{
             const progressNote = midway ? ` · line ${progress.lineNumber} of ${progress.totalTurns}` : finished ? " · read" : "";
             const num = p.label.replace(/^PART\s*/i, "");
             const isPartN = /^PART\s*\d+$/i.test(p.label);
+            const shownLabel = lang === "en" ? (p.titleEn ?? p.label) : p.label;
             const className = `group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
               canOpen ? "" : "cursor-not-allowed"
             } ${FOCUS_INSET}`;
@@ -239,8 +241,8 @@ export const PartTimeline: React.FC<{
                     </>
                   ) : (
                     // a part named in Japanese (102期's 第1話『…』) by its English title in English
-                    <span className="text-xs" lang={lang === "en" && p.titleEn ? undefined : "ja"}>
-                      {lang === "en" ? (p.titleEn ?? p.label) : p.label}
+                    <span className="text-xs" lang={isJapanese(shownLabel) ? "ja" : undefined}>
+                      {shownLabel}
                     </span>
                   )}
                 </span>

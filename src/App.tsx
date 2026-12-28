@@ -1684,7 +1684,7 @@ export default function App() {
                       className="h-8 w-8 rounded-full border border-slate-700/80 bg-[#182436] text-slate-200 hover:bg-slate-700 flex items-center justify-center shrink-0 transition"
                       title={
                         currentTurn.stateBefore.audio.bgmTitle
-                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${currentTurn.stateBefore.audio.bgmTitle})`
+                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)})`
                           : "BGM Play/Pause"
                       }
                     >
@@ -3234,7 +3234,8 @@ export default function App() {
                       >
                         <div className="flex items-center gap-2 font-medium text-slate-300">
                           <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
-                          <span>{sceneCommentEn}</span>
+                          {/* a background with no English yet stays the game's Japanese, marked so */}
+                          <span lang={sceneCommentEn === sceneCommentJp ? "ja" : undefined}>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
                           <div lang="ja" className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
