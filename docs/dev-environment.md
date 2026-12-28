@@ -91,11 +91,15 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
     waiting for good.
   - Each holder has a file in `heavy-slots/` (`<pid>.json`). With no slot held, the first in line takes one. With slots
     held, it takes one when its expected memory fits. That's the largest peak RSS of the script and everything under it
-    over that script's last 10 runs (`heavy-history.json`, keyed by `what`'s first word). Before there's history it's
+    over that script's last 10 runs of 20 s or more (`heavy-history.json`, keyed by `what`'s first word; shorter runs
+    are mostly ones that failed starting, `HEAVY_MIN_RECORDED_S`). Before there's history it's
     3 GB for browser (a WebGL capture, `web_walk_shots.mjs`, came to 2.6 GB on 2026-12-28) and 6 GB for unity (Unity
     alone takes 3 GB or more, and its tree includes the compilers it starts). The largest rather than the median, since
     a run short of memory is what this guards against, and a guess too high only waits. RSS counts pages shared
-    between Chrome's processes once per process, so it errs high too. It must fit in:
+    between Chrome's processes once per process, so it errs high, but it leaves out GPU memory (Metal buffers,
+    IOSurfaces), so a WebGL Chrome's may read low. The physical footprint that counts it isn't readable from a session
+    (`top` and `footprint` gave "operation not permitted" on 2026-12-28); the available memory below has it, and the
+    reserve and the pressure check cover the rest. It must fit in:
     - the memory available, `vm_stat`'s free, speculative and inactive pages (inactive ones are the next the kernel
       takes back; 25 GB of the 64 on 2026-12-28 with 13 sessions open),
     - less what the holders may still grow to: each one's expected peak less its RSS now, so a job just started counts
@@ -134,8 +138,8 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
   `headless_chrome.mjs` also talks to Chrome over `--remote-debugging-pipe`, which its Chrome does quit on (gone within
   3 s). The watchdog also:
   - samples the script and everything under it every 2 s (`ps -o rss`);
-  - records the peak of their summed RSS over the time it held a slot, even when it was SIGKILLed (runs recorded
-    before 2026-12-28 have the average cores instead, and don't count);
+  - records the peak of their summed RSS over the time it held a slot, for runs of 20 s or more, even when it was
+    SIGKILLed (runs recorded before 2026-12-28 have the average cores instead, and don't count);
   - keeps the lock file up while its slot is held.
 - One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
   while another device is booted (run as a command; a grep or a commit message naming them passes). Reuse it, and `xcrun

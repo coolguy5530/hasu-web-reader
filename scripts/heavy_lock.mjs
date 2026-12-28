@@ -16,8 +16,9 @@
 //   browser job never makes it wait longer for that); no other waiter is: not an "exclusive" one, which waits for the
 //   Mac to drain, and not one short of memory, which small jobs passing it could keep waiting for good.
 // - a holder has a file in heavy-slots/ (`<pid>.json`). With no slot held, the first in line takes one. With slots held,
-//   it takes one when decide() says its expected memory fits: the largest peak RSS (the script and everything under it)
-//   of that script's last 10 runs (heavy-history.json; 3 GB for browser, 6 GB for unity until there's history), within
+//   it takes one when decide() says its expected memory fits: the largest peak RSS (the script and everything under it,
+//   which leaves out GPU memory; footprint and top aren't allowed from a session, 2026-12-28) of that script's last 10 runs
+//   of 20 s or more (heavy-history.json; 3 GB for browser, 6 GB for unity until there's history), within
 //   the memory available (vm_stat: free, speculative and inactive pages) less what the holders may still grow to (each
 //   one's expected peak less its RSS now) and HEAVY_RESERVE_GB (4); memory pressure normal, the battery not discharging
 //   and no thermal warning. HEAVY_SLOTS_MAX caps how many (1 is the old one at a time). Nothing is preempted: when
@@ -55,6 +56,7 @@ const settings = (env) => ({
   reserveGb: num(env.HEAVY_RESERVE_GB, 4),
   unityMax: num(env.HEAVY_UNITY_MAX, 1),
   slotsMax: num(env.HEAVY_SLOTS_MAX, Infinity),
+  minRecordedSec: num(env.HEAVY_MIN_RECORDED_S, 20), // shorter runs are mostly ones that failed starting, and aren't recorded
 });
 
 /** The history key: `what`'s first word (`story_capture.mjs`, `Unity`). */
@@ -186,6 +188,8 @@ export const expectedGb = (history, key, kind) => {
   const runs = (history?.[key] ?? []).slice(-HISTORY_RUNS).map((r) => r?.gb).filter(Number.isFinite);
   return runs.length ? Math.max(...runs) : DEFAULT_GB[kind];
 };
+/** `holders`, each with `gb`, its expected peak. */
+const sized = (holders, history) => holders.map((h) => ({ ...h, gb: expectedGb(history, keyOf(h.what), h.kind) }));
 const recordRun = async (key, gb, sec) => {
   const run = { gb: Math.round(gb * 100) / 100, sec: Math.round(sec), at: new Date().toISOString() };
   // two watchdogs finishing at once would each write the file over the other's: look again, and add it again if lost
@@ -238,7 +242,7 @@ const processes = () => {
   }
   return out;
 };
-/** `pid` and everything under it in `procs`, but `skip` (a watchdog is its run's child). */
+/** `pid` and everything under it in `procs`, but `skip`. */
 const treeOf = (procs, pid, skip) => {
   const tree = [pid];
   for (let i = 0; i < tree.length; i++) for (const [k, p] of procs) if (p.ppid === tree[i] && k !== skip) tree.push(k);
@@ -397,7 +401,7 @@ async function watchdog(pid, key) {
       kids = [...procs].filter(([k, p]) => p.ppid === pid && k !== process.pid).map(([k]) => k);
       heldFrom ??= Date.now();
       heldTo = Date.now();
-      peak = Math.max(peak, treeRss(procs, pid, process.pid));
+      peak = Math.max(peak, treeRss(procs, pid)); // with this watchdog, as a waiter's reading of the run has it
     } else if (!holding) {
       kids = (children() ?? kids).filter((k) => k !== process.pid);
     }
@@ -422,7 +426,8 @@ async function watchdog(pid, key) {
   }
   if (kids.length) try { execFileSync("kill", kids.map(String), { stdio: "ignore" }); } catch {}
   leave(pid);
-  if (peak > 0) await recordRun(key, peak, (heldTo - heldFrom) / 1000);
+  const sec = heldFrom === null ? 0 : (heldTo - heldFrom) / 1000;
+  if (peak > 0 && sec >= settings(process.env).minRecordedSec) await recordRun(key, peak, sec);
 }
 
 /** Waits (up to HEAVY_LOCK_WAIT_MIN minutes, default 30) until this process holds a slot. `what` names the run (its
@@ -466,8 +471,7 @@ export async function holdHeavyLock(what, { kind } = {}) {
     }
     const mine = live.findIndex((t) => t.file === ticket);
     const ahead = mine < 0 ? live : live.slice(0, mine);
-    const history = readHistory();
-    const holders = holdersOf(slots, holder, starts).map((h) => ({ ...h, gb: expectedGb(history, keyOf(h.what), h.kind) }));
+    const holders = holdersOf(slots, holder, starts);
     // a waiter ahead that can't start until a Unity ends is passed; any other is waited for
     const passing = ahead.filter((t) => capped(ticketKind(t.rec), holders));
     const waitingFor = ahead.filter((t) => !passing.includes(t));
@@ -484,8 +488,8 @@ export async function holdHeavyLock(what, { kind } = {}) {
           return;
         }
       } else {
-        const needGb = expectedGb(history, key, kind);
-        const d = decide({ me: { what, kind, key }, holders, needGb, headroom: () => headroom(holders.map((h) => h.pid)) });
+        const history = readHistory();
+        const d = decide({ me: { what, kind, key }, holders: sized(holders, history), needGb: expectedGb(history, key, kind), headroom: () => headroom(holders.map((h) => h.pid)) });
         if (d.ok && (await joinSlots(rec))) {
           const passed = passing.length ? `, ahead of ${passing.map((t) => t.rec.what).join(", ")} (waiting for a Unity to end)` : "";
           console.warn(`${what}: started beside ${holders.map((h) => h.what).join(", ")} (${d.why})${passed}`);
@@ -530,7 +534,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else {
     const { live, slots, holder, starts } = sweep(null);
     const history = readHistory();
-    const holders = holdersOf(slots, holder, starts).map((h) => ({ ...h, gb: expectedGb(history, keyOf(h.what), h.kind) }));
+    const holders = sized(holdersOf(slots, holder, starts), history);
     const sys = readSystem(holders.map((h) => h.pid));
     if (!holders.length) console.log("free");
     for (const h of holders) {

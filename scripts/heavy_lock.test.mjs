@@ -309,7 +309,7 @@ test("the lock file is handed to a holder still there, and goes with the last", 
 test("a run's peak memory goes in the history", async () => {
   const ctx = setup();
   try {
-    const r = run(ctx, "hog.mjs --flag", "mem");
+    const r = run(ctx, "hog.mjs --flag", "mem", { env: { HEAVY_MIN_RECORDED_S: "1" } });
     await r.done;
     const file = join(ctx.dir, "heavy-history.json");
     await waitFor(() => existsSync(file), "the watchdog to record the run", 10000);
