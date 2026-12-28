@@ -506,7 +506,9 @@ is the accent, made a single shade at the user's word (the end of this section):
 - The header row fits a 320 px screen with Download and a bookmark count (below 375 px: 6 px gaps, 8 px padding, the
   language pill without its ▾), and the page clips sideways (`overflow-x: clip`). A row wider than the screen made
   iOS widen the page, and the reader's CSS full screen (`fixed`, `w-screen`, `mx-auto`) then sat centred in the wider
-  page, shrunk, with the page showing down both sides (Chrome on an iPhone, 2026-12-28).
+  page, shrunk, with the page showing down both sides (Chrome on an iPhone, 2026-12-28). It's now the fixed box itself
+  (`inset-0`, no `w-screen` / `h-dvh`), so a wider page can't leave it short. The transcript's "Showing N of M lines"
+  clears the filter, for a window narrowed below `lg` after a search.
 - The volume and language popovers no longer run off a 320 px screen (their width is capped to what's left beyond
   their button; the volume sliders may shrink below a range input's default width).
 - The year row (« 102期 … 105期 ») stays on one line from 320 px: the pills are tighter below 375 px (the `xs`
