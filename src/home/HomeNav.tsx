@@ -55,7 +55,7 @@ const DOWNLOADS_TAB = ALL_TABS.find((t) => t.id === "downloads")!;
 /**
  * The phone's bar: six slots around MENU, the tabs left of it, the Gacha and Cards links right of it, then Downloads at
  * the right end (as a phone's video app has it), in every browser so MENU stays in the middle. On the beta, School Idol
- * Stage (a link, BAR_LINKS) takes the 3D Viewer's slot (the user, 2026-12-27); the 3D Viewer is MENU's Collection tile there
+ * Stage (a link, BAR_LEFT_LINKS) takes the 3D Viewer's slot (the user, 2026-12-27); the 3D Viewer is MENU's Collection tile there
  */
 const BAR_HOME_TABS: readonly TabDef[] = __BETA__ ? HOME_TABS.filter((t) => t.id !== "characters") : HOME_TABS;
 const BAR_TABS: readonly TabDef[] = [...BAR_HOME_TABS, DOWNLOADS_TAB];
@@ -73,8 +73,9 @@ const LINKS = [
  * phone bar's third slot */
 const STAGE_HREF = `${BASE}stage.html`;
 const STAGE_LINK = { id: "stage", label: "Stage", name: "School Idol Stage", href: STAGE_HREF } as const;
-/** The phone bar's links: Stage left of MENU on the beta, then the gacha and the card view right of it */
-const BAR_LINKS: readonly { id: "stage" | (typeof LINKS)[number]["id"]; label: string; name?: string; href: string }[] = __BETA__ ? [STAGE_LINK, ...LINKS] : LINKS;
+type BarLink = typeof STAGE_LINK | (typeof LINKS)[number];
+/** The phone bar's links left of MENU (the beta's Stage); the gacha and the card view (LINKS) are right of it */
+const BAR_LEFT_LINKS: readonly BarLink[] = __BETA__ ? [STAGE_LINK] : [];
 /** Any top-level section highlighted in the site navigation (tabs and linked pages alike). */
 export type SiteSection = HomeTab | (typeof LINKS)[number]["id"];
 
@@ -321,7 +322,7 @@ function MenuToggle({
 
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
  * mode its own #9cacb4). `size`: the phone bar's (BAR_ICON), the wide header's (beside 14 px text) or the drawer's */
-function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"] | "stage"; on: boolean; size: string }) {
+function TabIcon({ id, on, size }: { id: HomeTab | BarLink["id"]; on: boolean; size: string }) {
   // the game had no downloads section, so no icon of its own: Lucide's, in the chosen tab's blue or `muted`
   if (id === "downloads")
     return <Download aria-hidden strokeWidth={2.25} className={`${size} shrink-0 ${on ? "text-action light:text-fg" : "text-muted light:text-game-gray"}`} />;
@@ -338,7 +339,7 @@ function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"] 
  * labels' slots (58 px DOWNLOADS, 47 px 3D VIEWER at 9 px; Stage in the 3D Viewer's) are wider, the rest narrower, so
  * with one wide slot each side MENU stays in the middle and DOWNLOADS fits from a 340 px screen
  */
-const BAR_SLOTS = [...BAR_HOME_TABS.map((t) => t.id), ...(__BETA__ ? [STAGE_LINK.id] : []), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
+const BAR_SLOTS = [...BAR_HOME_TABS.map((t) => t.id), ...BAR_LEFT_LINKS.map((l) => l.id), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
 const LONG_LABEL = new Set<string>(["characters", "stage", "downloads"]);
 const SLOT_FR = BAR_SLOTS.map((id) => (id === "menu" ? 1 : LONG_LABEL.has(id) ? 1.2 : 0.9));
 const slotOf = (id: string) => BAR_SLOTS.indexOf(id);
@@ -376,6 +377,23 @@ export function PhoneTabBar({
     `max-w-full truncate font-poppins text-[9px] font-medium uppercase leading-none ${
       on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"
     }`;
+  const barLink = (l: BarLink) => {
+    const on = l.id === tab;
+    return (
+      <a
+        key={l.id}
+        href={l.href}
+        onClick={onLeave}
+        aria-current={on ? "page" : undefined}
+        aria-label={"name" in l ? l.name : undefined}
+        className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
+        style={slotAt(slotOf(l.id))}
+      >
+        <TabIcon id={l.id} on={on} size={BAR_ICON} />
+        <span className={labelClass(on)}>{l.label}</span>
+      </a>
+    );
+  };
   return (
     <nav
       aria-label="Sections"
@@ -421,27 +439,13 @@ export function PhoneTabBar({
             );
           })}
         </div>
+        {/* the links, their own pages (outside the tablist, as MENU is), in the page's order as on screen: the beta's Stage
+            before MENU, the gacha and the card view after it */}
+        {BAR_LEFT_LINKS.map(barLink)}
         <div className="absolute inset-y-0" style={slotAt(slotOf("menu"))}>
           {menu}
         </div>
-        {/* the gacha and the card view (and the beta's Stage), their own pages (outside the tablist, as MENU is) */}
-        {BAR_LINKS.map((l) => {
-          const on = l.id === tab;
-          return (
-            <a
-              key={l.id}
-              href={l.href}
-              onClick={onLeave}
-              aria-current={on ? "page" : undefined}
-              aria-label={l.name}
-              className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-              style={slotAt(slotOf(l.id))}
-            >
-              <TabIcon id={l.id} on={on} size={BAR_ICON} />
-              <span className={labelClass(on)}>{l.label}</span>
-            </a>
-          );
-        })}
+        {LINKS.map(barLink)}
       </div>
     </nav>
   );
