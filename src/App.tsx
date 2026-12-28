@@ -1612,12 +1612,13 @@ export default function App() {
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
-        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-2 xs:px-3 lg:px-6 flex items-center justify-center"
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-2 xs:px-3 lg:px-6 flex items-center justify-center overflow-x-clip"
         style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
       >
-        {/* below 375 px (a phone with Display Zoom, or a mini) the gaps, the language pill and Bookmarks tighten so the row
-            fits 320 px: wider, it pushed the page off the edge and the reader scrolled sideways */}
-        <div className="max-w-5xl w-full flex items-center justify-between gap-1.5 xs:gap-2.5">
+        {/* on a phone the gaps, and below 375 px (Display Zoom, or a mini) the language pill, tighten so the row fits with
+            7-9 px to spare (#710): wider, it pushed the page off the edge and the reader scrolled sideways. The header
+            clips sideways (overflow-x-clip) so a pixel too many still never pans the page */}
+        <div className="max-w-5xl w-full flex items-center justify-between gap-1.5 sm:gap-2.5">
           <div className={`items-center gap-1.5 xs:gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
             {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
@@ -1657,7 +1658,7 @@ export default function App() {
                   role="dialog"
                   aria-label="Volume"
                   onClick={(e) => e.stopPropagation()}
-                  // no wider than the screen beyond the button (56 px in, 12 px spare): at 320 px it ran off the edge
+                  // no wider than the screen beyond the button (at most 56 px in, 12 px spare): at 320 px it ran off the edge
                   className="absolute left-0 mt-2 w-[min(20rem,calc(100vw-4.25rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-2.5"
                 >
                   {/* Row 1: Per-Channel Toggle + Master Slider + % + Mute (the sliders here are w-0 min-w-0 so they can
@@ -1823,7 +1824,7 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 xs:px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1 xs:gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-1.5 xs:px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-0.5 xs:gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
@@ -1831,7 +1832,7 @@ export default function App() {
               </button>
 
               {langMenuOpen && (
-                // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
+                // no wider than the screen beyond the button (at most 100 px in, 12 px spare): at 320 px it ran off the edge
                 <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
@@ -1956,7 +1957,7 @@ export default function App() {
           )}
 
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className={`items-center gap-1.5 xs:gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+          <div className={`items-center gap-1.5 sm:gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
             {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
             <button
               ref={searchButtonRef}
@@ -1987,7 +1988,7 @@ export default function App() {
                 setBookmarksOpen(true);
                 setSidebarOpen(false);
               }}
-              className={`relative inline-flex items-center justify-center gap-1.5 h-9 min-w-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-0 xs:px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
+              className={`inline-flex items-center justify-center gap-1.5 h-9 min-w-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-0 xs:px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Bookmarks & continue reading"
               aria-label="Bookmarks"
             >
