@@ -1448,6 +1448,9 @@ export default function App() {
   const activeTlSource = scenario.translationSources.find(
     (s) => s.id === settings.primaryTranslationId
   );
+  // with Japanese only picked, the translation pickers are hidden (the pick stays for when a translation is back on)
+  // and the header's language button reads JA
+  const headerLang = settings.subtitleLanguages === "jp" ? "JA" : (activeTlSource?.lang || "en").toUpperCase();
 
   const remainingSec = Math.max(0, scenario.totalDurationSec - currentTurn.timestampSec);
   const currentEpisodeIdx = catalog.findIndex((e) => e.scriptId === scenario.scriptId);
@@ -1814,7 +1817,7 @@ export default function App() {
             <div className="relative">
               <button
                 type="button"
-                aria-label={`Translation language: ${(activeTlSource?.lang || "en").toUpperCase()}`}
+                aria-label={`Language: ${headerLang}`}
                 aria-expanded={langMenuOpen}
                 onClick={() => {
                   setLangMenuOpen((v) => !v);
@@ -1824,13 +1827,14 @@ export default function App() {
                 className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
-                <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
+                <span>{headerLang}</span>
                 <span className="text-slate-400 text-[10px]">▾</span>
               </button>
 
               {langMenuOpen && (
                 // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
                 <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
+                  {showTranslationSubtitle && (
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Translation source
@@ -1848,6 +1852,7 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Languages
@@ -2568,6 +2573,7 @@ export default function App() {
                       </select>
                     </div>
 
+                    {showTranslationSubtitle && (
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Translation:</span>
                       <select
@@ -2583,6 +2589,7 @@ export default function App() {
                         ))}
                       </select>
                     </div>
+                    )}
                     </>
                     )}
                   </div>
@@ -2945,6 +2952,7 @@ export default function App() {
                     </select>
                   </div>
 
+                  {showTranslationSubtitle && (
                   <div
                     className="flex items-center gap-2"
                     title="Select which community or curated translation source to display."
@@ -2963,6 +2971,7 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+                  )}
                 </div>
 
                 {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}
