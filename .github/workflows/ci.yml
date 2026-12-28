@@ -45,6 +45,8 @@ jobs:
         run: node --experimental-strip-types --test src/live/faceTiming.test.mjs
       - name: Helper bone tests (Unity's Slerp, the arm and thigh rolls)
         run: node --experimental-strip-types --test src/engine/subBoneController.test.mjs
+      - name: Story face tests (the A/B flap)
+        run: node --experimental-transform-types --test src/engine/storyEmotion.test.mjs
       - name: Asset link tests (the CDN's prefix signatures)
         run: node --experimental-strip-types --test src/assetSigning.test.mjs
       # dummy holders in a temporary HOME, no Chrome (~11 s)
