@@ -85,13 +85,17 @@ export default function CampusGame() {
         </div>
       )}
       {status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
-      <a
-        href="./"
-        aria-label="Home"
-        className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] rounded-full bg-white px-3 py-2 text-sm text-ink shadow"
-      >
-        Home
-      </a>
+      <div className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2">
+        {/* the Unity version (docs/campus.md, "The full campus"): for computers only, so not offered on touch screens */}
+        {!touch && (
+          <a href="./campus-full.html" className="rounded-full bg-black/60 px-3 py-2 text-sm text-white shadow">
+            Open the full campus (desktop, about 300 MB)
+          </a>
+        )}
+        <a href="./" aria-label="Home" className="rounded-full bg-white px-3 py-2 text-sm text-ink shadow">
+          Home
+        </a>
+      </div>
       {touch && status === "ready" && !talk && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
