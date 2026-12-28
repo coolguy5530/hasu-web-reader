@@ -505,8 +505,11 @@ is the accent, made a single shade at the user's word (the end of this section):
   Project SEKAI's story menu (the user's ask): a ‹ that unfurls them leftwards from under it, turning to ›, and furls
   them back on a second tap (`#stageMenuButtons`, `index.css` `.stage-furl`: the row slides its width while its clip
   shrinks by the same, so it shows only past the menu button's edge; 280 ms, none with reduced motion). It starts
-  closed on every load, and the folded row keeps its place in the layout, so nothing moves when it opens. Closed, the
-  row is `inert`; B, C and M still work, and the sliders under the picture still open the settings.
+  closed on every load. On a stage 720 px or wider the folded row keeps its place in the layout, so nothing moves when
+  it opens and the loading pill stays clear of it; on a narrower one it opens over the picture, as with the menu button
+  the row is seven and overran a 320 px phone's stage (it may cover the cast button there while open). Closed, the row
+  is `inert` and its room takes no taps; B, C and M still work, and the sliders under the picture still open the
+  settings. A tap on the menu button with the settings popover open closes both.
 - The stage's cog opens the settings over the picture, in and out of full screen, as Cleista's does
   (`#stageSettingsPanel`, `setStageSettingsOpen` in its `reader/index.js`, fetched 2026-12-17): under the buttons on
   the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc (taken first, so the CSS full

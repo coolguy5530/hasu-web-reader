@@ -1258,7 +1258,13 @@ export default function App() {
     };
     const onClick = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (stageSettingsRef.current?.contains(t) || document.getElementById("settingsToggleBtn")?.contains(t)) return;
+      // the menu button furls the row and closes the popover itself, in one tap
+      if (
+        stageSettingsRef.current?.contains(t) ||
+        document.getElementById("settingsToggleBtn")?.contains(t) ||
+        document.getElementById("stageMenuBtn")?.contains(t)
+      )
+        return;
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
       closeStageSettings();
       if (stageContainerRef.current?.contains(t)) {
@@ -2244,7 +2250,8 @@ export default function App() {
                   go over Up next), so a long line can't cover them or take their taps. A phone's row is six
                   (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
                   ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
-                  settings' */}
+                  settings'. Since the right-hand ones fold behind a menu button, a stage under 720 px opens them over
+                  the picture instead (index.css .stage-furl) */}
               <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
@@ -2305,13 +2312,18 @@ export default function App() {
 
                 {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute),
                     folded behind a menu button as Project SEKAI's story: a tap unfurls them leftwards from behind it, another
-                    furls them back (index.css .stage-furl) */}
-                <div className="pointer-events-auto z-30 flex shrink-0 items-center gap-2">
+                    furls them back (index.css .stage-furl). Takes no taps but its buttons', so the folded row's room stays the
+                    stage's */}
+                <div className="relative z-30 flex shrink-0 items-center gap-2">
                   <div
+                    // folded, its buttons take no focus or taps (inert set as a property, as StorySelector's drawer: React
+                    // 18 has no prop for it); a callback ref, as the stage mounts after the reader
+                    ref={(el) => {
+                      if (el) el.inert = !stageMenuOpen;
+                    }}
                     id="stageMenuButtons"
                     className="stage-furl flex items-center gap-2"
                     data-open={stageMenuOpen || undefined}
-                    {...((stageMenuOpen ? {} : { inert: "" }) as object)}
                   >
                     <button
                       type="button"
@@ -2469,6 +2481,7 @@ export default function App() {
                   </div>
 
                   <button
+                    id="stageMenuBtn"
                     type="button"
                     aria-label="Reader menu"
                     aria-controls="stageMenuButtons"
@@ -2479,10 +2492,14 @@ export default function App() {
                       setStageMenuOpen((o) => !o);
                     }}
                     // above the buttons it furls, which slide out from behind it
-                    className={`relative z-10 h-9 w-9 shrink-0 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                    className={`pointer-events-auto z-10 h-9 w-9 shrink-0 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
                     title="Menu"
                   >
-                    <ChevronLeft className={`w-4 h-4 stroke-[2.2] transition-transform duration-300 motion-reduce:transition-none ${stageMenuOpen ? "rotate-180" : ""}`} />
+                    {/* turns with the row's slide (.stage-furl's timing) */}
+                    <ChevronLeft
+                      aria-hidden
+                      className={`w-4 h-4 stroke-[2.2] transition-transform duration-[280ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none ${stageMenuOpen ? "rotate-180" : ""}`}
+                    />
                   </button>
                 </div>
               </div>
