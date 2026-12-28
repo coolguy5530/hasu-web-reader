@@ -137,18 +137,23 @@ export const MIX_DEFS: Record<string, MixDef> = {
       r("センターフライ アイキャンフライ（跳ぶ）", "Sentā-furai! Ai-kyan-furai!(jump)"),
     ],
   },
+  // 16 bars, every hit on MIXDEX's beat for it (rhythm.json, measured from ten recordings; the user, 2026-12-27): a part
+  // per syllable it times, the gaps it leaves between words as rests (under 0.1 beat folded into the word)
   "kahen-3ren": {
     nameJa: "可変3連MIX",
     nameEn: "Triple Variable MIX",
     rows: [
-      r("人造 ファイヤ ファイボ ワイパー", "Jinzō faiyā faibō waipā!"),
-      r("タイガー タイガー タタタタ タイガー", "Taigā taigā tatatata taigā!"),
-      r("チャペアペカラキナ チャペアペカラキナ", "Chape-ape-kara-kina! Chape-ape-kara-kina!"),
-      r("ミョーホントゥスケ 👏 ワイパー", "Myōhontusuke 👏 Waipā!"),
-      r("ファイヤー ファイヤー 虎虎 カラキナ", "Faiyā faiyā tora-tora kara-kina!"),
-      r("チャペアペ ファーマー 海女海女 ジャスパー", "Chape-ape fāmā! Ama-ama jasupā!"),
-      r("虎タイガー 虎タイガー", "Tora-taigā! Tora-taigā!"),
-      r("人造繊維 イェッタイガー", "Jinzō-seni iettaiga!"),
+      b(r("人造 ファイヤ ファイボ ワイパー", "Jinzō faiyā faibō waipā!"), [[1, 0.5, -0.5], [1, 0.5], [1, 0.5], [1, 0.75, -1.25]]),
+      b(r("タイガー タイガー タタタタ タイガー", "Taigā taigā tatatata taigā!"), [[1, 1], [1, 1], [0.5, 0.5, 0.5, 0.5], [1, 1]]),
+      b(r("チャペアペカラキナ チャペアペカラキナ", "Chape-ape-kara-kina! Chape-ape-kara-kina!"), [
+        [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+        [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+      ]),
+      b(r("ミョーホントゥスケ 👏 ワイパー", "Myōhontusuke 👏 Waipā!"), [[1, 1, 1, 0.45, -0.55], [0.5, -0.5], [1, 0.45, -1.55]]),
+      b(r("ファイヤー ファイヤー 虎虎 カラキナ", "Faiyā faiyā tora-tora kara-kina!"), [[0.5, -0.5, 0.67, -0.33], [0.5, -0.5, 0.5, -0.5], [0.5, 0.5, 0.5, 0.5], [0.5, 0.5, 0.5, 0.5]]),
+      b(r("チャペアペ ファーマー 海女海女 ジャスパー", "Chape-ape fāmā! Ama-ama jasupā!"), [[0.5, 0.5, 0.5, 0.5], [1, 0.58, -0.42], [0.5, 0.5, 0.5, 0.5], [1, 0.45, -0.55]]),
+      b(r("虎タイガー 虎タイガー", "Tora-taigā! Tora-taigā!"), [[0.5, 0.5, 1, 1, -1], [0.5, 0.5, 1, 2]]),
+      b(r("人造繊維 イェッタイガー", "Jinzō-seni iettaiga!"), [[1, 0.58, -0.42, 1, 1], [1, 1, 1.75, -0.25]]),
     ],
   },
   aiai: {
@@ -419,13 +424,14 @@ export const MIX_SONGS: Record<number, SongMix> = {
         tier: "established",
         sources: ["hasumix-dododo"],
       },
-      // 音質派: "not a place for calls" (though many do)
+      // 音質派: "not a place for calls" (though many do); shown in Calls + MIX all the same (the user, 2026-12-27)
       {
         section: "ラスサビ2",
-        anchor: { from: { line: "フレフレ私たちへ" }, to: { line: "フレンドシップ", edge: "end" } },
+        // the 16 bars before 突破じゃい (フレフレ comes in about two beats after the first)
+        anchor: { from: { line: "フレフレ私たちへ" }, to: { line: "フレンドシップ", edge: "next" } },
         mix: "kahen-3ren",
         layer: "mix",
-        tier: "hardcore",
+        tier: "established",
         sources: ["hasumix-dododo", "onshitsu"],
       },
       { section: "Ending", anchor: { at: { line: "止まらん", edge: "end" } }, dur: 1.4, mix: "wao", layer: "call", tier: "established", sources: ["hasumix-dododo", "kousotsu", "onshitsu"] },
