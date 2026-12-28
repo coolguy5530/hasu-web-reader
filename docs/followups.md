@@ -350,7 +350,7 @@ Other sessions have these. Check before starting something that overlaps.
   page"), each select card opening the viewer on her (`?who=<letter>`). Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
-## Campus walk (`campus.html`, beta; `docs/campus.md`)
+## Campus walk (beta: `campus-full.html` on computers, the three.js `campus.html` on phones; `docs/campus.md`)
 
 Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk").
 

@@ -658,7 +658,23 @@ export default function Home() {
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              <MembersRow wrapWide />
+              {__BETA__ ? (
+                // the campus walk, the beta's only (docs/campus.md on its slice): the full campus on a computer, which
+                // sends phones and touch screens on to the three.js walk; with the members row, so the wide layout's two
+                // columns stay as they are
+                <div className="space-y-6">
+                  <a
+                    href={`${BASE}campus-full.html`}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                  >
+                    Walk the campus
+                    <ChevronRight size={16} aria-hidden />
+                  </a>
+                  <MembersRow wrapWide />
+                </div>
+              ) : (
+                <MembersRow wrapWide />
+              )}
             </div>
           )}
 
