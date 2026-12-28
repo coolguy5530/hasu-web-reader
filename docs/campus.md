@@ -19,7 +19,8 @@ Decided with the user on 2026-12-22:
   author's own work.
 - **It's the night of The Buds** (picked over relighting it by day): the scene's lightmaps are baked for the show.
 - **What members say is the story's own**, text only, with a link into the reader at that line.
-- **You play a member, from behind**; the browser rather than a Unity build (Unity can't be a shared link).
+- **You play a member, from behind**; the browser rather than a Unity build (Unity can't be a shared link). The Unity
+  version's WebGL build joined the beta on 2026-12-27 as the full campus, for computers ("The full campus" below).
 
 ## The campus and its light
 
@@ -103,6 +104,30 @@ Stage 38 has roads round the campus and a parking lot (`Ground_outfield_road*`, 
 departure on the site (the user's call). The rest is library work: a ray-cast vehicle (Rapier's
 `DynamicRayCastVehicleController` or cannon-es's `RaycastVehicle`) on the same floor mesh, a chase camera, the driver in
 one of the story's seated motions (着座), and on phones the joystick to steer with pedal buttons.
+
+## The full campus (`campus-full.html`, `src/campus/full/main.ts`, since 2026-12-27)
+
+hasu-campus's Unity version, built for WebGL (its milestone M12w, Unity 2022.3.62f2), played in the beta from the bucket's
+`campus-web/` (docs/asset-server.md, "The campus walk's web build", which also says how it's versioned, purged and
+withdrawn). The user's go on 2026-12-27. `campus.html` links it ("Open the full campus (desktop, about 300 MB)") except on
+touch screens; the page has a link back. Built only with `VITE_BETA=1`, like `campus.html`.
+
+- **For computers.** Tested in desktop Chrome on Apple silicon; phones are out of scope (memory, and the textures are
+  ASTC), so the page says so and loads nothing on an iPhone, iPad or Android user agent.
+- **Loading.** The page asks the signer for its prefix signatures (`GET /sign-prefixes`, the browser keeps the answer an
+  hour), sets `window.hasuAssetQuery` to `v=<the build's version>&<the campus-web/ signature>`, and loads Unity's loader,
+  data, framework and wasm (14 MB) from `<cdn>/campus-web/Build/` with that query; the player appends it to every
+  StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Its progress bar is the four
+  build files'; then it fetches `files.json` and about 1,664 small files (209 MB) into memory and the bundles of the
+  place it starts in, saying "Loading the campus…" until the player logs `[campus] ready, walking as …` (the page
+  watches the console for it, and for `[campus]` errors). Without a signature for `campus-web/` (prefix signing off, the
+  signer's rollback) it loads every file through the signer, a round trip each.
+- **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a
+  `VITE_BETA=1` dev server on localhost, with hasu-campus's `tools/web_walk_shots.mjs`'s steps: ready 87 s after opening
+  with the CDN cold, 45 s once it had the files (a new browser profile both times); all 230 of the build's requests went
+  straight to the CDN with `v` and the prefix signature, none through the signer; no console errors. The start
+  ([picture](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-start.jpg)) and 5 s with W held
+  ([video](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-walk.mp4)).
 
 ## Not done yet
 
