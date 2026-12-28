@@ -38,7 +38,7 @@ const b = (row: MixRow, beats: NonNullable<MixRow["beats"]>, rest?: number): Mix
 // beats, ending as the next verse starts. Its words fall on beats 2 and 4 (a beat's rest first), and the last one starts
 // on the last bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊). Within that, each syllable
 // and clap is on MIXDEX's beat for it (rhythm.json, measured from recordings; the user, 2026-12-27): a part per
-// syllable, the gaps as rests (under 0.1 beat folded into the word), so タイ|ガー swings (ガー on the beat's last quarter)
+// syllable, the gaps as rests (0.1 beat or less folded into the word), so タイ|ガー swings (ガー on the beat's last quarter)
 // and アイヌ語's ミョーホントゥスケ takes the whole last bar.
 /** A MIX word: said on its beat, then a beat's rest. */
 const ON = [1, -1];

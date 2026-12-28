@@ -296,3 +296,23 @@ test("a counted chant over sung lines ends at its window's end; in-word rests an
   // 金剛山 from the next bar's 2nd beat, a beat a syllable (thirds of the word), 翔襲叉 しゃ held two beats
   assert.deepEqual(round(m.rows[1].path), [[130.5, 0], [131, 0.333], [131.5, 0.667], [132, 1], [132.5, 1.333], [133, 1.667], [134, 2]]);
 });
+
+test("the real counted chants last whole bars (a typo in their beats would shift the chant and its lead-in)", () => {
+  const len = (row) => (row.rest ?? 0) + row.beats.flat().reduce((n, p) => n + Math.abs(p), 0);
+  const counted = (rows) => rows.every((r) => r.beats?.length === tokenCount(r));
+  const lengths = {};
+  for (const [slug, def] of Object.entries(MIX_DATA.defs)) {
+    if (!counted(def.rows)) continue;
+    lengths[slug] = +def.rows.reduce((n, r) => n + len(r), 0).toFixed(6);
+    if (def.leadIn) assert.equal(+len(def.leadIn).toFixed(6), 16, `${slug}'s lead-in`);
+  }
+  assert.deepEqual(lengths, {
+    standard: 16,
+    "standard-fw": 20,
+    japanese: 16,
+    "ainu-zenkyou": 16,
+    "world-chaos": 40,
+    "world-chaos-short": 32,
+    "kahen-3ren": 64,
+  });
+});
