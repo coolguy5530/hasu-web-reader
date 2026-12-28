@@ -2225,7 +2225,7 @@ export default function App() {
               {/* Start button while the first line waits for a user gesture (the browser blocked
                   autoplay); the window-level gesture listener does the starting, this only swallows
                   the click. Centred below the top row of buttons (pt-14), smaller on a phone, so a short
-                  stage doesn't put it over them */}
+                  stage doesn't put it over them. "Tap" on a touch screen */}
               {awaitingStart && firstTurnReady && !scenarioLoadingSlug && (
                 <button
                   id="stageStart"
@@ -2238,7 +2238,8 @@ export default function App() {
                     <Play className="ml-0.5 sm:ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
                   </span>
                   <span className="rounded-full bg-black/55 px-3 py-1 text-[13px] font-medium text-white/85">
-                    Click to start with sound
+                    <span className="touch:hidden">Click</span>
+                    <span className="hidden touch:inline">Tap</span> to start with sound
                   </span>
                 </button>
               )}
