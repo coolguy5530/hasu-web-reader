@@ -33,6 +33,11 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **On air: the switcher's LookAt camera** (#726) (2026-12-28, from the four Fes×LIVEs' new `camera.json`): `broadcastCamera.ts`
+  holds the last pose while a LookAt camera (CameraType 11) is on air, so after a seek On air shows the default wide
+  view where the broadcast has a close-up. 撫子祭 has 71 LookAt cuts, A Day in Summer Light 78, 竜胆祭 59, The Buds 13,
+  BGP 6. Port it from the 5.1.0 dump like the Target camera.
+
 - **Exports and screenshots leave out the cover still** (#400) (2026-12-22, from #399's review): a cover is a DOM image over
   the canvas, so MP4 export, screenshots and Photo Studio save the 3D stage under it (the 13 audio-only streams, and
   since #399 the On air view of any stream with covers). Draw the active cover into the captured frame.

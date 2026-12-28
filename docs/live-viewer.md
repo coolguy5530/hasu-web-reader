@@ -415,7 +415,10 @@ the shift moves every start). Upload `motion/`, `lip/`, `sub/`, `index.json`, `i
 `camera.json` / `props.json` where the index has `camera` / `props` (Bloom Garden Party's camera.json was missed at
 first, putting its On air cuts 0.27 s ahead). A fresh ALST export also writes keys and files the live may not have
 shown before (`covers`, a `camera.json` for the other four ALST concerts): the 2026-12-14 run kept each index's key
-set and left those out. Lighting, effects and the song cameras are timed from each segment's start, so they follow
+set and left those out. On 2026-12-28 the four (撫子祭, A Day in Summer Light, 竜胆祭, The Buds) got their switcher
+(the user's go): an `--items` pass on each index's stored clock, of whose output only `camera.json` and the index's
+`camera` / `cameras` were taken (its `items.json`, reactions and foot shadows came out as the bucket's; `covers` is
+still left out). Lighting, effects and the song cameras are timed from each segment's start, so they follow
 `index.json`. The five concerts' `audienceReactions` (the crowd's operator reactions, "The crowd" below) were added
 the same way on 2026-12-14: an `--items` pass, of whose output only that key went into each index (and
 `mrs_export.py --reactions-only` for the seven MRS concerts since 2024-07-31).
@@ -532,7 +535,11 @@ streams too (below).
   rotation, fov, bool]` at 30 Hz) and the virtual camera (type 3), in one of two forms: `Prefabs/Camera/VirtualCamera`'s
   ReceivePacket, same layout (wm-20231102, wm-20231116), or `VirtualCameraContainer.ReceiveTransform`, ALST's packed
   position and rotation longs with no fov, so the viewer's 40° (wm-20231231 and the 2025 streams). 11 of the 61 cut to
-  the virtual camera. Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
+  the virtual camera. `mrs_export.py --camera-only` rewrites only camera.json and the index's `cameras` / `camera` on
+  the index's stored clock (2026-12-28; it gives wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
+  for byte). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
+  `props: 1`) but neither file was in the bucket, so On air fetched a 404 and held the view. Both now have them (28
+  and 133 switcher changes; fes-20240131's props.json from `--room-only`, its one prop hidden throughout). Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
   about 18–20 samples a second (index.json fps 15 or 29). The video offset comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline =
   −539.56 s, against `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks
   each export and the batch re-exports once with the measured lag added past 0.08 s (not for the four 2023
@@ -1111,7 +1118,8 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
   is in `.inspect-tmp/live-backups/`). 竜胆祭 has them too (exported 2026-12-10: 7 songs, Dream Believers
-  `3d_timeline_0050048371`, 13 rigs; no `camera.json`, so On air follows the song cameras only). The Buds
+  `3d_timeline_0050048371`, 13 rigs; its `camera.json` since 2026-12-28, before which On air followed the song cameras
+  only). The Buds
   still has timeline bundles too.
 
 ## Idol camera and the broadcast's Target camera (`src/live/idolCamera.ts`)
@@ -1983,7 +1991,10 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     reads `_CameraDepthTexture` too, so it uses the flares' two depth passes (members included).
   - Lasers (`dmx.json` fixtures of kind `laser`, `textures3d`, `dmx/Laser3Dtex2510.bin`; drawn in `dmxRender.ts`):
     the hall stages (26, 35, 37, 39) have 24 (601–624; 601 sits on an inactive object), but only 竜胆祭's
-    はじまりの羽音 (`3d_timeline_0050158371`) lights them. Each is a `FixturePropertySetter` whose beam renderer is a
+    はじまりの羽音 (`3d_timeline_0050158371`) lights them. Bloom Garden Party's, 撫子祭's and fes-20241028-2's
+    `dmx.json` (exported before lasers were drawn) still list theirs as `other`: every cue entry on them sets the
+    dimmer to 0 (3010, 2904 and 22 entries) and no effect or track touches them, so re-exporting (checked 2026-12-28)
+    would draw nothing and only cost a 256 KB noise texture and 24 materials; left as they are (the user, 2026-12-28). Each is a `FixturePropertySetter` whose beam renderer is a
     `LaserLightQuad` (Unity's Quad lying in x-z, z 0..1, scaled 50 under the tilt transform: a 50 m canvas from
     the head) with no beam transform, so the cues only reach it through pan/tilt, `_Zoom` (= the beam zoom in
     degrees, `InternalSetBeamScale` 0x4FC1EF8) and `_BaseColor` = (r, g, b, dim) through Color32 (`SetColor`
@@ -3408,7 +3419,8 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
   as the choreo viewer's On air plays it (`OnAirCamera`, src/live/onAirCamera.ts, moved out of LiveStage for it: the
   switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
   member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330);
-  With×MEETS and three Fes×LIVEs have Stream (camera.json). The song cameras' base points and the Target shots read the
+  With×MEETS and seven Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131,
+  since 2026-12-28). The song cameras' base points and the Target shots read the
   bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
   dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).
   As with the live's stage, the dancers stand in the formation from the stage's middle. Orbiting is off meanwhile; a
