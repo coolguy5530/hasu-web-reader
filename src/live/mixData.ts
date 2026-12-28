@@ -24,7 +24,7 @@ export const MIX_SOURCES: Record<string, { name: string; url: string }> = {
   connect: { name: "ハスソラコネクト", url: "https://note.com/hasusoraconnect/n/n333d51b1b7d0" },
 };
 
-/** Credited for the codex shape (paired kana/romaji rows) and 可変3連MIX's beats (its rhythm.json); nothing else is copied. */
+/** Credited for the codex shape (paired kana/romaji rows) and the counted MIX's beats (its rhythm.json); nothing else is copied. */
 export const MIXDEX = { name: "MIXDEX", url: "https://hamproductions.github.io/vibe-code-creations/mixdex/" };
 
 /** The chants' English names and romaji (Taigā, Jinzō, Myōhontusuke…) follow it, where it has the chant (the user, 2026-12-19). */
@@ -35,31 +35,46 @@ const r = (ja: string, romaji: string): MixRow => ({ ja, romaji });
 const b = (row: MixRow, beats: NonNullable<MixRow["beats"]>, rest?: number): MixRow => ({ ...row, beats, ...(rest ? { rest } : {}) });
 
 // counted in beats (the user, 2026-12-19): うりゃおい×4 two bars, five claps a bar, しゃー行くぞ a bar, then the MIX's 16
-// beats, ending as the next verse starts. Its words fall on beats 2 and 4 (a beat's rest first), each said in a beat then
-// a beat's rest, and the last one starts on the last bar's 2nd beat with its second half held to the verse (ジャー|ジャー,
-// 化|繊)
+// beats, ending as the next verse starts. Its words fall on beats 2 and 4 (a beat's rest first), and the last one starts
+// on the last bar's 2nd beat with its second half held to the verse (ジャー|ジャー, 化|繊). Within that, each syllable
+// and clap is on MIXDEX's beat for it (rhythm.json, measured from recordings; the user, 2026-12-27): a part per
+// syllable, the gaps as rests (0.1 beat or less folded into the word), so タイ|ガー swings (ガー on the beat's last quarter)
+// and アイヌ語's ミョーホントゥスケ takes the whole last bar.
 /** A MIX word: said on its beat, then a beat's rest. */
 const ON = [1, -1];
 
-const URYAOI = b(r("うりゃおい×4 👏👏👏👏👏 しゃー行くぞ", "Uryaoi×4 👏👏👏👏👏 Shā-ikuzo!"), [8, 4, 4]);
-const MOE = b(r("萌え萌えキュン×3 しゃー行くぞ", "Moemoe-kyun×3 Shā-ikuzo!"), [12, 4]);
+// the claps on 1, 2, 2&, 3, 4; しゃー held from 1, 行くぞ from 3
+const CLAPS = [0.5, -0.5, 0.5, 0.5, 0.5, -0.5, 0.5, -0.5];
+const URYAOI = b(r("うりゃおい×4 👏👏👏👏👏 しゃー 行くぞ", "Uryaoi×4 👏👏👏👏👏 Shā! Ikuzo!"), [8, CLAPS, 2, [0.5, 0.5, 1]]);
+const MOE = b(r("萌え萌えキュン×3 しゃー 行くぞ", "Moemoe-kyun×3 Shā! Ikuzo!"), [12, 2, [0.5, 0.5, 1]]);
 
 const STANDARD_ROWS = [
-  b(r("タイガー ファイヤー サイバー ファイバー", "Taigā! Faiyā! Saibā! Faibā!"), [ON, ON, ON, ON], 1),
-  b(r("ダイバー バイバー ジャージャー", "Daibā! Baibā! Jyā-Jyā!"), [ON, ON, [1, 2]]),
+  b(r("タイガー ファイヤー サイバー ファイバー", "Taigā! Faiyā! Saibā! Faibā!"), [[0.75, 0.66, -0.59], [0.75, 0.58, -0.67], [0.75, 0.58, -0.67], [0.75, 0.58, -0.67]], 1),
+  b(r("ダイバー バイバー ジャージャー", "Daibā! Baibā! Jyā-Jyā!"), [[0.75, 0.66, -0.59], [0.75, 0.66, -0.59], [1, 2]]),
 ];
-const JAPANESE_ROWS = [b(r("虎 火 人造 繊維", "Tora! Hi! Jinzō! Seni!"), [ON, ON, ON, ON], 1), b(r("海女 振動 化繊", "Ama! Shindou! Kasen!"), [ON, ON, [1, 2]])];
+const JAPANESE_ROWS = [
+  b(r("虎 火 人造 繊維", "Tora! Hi! Jinzō! Seni!"), [[0.5, 0.7, -0.8], [0.7, -1.3], [0.75, 0.7, -0.55], [0.5, 0.7, -0.8]], 1),
+  b(r("海女 振動 化繊", "Ama! Shindou! Kasen!"), [[0.5, 0.7, -0.8], [0.75, 0.7, -0.55], [0.7, -0.3, 2]]),
+];
 // 混沌MIX in bars of four (the user, 2026-12-19), counted back from the end of its window: 諸行 木暮 時雨 神楽 a beat each
 // on beats 2 and 4; 金剛山 翔襲叉 from the
-// next bar's 2nd beat, a beat a syllable and しゃ two; 黒雲 無常 世界混沌 the last two bars, 世界混沌's せ a half-beat pickup
+// next bar's 2nd beat, a beat a syllable (しゃ two, MIXDEX's second a rest); 黒雲 無常 世界混沌 the last two bars, 世界混沌's せ a half-beat pickup
 // into the last (かい, こん a beat each, とん two). Before all that, four bars: わ！×6 two beats each on the downbeats,
-// then ワールドカオス the 4th bar.
+// then ワールドカオス the 4th bar. The syllables within on MIXDEX's beats, as above: こ|ぐ|れ a quarter beat apart.
 const CHAOS_ROWS = [
-  b(r("わ！ わ！ わ！ わ！ わ！ わ！ ワールドカオス", "Wā! Wā! Wā! Wā! Wā! Wā! Wārudokaosu!"), [2, 2, 2, 2, 2, 2, 4]),
-  b(r("諸行 木暮 時雨 神楽", "Shogyou! Kogure! Shigure! Kagura!"), [[1, -1], [1, -1], [1, -1], 1], 1),
-  b(r("金剛山 翔襲叉", "Kongousan! Shoushuusha!"), [[1, 1, 1], [1, 1, 2]], 1),
+  b(r("わ！ わ！ わ！ わ！ わ！ わ！ ワールドカオス", "Wā! Wā! Wā! Wā! Wā! Wā! Wārudokaosu!"), [
+    [0.7, -1.3],
+    [0.7, -1.3],
+    [0.7, -1.3],
+    [0.7, -1.3],
+    [0.7, -1.3],
+    [0.7, -1.3],
+    [1, 0.7, -0.3, 1, 0.7, -0.3],
+  ]),
+  b(r("諸行 木暮 時雨 神楽", "Shogyou! Kogure! Shigure! Kagura!"), [[0.5, 0.7, -0.8], [0.25, 0.25, 0.7, -0.8], [0.25, 0.25, 0.7, -0.8], [0.25, 0.25, 0.5]], 1),
+  b(r("金剛山 翔襲叉", "Kongousan! Shoushuusha!"), [[1, 0.7, -0.3, 0.7, -0.3], [0.7, -0.3, 0.7, -0.3, 0.7, -1.3]], 1),
 ];
-const CHAOS_END = b(r("黒雲 無常 世界混沌", "Kokūn! Mujō! Sekai-konton!"), [2, 1.5, [0.5, 1, 1, 2]]);
+const CHAOS_END = b(r("黒雲 無常 世界混沌", "Kokūn! Mujō! Sekai-konton!"), [[0.5, 0.7, -0.8], [0.5, 1], [0.5, 1, 1, 2]]);
 
 /** 言いたいことがあるんだよ…: `name` for the guide's ○○, `you` for its second ○○ (some guides say お前). */
 function gachikoi(name: [string, string], you: [string, string] = name, tail = true): MixRow[] {
@@ -84,15 +99,23 @@ export const MIX_DEFS: Record<string, MixDef> = {
     nameJa: "スタンダードMIX",
     nameEn: "Standard MIX (Extended)",
     leadIn: URYAOI,
-    // ファイボ ワイパー adds a bar: 20 beats
-    rows: [STANDARD_ROWS[0], b(r("ダイバー バイバー ジャージャー", "Daibā! Baibā! Jyā-Jyā!"), [ON, ON, ON]), b(r("ファイボ ワイパー", "Faibō! Waipā!"), [ON, [1, 2]])],
+    // ファイボ ワイパー adds a bar: 20 beats (MIXDEX's one recording of it adds two, ジャージャー held: no room in
+    // 全方位キュン♡'s gap)
+    rows: [
+      STANDARD_ROWS[0],
+      b(r("ダイバー バイバー ジャージャー", "Daibā! Baibā! Jyā-Jyā!"), [[0.75, 0.66, -0.59], [0.75, 0.66, -0.59], ON]),
+      b(r("ファイボ ワイパー", "Faibō! Waipā!"), [ON, [1, 2]]),
+    ],
   },
   japanese: { nameJa: "日本語MIX", nameEn: "Japanese MIX", leadIn: URYAOI, rows: JAPANESE_ROWS },
   "ainu-zenkyou": {
     nameJa: "アイヌ語MIX ゼンキョウ",
     nameEn: "Ainu MIX (Short Version)",
     leadIn: URYAOI,
-    rows: [b(r("チャペ アペ カラ キナ", "Chape! Ape! Kara! Kina!"), [ON, ON, ON, ON], 1), b(r("ララ トゥスケ ミョーホントゥスケ", "Rara! Tusuke! Myōhontusuke!"), [ON, ON, [1, 2]])],
+    rows: [
+      b(r("チャペ アペ カラ キナ", "Chape! Ape! Kara! Kina!"), [[0.5, 0.7, -0.8], [0.5, 0.7, -0.8], [0.5, 0.7, -0.8], [0.5, 0.7, -0.8]], 1),
+      b(r("ララ トゥスケ ミョーホントゥスケ", "Rara! Tusuke! Myōhontusuke!"), [[0.5, 0.7, -0.8], [0.75, 0.25], [1, 1, 1, 1]]),
+    ],
   },
   "myohon-square": {
     nameJa: "ミョーホントゥスケ広場",
