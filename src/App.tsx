@@ -1612,11 +1612,13 @@ export default function App() {
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
-        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center"
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-2 xs:px-3 lg:px-6 flex items-center justify-center"
         style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
       >
-        <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+        {/* below 375 px (a phone with Display Zoom, or a mini) the gaps, the language pill and Bookmarks tighten so the row
+            fits 320 px: wider, it pushed the page off the edge and the reader scrolled sideways */}
+        <div className="max-w-5xl w-full flex items-center justify-between gap-1.5 xs:gap-2.5">
+          <div className={`items-center gap-1.5 xs:gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
             {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
@@ -1821,11 +1823,11 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 xs:px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1 xs:gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
-                <span className="text-slate-400 text-[10px]">▾</span>
+                <span className="hidden text-slate-400 text-[10px] xs:inline">▾</span>
               </button>
 
               {langMenuOpen && (
@@ -1954,7 +1956,7 @@ export default function App() {
           )}
 
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+          <div className={`items-center gap-1.5 xs:gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
             {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
             <button
               ref={searchButtonRef}
@@ -1974,7 +1976,7 @@ export default function App() {
                 what="this part"
                 here
                 plain={{
-                  button: `relative inline-flex items-center gap-1.5 h-9 min-w-9 justify-center rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 sm:px-3 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`,
+                  button: `relative inline-flex items-center gap-1.5 h-9 min-w-9 justify-center rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-1 xs:px-2 sm:px-3 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`,
                   label: "hidden sm:inline",
                 }}
               />
@@ -1985,14 +1987,15 @@ export default function App() {
                 setBookmarksOpen(true);
                 setSidebarOpen(false);
               }}
-              className={`inline-flex items-center gap-1.5 h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
+              className={`relative inline-flex items-center justify-center gap-1.5 h-9 min-w-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-0 xs:px-3 sm:px-3.5 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`}
               title="Bookmarks & continue reading"
               aria-label="Bookmarks"
             >
               <BookmarkIcon className="w-3.5 h-3.5 text-action" />
               <span className="hidden sm:inline">Bookmarks</span>
               {library.bookmarks.length > 0 && (
-                <span className="rounded-full bg-action/20 px-1.5 text-[10px] font-medium text-action tabular-nums">
+                // on a phone a badge on the button's corner, not beside the icon (beside it, the row ran off a 393 px screen)
+                <span className="absolute -right-1 -top-1 rounded-full bg-[#1d2a40] px-1 text-[9px] font-medium leading-4 text-action tabular-nums sm:static sm:bg-action/20 sm:px-1.5 sm:text-[10px] sm:leading-normal">
                   {library.bookmarks.length}
                 </span>
               )}
