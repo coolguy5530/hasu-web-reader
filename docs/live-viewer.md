@@ -539,7 +539,8 @@ streams too (below).
   the index's stored clock (2026-12-28; it gives wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
   for byte). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
   `props: 1`) but neither file was in the bucket, so On air fetched a 404 and held the view. Both now have them (28
-  and 133 switcher changes; fes-20240131's props.json from `--room-only`, its one prop hidden throughout). Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
+  and 133 switcher changes; fes-20240131's props.json from `--room-only`, its one prop hidden throughout).
+  Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
   about 18–20 samples a second (index.json fps 15 or 29). The video offset comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline =
   −539.56 s, against `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks
   each export and the batch re-exports once with the measured lag added past 0.08 s (not for the four 2023
@@ -3420,7 +3421,8 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
   switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
   member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330);
   With×MEETS and seven Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131,
-  since 2026-12-28). The song cameras' base points and the Target shots read the
+  since 2026-12-28).
+  The song cameras' base points and the Target shots read the
   bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
   dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).
   As with the live's stage, the dancers stand in the formation from the stage's middle. Orbiting is off meanwhile; a

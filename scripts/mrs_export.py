@@ -564,6 +564,9 @@ def write_camera(out_dir: Path, room: dict) -> bool:
     return True
 
 
+CAMERA_RPCS = (b"SyncDynamicCamera", b"SyncCoverImage", b"ReceiveTransform")
+
+
 def camera_only(mrs_dir: Path, out_dir: Path) -> None:
     """--camera-only: camera.json (the switcher and its moving cameras) and index.json's cameras (the fixed cameras) and
     camera flag, from the recording on the clock the index stores, as the full export writes them; nothing else is
@@ -580,7 +583,10 @@ def camera_only(mrs_dir: Path, out_dir: Path) -> None:
         if name == "Prefabs/Camera/FixedCamera":
             fixed_camera(room, spawn_params(params)[0])
 
-    for seg in sorted(mrs_dir.glob("segment_*.ias")):
+    segments = sorted(mrs_dir.glob("segment_*.ias"))
+    if not segments:
+        sys.exit(f"no segment_*.ias in {mrs_dir}")
+    for seg in segments:
         data = seg.read_bytes()
         start, recs = records(data)
         seg_t = clock.at(recs[0][0], None) if recs else 0.0
@@ -603,21 +609,30 @@ def camera_only(mrs_dir: Path, out_dir: Path) -> None:
                 spawned(uid & 0xFFFF, body[8:8 + nl].decode("ascii", "replace"), body[12 + nl:12 + nl + plen], live=True)
             elif pt == DESTROY and len(body) >= 4:
                 objects.pop(struct.unpack_from("<I", body, 0)[0] & 0xFFFF, None)
-            elif pt == 10 and len(body) >= 13:
+            elif pt == 10 and len(body) >= 13 and b"ReceivePacket" in body[13:40]:
                 uid, name, vals, sent = rpc(body)
                 camera_packet(room, objects.get(uid, ""), name, vals, clock.at(t_ms, sent))
-            elif pt == RPC and len(body) >= 13:
+            elif pt == RPC and len(body) >= 13 and any(n in body[13:40] for n in CAMERA_RPCS):
+                # (the name check first: the members' motion RPCs, most of the recording, aren't decoded)
                 uid, name, vals, sent = rpc(body)
                 if name in ("SyncDynamicCamera", "SyncCoverImage"):
                     room_scene_state(room, name, vals, clock.at(t_ms, sent))
                 else:
                     virtual_transform(room, objects.get(uid, ""), name, vals, clock.at(t_ms, sent))
+    # as the full export leaves them: cameras and camera only where the recording has them, no camera.json otherwise
+    before = json.dumps(index, sort_keys=True)
     if room["cameras"]:
         index["cameras"] = [room["cameras"][k] for k in sorted(room["cameras"])]
-    index.pop("camera", None)
+    else:
+        index.pop("cameras", None)
     if write_camera(out_dir, room):
         index["camera"] = True
-    (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+    else:
+        index.pop("camera", None)
+        (out_dir / "camera.json").unlink(missing_ok=True)
+    if json.dumps(index, sort_keys=True) != before:
+        (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+        print("index.json: cameras / camera updated")
 
 
 def room_only(mrs_dir: Path, out_dir: Path) -> None:
@@ -1084,9 +1099,6 @@ def main() -> None:
         elif name == "CharacterItemManipulator":
             item_spawn(items, uid, vals, t)
 
-    def scene_state(name: str, vals: list, t: float) -> None:
-        room_scene_state(room, name, vals, t)
-
     for i, seg in enumerate(segments):
         smd: dict = {}
         data = seg.read_bytes()
@@ -1103,7 +1115,7 @@ def main() -> None:
                 vals = [tagged(blob, 4)[0]] if len(blob) > 4 else []
             except (ValueError, struct.error, IndexError):
                 continue
-            scene_state(m.group(1)[4:].decode(), vals, seg_t)
+            room_scene_state(room, m.group(1)[4:].decode(), vals, seg_t)
         for uid, name, vals in init_prop_states(data, start):
             prop_state(room["props"], uid, name, vals, seg_t)
         for uid, v in init_item_states(data, start):
@@ -1160,7 +1172,7 @@ def main() -> None:
             elif pt == RPC and len(body) >= 13:
                 uid, name, vals, sent = rpc(body)
                 if name in ("SyncDynamicCamera", "SyncCoverImage"):
-                    scene_state(name, vals, clock.at(t_ms, sent))
+                    room_scene_state(room, name, vals, clock.at(t_ms, sent))
                     continue
                 if name in PROP_RPCS and uid in room["props"]:
                     prop_state(room["props"], uid, name, vals, clock.at(t_ms, sent))
