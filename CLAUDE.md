@@ -67,7 +67,7 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
     a copy for an export or a measurement (`docs/asset-server.md`, "Is the local store current?"). `cp` chunk folders
     down, never `rsync` (it can't match them and fetches them all).
 - **Share the Mac, and close what you open.** Every session shares this Mac's battery and CPU. Headless Chrome and
-  Unity runs queue on `scripts/heavy_lock.mjs`, which starts as many as the free CPU fits (a new script that starts
+  Unity runs queue on `scripts/heavy_lock.mjs`, which starts as many as the free memory fits, one Unity at a time (a new script that starts
   Chrome calls `holdHeavyLock()`, with `{ kind: "exclusive" }` if it measures time or memory), and a hook refuses a
   second simulator. When a check is done, shut your simulator down and close VS Code browser tabs running a
   viewer (`docs/dev-environment.md`, "Sharing the Mac").

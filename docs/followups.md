@@ -519,14 +519,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   audit finds no Japanese on its ten screens). Left on #658: the generated masterdata table, the coverage report, and
   captions for the menu's 本日配信 badges (pictures with Japanese baked in). The rest of the shell (#657).
   Electron or an Android APK only later, in a separate repo.
-- **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
-  twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
   game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
 
 - **Python Unity runs on the heavy lock** (#610) (2026-12-26, from #600): `export_live_cloth.py`, `export_pjsk_avatars.py`
   and `unity_cloth_export/check_rotation_constraint.py` start Unity without `holdHeavyLock(…, { kind: "unity" })`, so
-  they can run beside another Unity (CS2012) or an exclusive measurement. Launch Unity through a node wrapper like
+  they can run beside another Unity (CS2012) or an exclusive measurement, and the lock keeps no memory back for their
+  growth (since 2026-12-28 it admits by memory). Launch Unity through a node wrapper like
   hasu-campus's `tools/run_unity.mjs`.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one
