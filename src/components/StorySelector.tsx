@@ -7,7 +7,7 @@ import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/stor
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
 import { cachedStoryIndex, cachedStoryLives, liveLabels, livesByPart, liveTarget, loadStoryIndex, loadStoryLives, targetAttrs, type StoryLive } from "../storyTimeline";
-import { EpisodeTimeline, PartTimeline } from "./EpisodeTimeline";
+import { EpisodeTimeline, PartTimeline, partDownloadItem } from "./EpisodeTimeline";
 import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { FOCUS, FOCUS_INSET } from "./readerFocus";
 import { scrollCarouselTo } from "./scrollCarousel";
@@ -606,11 +606,12 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                   <span className="text-[11px] text-slate-500">
                     {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
                   </span>
-                  {/* the installed app: the episode's parts for offline, as the game downloaded a chapter (src/downloads) */}
+                  {/* the episode's parts for offline, as the game downloaded a chapter (src/downloads); each part has its own */}
                   <DownloadButton
                     kind="story"
-                    items={selected.parts.filter((p) => readable.has(p.scriptId)).map((p) => ({ key: p.slug, title: `${selectedTitleEn ?? selected.title} · ${p.titleEn ?? p.label}` }))}
+                    items={selected.parts.filter((p) => readable.has(p.scriptId)).map((p) => partDownloadItem(selected, p))}
                     what={readableCount(selected, readable) === 1 ? "this part" : `these ${readableCount(selected, readable)} parts`}
+                    label={readableCount(selected, readable) === 1 ? "Download" : "Download all"}
                     className="ml-auto"
                   />
                 </div>

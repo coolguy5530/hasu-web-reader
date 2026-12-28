@@ -82,7 +82,11 @@ What was built (details in `docs/asset-server.md`, "Offline: the service worker"
 ### Phase 0.5: download on demand, the game's way, and full offline use (#655; built 2026-12-27)
 Built as planned (details in `docs/asset-server.md`, "Downloads"). The file lists come from the bucket's listing
 (`scripts/build_download_lists.py`) rather than the part gate, and the game's per-chapter download is the Story menu's
-Download button for an episode. The plan as written:
+Download button for an episode. On 2026-12-28 it grew the rest of a phone video app's downloads (the user's picks): a
+queue with Pause / Resume / Cancel and progress rings, a ring on every part and live with Download all for an episode, a
+Downloads tab (the installed app opens on it offline), Smart Downloads, Wi-Fi only, Standard / High quality and a
+storage bar, and in a browser tab that can install the site, a hint to install it (`docs/asset-server.md`, "Downloads").
+The plan as written:
 
 The game downloaded each story episode and live when it was opened. Copy its flow from the code
 (`data-inspect/client-dump-5.1.0/dump.cs`), and read the method bodies before building (`docs/game-data.md`):

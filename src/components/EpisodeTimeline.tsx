@@ -10,6 +10,13 @@ import { EdgeArrows, useEdgeEnds } from "./EdgeArrows";
 import { useTermLabel } from "../i18n/terms";
 import { useUiLang } from "../i18n/lang";
 import { isJapanese } from "../i18n/liveNames";
+import { DownloadButton, type DownloadItem } from "../downloads/DownloadButton";
+
+/** A part as a download (src/downloads): its English name under its episode's, its picture for the Downloads tab. */
+export function partDownloadItem(s: StoryIndexSeries, p: StoryIndexPart): DownloadItem {
+  const group = s.titleEn ?? s.title;
+  return { key: p.slug, title: `${group} · ${p.titleEn ?? p.label}`, group, thumb: p.thumbnail?.replace(/^\/assets\//, "") };
+}
 
 /**
  * The episode picker, laid out like the game's 活動記録 screen turned sideways: per monthly episode a
@@ -168,7 +175,7 @@ export const PartTimeline: React.FC<{
             const num = p.label.replace(/^PART\s*/i, "");
             const isPartN = /^PART\s*\d+$/i.test(p.label);
             const shownLabel = lang === "en" ? (p.titleEn ?? p.label) : p.label;
-            const className = `group relative flex min-w-[9.5rem] flex-1 basis-0 flex-col items-center rounded-xl text-center ${
+            const className = `group relative flex min-w-0 flex-1 flex-col items-center rounded-xl text-center ${
               canOpen ? "" : "cursor-not-allowed"
             } ${FOCUS_INSET}`;
             const title = canOpen ? `${ep?.partTitleEn ?? p.titleEn ?? p.label}${progressNote}` : `${p.label}: not in the reader yet`;
@@ -199,7 +206,7 @@ export const PartTimeline: React.FC<{
                   )}
                   {bookmarks > 0 && (
                     <span
-                      className="absolute right-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
+                      className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/70 px-1.5 py-0.5 text-[10px] font-medium leading-none text-action"
                       title={`${bookmarks} bookmark${bookmarks === 1 ? "" : "s"}`}
                     >
                       <Bookmark className="h-2.5 w-2.5 fill-current" />
@@ -258,9 +265,8 @@ export const PartTimeline: React.FC<{
                 )}
               </>
             );
-            return hrefFor && canOpen ? (
+            const link = hrefFor && canOpen ? (
               <a
-                key={p.scriptId}
                 href={hrefFor(p)}
                 onClick={
                   onSelect
@@ -281,7 +287,6 @@ export const PartTimeline: React.FC<{
               </a>
             ) : (
               <button
-                key={p.scriptId}
                 type="button"
                 disabled={!canOpen}
                 onClick={() => canOpen && onSelect?.(p.scriptId)}
@@ -292,6 +297,15 @@ export const PartTimeline: React.FC<{
               >
                 {body}
               </button>
+            );
+            return (
+              // the part's download beside its link rather than in it (a button can't be in a link), on its picture's corner
+              <div key={p.scriptId} className="relative flex min-w-[9.5rem] flex-1 basis-0">
+                {link}
+                {canOpen && (
+                  <DownloadButton compact small kind="story" items={[partDownloadItem(s, p)]} what="this part" className="absolute right-1 top-1" />
+                )}
+              </div>
             );
           })}
         </div>

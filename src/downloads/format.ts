@@ -43,6 +43,10 @@ export interface DownloadRecord {
   usedAt: number;
   /** every file of its list is in; false while downloading */
   complete: boolean;
+  /** its picture, a bucket path (a part's or a live's thumbnail, downloaded with it); records before 2026-12-28 have none */
+  thumb?: string;
+  /** what the Downloads tab groups it under: a story part's episode ("~Shades of Stars~"); none for a live */
+  group?: string;
 }
 
 export const downloadId = (kind: DownloadKind, key: string) => `${kind}:${key}`;

@@ -20,7 +20,8 @@ import { useLiveName } from "./i18n/liveNames";
 import { termLabel } from "./i18n/terms";
 import { AppTitle, titlePending } from "./app/AppTitle";
 import { appMode } from "./app/pwa";
-import { DownloadsButton } from "./downloads/DownloadsPanel";
+import { useDownloadsAvailable } from "./downloads/DownloadButton";
+import { DownloadsScreen } from "./downloads/DownloadsScreen";
 import { MembersRow } from "./home/members";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 
@@ -97,6 +98,9 @@ export default function Home() {
   const [resume] = useState<PartProgress | null>(() => lastRead());
   const library = useReaderLibrary();
   const [tab, setTab] = useHomeTab();
+  // the installed app: the Downloads tab, and offline, a pointer to it from the other tabs
+  const downloadsHere = useDownloadsAvailable();
+  const online = useOnline();
   const [light, toggleLight] = useHomeTheme();
   // each file once its tab is first opened (useData)
   // story_index.json through the chapter menu's own loader (src/storyTimeline.ts), so the tab and the menu fetch it once
@@ -387,7 +391,6 @@ export default function Home() {
           menu={
             <div className="flex shrink-0 items-stretch gap-1">
               <InstallButton className="self-center" />
-              <DownloadsButton className="self-center" />
               {themeButton}
               {menu.button}
             </div>
@@ -404,7 +407,6 @@ export default function Home() {
             <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
             <div className="flex shrink-0">
               <InstallButton className="-mt-1.5" />
-              <DownloadsButton className="-mt-1.5" />
               {themeButton}
             </div>
           </div>
@@ -430,13 +432,22 @@ export default function Home() {
           </p>
         )}
 
+        {!online && downloadsHere && tab !== "downloads" && (
+          <p role="status" className="mx-5 mt-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
+            You&apos;re offline.{" "}
+            <button type="button" onClick={() => openTab("downloads")} className={TEXT_LINK}>
+              Go to Downloads
+            </button>
+          </p>
+        )}
+
         {/* only the open tab's panel is mounted: the montage's videos and the members' cards load when their tab opens */}
         <div
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
           // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it), SEKAI none at all (the stamp)
-          {...(hasTabButton(tab, wide) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
+          {...(hasTabButton(tab, wide, downloadsHere) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
           {tab === "lives" && (
@@ -650,6 +661,17 @@ export default function Home() {
             </div>
           )}
 
+          {tab === "downloads" && (
+            <div className="max-w-2xl px-5 md:px-0">
+              <h2 className="mb-4 text-lg font-medium">Downloads</h2>
+              {downloadsHere ? (
+                <DownloadsScreen onBrowse={openTab} />
+              ) : (
+                <p className="text-sm text-muted">Downloads are in the app: install Hasu Archive to watch stories and lives without a connection.</p>
+              )}
+            </div>
+          )}
+
           {tab === "sekai" && (
             <div className="px-5 md:px-0">
               <Suspense fallback={null}>
@@ -692,3 +714,18 @@ export default function Home() {
 }
 
 const seriesTitle = (s: StoryIndexSeries) => [s.yearText, s.titleEn ?? s.title].filter(Boolean).join(" ");
+
+/** Whether the browser says it's online, kept current. */
+function useOnline(): boolean {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine);
+    addEventListener("online", on);
+    addEventListener("offline", on);
+    return () => {
+      removeEventListener("online", on);
+      removeEventListener("offline", on);
+    };
+  }, []);
+  return online;
+}

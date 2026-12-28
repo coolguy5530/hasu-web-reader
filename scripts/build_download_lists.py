@@ -7,7 +7,8 @@ download is (the game's TPopupConfirmMovieDownload) and fetch it whole.
 
 From the bucket's own listing (`gcloud storage ls -l`), so every file listed is there:
 - a story part: every bucket path its compiled scenario names (a folder: its files), each costume's and prop's GLB as
-  the choices the reader picks between (plain, ASTC, ASTC lo + its top mips; downloads.ts takes one per device) and each
+  the choices the reader picks between (plain, ASTC, ASTC lo + its top mips, ASTC at 256 px; downloads.ts takes one by
+  the device and the quality setting) and each
   background as WebP or ASTC, the costumes' cloth and avatar JSON, the motions' sound effect waves
   (3d/metadata/motion_se.json), the tears it sheds, and the reverbs, reflection images and novel font every part may use;
 - a live: its own folder (less what the viewer doesn't read: lighting/, keyposes, beats, moves, and PNGs a WebP stands
@@ -141,6 +142,8 @@ class Lister:
             "plain": pick(f"{stem}.glb"),
             "astc": pick(f"{stem}_astc.glb"),
             "astcLo": pick(f"{stem}_astc_lo.glb", f"{stem}_astc_mip0.glb"),
+            # the Standard quality's (src/downloads/settings.ts): the 256 px GLB alone, its top levels left out
+            "astcSmall": pick(f"{stem}_astc_lo256.glb"),
         }.items() if v}
         if choice:
             out["choices"][stem] = choice

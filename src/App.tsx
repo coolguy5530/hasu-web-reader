@@ -59,6 +59,8 @@ import { HEADER_OUTER_PX, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
+import { smartAdvance } from "./downloads/queue";
+import { partDownloadItem } from "./components/EpisodeTimeline";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
 import { readLine } from "./readReport";
@@ -747,6 +749,20 @@ export default function App() {
     [timelineData, scenarioScriptId, catalogIds]
   );
   const upNext = upNextFound?.item ?? null;
+  // Smart Downloads (src/downloads/queue.ts): a downloaded part read to its last line makes way for the next part, once
+  // the timeline (and so what's next) is in
+  const atLastLine = !!scenario && !!currentTurn && currentTurn.lineNumber >= scenario.turns.length;
+  const smartDone = useRef<string | null>(null);
+  useEffect(() => {
+    if (!atLastLine || !scenario || !timelineData) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (smartDone.current === slug) return;
+    smartDone.current = slug;
+    const next = upNextFound?.part ? partDownloadItem(upNextFound.part.series, upNextFound.part.part) : null;
+    void smartAdvance(slug, next && { key: next.key, title: next.title, meta: { thumb: next.thumb, group: next.group } }).catch((e) =>
+      console.warn("[downloads] Smart Downloads:", e)
+    );
+  }, [atLastLine, scenario, timelineData, upNextFound]);
   const currentSeriesId = useMemo(
     () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
     [timelineData, scenarioScriptId]

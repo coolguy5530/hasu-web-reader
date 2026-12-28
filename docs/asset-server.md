@@ -763,8 +763,11 @@ In the installed app (where the worker runs), a story episode or a live can be d
 network, the way the game downloaded each episode and live (`docs/standalone-app.md`, phase 0.5).
 - **What a download fetches** is its list in `public/data/downloads/story/<slug>.json` or `…/live/<id>.json`, built
   from the bucket's own listing by `scripts/build_download_lists.py`. Each list holds bucket paths with their sizes, and
-  costumes, props and backgrounds as choices: plain, or ASTC (the lo GLB with its top mips). `downloads.ts` takes one
-  choice per device. **Re-run the script and commit `public/data/downloads/` after an upload that adds files a part or a
+  costumes, props and backgrounds as choices: plain, ASTC (the lo GLB with its top mips), or ASTC at 256 px
+  (`astcSmall`, the `_astc_lo256.glb` alone). `downloads.ts` takes one choice by the device and the quality setting:
+  High takes the lo GLB with its top mips, Standard the 256 px one (on 2026-12-28, all 398 parts: 25.1 GB High,
+  13.4 GB Standard; all 165 lives 18.3 GB and 16.9 GB, being mostly motion and audio). Offline, a Standard costume
+  stays at 256 px (`deferredMip0.ts` doesn't count the worker's 404 for its top levels as missing). **Re-run the script and commit `public/data/downloads/` after an upload that adds files a part or a
   live loads.**
   - A story part's list: everything its scenario names, cloth, avatars, motion sound effects, tears, reverbs, the
     reflection cubemap and the novel font. Its scenario JSON is stored with it.
@@ -774,12 +777,30 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
 - **How it runs:** the game's flow (`AssetDownloaderAdapter`).
   1. The size of what isn't stored yet.
   2. The size popup (`TPopupConfirmMovieDownload`; `ConfirmPopup` in `GamePopup.tsx`).
-  3. Progress, six files at a time.
+  3. Into the queue (`queue.ts`, since 2026-12-28), which runs one download at a time, six files at a time, with a
+     progress ring on its button.
+  - **The queue** is kept in localStorage (`hasu-downloads-v1.queue`) and goes on when the app is opened again. A
+    download can be paused (Resume picks up where it stopped), resumed and cancelled (what it fetched is removed). It
+    waits while offline, and on mobile data when Wi-Fi only is on (`navigator.connection.type`: Chrome on Android
+    only), stopping one that's running when the connection drops to either. Every window of the app sees the queue
+    (a BroadcastChannel); one download runs at a time across them (the Web Lock `hasu-downloads-run`), and a pause or
+    cancel reaches the window running it through the channel.
+  - **Settings** (`settings.ts`, `hasu-downloads-v1.settings`): Smart Downloads (off by default), Wi-Fi only (on), and
+    quality (High; shown only where the device draws ASTC).
+  - **Smart Downloads:** the reader's last line of a downloaded part queues the timeline's next part (`smartAdvance`),
+    and the finished part is removed once the next is in, or at once when there's no next part.
   - Files go into the `hasu-downloads-v1` cache, in the same format and under the same keys as `assetCache.ts`'s copies
     (`src/downloads/format.ts`). A file already in `hasu-assets-v1` is copied rather than fetched again.
   - Each part or live gets a record, and a file two downloads share is stored once. A download unopened for 14 days is
-    removed (`DeleteExpiredCachesAsync`), and the Downloads screen has Remove and Remove all (the title menu's cache
-    clear).
+    removed (`DeleteExpiredCachesAsync`).
+  - Records since 2026-12-28 hold the item's picture (`thumb`, downloaded with it) and its episode (`group`).
+- **Where it shows** (since 2026-12-28): a ring on every story part's picture and live tile, and Download all for an
+  episode; a tap while it runs gives Pause / Cancel, once it's in Play / Remove (`ActionPopup` in `GamePopup.tsx`).
+  The **Downloads tab** (`DownloadsScreen.tsx`; the front page's `?tab=downloads`, last in the phone's bar, and the
+  Settings sheet's Downloads) has the storage bar, what's downloading, what's downloaded by episode with its picture (a
+  tap plays it), the settings and Remove all (the title menu's cache clear). The installed app opened offline starts
+  on it, and the other tabs say it's offline with a link to it. In a browser tab that can install the site, the
+  buttons say downloads are in the app and how to install it (`install.tsx`); in one that can't, there are none.
 - **The worker answers bucket requests from the downloads first:** `<audio>`, `<img>` and fetch, whether the page asked
   the signer or the CDN (`downloadKey` maps both to the same key; files only, not `/sign-prefixes`), with media ranges cut
   from the stored copy.

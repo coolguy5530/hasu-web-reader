@@ -138,7 +138,9 @@ export function upgradeDeferredMip0(
   async function upgrade() {
     const res = await fetch(sibling(url, info.uri), { signal });
     if (res.status === 404) {
-      noTopLevels.add(url);
+      // offline, the worker answers a file a download left out with a 404 (sw/sw.ts): a Standard download keeps the 256 px
+      // GLB without its top levels (src/downloads/settings.ts), and it's still the one to load
+      if (navigator.onLine) noTopLevels.add(url);
       throw new NoMip0(`404 ${info.uri}`);
     }
     if (!res.ok) throw new Error(`${res.status} ${info.uri}`);
