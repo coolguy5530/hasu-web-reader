@@ -12,6 +12,7 @@ import "../../index.css";
 import { betaEarly } from "../../beta/early";
 import { parseSignatures, usable } from "../../assetSigningCore";
 import { BETA_ASSET_VERSIONS } from "../../assetVersionsBeta";
+import { isTouch } from "../../live/touch";
 
 if (__BETA__) {
   betaEarly();
@@ -37,32 +38,47 @@ const say = (text: string) => ($("status").textContent = text);
 /** Where the build's files are, and the query each of their URLs carries. */
 async function source(): Promise<{ base: string; query: string }> {
   const v = VERSION ? `v=${VERSION}` : "";
-  try {
-    const res = await fetch(`${SIGNER}/sign-prefixes`, { credentials: "omit" });
-    const sigs = res.ok ? parseSignatures(await res.json()) : null;
-    // (the version first: the CDN wants the four signed parameters last)
-    if (usable(sigs, Date.now()) && sigs.prefixes[FOLDER]) return { base: `${sigs.base}/${FOLDER}`, query: [v, sigs.prefixes[FOLDER]].filter(Boolean).join("&") };
-  } catch {
-    // the signer unreachable: the per-file links below fail the same way, and say so
+  // only a versioned build goes straight to the CDN, which keeps path + v for 7 days (nothing would replace an
+  // unversioned copy); without a version the signer's unversioned links go to the bucket itself
+  if (v) {
+    try {
+      const res = await fetch(`${SIGNER}/sign-prefixes`, { credentials: "omit", signal: AbortSignal.timeout(20_000) });
+      const sigs = res.ok ? parseSignatures(await res.json()) : null;
+      // (the version first: the CDN wants the four signed parameters last)
+      if (usable(sigs, Date.now()) && sigs.prefixes[FOLDER]) return { base: `${sigs.base}/${FOLDER}`, query: `${v}&${sigs.prefixes[FOLDER]}` };
+    } catch {
+      // the signer unreachable: the per-file links below fail the same way, and say so
+    }
   }
   return { base: `${SIGNER}/${FOLDER}`, query: v };
 }
 
-/** The walk is up when it says so on the console ("[campus] ready, walking as …"); it says "[campus]" errors there too. */
-function watchConsole(onReady: () => void, onFailed: () => void) {
-  for (const k of ["log", "warn", "error"] as const) {
-    const was = console[k].bind(console);
+/**
+ * The walk is up when the player says so on the console ("[campus] ready, walking as …"), and a crash shows there too
+ * (the player's other "[campus]" errors aren't fatal). -> a function that puts the console back.
+ */
+function watchConsole(onReady: () => void, onCrash: () => void): () => void {
+  const kept = (["log", "warn", "error"] as const).map((k) => [k, console[k]] as const);
+  for (const [k, was] of kept) {
     console[k] = (...args: unknown[]) => {
-      const line = args.map(String).join(" ");
-      if (line.includes("[campus] ready")) onReady();
-      else if ((k === "error" && line.startsWith("[campus]")) || /out of memory|RuntimeError|Aborted\(/.test(line)) onFailed();
-      was(...args);
+      try {
+        const line = args.filter((a) => typeof a === "string").join(" ");
+        if (line.includes("[campus] ready")) onReady();
+        else if (/out of memory|RuntimeError|Aborted\(/.test(line)) onCrash();
+      } catch {
+        // never in the way of the line itself
+      }
+      was.apply(console, args);
     };
   }
+  return () => {
+    for (const [k, was] of kept) console[k] = was;
+  };
 }
 
 async function start() {
-  if (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
+  // (an iPad's Safari says it's a Mac)
+  if (isTouch() || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
     $("bar").remove();
     say("This needs a computer: it's too big for a phone.");
     return;
@@ -75,10 +91,11 @@ async function start() {
   window.hasuAssetQuery = query;
   const url = (path: string) => `${base}${path}${query ? `?${query}` : ""}`;
   let done = false;
-  watchConsole(
+  const unwatch = watchConsole(
     () => {
       done = true;
-      $("overlay").remove();
+      unwatch();
+      document.getElementById("overlay")?.remove();
       $("unity-canvas").focus();
     },
     () => {

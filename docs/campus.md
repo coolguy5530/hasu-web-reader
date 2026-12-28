@@ -113,14 +113,15 @@ withdrawn). The user's go on 2026-12-27. `campus.html` links it ("Open the full 
 touch screens; the page has a link back. Built only with `VITE_BETA=1`, like `campus.html`.
 
 - **For computers.** Tested in desktop Chrome on Apple silicon; phones are out of scope (memory, and the textures are
-  ASTC), so the page says so and loads nothing on an iPhone, iPad or Android user agent.
+  ASTC), so the page says so and loads nothing on a touch screen or a phone's user agent (an
+  iPad's Safari says it's a Mac).
 - **Loading.** The page asks the signer for its prefix signatures (`GET /sign-prefixes`, the browser keeps the answer an
   hour), sets `window.hasuAssetQuery` to `v=<the build's version>&<the campus-web/ signature>`, and loads Unity's loader,
   data, framework and wasm (14 MB) from `<cdn>/campus-web/Build/` with that query; the player appends it to every
   StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Its progress bar is the four
   build files'; then it fetches `files.json` and about 1,664 small files (209 MB) into memory and the bundles of the
   place it starts in, saying "Loading the campus…" until the player logs `[campus] ready, walking as …` (the page
-  watches the console for it, and for `[campus]` errors). Without a signature for `campus-web/` (prefix signing off, the
+  watches the console for it, and for a crash: out of memory, `RuntimeError`, `Aborted(`). Without a signature for `campus-web/` (prefix signing off, the
   signer's rollback) it loads every file through the signer, a round trip each.
 - **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a
   `VITE_BETA=1` dev server on localhost, with hasu-campus's `tools/web_walk_shots.mjs`'s steps: ready 87 s after opening
