@@ -299,11 +299,12 @@ export const PartTimeline: React.FC<{
               </button>
             );
             return (
-              // the part's download beside its link rather than in it (a button can't be in a link), on its picture's corner
+              // the part's download beside its link rather than in it (a button can't be in a link): under the picture, at the
+              // right of PART n, so it covers none of the banner
               <div key={p.scriptId} className="relative flex min-w-[9.5rem] flex-1 basis-0">
                 {link}
                 {canOpen && (
-                  <DownloadButton compact small kind="story" items={[partDownloadItem(s, p)]} what="this part" className="absolute right-1 top-1" />
+                  <DownloadButton compact small bare kind="story" items={[partDownloadItem(s, p)]} what="this part" className="absolute bottom-0 right-0" />
                 )}
               </div>
             );

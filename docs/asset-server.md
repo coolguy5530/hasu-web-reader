@@ -828,11 +828,13 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
   - Each part or live gets a record, and a file two downloads share is stored once. A download unopened for 14 days is
     removed (`DeleteExpiredCachesAsync`).
   - Records since 2026-12-28 hold the item's picture (`thumb`, downloaded with it) and its episode (`group`).
-- **Where it shows** (since 2026-12-28): a ring on every story part's picture and live tile, and Download all for an
+- **Where it shows** (since 2026-12-28): a ring on every live tile and beside every story part's picture (under it, at the right of PART n), and Download all for an
   episode; a tap while it runs gives Pause / Cancel, once it's in Play / Remove (`ActionPopup` in `GamePopup.tsx`).
   The **Downloads tab** (`DownloadsScreen.tsx`; the front page's `?tab=downloads`, last in the phone's bar, and the
-  Settings sheet's Downloads) has the storage bar, what's downloading, what's downloaded by episode with its picture (a
-  tap plays it), the settings and Remove all (the title menu's cache clear). The installed app opened offline starts
+  Settings sheet's Downloads) has the storage bar, what's downloading, what's downloaded, the settings and Remove all (the
+  title menu's cache clear). What's downloaded is one list as a video app's, the last added first (2026-12-28): a story
+  episode is one row (its card from `story_index.json`, its term, how many parts) that opens a page of its parts (on the
+  tab a history entry, so Back returns), a live a row of its own that plays; every picture is cropped to 16:9. The installed app opened offline starts
   on it, and the other tabs say it's offline with a link to it. In a browser tab that can install the site, the
   buttons say downloads are in the app and how to install it (`install.tsx`); in one that can't, there are none.
 - **The worker answers bucket requests from the downloads first:** `<audio>`, `<img>` and fetch, whether the page asked

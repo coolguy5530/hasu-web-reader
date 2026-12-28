@@ -140,6 +140,7 @@ export function DownloadButton({
   what,
   compact = false,
   small = false,
+  bare = false,
   label = "Download",
   className = "",
 }: {
@@ -149,8 +150,10 @@ export function DownloadButton({
   what: string;
   /** an icon in a ring alone (a part's or a live's picture) */
   compact?: boolean;
-  /** compact, 28 px rather than 32 (a story part's picture, 44 px tall) */
+  /** compact, 28 px rather than 32 */
   small?: boolean;
+  /** compact without its dark disc, for a spot beside a picture rather than over it (a story part, under its banner) */
+  bare?: boolean;
   /** the full button's word before anything is downloaded ("Download all" for an episode) */
   label?: string;
   className?: string;
@@ -262,7 +265,10 @@ export function DownloadButton({
         title={aria}
         className={
           compact
-            ? `relative flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm ${className}`
+            ? // relative for its ring, unless the caller places it (Tailwind's .relative comes after .absolute and would win)
+              `${/\b(absolute|fixed)\b/.test(className) ? "" : "relative"} flex ${small ? "h-7 w-7" : "h-8 w-8"} items-center justify-center rounded-full ${
+                bare ? "text-slate-400 hover:text-white" : "bg-black/60 text-white backdrop-blur-sm"
+              } ${className}`
             : `inline-flex items-center gap-1.5 rounded-full border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800 ${className}`
         }
       >

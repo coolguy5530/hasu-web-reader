@@ -21,7 +21,7 @@ import { termLabel } from "./i18n/terms";
 import { AppTitle, titlePending } from "./app/AppTitle";
 import { appMode } from "./app/pwa";
 import { useDownloadsAvailable } from "./downloads/DownloadButton";
-import { DownloadsScreen } from "./downloads/DownloadsScreen";
+import { DownloadsInApp, DownloadsScreen } from "./downloads/DownloadsScreen";
 import { MembersRow } from "./home/members";
 import { ViewerDemoStage, type ViewerDemo } from "./home/viewerDemo";
 
@@ -665,9 +665,9 @@ export default function Home() {
             <div className="max-w-2xl px-5 md:px-0">
               <h2 className="mb-4 text-lg font-medium">Downloads</h2>
               {downloadsHere ? (
-                <DownloadsScreen onBrowse={openTab} />
+                <DownloadsScreen onBrowse={openTab} routed />
               ) : (
-                <p className="text-sm text-muted">Downloads are in the app: install Hasu Archive to watch stories and lives without a connection.</p>
+                <DownloadsInApp />
               )}
             </div>
           )}
