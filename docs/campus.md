@@ -114,11 +114,14 @@ hasu-campus's Unity version, built for WebGL (its milestone M12w, Unity 2022.3.6
 withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `campus.html`; a link Home at the top.
 
 - **The beta's campus on a computer, the three.js walk on phones** (2026-12-27). One test decides
-  (`src/campus/device.ts`, `playsFullCampus`): a computer is anything that isn't a touch screen (`pointer: coarse`) or a
-  phone's or iPad's user agent (an iPad's Safari says it's a Mac, hence the touch test). `campus.html` sends a computer to
+  (`src/campus/device.ts`, `playsFullCampus`): a computer is anything that isn't a touch screen (`pointer: coarse`), an
+  iPhone or iPad (`isIOS`: an iPad's Safari says it's a Mac, told by its touch points even with a keyboard's trackpad) or
+  an Android user agent. `campus.html` sends a computer to
   `campus-full.html` (`campus.html?walk=three` keeps the three.js walk there, for its own checks; it then links the full
   campus), and `campus-full.html` sends the others to `campus.html`, which says while it loads that the full campus needs
-  a computer. Phones are out of the WebGL build's scope (memory, and its textures are ASTC); tested in desktop Chrome on
+  a computer. The full campus's card also links the three.js walk ("Or the lighter walk", `campus.html?walk=three`): a
+  much smaller download, and the way in where the WebGL build doesn't run (it's tested only in Chrome on Apple silicon;
+  other browsers and GPUs on a computer get it first). Phones are out of the WebGL build's scope (memory, and its textures are ASTC); tested in desktop Chrome on
   Apple silicon. The phones' fallback is the recommended default; the user hasn't been asked about phones yet.
 - **On cellular data or a slow connection** (2026-12-27, the user's ask) it asks first: when `navigator.connection` says
   `type` is `cellular`, `effectiveType` is `slow-2g`, `2g` or `3g`, or `saveData` is on, the page shows "a large download
@@ -137,8 +140,9 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
   `files.json` and its start-up files (209 MB in the first build) and the bundles of the place it starts in, and logs
   `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then `[campus] ready, walking as …`. The page
   watches the console for those (and for a crash: out of memory, `RuntimeError`, `Aborted(`): its bar is the player's 14
-  MB for its first 10%, then the start-up files ("Downloading the campus's files… 53% of 209 MB"), and the overlay stays
-  until ready. A player without the progress lines leaves the bar at 10% saying "Loading the campus…" until ready (on
+  MB for its first 10%, then the start-up files ("Downloading the campus's files… 53% of 209 MB", then "Starting the
+  walk…" at 100% while it builds the place), and the overlay stays until ready; the player's own failure line
+  (`[campus] web files: N failed`, after which it stops) says "Couldn't load the campus. Reload the page to try again." A player without the progress lines leaves the bar at 10% saying "Loading the campus…" until ready (on
   2026-12-27 a tester took the full bar and that label for stuck). Without a signature for `campus-web/` (prefix signing off, the
   signer's rollback) it loads every file through the signer, a round trip each.
 - **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a

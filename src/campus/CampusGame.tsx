@@ -28,9 +28,10 @@ export default function CampusGame() {
   const [near, setNear] = useState<Npc | null>(null);
   const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk } | null>(null);
   const touch = isTouch();
+  const full = playsFullCampus();
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
-  const [fallbackNote, setFallbackNote] = useState(() => !playsFullCampus());
+  const [fallbackNote, setFallbackNote] = useState(!full);
   useEffect(() => {
     if (status !== "ready" || !fallbackNote) return;
     const t = setTimeout(() => setFallbackNote(false), 6000);
@@ -101,7 +102,7 @@ export default function CampusGame() {
       {status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
       <div className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex gap-2">
         {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
-        {playsFullCampus() && (
+        {full && (
           <a href="./campus-full.html" className="rounded-full bg-black/60 px-3 py-2 text-sm text-white shadow">
             Open the full campus (desktop, about 300 MB)
           </a>

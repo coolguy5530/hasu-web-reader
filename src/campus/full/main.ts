@@ -72,7 +72,8 @@ function watchConsole(onReady: () => void, onLoading: (percent: number, mb: numb
         const loading = LOADING_LINE.exec(line);
         if (line.includes("[campus] ready")) onReady();
         else if (loading) onLoading(Number(loading[1]), Number(loading[2]));
-        else if (/out of memory|RuntimeError|Aborted\(/.test(line)) onCrash();
+        // (the player's own failure: its start-up files didn't all come, and it stops there; WebBoot.cs)
+        else if (/out of memory|RuntimeError|Aborted\(|\[campus\] web files: \d+ failed/.test(line)) onCrash();
       } catch {
         // never in the way of the line itself
       }
@@ -109,6 +110,7 @@ function mayDownload(): Promise<void> {
   return new Promise((resolve) => {
     const go = () => {
       conn.removeEventListener("change", onChange);
+      $("load-anyway").removeEventListener("click", go);
       $("warn").hidden = true;
       for (const el of shown) el.hidden = false;
       resolve();
@@ -117,7 +119,7 @@ function mayDownload(): Promise<void> {
       if (!costlyConnection(conn)) go();
     };
     conn.addEventListener("change", onChange);
-    $("load-anyway").addEventListener("click", go, { once: true });
+    $("load-anyway").addEventListener("click", go);
   });
 }
 
@@ -151,10 +153,11 @@ async function start() {
       if (done) return;
       filesSeen = true;
       fill(PLAYER_SHARE + (1 - PLAYER_SHARE) * Math.min(percent, 100) / 100);
-      say(`Downloading the campus's files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
+      // (past the files the player still builds the place it starts in)
+      say(percent >= 100 ? "Starting the walk…" : `Downloading the campus's files… ${Math.round(percent)}% of ${Math.round(mb)} MB`);
     },
     () => {
-      if (!done) say("Couldn't load the campus.");
+      if (!done) say("Couldn't load the campus. Reload the page to try again.");
       done = true;
     }
   );
