@@ -19,7 +19,7 @@ status in the same change that moves it. **(ask)**: needs the user's go-ahead fi
 | M10 | Minigames from the story: brewing tea, fishing, carrying boxes, rafting, where the story has them | idea **(ask: each game's rules)** | #416 |
 | M11 | The rhythm game on a stage, the live behind the notes (flagship) | idea **(ask)**; charts to decode first | #417 |
 | M13 | Scenes in place with the story's own cameras: roaming blends into the scene's shot, no jump to the reader | idea | #420 |
-| M12 | A Unity version, after browser v1 (the browser stays the shared-link version) | next (user, 2026-12-22) | #419 |
+| M12 | A Unity version, after browser v1 | its WebGL build is the beta's campus on computers since 2026-12-27 (`campus-full.html`, docs/campus.md "The full campus"); the three.js walk stays for phones; tracked in hasu-campus | #419 |
 
 ## M1: v1
 

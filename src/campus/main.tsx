@@ -4,6 +4,7 @@ import CampusGame from "./CampusGame";
 import "../index.css";
 import { installRemoteAssets } from "../remoteAssets";
 import { betaEarly } from "../beta/early";
+import { playsFullCampus } from "./device";
 
 // the beta build only (docs/beta.md): its error log and readable 3D views first, then the feedback button
 if (__BETA__) {
@@ -34,7 +35,10 @@ class CrashScreen extends React.Component<{ children: React.ReactNode }, { crash
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+// a computer plays the full campus (docs/campus.md, "The full campus"); this three.js walk is the phones' and touch
+// screens'. `?walk=three` keeps it on a computer (its own checks)
+if (playsFullCampus() && new URLSearchParams(location.search).get("walk") !== "three") location.replace(`${import.meta.env.BASE_URL}campus-full.html`);
+else ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <CrashScreen>
       <CampusGame />
