@@ -79,7 +79,12 @@ export function AreaMap({ group, title, best, onStage, fallback }: {
             className={`absolute -translate-x-1/2 -translate-y-1/2 select-none rounded-full transition-transform active:scale-95 ${FOCUS}`}
             style={{ ...pos(at[i][0], at[i][1]), width: u(104), height: u(80) }}>
             <img src={menuPicture(`image_quest_live_stage_icon_on_${pad4(season)}`)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
-            <span aria-hidden className="absolute inset-x-0 text-center leading-none text-white" style={{ ...POP, top: `calc(50% - ${u(10)} - ${u(13)})`, fontSize: u(30), WebkitTextStroke: `${u(5)} ${LEVEL_EDGE[season] ?? "#b3466f"}` }}>{levelOf(s)}</span>
+            <span aria-hidden className="absolute inset-x-0 flex justify-center" style={{ top: `calc(50% - ${u(10)} - ${u(DIGIT / 2)})`, height: u(DIGIT) }}>
+              {String(levelOf(s)).split("").map((d, k) => (
+                <span key={k} style={{ width: u(DIGIT), height: u(DIGIT), backgroundImage: `url(${menuPicture(`quest_live_num_stage_lv_on_${pad4(season)}`)})`,
+                  backgroundSize: "1000% 100%", backgroundPosition: `${(Number(d) / 9) * 100}% 0` }} />
+              ))}
+            </span>
             {n > 0 && (
               <span aria-hidden className="absolute left-1/2 flex -translate-x-1/2" style={{ top: `calc(50% + ${u(32)} - ${u(14)})`, height: u(28) }}>
                 {Array.from({ length: n }, (_, k) => <img key={k} src={menuPicture("ui_stageselect_star_on")} alt="" style={{ width: u(28), height: u(28) }} />)}
@@ -106,10 +111,11 @@ const TITLE: React.CSSProperties = { fontFamily: "'Noto Sans JP', sans-serif", f
 /** AreaMapQuestIcon's QuestName: MochiyPopPOne SDF, white with a brown outline (_OutlineColor 0.337 0.208 0, width 0.22) and a half-black
  *  underlay; the outline drawn behind the face, as an SDF outline sits */
 const POP: React.CSSProperties = { fontFamily: "'Mochiy Pop P One', sans-serif", paintOrder: "stroke fill" };
-/** the level's edge, a darker shade of each season's heart (the game draws it with a sprite font, num_stage_lv_on: not exported) */
-const LEVEL_EDGE: Record<number, string> = { 1: "#c2457a", 2: "#3f9a3b", 3: "#8a4bc0", 4: "#2f7fb8" };
+/** the level's digits: the season's sprite sheet (quest_live_num_stage_lv_on_<season>, ten 40 × 40 glyphs 0–9) at the level text's size
+ *  (levelOn's TMP size 21; a sprite glyph drawn a little over the size, as TMP sizes sprites to the line) */
+const DIGIT = 28;
 /** a Quest Live stage's QuestLevel (StandardQuestStages; the library keeps a Grand Prix stage's as `level`, a standard one's not yet) */
-const levelOf = (s: StageRef) => s.level ?? "";
+const levelOf = (s: StageRef) => (s.level === undefined ? "" : String(s.level));
 
 /** Daily Live's cell for a quest (image_daily_quest_area_select_<id>_1): its name and rewards are in the picture */
 export function DailyCard({ group, chosen, onClick }: { group: StageGroup; chosen: boolean; onClick: () => void }) {

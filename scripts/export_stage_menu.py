@@ -49,6 +49,17 @@ def main() -> None:
     for name in BUNDLED:
         save_webp(whole(sprite(name).read()).convert("RGBA"), OUT / f"{name}.webp")
     print(f"{len(BUNDLED)} from the bundles")
+    # the stage level's digits (AreaMapQuestIcon.CreateQuestLevelText: "<sprite=d>" for each digit, from the sprite asset
+    # spriteasset_quest_live_num_stage_lv_{on,off}_<ImageType>): its sheet, ten 40 × 40 glyphs left to right, 0 to 9
+    from export_stage_cards import INDEX
+
+    for k in ("on", "off"):
+        for i in range(1, 5):
+            name = f"quest_live_num_stage_lv_{k}_{i:04d}"
+            env, _ = INDEX.load_closure(f"spriteasset_{name}")
+            tex = next(o.read() for o in env.objects if o.type.name == "Texture2D" and o.peek_name() == name)
+            save_webp(tex.image.convert("RGBA"), OUT / f"{name}.webp")
+    print("8 level digit sheets")
 
     tmp = Path(tempfile.mkdtemp(prefix="stage-menu-"))
     os.environ["STAGE_UI_OUT"] = str(tmp)
