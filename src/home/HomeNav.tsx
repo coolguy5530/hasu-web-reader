@@ -54,9 +54,11 @@ const HOME_TABS: readonly TabDef[] = ALL_TABS.filter((t) => t.id !== "sekai" && 
 const DOWNLOADS_TAB = ALL_TABS.find((t) => t.id === "downloads")!;
 /**
  * The phone's bar: six slots around MENU, the tabs left of it, the Gacha and Cards links right of it, then Downloads at
- * the right end (as a phone's video app has it), in every browser so MENU stays in the middle
+ * the right end (as a phone's video app has it), in every browser so MENU stays in the middle. On the beta, School Idol
+ * Stage (a link, BAR_LINKS) takes the 3D Viewer's slot (the user, 2026-12-27); the 3D Viewer is MENU's Collection tile there
  */
-const BAR_TABS: readonly TabDef[] = [...HOME_TABS, DOWNLOADS_TAB];
+const BAR_HOME_TABS: readonly TabDef[] = __BETA__ ? HOME_TABS.filter((t) => t.id !== "characters") : HOME_TABS;
+const BAR_TABS: readonly TabDef[] = [...BAR_HOME_TABS, DOWNLOADS_TAB];
 /** The wide header's tabs, with Downloads last where downloads run (the installed app) */
 const withDownloads = (tabs: readonly TabDef[], dl: boolean): readonly TabDef[] => (dl ? [...tabs, DOWNLOADS_TAB] : tabs);
 /**
@@ -67,8 +69,12 @@ const LINKS = [
   { id: "gacha", label: "Gacha", href: `${BASE}gacha.html?today=1` },
   { id: "cards", label: "Cards", href: `${BASE}cards.html` },
 ] as const;
-/** School Idol Stage, the card game (stage.html, #490): on the beta only. In the wide header, and a row of the menu, which is where phones find it */
+/** School Idol Stage, the card game (stage.html, #490): on the beta only. In the wide header, a row of the menu, and the
+ * phone bar's third slot */
 const STAGE_HREF = `${BASE}stage.html`;
+const STAGE_LINK = { id: "stage", label: "Stage", name: "School Idol Stage", href: STAGE_HREF } as const;
+/** The phone bar's links: Stage left of MENU on the beta, then the gacha and the card view right of it */
+const BAR_LINKS: readonly { id: "stage" | (typeof LINKS)[number]["id"]; label: string; name?: string; href: string }[] = __BETA__ ? [STAGE_LINK, ...LINKS] : LINKS;
 /** Any top-level section highlighted in the site navigation (tabs and linked pages alike). */
 export type SiteSection = HomeTab | (typeof LINKS)[number]["id"];
 
@@ -315,7 +321,7 @@ function MenuToggle({
 
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
  * mode its own #9cacb4). `size`: the phone bar's (BAR_ICON), the wide header's (beside 14 px text) or the drawer's */
-function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size: string }) {
+function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"] | "stage"; on: boolean; size: string }) {
   // the game had no downloads section, so no icon of its own: Lucide's, in the chosen tab's blue or `muted`
   if (id === "downloads")
     return <Download aria-hidden strokeWidth={2.25} className={`${size} shrink-0 ${on ? "text-action light:text-fg" : "text-muted light:text-game-gray"}`} />;
@@ -328,12 +334,12 @@ function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"];
   );
 }
 /**
- * The phone bar's slots, in order: the tabs left of MENU, MENU, the links, Downloads. The long labels' slots (58 px DOWNLOADS,
- * 47 px 3D VIEWER at 9 px) are wider, the rest narrower, so with one long label each side MENU stays in the middle and
- * DOWNLOADS fits from a 340 px screen
+ * The phone bar's slots, in order: the tabs left of MENU (and the beta's Stage), MENU, the links, Downloads. The long
+ * labels' slots (58 px DOWNLOADS, 47 px 3D VIEWER at 9 px; Stage in the 3D Viewer's) are wider, the rest narrower, so
+ * with one wide slot each side MENU stays in the middle and DOWNLOADS fits from a 340 px screen
  */
-const BAR_SLOTS = [...HOME_TABS.map((t) => t.id), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
-const LONG_LABEL = new Set<string>(["characters", "downloads"]);
+const BAR_SLOTS = [...BAR_HOME_TABS.map((t) => t.id), ...(__BETA__ ? [STAGE_LINK.id] : []), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
+const LONG_LABEL = new Set<string>(["characters", "stage", "downloads"]);
 const SLOT_FR = BAR_SLOTS.map((id) => (id === "menu" ? 1 : LONG_LABEL.has(id) ? 1.2 : 0.9));
 const slotOf = (id: string) => BAR_SLOTS.indexOf(id);
 /** The phone bar's icons: 25 x 20, a size under the game's 28 x 22, for seven slots */
@@ -418,8 +424,8 @@ export function PhoneTabBar({
         <div className="absolute inset-y-0" style={slotAt(slotOf("menu"))}>
           {menu}
         </div>
-        {/* the gacha and the card view, their own pages (outside the tablist, as MENU is) */}
-        {LINKS.map((l) => {
+        {/* the gacha and the card view (and the beta's Stage), their own pages (outside the tablist, as MENU is) */}
+        {BAR_LINKS.map((l) => {
           const on = l.id === tab;
           return (
             <a
@@ -427,6 +433,7 @@ export function PhoneTabBar({
               href={l.href}
               onClick={onLeave}
               aria-current={on ? "page" : undefined}
+              aria-label={l.name}
               className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
               style={slotAt(slotOf(l.id))}
             >
