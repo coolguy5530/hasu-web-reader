@@ -68,8 +68,8 @@ export function AreaMap({ group, title, best, onStage, fallback }: {
     <div className="relative mx-auto aspect-[810/2880] w-full max-w-[540px] overflow-hidden rounded-lg bg-[#9ccf8a] [container-type:inline-size]">
       <img src={assetUrl(`/assets/live/idol-stage/map/${group.id}.webp`)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
       {/* the area's name in the game's title tab over the map's top (SelectLiveTitlePanel's ui_sukusute_obi_title) */}
-      <h2 className="absolute left-0 top-[1.2%] z-10 flex items-center whitespace-nowrap pl-[5%] pr-[11%] font-extrabold text-[#323232]"
-        style={{ height: u(92), fontSize: u(42), borderStyle: "solid", borderColor: "transparent", borderWidth: 0,
+      <h2 className="absolute left-0 top-[1.2%] z-10 flex items-center whitespace-nowrap pl-[5%] pr-[11%] font-extrabold text-white"
+        style={{ height: u(92), fontSize: u(42), ...TITLE, borderStyle: "solid", borderColor: "transparent", borderWidth: 0,
           borderImage: `url(${menuPicture("ui_sukusute_obi_title")}) 0 90 0 10 fill / 0 ${u(70)} 0 ${u(8)} stretch` }}>{title}</h2>
       {at && group.stages.map((s, i) => {
         if (!at[i]) return null;
@@ -99,6 +99,10 @@ export function AreaMap({ group, title, best, onStage, fallback }: {
     </div>
   );
 }
+/** the title's text as TitlePanels' TextStage draws it: FOT-RODINPRO-EB SDF (Noto Sans JP 800 stands in: the game's font isn't free;
+ *  docs/data-not-from-the-dump.md), white with a blue outline (_OutlineColor 0.384 0.604 0.706, width 0.186) and the same blue as an
+ *  underlay a little down and right */
+const TITLE: React.CSSProperties = { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, paintOrder: "stroke fill", WebkitTextStroke: "0.24em #629ab4", textShadow: "0.04em 0.1em 0 #629ab4" };
 /** AreaMapQuestIcon's QuestName: MochiyPopPOne SDF, white with a brown outline (_OutlineColor 0.337 0.208 0, width 0.22) and a half-black
  *  underlay; the outline drawn behind the face, as an SDF outline sits */
 const POP: React.CSSProperties = { fontFamily: "'Mochiy Pop P One', sans-serif", paintOrder: "stroke fill" };
