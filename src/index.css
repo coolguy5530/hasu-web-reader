@@ -286,6 +286,29 @@ ruby > rt {
   transform: translateX(-50%);
 }
 
+/* The story stage's top-right buttons, folded behind its menu button as Project SEKAI's story menu (App.tsx
+   #stageMenuButtons): open, they slide out leftwards from under it; closed, back in. The row moves its own width and the
+   0.5rem gap to the menu button while its right inset shrinks by the same, so the clip's edge stays at the menu button's
+   left edge and the buttons show only once past it. The other insets leave room for the shadows and tap areas. */
+.stage-furl {
+  transform: translateX(calc(100% + 0.5rem));
+  clip-path: inset(-1rem 100% -1rem -1rem);
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    clip-path 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.stage-furl[data-open] {
+  transform: none;
+  clip-path: inset(-1rem -0.5rem -1rem -1rem);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-furl {
+    transition: none;
+  }
+}
+
 .stage-status-pill.beside-cast {
   left: auto;
   right: 0;

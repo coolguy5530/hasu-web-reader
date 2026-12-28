@@ -181,6 +181,8 @@ export default function App() {
   // the stage's settings popover (its cog), over the picture in and out of full screen as Cleista's; settingsOpen is the
   // panel under the progress bar (the sliders button)
   const [stageSettingsOpen, setStageSettingsOpen] = useState(false);
+  // the stage's top-right buttons, folded behind its menu button until it's tapped (Project SEKAI's story menu)
+  const [stageMenuOpen, setStageMenuOpen] = useState(false);
   const stageSettingsRef = useRef<HTMLDivElement>(null);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
@@ -2301,160 +2303,186 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute),
+                    folded behind a menu button as Project SEKAI's story: a tap unfurls them leftwards from behind it, another
+                    furls them back (index.css .stage-furl) */}
                 <div className="pointer-events-auto z-30 flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSettings((s) => ({
-                        ...s,
-                        cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
-                      }));
-                    }}
-                    // phones: in the settings (the row above)
-                    // on: the game's gradient, as the bookmark beside it
-                    className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
-                      settings.cameraMode === "orbit"
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Camera"
+                  <div
+                    id="stageMenuButtons"
+                    className="stage-furl flex items-center gap-2"
+                    data-open={stageMenuOpen || undefined}
+                    {...((stageMenuOpen ? {} : { inert: "" }) as object)}
                   >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">
-                      {settings.cameraMode === "adv" ? "ADV Cam" : "3D Orbit"}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettings((s) => ({
+                          ...s,
+                          cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
+                        }));
+                      }}
+                      // phones: in the settings (the row above)
+                      // on: the game's gradient, as the bookmark beside it
+                      className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
+                        settings.cameraMode === "orbit"
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Camera"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">
+                        {settings.cameraMode === "adv" ? "ADV Cam" : "3D Orbit"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Bookmark this line"
+                      aria-pressed={lineBookmarked}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleBookmark(currentTurn);
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        lineBookmarked
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    >
+                      {lineBookmarked ? (
+                        <BookmarkCheck className="w-4 h-4" />
+                      ) : (
+                        <BookmarkIcon className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Subtitles"
+                      aria-pressed={settings.showSubtitles}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSubtitles();
+                      }}
+                      // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
+                      // (which here means a toggle is on)
+                      className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
+                        settings.showSubtitles
+                          ? "bg-white/95 hover:bg-white text-slate-900"
+                          : "bg-amber-400 text-slate-950"
+                      }`}
+                      title={
+                        settings.showSubtitles
+                          ? "Hide subtitles (C)"
+                          : "Show subtitles (C)"
+                      }
+                    >
+                      {settings.showSubtitles ? (
+                        <Captions className="w-4 h-4" />
+                      ) : (
+                        <CaptionsOff className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Autoplay"
+                      aria-pressed={autoPlay}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleAutoPlay();
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        autoPlay
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Autoplay"
+                    >
+                      {autoPlay ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Mute"
+                      aria-pressed={muted}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMuted((m) => !m);
+                      }}
+                      // phones: the header's sound button and the settings
+                      className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
+                        muted
+                          ? "bg-rose-400 text-slate-950"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title={muted ? "Unmute (M)" : "Mute (M)"}
+                    >
+                      {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+
+                    <button
+                      id="settingsToggleBtn"
+                      type="button"
+                      aria-label="Reader settings"
+                      aria-haspopup="dialog"
+                      aria-expanded={stageSettingsOpen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setStageSettingsOpen((v) => !v);
+                        setSettingsOpen(false); // one copy of the settings at a time
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        stageSettingsOpen
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Reader settings"
+                    >
+                      <Settings className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      id="fullscreenBtn"
+                      type="button"
+                      aria-label="Toggle fullscreen"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFullscreen();
+                      }}
+                      className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                      title={isFullscreen ? "Exit full screen" : "Full screen"}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-4 h-4" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
 
                   <button
                     type="button"
-                    aria-label="Bookmark this line"
-                    aria-pressed={lineBookmarked}
+                    aria-label="Reader menu"
+                    aria-controls="stageMenuButtons"
+                    aria-expanded={stageMenuOpen}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleBookmark(currentTurn);
+                      if (stageMenuOpen) closeStageSettings();
+                      setStageMenuOpen((o) => !o);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      lineBookmarked
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    // above the buttons it furls, which slide out from behind it
+                    className={`relative z-10 h-9 w-9 shrink-0 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                    title="Menu"
                   >
-                    {lineBookmarked ? (
-                      <BookmarkCheck className="w-4 h-4" />
-                    ) : (
-                      <BookmarkIcon className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Subtitles"
-                    aria-pressed={settings.showSubtitles}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSubtitles();
-                    }}
-                    // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
-                    // (which here means a toggle is on)
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
-                      settings.showSubtitles
-                        ? "bg-white/95 hover:bg-white text-slate-900"
-                        : "bg-amber-400 text-slate-950"
-                    }`}
-                    title={
-                      settings.showSubtitles
-                        ? "Hide subtitles (C)"
-                        : "Show subtitles (C)"
-                    }
-                  >
-                    {settings.showSubtitles ? (
-                      <Captions className="w-4 h-4" />
-                    ) : (
-                      <CaptionsOff className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Autoplay"
-                    aria-pressed={autoPlay}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleAutoPlay();
-                    }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      autoPlay
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Autoplay"
-                  >
-                    {autoPlay ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Mute"
-                    aria-pressed={muted}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMuted((m) => !m);
-                    }}
-                    // phones: the header's sound button and the settings
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
-                      muted
-                        ? "bg-rose-400 text-slate-950"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title={muted ? "Unmute (M)" : "Mute (M)"}
-                  >
-                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-
-                  <button
-                    id="settingsToggleBtn"
-                    type="button"
-                    aria-label="Reader settings"
-                    aria-haspopup="dialog"
-                    aria-expanded={stageSettingsOpen}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setStageSettingsOpen((v) => !v);
-                      setSettingsOpen(false); // one copy of the settings at a time
-                    }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      stageSettingsOpen
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Reader settings"
-                  >
-                    <Settings className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    id="fullscreenBtn"
-                    type="button"
-                    aria-label="Toggle fullscreen"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFullscreen();
-                    }}
-                    className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
-                    title={isFullscreen ? "Exit full screen" : "Full screen"}
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
+                    <ChevronLeft className={`w-4 h-4 stroke-[2.2] transition-transform duration-300 motion-reduce:transition-none ${stageMenuOpen ? "rotate-180" : ""}`} />
                   </button>
                 </div>
               </div>

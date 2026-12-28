@@ -501,6 +501,12 @@ is the accent, made a single shade at the user's word (the end of this section):
   them allowed to shrink, each with a 44 px `::after` on touch screens (`TAP_44_BARE`). From `sm` up it's the nine it
   was (with the camera, subtitles and mute). Checked at 320, 360, 390 and 430 px in headless Chrome with touch
   emulation.
+- Since 2026-12-27 the buttons on the right (camera to full screen) fold behind a menu button at the top right, as
+  Project SEKAI's story menu (the user's ask): a ‹ that unfurls them leftwards from under it, turning to ›, and furls
+  them back on a second tap (`#stageMenuButtons`, `index.css` `.stage-furl`: the row slides its width while its clip
+  shrinks by the same, so it shows only past the menu button's edge; 280 ms, none with reduced motion). It starts
+  closed on every load, and the folded row keeps its place in the layout, so nothing moves when it opens. Closed, the
+  row is `inert`; B, C and M still work, and the sliders under the picture still open the settings.
 - The stage's cog opens the settings over the picture, in and out of full screen, as Cleista's does
   (`#stageSettingsPanel`, `setStageSettingsOpen` in its `reader/index.js`, fetched 2026-12-17): under the buttons on
   the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc (taken first, so the CSS full
