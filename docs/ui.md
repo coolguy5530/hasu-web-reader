@@ -279,7 +279,8 @@ the page (one set of ids for the panel's `aria-labelledby`):
   controls are inside its frame and scroll with it.
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left (`<h1>` on the front page, link home on subpages), the sections as 14 px text tabs (three on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
-  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page.
+  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page's Lives tab only (the
+  other tabs need the room, the user 2026-12-28; on a phone the title row stays on every tab).
   From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
   we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
   (`TabIcon`, `HEADER_ICON`). Not at 768 px, where the text alone only just fits.
@@ -312,7 +313,13 @@ lines switch without moving.
   (`launcher_1_0`, the button 882 × 218, its top 42 under the window's), 活動記録 (`launcher_2_0`, 60 under it), the gacha
   button (57 under that), the rhythm game's widget (stamina, School Idol Stage and Show; 63 under the gacha button) and,
   60 under the widget, the Icons grid (962 × 436 on the window's foot). The site keeps all but the widget (the rhythm game
-  isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録):
+  isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録). The
+  beta keeps the widget's two halves (2026-12-27, #708): School Idol Stage (`launcher_4_0`, 441 × 218, the widget's left
+  half) opens `stage.html`, and School Idol Show (`launcher_5_0`, the right half) is greyed with the grid's "Not archived"
+  band, low beside its notch so its logo shows. They're the pictures `LauncherBannerImage.ImagePath` gives when no
+  `launcherbanners.tsv` row runs; the one dated Stage picture (`launcher_4001`, 2024-01-24–29 and 2024-02-20–03-04) is
+  left out. The stamina gauge and the widget's white 70 % plate are left out too. In English, Stage's caption sits under
+  its picture (the user: not over it), and the grid moves down 46 units for it:
   スクールアイドルコネクト opens the archive list (`live.html`, both kinds); 活動記録 the reader's chapter menu (`?menu=1`);
   the gacha button shows the picture the game showed at this moment in the latest earlier year (`launchersOnThisDay` in
   `src/gacha/onThisDay.ts`, the gacha page's This day rule: the running launcher rows' highest Id) and opens that gacha in the simulator
@@ -382,7 +389,9 @@ was the 440 px 活動記録 carousel with the 活動記録 button beside it): a 
 Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its thumbnail, the chapter, the part and line;
 `?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
 (edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among
-them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. Each part is a
+them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. The synopsis
+shows in one language (the user, 2026-12-28: both read as clutter): the UI language's here, the reader's subtitle
+languages in its drawer (where "both" keeps both); English falls back to the Japanese where Hasu-KO has none. Each part is a
 link to the reader (`?story=<slug>`, with `&resume=1` for a part left mid-way so the reader finds its saved line by its
 text, as Continue reading's `?resume=1` does). The tab loads `story_index.json` once and hands it to the menu (one
 request, and one note if it fails). The 440 px
@@ -488,11 +497,18 @@ is the accent, made a single shade at the user's word (the end of this section):
   sit in scrolling rows that would clip it), the header's buttons, the search pill, the drawer's two links and the
   Bookmarks and Credits dialogs' close buttons.
 - 44 px tap areas on touch screens without changing what's drawn: an `::after` round the 36 px header buttons (the
-  areas of neighbours meet in the 8 px gap between them), padding with a matching negative margin on the drawer's
-  links, a bigger `::after` on the 24 px close buttons.
-- On phones (below `sm`) the search pill had 0 px for its field beside the header's buttons, so a magnifier takes its
-  place and opens the field and the speaker picker across the header row (✕ or Esc closes it, keeping the search;
-  the magnifier turns `action` while a search or speaker filter is on). The user picked this on 2026-12-17.
+  areas of neighbours meet in the 8 px gap between them; below 375 px the gap is 6 px and they overlap by 4), padding
+  with a matching negative margin on the drawer's links, a bigger `::after` on the 24 px close buttons.
+- The search pill (search and speaker filter) is only in a desktop's header (`lg`, 1024 px and up). On phones a
+  magnifier opened it across the header row (2026-12-17) until Download joined the header (#694) and the row no
+  longer fit: the user had the magnifier removed on 2026-12-28 as the least useful button; on a phone on its side
+  the pill had been squeezed to its speaker picker.
+- The header row fits a 320 px screen with Download and a bookmark count (below 375 px: 6 px gaps, 8 px padding, the
+  language pill without its ▾), and the page clips sideways (`overflow-x: clip`). A row wider than the screen made
+  iOS widen the page, and the reader's CSS full screen (`fixed`, `w-screen`, `mx-auto`) then sat centred in the wider
+  page, shrunk, with the page showing down both sides (Chrome on an iPhone, 2026-12-28). It's now the fixed box itself
+  (`inset-0`, no `w-screen` / `h-dvh`), so a wider page can't leave it short. The transcript's "Showing N of M lines"
+  clears the filter, for a window narrowed below `lg` after a search.
 - The volume and language popovers no longer run off a 320 px screen (their width is capped to what's left beyond
   their button; the volume sliders may shrink below a range input's default width).
 - The year row (« 102期 … 105期 ») stays on one line from 320 px: the pills are tighter below 375 px (the `xs`
@@ -505,6 +521,15 @@ is the accent, made a single shade at the user's word (the end of this section):
   them allowed to shrink, each with a 44 px `::after` on touch screens (`TAP_44_BARE`). From `sm` up it's the nine it
   was (with the camera, subtitles and mute). Checked at 320, 360, 390 and 430 px in headless Chrome with touch
   emulation.
+- Since 2026-12-27 the buttons on the right (camera to full screen) fold behind a menu button at the top right, as
+  Project SEKAI's story menu (the user's ask): a ‹ that unfurls them leftwards from under it, turning to ›, and furls
+  them back on a second tap (`#stageMenuButtons`, `index.css` `.stage-furl`: the row slides its width while its clip
+  shrinks by the same, so it shows only past the menu button's edge; 280 ms, none with reduced motion). It starts
+  closed on every load. On a stage 720 px or wider the folded row keeps its place in the layout, so nothing moves when
+  it opens and the loading pill stays clear of it; on a narrower one it opens over the picture, as with the menu button
+  the row is seven and overran a 320 px phone's stage (it may cover the cast button there while open). Closed, the row
+  is `inert` and its room takes no taps; B, C and M still work, and the sliders under the picture still open the
+  settings. A tap on the menu button with the settings popover open closes both.
 - The stage's cog opens the settings over the picture, in and out of full screen, as Cleista's does
   (`#stageSettingsPanel`, `setStageSettingsOpen` in its `reader/index.js`, fetched 2026-12-17): under the buttons on
   the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc (taken first, so the CSS full

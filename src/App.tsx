@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   BookOpen,
@@ -181,37 +180,18 @@ export default function App() {
   // the stage's settings popover (its cog), over the picture in and out of full screen as Cleista's; settingsOpen is the
   // panel under the progress bar (the sliders button)
   const [stageSettingsOpen, setStageSettingsOpen] = useState(false);
+  // the stage's top-right buttons, folded behind its menu button until it's tapped (Project SEKAI's story menu)
+  const [stageMenuOpen, setStageMenuOpen] = useState(false);
   const stageSettingsRef = useRef<HTMLDivElement>(null);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
   overlayOpenRef.current = sidebarOpen || creditsOpen || bookmarksOpen;
-  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
-  // across the whole row, and ✕ or Esc puts the buttons back.
-  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
-  // The chapter drawer, the header popovers (volume, language) and the phone search are never open together.
+  // The chapter drawer and the header popovers (volume, language) are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
     setVolumeOpen(false);
     setLangMenuOpen(false);
-    setPhoneSearchOpen(false);
-  };
-  const openPhoneSearch = () => {
-    // rendered at once and focused inside the tap, so iOS counts it as the user's and brings up the keyboard
-    flushSync(() => {
-      setPhoneSearchOpen(true);
-      setVolumeOpen(false);
-      setLangMenuOpen(false);
-      setSidebarOpen(false);
-    });
-    searchInputRef.current?.focus({ preventScroll: true });
-  };
-  /** `refocus`: from the keyboard, focus goes back to the magnifier (after a tap it's left alone, ringless). */
-  const closePhoneSearch = (refocus: boolean) => {
-    setPhoneSearchOpen(false);
-    if (refocus) requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
@@ -1256,7 +1236,13 @@ export default function App() {
     };
     const onClick = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (stageSettingsRef.current?.contains(t) || document.getElementById("settingsToggleBtn")?.contains(t)) return;
+      // the menu button furls the row and closes the popover itself, in one tap
+      if (
+        stageSettingsRef.current?.contains(t) ||
+        document.getElementById("settingsToggleBtn")?.contains(t) ||
+        document.getElementById("stageMenuBtn")?.contains(t)
+      )
+        return;
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
       closeStageSettings();
       if (stageContainerRef.current?.contains(t)) {
@@ -1611,15 +1597,19 @@ export default function App() {
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
-    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
+    // clipped sideways: a row wider than the phone (the header's buttons, #694) made iOS widen the page, and the CSS
+    // full screen (fixed, w-screen) then filled the wider page, not the screen, with the page showing down its sides
+    <div className="min-h-screen overflow-x-clip bg-[#080d14] text-slate-100 flex flex-col">
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
-        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center"
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-2 xs:px-3 lg:px-6 flex items-center justify-center"
         style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
       >
+        {/* under 375 px a little tighter (the gaps, the language pill), so a 320 px screen's row fits with Download and a
+            bookmark count: wider, iOS widened the page, and the CSS full screen with it */}
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+          <div className="flex items-center gap-1.5 xs:gap-2">
             {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
@@ -1824,11 +1814,11 @@ export default function App() {
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2.5 xs:px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
                 <span>{headerLang}</span>
-                <span className="text-slate-400 text-[10px]">▾</span>
+                <span className="hidden xs:inline text-slate-400 text-[10px]">▾</span>
               </button>
 
               {langMenuOpen && (
@@ -1872,24 +1862,13 @@ export default function App() {
           </div>
 
           {/* Unified Pill Search + Speaker Filter Bar (Cleista header style) */}
-          {/* on phones only while opened from the magnifier (phoneSearchOpen), then across the whole row; the ring goes
-              round the whole pill, which would clip one drawn round the field or the select inside it */}
-          <div
-            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action sm:flex ${
-              phoneSearchOpen ? "flex" : "hidden"
-            }`}
-            onKeyDown={(e) => {
-              // Esc anywhere in the pill closes the phone search (keeping what's typed: a search field would clear it)
-              if (e.key === "Escape" && phoneSearchOpen) {
-                e.preventDefault();
-                closePhoneSearch(true);
-              }
-            }}
-          >
+          {/* only where it has room (a desktop): a phone's magnifier button went to make room for Download, and on a phone
+              on its side the pill was squeezed to its speaker picker; the ring goes round the whole pill, which would clip
+              one drawn round the field or the select inside it */}
+          <div className="hidden lg:flex flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action">
             <div className="flex-1 flex items-center pl-3 min-w-0 self-stretch">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
               <input
-                ref={searchInputRef}
                 type="search"
                 aria-label="Search"
                 placeholder="Search"
@@ -1920,7 +1899,7 @@ export default function App() {
               {!searchQuery && <span className="w-2 shrink-0" />}
             </div>
             <div className="h-5 w-px bg-slate-700/80" />
-            {/* narrow phones: the speaker select gives way (its text cut short) rather than push the header off the edge */}
+            {/* a narrow window: the speaker select gives way (its text cut short) rather than push the header off the edge */}
             <div className="flex min-w-0 shrink items-center px-2 sm:px-3">
               <User className="w-3.5 h-3.5 text-slate-400 mr-1.5 shrink-0" />
               <select
@@ -1946,30 +1925,8 @@ export default function App() {
               </select>
             </div>
           </div>
-          {phoneSearchOpen && (
-            <button
-              type="button"
-              // detail 0: pressed from the keyboard, not tapped
-              onClick={(e) => closePhoneSearch(e.detail === 0)}
-              aria-label="Close search"
-              className={`sm:hidden h-9 w-9 shrink-0 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
-            {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
-            <button
-              ref={searchButtonRef}
-              type="button"
-              onClick={openPhoneSearch}
-              aria-label={searchQuery || speakerFilter !== "ALL" ? "Search (filter on)" : "Search"}
-              className={`sm:hidden h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
-            >
-              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
-            </button>
+          <div className="flex items-center gap-1.5 xs:gap-2">
             {/* this part for offline (src/downloads), where it's easy to find: in the installed app; in a browser tab that
                 can install it, a hint to install it */}
             {readerDownload.length > 0 && (
@@ -2040,6 +1997,7 @@ export default function App() {
         catalog={catalog}
         library={library}
         formatDuration={formatMmSs}
+        synopsisLang={settings.subtitleLanguages}
         onClose={() => setSidebarOpen(false)}
         onSelect={openPart}
         onHoverPart={(scriptId) => {
@@ -2132,7 +2090,9 @@ export default function App() {
               ref={stageContainerRef}
               className={`cleista-stage mx-auto overflow-hidden bg-slate-950 shadow-2xl ${
                 fakeFullscreen
-                  ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
+                  ? // the fixed box itself, not w-screen / h-dvh: where the page was wider than the screen (a header row
+                    // too wide, #694) iOS widened the layout, and a 100vw stage sat centred in it with the page beside it
+                    "fixed inset-0 z-[1000] rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
                   : // the game's 16:9 on a phone too, the subtitles over the picture and fitted under the
@@ -2225,7 +2185,7 @@ export default function App() {
               {/* Start button while the first line waits for a user gesture (the browser blocked
                   autoplay); the window-level gesture listener does the starting, this only swallows
                   the click. Centred below the top row of buttons (pt-14), smaller on a phone, so a short
-                  stage doesn't put it over them */}
+                  stage doesn't put it over them. "Tap" on a touch screen */}
               {awaitingStart && firstTurnReady && !scenarioLoadingSlug && (
                 <button
                   id="stageStart"
@@ -2238,7 +2198,8 @@ export default function App() {
                     <Play className="ml-0.5 sm:ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
                   </span>
                   <span className="rounded-full bg-black/55 px-3 py-1 text-[13px] font-medium text-white/85">
-                    Click to start with sound
+                    <span className="touch:hidden">Click</span>
+                    <span className="hidden touch:inline">Tap</span> to start with sound
                   </span>
                 </button>
               )}
@@ -2248,7 +2209,8 @@ export default function App() {
                   go over Up next), so a long line can't cover them or take their taps. A phone's row is six
                   (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
                   ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
-                  settings' */}
+                  settings'. Since the right-hand ones fold behind a menu button, a stage under 720 px opens them over
+                  the picture instead (index.css .stage-furl) */}
               <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
@@ -2307,160 +2269,196 @@ export default function App() {
                   )}
                 </div>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
-                <div className="pointer-events-auto z-30 flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSettings((s) => ({
-                        ...s,
-                        cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
-                      }));
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute),
+                    folded behind a menu button as Project SEKAI's story: a tap unfurls them leftwards from behind it, another
+                    furls them back (index.css .stage-furl). Takes no taps but its buttons', so the folded row's room stays the
+                    stage's */}
+                <div className="relative z-30 flex shrink-0 items-center gap-2">
+                  <div
+                    // folded, its buttons take no focus or taps (inert set as a property, as StorySelector's drawer: React
+                    // 18 has no prop for it); a callback ref, as the stage mounts after the reader
+                    ref={(el) => {
+                      if (el) el.inert = !stageMenuOpen;
                     }}
-                    // phones: in the settings (the row above)
-                    // on: the game's gradient, as the bookmark beside it
-                    className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
-                      settings.cameraMode === "orbit"
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Camera"
+                    id="stageMenuButtons"
+                    className="stage-furl flex items-center gap-2"
+                    data-open={stageMenuOpen || undefined}
                   >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">
-                      {settings.cameraMode === "adv" ? "ADV Cam" : "3D Orbit"}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettings((s) => ({
+                          ...s,
+                          cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
+                        }));
+                      }}
+                      // phones: in the settings (the row above)
+                      // on: the game's gradient, as the bookmark beside it
+                      className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
+                        settings.cameraMode === "orbit"
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Camera"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">
+                        {settings.cameraMode === "adv" ? "ADV Cam" : "3D Orbit"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Bookmark this line"
+                      aria-pressed={lineBookmarked}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleBookmark(currentTurn);
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        lineBookmarked
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    >
+                      {lineBookmarked ? (
+                        <BookmarkCheck className="w-4 h-4" />
+                      ) : (
+                        <BookmarkIcon className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Subtitles"
+                      aria-pressed={settings.showSubtitles}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSubtitles();
+                      }}
+                      // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
+                      // (which here means a toggle is on)
+                      className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
+                        settings.showSubtitles
+                          ? "bg-white/95 hover:bg-white text-slate-900"
+                          : "bg-amber-400 text-slate-950"
+                      }`}
+                      title={
+                        settings.showSubtitles
+                          ? "Hide subtitles (C)"
+                          : "Show subtitles (C)"
+                      }
+                    >
+                      {settings.showSubtitles ? (
+                        <Captions className="w-4 h-4" />
+                      ) : (
+                        <CaptionsOff className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Autoplay"
+                      aria-pressed={autoPlay}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleAutoPlay();
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        autoPlay
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Autoplay"
+                    >
+                      {autoPlay ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Mute"
+                      aria-pressed={muted}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMuted((m) => !m);
+                      }}
+                      // phones: the header's sound button and the settings
+                      className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
+                        muted
+                          ? "bg-rose-400 text-slate-950"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title={muted ? "Unmute (M)" : "Mute (M)"}
+                    >
+                      {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+
+                    <button
+                      id="settingsToggleBtn"
+                      type="button"
+                      aria-label="Reader settings"
+                      aria-haspopup="dialog"
+                      aria-expanded={stageSettingsOpen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setStageSettingsOpen((v) => !v);
+                        setSettingsOpen(false); // one copy of the settings at a time
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        stageSettingsOpen
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Reader settings"
+                    >
+                      <Settings className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      id="fullscreenBtn"
+                      type="button"
+                      aria-label="Toggle fullscreen"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFullscreen();
+                      }}
+                      className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                      title={isFullscreen ? "Exit full screen" : "Full screen"}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-4 h-4" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
 
                   <button
+                    id="stageMenuBtn"
                     type="button"
-                    aria-label="Bookmark this line"
-                    aria-pressed={lineBookmarked}
+                    aria-label="Reader menu"
+                    aria-controls="stageMenuButtons"
+                    aria-expanded={stageMenuOpen}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleBookmark(currentTurn);
+                      if (stageMenuOpen) closeStageSettings();
+                      setStageMenuOpen((o) => !o);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      lineBookmarked
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    // above the buttons it furls, which slide out from behind it
+                    className={`pointer-events-auto z-10 h-9 w-9 shrink-0 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                    title="Menu"
                   >
-                    {lineBookmarked ? (
-                      <BookmarkCheck className="w-4 h-4" />
-                    ) : (
-                      <BookmarkIcon className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Subtitles"
-                    aria-pressed={settings.showSubtitles}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSubtitles();
-                    }}
-                    // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
-                    // (which here means a toggle is on)
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
-                      settings.showSubtitles
-                        ? "bg-white/95 hover:bg-white text-slate-900"
-                        : "bg-amber-400 text-slate-950"
-                    }`}
-                    title={
-                      settings.showSubtitles
-                        ? "Hide subtitles (C)"
-                        : "Show subtitles (C)"
-                    }
-                  >
-                    {settings.showSubtitles ? (
-                      <Captions className="w-4 h-4" />
-                    ) : (
-                      <CaptionsOff className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Autoplay"
-                    aria-pressed={autoPlay}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleAutoPlay();
-                    }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      autoPlay
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Autoplay"
-                  >
-                    {autoPlay ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Mute"
-                    aria-pressed={muted}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMuted((m) => !m);
-                    }}
-                    // phones: the header's sound button and the settings
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
-                      muted
-                        ? "bg-rose-400 text-slate-950"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title={muted ? "Unmute (M)" : "Mute (M)"}
-                  >
-                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-
-                  <button
-                    id="settingsToggleBtn"
-                    type="button"
-                    aria-label="Reader settings"
-                    aria-haspopup="dialog"
-                    aria-expanded={stageSettingsOpen}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setStageSettingsOpen((v) => !v);
-                      setSettingsOpen(false); // one copy of the settings at a time
-                    }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      stageSettingsOpen
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Reader settings"
-                  >
-                    <Settings className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    id="fullscreenBtn"
-                    type="button"
-                    aria-label="Toggle fullscreen"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFullscreen();
-                    }}
-                    className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
-                    title={isFullscreen ? "Exit full screen" : "Full screen"}
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
+                    {/* turns with the row's slide (.stage-furl's timing) */}
+                    <ChevronLeft
+                      aria-hidden
+                      className={`w-4 h-4 stroke-[2.2] transition-transform duration-[280ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none ${stageMenuOpen ? "rotate-180" : ""}`}
+                    />
                   </button>
                 </div>
               </div>
@@ -3233,10 +3231,21 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
+                {/* clears it too: the search pill is only in a desktop's header, so a window narrowed (or a tablet turned)
+                    after a search has no other way back */}
                 {(searchQuery || speakerFilter !== "ALL") && (
-                  <span className="text-xs text-action">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSpeakerFilter("ALL");
+                    }}
+                    aria-label="Show all lines"
+                    className="inline-flex items-center gap-1 text-xs text-action hover:text-white transition"
+                  >
                     Showing {filteredTurns.length} of {scenario.totalTurns} lines
-                  </span>
+                    <X className="w-3 h-3" />
+                  </button>
                 )}
                 <button
                   type="button"

@@ -19,6 +19,8 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
+- **Dream Live, Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692): the rest of the stage pages
+  as the game's screens (`DreamLiveSeriesPanel`, `GradeChallengeSceneView`, the LIVE準備 standby screen).
 - **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
   turned about z only, while its world-placed ones tumble since #505 / #615.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
@@ -350,7 +352,7 @@ Other sessions have these. Check before starting something that overlaps.
   page"), each select card opening the viewer on her (`?who=<letter>`). Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
-## Campus walk (`campus.html`, beta; `docs/campus.md`)
+## Campus walk (beta: `campus-full.html` on computers, the three.js `campus.html` on phones; `docs/campus.md`)
 
 Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk").
 
@@ -517,14 +519,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   audit finds no Japanese on its ten screens). Left on #658: the generated masterdata table, the coverage report, and
   captions for the menu's 本日配信 badges (pictures with Japanese baked in). The rest of the shell (#657).
   Electron or an Android APK only later, in a separate repo.
-- **CI: heavy_lock's "with headroom" test fails on GitHub runners** (#618) (2026-12-26, from #617): since #611 it failed
-  twice in a row at the lock file's removal (passes on the Mac); looks like a race at the last holder's exit.
 - **Stage tab: names, not ids** (#579) (2026-12-26, from #543): the admin's Stage tab lists stages, songs and cards by the
   game's ids; the names are in the beta's `public/data/idol-stage/`, behind its sign-in (`docs/monitoring.md`, "Stage reports").
 
 - **Python Unity runs on the heavy lock** (#610) (2026-12-26, from #600): `export_live_cloth.py`, `export_pjsk_avatars.py`
   and `unity_cloth_export/check_rotation_constraint.py` start Unity without `holdHeavyLock(…, { kind: "unity" })`, so
-  they can run beside another Unity (CS2012) or an exclusive measurement. Launch Unity through a node wrapper like
+  they can run beside another Unity (CS2012) or an exclusive measurement, and the lock keeps no memory back for their
+  growth (since 2026-12-28 it admits by memory). Launch Unity through a node wrapper like
   hasu-campus's `tools/run_unity.mjs`.
 - **`story_capture.mjs` varies run to run** (#159) (2026-12-16): a line's motion starts at a slightly different moment each
   capture (105 Episode 4 Part 3 line 1's Kosuzu pose; 103 Episode 4 Part 2 line 24's えだまめ motion about 1 s off in one

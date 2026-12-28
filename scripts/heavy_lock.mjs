@@ -1,30 +1,38 @@
 // Heavy jobs on this Mac (headless Chrome with WebGL, Unity batch runs) share it through this lock, across every session
-// and worktree, as many at once as its free CPU fits, and none left behind. Several headless Chromes drew ~55 W on a 60 W
-// charger (2026-12-19), so the battery ran down and the CPU throttled, and the lock ran one job at a time; on 2026-12-26,
-// with a 100 W adapter, the Mac sat 45% idle under one Unity while 10-15 jobs waited, some over an hour (#600). A script
-// that starts one calls holdHeavyLock(what, { kind }) first:
+// and worktree, as many at once as its memory fits, and none left behind. Several headless Chromes drew ~55 W on a 60 W
+// charger (2026-12-19), so the battery ran down and the CPU throttled, and the lock ran one job at a time; then it fitted
+// jobs to the idle CPU (#600, 2026-12-26), which left the Mac idle while jobs waited, since the scheduler already shares
+// the CPU: oversubscribed, each job runs slower and the total about the same (2026-12-28). What the scheduler doesn't
+// handle stays: memory, one Unity at a time, measurements alone, power and heat. A script that starts one calls
+// holdHeavyLock(what, { kind }) first:
 // - kind "browser" (the default) shares the Mac; "unity" too, but one at a time (HEAVY_UNITY_MAX: Roslyn's compiler
-//   servers share a pipe name per install, CS2012, and each Unity takes 3 GB+); "exclusive" runs alone, for anything
-//   that measures time, memory or performance. A `what` starting with "Unity" is "unity" when no kind is given.
+//   servers share a pipe name per install, CS2012, and hasu-campus's run_unity.mjs kills them once it holds the lock);
+//   "exclusive" runs alone, for anything that measures time, memory or performance. A `what` starting with "Unity" is
+//   "unity" when no kind is given.
 // - waiters queue, first come first served: each leaves a ticket in heavy-queue/ (`<n>-<pid>.json`, n one more than
 //   the highest ticket there), and only the first in line tries for a slot. Without it whoever polled first won, and a
-//   probe waited an hour while another session's back-to-back scripts passed the lock along (2026-12-21).
+//   probe waited an hour while another session's back-to-back scripts passed the lock along (2026-12-21). A "unity"
+//   waiter while HEAVY_UNITY_MAX Unity run is passed by those behind it, in order (it can't start until one ends, and a
+//   browser job never makes it wait longer for that); no other waiter is: not an "exclusive" one, which waits for the
+//   Mac to drain, and not one short of memory, which small jobs passing it could keep waiting for good.
 // - a holder has a file in heavy-slots/ (`<pid>.json`). With no slot held, the first in line takes one. With slots held,
-//   it takes one when decide() says its expected cost fits: the median CPU (in cores) of that script's last 10 runs
-//   (heavy-history.json; 4 for browser, 10 for unity until there's history) within the cores idle over the last 15 s,
-//   less HEAVY_RESERVE_CORES (2), the newest holder at it for 90 s and the last start 60 s ago (both peak early), the GPU
-//   at most 60% busy, memory pressure normal, the battery not discharging and no thermal warning. HEAVY_SLOTS_MAX caps
-//   how many (1 is the old one at a time). Nothing is preempted: when headroom shrinks the lock just stops admitting.
+//   it takes one when decide() says its expected memory fits: the largest peak RSS (the script and everything under it,
+//   which leaves out GPU memory; footprint and top aren't allowed from a session, 2026-12-28) of that script's last 10 runs
+//   of 20 s or more (heavy-history.json; 3 GB for browser, 6 GB for unity until there's history), within
+//   the memory available (vm_stat: free, speculative and inactive pages) less what the holders may still grow to (each
+//   one's expected peak less its RSS now) and HEAVY_RESERVE_GB (4); memory pressure normal, the battery not discharging
+//   and no thermal warning. HEAVY_SLOTS_MAX caps how many (1 is the old one at a time). Nothing is preempted: when
+//   headroom shrinks the lock just stops admitting.
 // - heavy-browser.lock exists while any slot is held, handed from holder to holder: copies from before the slots (other
 //   worktrees) only look at it, so they wait for it to be free, and one of them holding it is taken as exclusive.
 // - files of gone processes (SIGKILL; pid dead or now another process's) or that never got their contents are cleared.
-// - a detached watchdog notes the script's processes every 2 s: it records the run's CPU in heavy-history.json, keeps
-//   the lock file up, and kills the script's children once it's gone, however it went: Playwright's Chrome outlives a
-//   SIGKILLed node (checked 2026-12-19), and so would a server it started.
+// - a detached watchdog notes the script's processes every 2 s: it records the run's peak RSS in heavy-history.json,
+//   keeps the lock file up, and kills the script's children once it's gone, however it went: Playwright's Chrome
+//   outlives a SIGKILLed node (checked 2026-12-19), and so would a server it started.
 // HEAVY_LOCK=0 skips the wait; CI does none of it. `node scripts/heavy_lock.mjs` prints holders, the line and the headroom.
 import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync, writeSync } from "node:fs";
-import { cpus, homedir } from "node:os";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -32,25 +40,23 @@ const DIR = join(homedir(), ".cache", "hasu-web-reader");
 const LOCK = join(DIR, "heavy-browser.lock");
 const QUEUE = join(DIR, "heavy-queue");
 const SLOTS = join(DIR, "heavy-slots");
-const ADMITTED = join(SLOTS, ".admitted"); // its mtime: when the last slot was taken
 const HISTORY = join(DIR, "heavy-history.json");
 const LONG_HOLD_MIN = 20; // the first in line says so when a holder has had it this long
 const KINDS = ["browser", "unity", "exclusive"];
-const DEFAULT_COST = { browser: 4, unity: 10, exclusive: 0 };
+// before a script has history (GB): a WebGL capture's Chrome and node came to 2.6 GB RSS (web_walk_shots.mjs,
+// 2026-12-28), and Unity alone takes 3 GB+, more with the compilers it starts
+const DEFAULT_GB = { browser: 3, unity: 6, exclusive: 0 };
 const HISTORY_RUNS = 10;
-const CPU_WINDOW_MS = 15000;
-const GPU_MAX = 60;
+const GB = 1024 ** 3;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let held = false;
 
 const num = (v, d) => (v === undefined || v === "" ? d : Number(v));
 const settings = (env) => ({
-  reserve: num(env.HEAVY_RESERVE_CORES, 2),
+  reserveGb: num(env.HEAVY_RESERVE_GB, 4),
   unityMax: num(env.HEAVY_UNITY_MAX, 1),
   slotsMax: num(env.HEAVY_SLOTS_MAX, Infinity),
-  minHoldMs: num(env.HEAVY_MIN_HOLD_S, 90) * 1000,
-  admitGapMs: num(env.HEAVY_ADMIT_GAP_S, 60) * 1000,
-  minRecordedSec: num(env.HEAVY_MIN_RECORDED_S, 20), // shorter runs are mostly startup, and aren't recorded
+  minRecordedSec: num(env.HEAVY_MIN_RECORDED_S, 20), // shorter runs are mostly ones that failed starting, and aren't recorded
 });
 
 /** The history key: `what`'s first word (`story_capture.mjs`, `Unity`). */
@@ -60,6 +66,8 @@ const kindOf = (what, kind) => {
   if (!KINDS.includes(k)) throw new Error(`heavy_lock: kind ${k} isn't one of ${KINDS.join(", ")}`);
   return k;
 };
+/** A ticket's kind (tickets from before the kinds have none), or null before it has its contents. */
+const ticketKind = (rec) => (rec ? (KINDS.includes(rec.kind) ? rec.kind : kindOf(rec.what)) : null);
 
 /** When each of `pids` started, as ps prints it (pid → lstart, missing when there's no such process), or null when
  *  ps itself failed, so nobody is taken for gone on a hiccup: it's asked about this process too, which must be there. */
@@ -171,53 +179,44 @@ const holdersOf = (slots, holder, starts) => {
 const describe = (r) =>
   r?.pid ? `${r.what ?? "?"}${r.legacy ? " [lock file only, alone]" : r.kind && r.kind !== "browser" ? ` [${r.kind}]` : ""} (pid ${r.pid}, ${r.cwd}, since ${r.since})` : "a run just starting";
 const fmt = (n) => (Math.round(n * 10) / 10).toString();
-const median = (xs) => {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
 
 const readHistory = () => readJson(HISTORY) ?? {};
-/** A script's expected CPU in cores: the median of its last runs, or the kind's default before it has any. */
-export const expectedCost = (history, key, kind) => {
-  const runs = (history?.[key] ?? []).slice(-HISTORY_RUNS).map((r) => r?.cores).filter(Number.isFinite);
-  return runs.length ? median(runs) : DEFAULT_COST[kind];
+/** A script's expected peak memory in GB: the largest of its last runs' (a run short of memory is the failure this
+ *  guards against, and a guess too high only waits), or the kind's default before it has any. Runs recorded before
+ *  2026-12-28 have CPU (`cores`) instead, and don't count. */
+export const expectedGb = (history, key, kind) => {
+  const runs = (history?.[key] ?? []).slice(-HISTORY_RUNS).map((r) => r?.gb).filter(Number.isFinite);
+  return runs.length ? Math.max(...runs) : DEFAULT_GB[kind];
 };
-const recordRun = async (key, cores, sec) => {
-  const run = { cores: Math.round(cores * 100) / 100, sec: Math.round(sec), at: new Date().toISOString() };
+/** `holders`, each with `gb`, its expected peak. */
+const sized = (holders, history) => holders.map((h) => ({ ...h, gb: expectedGb(history, keyOf(h.what), h.kind) }));
+const recordRun = async (key, gb, sec) => {
+  const run = { gb: Math.round(gb * 100) / 100, sec: Math.round(sec), at: new Date().toISOString() };
   // two watchdogs finishing at once would each write the file over the other's: look again, and add it again if lost
   for (let i = 0; i < 5; i++) {
     const history = readHistory();
     history[key] = [...(history[key] ?? []), run].slice(-HISTORY_RUNS);
     writeAtomic(HISTORY, JSON.stringify(history, null, 1));
     await sleep(100 + Math.random() * 400);
-    if (readHistory()[key]?.some((r) => r.at === run.at && r.cores === run.cores)) return;
+    if (readHistory()[key]?.some((r) => r.at === run.at && r.gb === run.gb)) return;
   }
 };
 
-// headroom: the CPU idle over the last CPU_WINDOW_MS from os.cpus() (sampled on every poll), and the rest from macOS
-const cpuRing = [];
-const cpuTotals = () => {
-  let idle = 0;
-  let total = 0;
-  for (const { times: t } of cpus()) {
-    idle += t.idle;
-    total += t.user + t.nice + t.sys + t.idle + t.irq;
-  }
-  return { t: Date.now(), idle, total };
-};
-const sampleCpu = () => {
-  const s = cpuTotals();
-  cpuRing.push(s);
-  while (cpuRing.length > 2 && s.t - cpuRing[1].t >= CPU_WINDOW_MS) cpuRing.shift();
-};
-const freeCores = (a, b) => (b.total > a.total ? ((b.idle - a.idle) / (b.total - a.total)) * cpus().length : null);
 const cmd = (file, args) => {
   try {
     return execFileSync(file, args, { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return null;
   }
+};
+/** The memory available in GB from `vm_stat`'s output: free, speculative and inactive pages (inactive ones are the next
+ *  the kernel takes back; purgeable ones are among the active and inactive), or null without it. */
+export const availableGb = (text) => {
+  const page = Number(text?.match(/page size of (\d+) bytes/)?.[1]);
+  const pages = (name) => Number(text.match(new RegExp(`^Pages ${name}:\\s+(\\d+)`, "m"))?.[1]);
+  if (!page) return null;
+  const n = pages("free") + pages("speculative") + pages("inactive");
+  return Number.isFinite(n) ? (n * page) / GB : null;
 };
 /** The warnings in `pmset -g therm`'s output ("" when there's none), or null without one. */
 export const thermalWarnings = (text) =>
@@ -232,31 +231,56 @@ export const thermalWarnings = (text) =>
       return level ? Number(level[1]) > 0 : /warning|limit/i.test(l);
     })
     .join("; ") ?? null;
-/** GPU, memory, power and thermal readings; null for one that couldn't be read (another OS, a missing command). */
-const readSystem = () => {
-  const io = cmd("ioreg", ["-r", "-d", "1", "-c", "IOAccelerator"]);
-  const gpus = io ? [...io.matchAll(/"Device Utilization %"=(\d+)/g)].map((m) => Number(m[1])) : [];
+/** pid → { ppid, rss (GB) } for every process, or null when ps failed. */
+const processes = () => {
+  const text = cmd("ps", ["-A", "-o", "pid=,ppid=,rss="]);
+  if (text === null) return null;
+  const out = new Map();
+  for (const line of text.split("\n")) {
+    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)$/);
+    if (m) out.set(Number(m[1]), { ppid: Number(m[2]), rss: (Number(m[3]) * 1024) / GB });
+  }
+  return out;
+};
+/** `pid` and everything under it in `procs`, but `skip`. */
+const treeOf = (procs, pid, skip) => {
+  const tree = [pid];
+  for (let i = 0; i < tree.length; i++) for (const [k, p] of procs) if (p.ppid === tree[i] && k !== skip) tree.push(k);
+  return tree.filter((k) => procs.has(k));
+};
+const treeRss = (procs, pid, skip) => treeOf(procs, pid, skip).reduce((sum, k) => sum + procs.get(k).rss, 0);
+
+/** Memory, power and thermal readings, and each of `pids`' RSS with everything under it (GB); null for one that
+ *  couldn't be read (another OS, a missing command). */
+const readSystem = (pids = []) => {
   const pressure = cmd("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]);
   const batt = cmd("pmset", ["-g", "batt"]);
   const warnings = thermalWarnings(cmd("pmset", ["-g", "therm"]));
+  const procs = pids.length ? processes() : null;
   return {
-    gpu: gpus.length ? Math.max(...gpus) : null,
+    availableGb: availableGb(cmd("vm_stat", [])),
+    rss: procs ? Object.fromEntries(pids.map((p) => [p, treeRss(procs, p)])) : {},
     pressure: pressure === null ? null : Number(pressure.trim()),
     discharging: batt === null ? null : /\bdischarging\b/.test(batt), // on a too-small charger as on battery
     thermal: warnings,
   };
 };
 let systemCache = null;
-const headroom = () => {
+const headroom = (pids) => {
   if (process.env.HEAVY_TEST_HEADROOM) return readJson(process.env.HEAVY_TEST_HEADROOM) ?? {};
-  if (!systemCache || Date.now() - systemCache.t > 5000) systemCache = { t: Date.now(), ...readSystem() };
-  const [a, b] = [cpuRing[0], cpuRing.at(-1)];
-  return { ...systemCache, freeCores: a && b.t - a.t >= CPU_WINDOW_MS ? freeCores(a, b) : null };
+  // a holder missing from a reading taken before it started counts as 0 GB so far, all its growth still to come
+  if (!systemCache || Date.now() - systemCache.t > 5000) systemCache = { t: Date.now(), ...readSystem(pids) };
+  return systemCache;
 };
 
-/** Whether the first in line (`me`: what, kind, key) takes a slot beside `holders`, and if not, why. `headroom()` is
- *  read only once the cheaper rules pass; `lastAdmit` is when the last slot was taken (ms). */
-export function decide({ me, holders, cost, headroom: getHeadroom, lastAdmit = 0, now = Date.now(), env = process.env }) {
+/** Whether a waiter of `kind` can't start until a holder of its kind ends (HEAVY_UNITY_MAX), so those behind it may
+ *  pass it. */
+export const capped = (kind, holders, env = process.env) =>
+  kind === "unity" && holders.filter((h) => h.kind === "unity").length >= settings(env).unityMax;
+
+/** Whether the first in line (`me`: what, kind, key) takes a slot beside `holders` (each with `gb`, its expected peak),
+ *  and if not, why. `needGb` is `me`'s expected peak; `headroom()` is read only once the cheaper rules pass. */
+export function decide({ me, holders, needGb, headroom: getHeadroom, env = process.env }) {
   if (!holders.length) return { ok: true };
   const s = settings(env);
   const no = (why) => ({ ok: false, why });
@@ -264,21 +288,16 @@ export function decide({ me, holders, cost, headroom: getHeadroom, lastAdmit = 0
   const alone = holders.find((h) => h.kind === "exclusive");
   if (alone) return no(`${alone.what ?? "a run just starting"} runs alone`);
   if (me.kind === "exclusive") return no(`${me.what} runs alone, once they're done`);
-  if (me.kind === "unity" && holders.filter((h) => h.kind === "unity").length >= s.unityMax)
-    return no(`${s.unityMax} Unity at a time (HEAVY_UNITY_MAX)`);
-  const newest = Math.max(...holders.map((h) => h.sinceMs ?? (Date.parse(h.since) || 0)));
-  if (now - newest < s.minHoldMs) return no(`the newest started ${Math.round((now - newest) / 1000)} s ago (waits ${s.minHoldMs / 1000} s)`);
-  if (now - lastAdmit < s.admitGapMs) return no(`the last start was ${Math.round((now - lastAdmit) / 1000)} s ago (waits ${s.admitGapMs / 1000} s)`);
+  if (capped(me.kind, holders, env)) return no(`${s.unityMax} Unity at a time (HEAVY_UNITY_MAX)`);
   const h = getHeadroom();
-  if (!Number.isFinite(h.gpu)) return no("can't read the GPU");
-  if (h.gpu > GPU_MAX) return no(`the GPU is ${h.gpu}% busy`);
   if (h.pressure !== 1) return no(h.pressure == null ? "can't read memory pressure" : `memory pressure is ${h.pressure}`);
   if (h.discharging !== false) return no(h.discharging == null ? "can't read the battery" : "the battery is discharging");
   if (h.thermal !== "") return no(h.thermal == null ? "can't read the thermal state" : `thermal: ${h.thermal}`);
-  if (!Number.isFinite(h.freeCores)) return no("measuring the free CPU");
-  const spare = h.freeCores - s.reserve;
-  if (cost > spare) return no(`${me.key} needs ~${fmt(cost)} cores, ${fmt(Math.max(0, spare))} free beyond the reserve`);
-  return { ok: true, why: `${me.key} needs ~${fmt(cost)} cores, ${fmt(spare)} free beyond the reserve` };
+  if (!Number.isFinite(h.availableGb)) return no("can't read the free memory");
+  const growth = holders.reduce((sum, x) => sum + Math.max(0, (x.gb ?? 0) - (h.rss?.[x.pid] ?? 0)), 0);
+  const spare = h.availableGb - growth - s.reserveGb;
+  const fits = `${me.key} needs ~${fmt(needGb)} GB, ${fmt(Math.max(0, spare))} GB free beyond the reserve and what the running ones may still take`;
+  return needGb > spare ? no(fits) : { ok: true, why: fits };
 }
 
 /** Leaving (this process at exit, or the watchdog after a SIGKILL): drops `pid`'s slot, and hands the lock file to a
@@ -350,22 +369,9 @@ const startWatchdog = (key) => {
   spawn(process.execPath, [fileURLToPath(import.meta.url), "--watchdog", String(process.pid), key], { detached: true, stdio: "ignore" }).unref();
 };
 
-/** pid → { ppid, cpu (s) } for every process, or null when ps failed. */
-const processes = () => {
-  const text = cmd("ps", ["-A", "-o", "pid=,ppid=,time="]);
-  if (text === null) return null;
-  const out = new Map();
-  for (const line of text.split("\n")) {
-    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(?:(\d+)-)?([\d:.]+)$/);
-    if (!m) continue;
-    const secs = m[4].split(":").reduce((acc, part) => acc * 60 + Number(part), 0) + Number(m[3] ?? 0) * 86400;
-    out.set(Number(m[1]), { ppid: Number(m[2]), cpu: secs });
-  }
-  return out;
-};
-
-/** The detached watchdog of the run `pid`: notes its children and the CPU of everything under it while it holds a slot,
- *  keeps the lock file up meanwhile, and when the run is gone kills its children, leaves its slot and records its CPU. */
+/** The detached watchdog of the run `pid`: notes its children and the RSS of everything under it while it holds a slot,
+ *  keeps the lock file up meanwhile, and when the run is gone kills its children, leaves its slot and records the
+ *  peak. */
 async function watchdog(pid, key) {
   const alive = () => {
     try {
@@ -385,8 +391,7 @@ async function watchdog(pid, key) {
   let kids = [];
   let heldFrom = null;
   let heldTo = null;
-  const base = new Map(); // pid → its CPU when first seen while holding
-  const last = new Map();
+  let peak = 0;
   while (alive()) {
     const slot = readJson(slotFile(pid));
     const holding = slot?.pid === pid;
@@ -394,16 +399,9 @@ async function watchdog(pid, key) {
     const procs = holding ? processes() : null;
     if (procs) {
       kids = [...procs].filter(([k, p]) => p.ppid === pid && k !== process.pid).map(([k]) => k);
-      const first = heldFrom === null;
       heldFrom ??= Date.now();
       heldTo = Date.now();
-      const tree = [pid];
-      for (let i = 0; i < tree.length; i++) for (const [k, p] of procs) if (p.ppid === tree[i] && k !== process.pid) tree.push(k);
-      for (const k of tree) {
-        const { cpu } = procs.get(k);
-        if (!base.has(k)) base.set(k, first ? cpu : 0); // what came before the slot isn't counted
-        last.set(k, cpu);
-      }
+      peak = Math.max(peak, treeRss(procs, pid)); // with this watchdog, as a waiter's reading of the run has it
     } else if (!holding) {
       kids = (children() ?? kids).filter((k) => k !== process.pid);
     }
@@ -429,15 +427,11 @@ async function watchdog(pid, key) {
   if (kids.length) try { execFileSync("kill", kids.map(String), { stdio: "ignore" }); } catch {}
   leave(pid);
   const sec = heldFrom === null ? 0 : (heldTo - heldFrom) / 1000;
-  if (sec > 0 && sec >= settings(process.env).minRecordedSec) {
-    let cpu = 0;
-    for (const [k, c] of last) cpu += c - base.get(k);
-    await recordRun(key, cpu / sec, sec);
-  }
+  if (peak > 0 && sec >= settings(process.env).minRecordedSec) await recordRun(key, peak, sec);
 }
 
 /** Waits (up to HEAVY_LOCK_WAIT_MIN minutes, default 30) until this process holds a slot. `what` names the run (its
- *  first word keys the CPU history); `kind` is "browser" (default), "unity" or "exclusive". */
+ *  first word keys the memory history); `kind` is "browser" (default), "unity" or "exclusive". */
 export async function holdHeavyLock(what, { kind } = {}) {
   if (held || process.env.CI) return;
   kind = kindOf(what, kind);
@@ -478,9 +472,11 @@ export async function holdHeavyLock(what, { kind } = {}) {
     const mine = live.findIndex((t) => t.file === ticket);
     const ahead = mine < 0 ? live : live.slice(0, mine);
     const holders = holdersOf(slots, holder, starts);
+    // a waiter ahead that can't start until a Unity ends is passed; any other is waited for
+    const passing = ahead.filter((t) => capped(ticketKind(t.rec), holders));
+    const waitingFor = ahead.filter((t) => !passing.includes(t));
     let why = null;
-    if (!ahead.length) {
-      sampleCpu();
+    if (!waitingFor.length) {
       const rec = { ...me, since: new Date().toISOString() };
       if (!holders.length) {
         // only the first in line takes over a gone holder's lock (read again after the check, which takes a ps: someone
@@ -488,18 +484,15 @@ export async function holdHeavyLock(what, { kind } = {}) {
         if (isStale(LOCK, holder, starts) && readHolder()?.pid === holder?.pid) try { unlinkSync(LOCK); } catch {}
         if (await tryLock(rec)) {
           takeSlot(rec);
-          writeFileSync(ADMITTED, "");
           dropTicket();
           return;
         }
       } else {
-        const cost = expectedCost(readHistory(), key, kind);
-        let lastAdmit = 0;
-        try { lastAdmit = statSync(ADMITTED).mtimeMs; } catch {}
-        const d = decide({ me: { what, kind, key }, holders, cost, headroom, lastAdmit });
+        const history = readHistory();
+        const d = decide({ me: { what, kind, key }, holders: sized(holders, history), needGb: expectedGb(history, key, kind), headroom: () => headroom(holders.map((h) => h.pid)) });
         if (d.ok && (await joinSlots(rec))) {
-          writeFileSync(ADMITTED, "");
-          console.warn(`${what}: started beside ${holders.map((h) => h.what).join(", ")} (${d.why})`);
+          const passed = passing.length ? `, ahead of ${passing.map((t) => t.rec.what).join(", ")} (waiting for a Unity to end)` : "";
+          console.warn(`${what}: started beside ${holders.map((h) => h.what).join(", ")} (${d.why})${passed}`);
           dropTicket();
           return;
         }
@@ -508,16 +501,19 @@ export async function holdHeavyLock(what, { kind } = {}) {
     }
     // said again when who's ahead or running or the reason change (the reason's numbers only every 5 min), and not in
     // the moment between two holders
-    const now = holders.length
-      ? `${ahead.length ? `#${ahead.length + 1} in line for the heavy lock, behind ${ahead.map((t) => describe(t.rec)).join("; ")}` : "first in line for the heavy lock"}; ${holders.length} running: ${holders.map(describe).join("; ")}${why ? `; ${why}` : ""}`
-      : "";
-    const saying = [ahead.map((t) => t.pid), holders.map((h) => h.pid), shape(why ?? "")].join("|");
+    const place = !ahead.length
+      ? "first in line for the heavy lock"
+      : waitingFor.length
+        ? `#${ahead.length + 1} in line for the heavy lock, behind ${ahead.map((t) => describe(t.rec)).join("; ")}`
+        : `#${ahead.length + 1} in line for the heavy lock, passing ${passing.map((t) => describe(t.rec)).join("; ")} (waiting for a Unity to end)`;
+    const now = holders.length ? `${place}; ${holders.length} running: ${holders.map(describe).join("; ")}${why ? `; ${why}` : ""}` : "";
+    const saying = [ahead.map((t) => t.pid), waitingFor.length, holders.map((h) => h.pid), shape(why ?? "")].join("|");
     if (now && (saying !== said || Date.now() - saidAt > 300000)) {
       console.warn(`${now}. HEAVY_LOCK=0 skips the wait`);
       said = saying;
       saidAt = Date.now();
     }
-    for (const h of ahead.length ? [] : holders) {
+    for (const h of waitingFor.length ? [] : holders) {
       if (Date.now() - h.sinceMs > LONG_HOLD_MIN * 60000 && !warnedFor.has(h.pid)) {
         console.warn(`${describe(h)} has held it for ${Math.round((Date.now() - h.sinceMs) / 60000)} min`);
         warnedFor.add(h.pid);
@@ -528,7 +524,7 @@ export async function holdHeavyLock(what, { kind } = {}) {
       throw new Error(`gave up waiting ${waitMs / 60000} min for the heavy lock (${holders.map((h) => `${h.what}, pid ${h.pid}`).join("; ") || "?"})`);
     }
     // the first in line looks often, to beat copies from before the queue (they look every 5 s)
-    await sleep(ahead.length ? 1000 : holders.length ? 500 : 200);
+    await sleep(waitingFor.length ? 1000 : holders.length ? 500 : 200);
   }
 }
 
@@ -537,22 +533,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await watchdog(Number(process.argv[3]), process.argv[4]);
   } else {
     const { live, slots, holder, starts } = sweep(null);
-    const holders = holdersOf(slots, holder, starts);
     const history = readHistory();
+    const holders = sized(holdersOf(slots, holder, starts), history);
+    const sys = readSystem(holders.map((h) => h.pid));
     if (!holders.length) console.log("free");
-    for (const h of holders) console.log(`running: ${describe(h)}, ${Math.round((Date.now() - h.sinceMs) / 60000)} min`);
+    for (const h of holders) {
+      const rss = sys.rss[h.pid];
+      console.log(`running: ${describe(h)}, ${Math.round((Date.now() - h.sinceMs) / 60000)} min, ${rss === undefined ? "?" : fmt(rss)} GB of ~${fmt(h.gb)}`);
+    }
     live.forEach((t, i) => {
-      const what = t.rec?.what;
-      const kind = t.rec?.kind ?? kindOf(what);
-      console.log(`${i + 1}. ${describe(t.rec)}${kind === "exclusive" ? "" : `, ~${fmt(expectedCost(history, keyOf(what), kind))} cores`}`);
+      const kind = ticketKind(t.rec) ?? "browser";
+      const pass = capped(kind, holders) ? " (passed: waiting for a Unity to end)" : "";
+      console.log(`${i + 1}. ${describe(t.rec)}${kind === "exclusive" ? "" : `, ~${fmt(expectedGb(history, keyOf(t.rec?.what), kind))} GB`}${pass}`);
     });
-    const a = cpuTotals();
-    await sleep(2000);
-    const sys = readSystem();
-    const free = freeCores(a, cpuTotals());
+    const growth = holders.reduce((sum, h) => sum + Math.max(0, h.gb - (sys.rss[h.pid] ?? 0)), 0);
     console.log(
-      `headroom: ${free === null ? "?" : fmt(free)} of ${cpus().length} cores idle over 2 s (reserve ${settings(process.env).reserve}), ` +
-        `GPU ${sys.gpu ?? "?"}%, memory pressure ${sys.pressure ?? "?"}, ` +
+      `headroom: ${sys.availableGb === null ? "?" : fmt(sys.availableGb)} GB available, the running ones may still take ` +
+        `${fmt(growth)} (reserve ${settings(process.env).reserveGb}), memory pressure ${sys.pressure ?? "?"}, ` +
         `battery ${sys.discharging === null ? "?" : sys.discharging ? "discharging" : "not discharging"}, thermal ${sys.thermal === null ? "?" : sys.thermal || "no warning"}`,
     );
   }

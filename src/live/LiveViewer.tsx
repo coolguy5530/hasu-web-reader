@@ -527,6 +527,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => save(GLIDE_KEY, glide ? null : "0"), [glide]);
   const [showCards, setShowCards] = useState(() => loadFlag(CARDS_KEY));
   useEffect(() => save(CARDS_KEY, showCards ? null : "0"), [showCards]);
+  /** Hide cards on the picture: only until On air is picked again (setOnAir), leaving the saved Cards setting alone. */
+  const [cardsHidden, setCardsHidden] = useState(false);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
   const updateDetail = (p: Partial<Detail>) => {
@@ -1855,6 +1857,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const stage = stageRef.current;
     if (on) {
       leaveMyCam();
+      setCardsHidden(false); // picking the stream's view again brings back the cards Hide cards took away
       // the stream's camera replaces following a member, the fan cam and the Arena / Stand view
       setFixedViewState(null);
       setFollow(null);
@@ -2121,8 +2124,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return name;
   }, [index, time, audioOnly, onAir]);
   // Hide cards / the Cards setting turn them off in a live with members (one with nobody in 3D has nothing else to show)
-  const currentCover = audioOnly || showCards ? dueCover : "";
+  const cardsOn = showCards && !cardsHidden;
+  const currentCover = audioOnly || cardsOn ? dueCover : "";
   const hasCards = useMemo(() => !!index?.covers?.some(([, n]) => n), [index]);
+  // the pill over the picture: Hide cards while one shows; Show cards all through the On air view while they're off
+  // (between cards too), so there's always a way back
+  const cardsPill = !audioOnly && (cardsOn ? !!dueCover : onAir && hasCards);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
   // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
   const [coverShown, setCoverShown] = useState("");
@@ -2358,7 +2365,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * The status pills (the stage's top-left row) share the top of a phone's stage, and of a narrow one in full screen,
    * with the loading bar: while any is up the bar joins their row, shorter, rather than cover them.
    */
-  const statusPills = (!audioOnly && !!dueCover) || playRate !== 1 || mirror || (linkFixes.length > 0 && !!karaoke && karaokeMode !== "off") ||
+  const statusPills = cardsPill || playRate !== 1 || mirror || (linkFixes.length > 0 && !!karaoke && karaokeMode !== "off") ||
     loopOn || follow !== null || (!!silent && playing);
   const loadInRow = narrowStage && (phone || !!fs) && statusPills;
   const venueWord = choreo ? "stage" : "room";
@@ -2576,16 +2583,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <Keyboard size={14} />
             </button>
-            {!audioOnly && !!dueCover && (
-              // while the stream shows a card (On air view): hide cards to see the stage, keeping the camera, or bring
-              // them back; remembered on the device, like the View panel's Cards. The hit area reaches past the pill
-              // on touch without making the row taller
+            {cardsPill && (
+              // On air view (cardsPill): hide cards to see the stage, keeping the camera, until On air is picked again;
+              // Show cards also turns the View panel's saved Cards back on. The hit area reaches past the pill on touch
+              // without making the row taller
               <button
-                onClick={() => setShowCards(!showCards)}
+                onClick={() => {
+                  if (cardsOn) setCardsHidden(true);
+                  else {
+                    setCardsHidden(false);
+                    setShowCards(true);
+                  }
+                }}
                 className={`relative rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 after:absolute after:-inset-2 after:content-[''] hover:bg-black/80 ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
-                title={showCards ? "Show the stage instead of the stream's cards" : "Show the stream's cards again"}
+                title={cardsOn ? "Show the stage instead of the stream's cards" : "Show the stream's cards again"}
               >
-                {showCards ? "Hide cards" : "Show cards"}
+                {cardsOn ? "Hide cards" : "Show cards"}
               </button>
             )}
             {playRate !== 1 && (
@@ -3353,8 +3366,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <LabeledCheckbox
               label="Cards"
               title="The stream's waiting cards and slides in the On air view"
-              checked={showCards}
-              onChange={setShowCards}
+              checked={cardsOn}
+              onChange={(on) => {
+                setShowCards(on);
+                setCardsHidden(false);
+              }}
             />
           )}
           {!audioOnly && (

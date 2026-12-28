@@ -3,6 +3,7 @@ import { BookOpen, ChevronUp, ChevronsLeft, ChevronsRight, ExternalLink, Lock, P
 import { assetUrl } from "../remoteAssets";
 import { DownloadButton } from "../downloads/DownloadButton";
 import { useTermLabel } from "../i18n/terms";
+import { useUiLang } from "../i18n/lang";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "../types/storyIndex";
 import type { EpisodeSummary } from "../types/scenario";
 import type { LibraryV1 } from "../readerLibrary";
@@ -58,6 +59,8 @@ interface StorySelectorProps {
   formatDuration?: (sec: number) => string;
   /** extra links for the top bar (credits, watch order) */
   headerExtras?: React.ReactNode;
+  /** the synopsis's languages: the reader's own (its subtitle languages); unset, the UI language's (the front page) */
+  synopsisLang?: "both" | "jp" | "en";
 }
 
 const NO_CATALOG: EpisodeSummary[] = [];
@@ -96,9 +99,12 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
   library,
   formatDuration,
   headerExtras,
+  synopsisLang,
 }) => {
   // term labels in the UI language: drawn again when it changes (src/i18n/terms.ts)
   const termLabel = useTermLabel();
+  const uiLang = useUiLang();
+  const synLang = synopsisLang ?? (uiLang === "en" ? "en" : "jp");
   const inline = variant === "inline";
   // the drawer's column; in the front page it takes the page's width (the page sets its gutters)
   const column = inline ? "" : "mx-auto max-w-5xl";
@@ -627,9 +633,16 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                     <span className="ml-2 text-xs sm:text-sm font-medium text-slate-300">{selectedTitleEn}</span>
                   )}
                 </h3>
-                <p lang="ja" className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
-                {selected.descriptionEn && (
+                {/* the synopsis in the chosen language only (both read as clutter, the user 2026-12-28; the reader's
+                    "both" keeps both); English falls back to the Japanese where there's no translation */}
+                {(synLang !== "en" || !selected.descriptionEn) && (
+                  <p lang="ja" className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.description}</p>
+                )}
+                {synLang === "both" && selected.descriptionEn && (
                   <p className="mt-0.5 text-xs leading-relaxed text-slate-400">{selected.descriptionEn}</p>
+                )}
+                {synLang === "en" && selected.descriptionEn && (
+                  <p className="mt-1 text-xs sm:text-[13px] leading-relaxed text-slate-300">{selected.descriptionEn}</p>
                 )}
               </div>
               <div ref={partsRef}>

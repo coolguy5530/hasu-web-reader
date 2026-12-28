@@ -231,7 +231,7 @@ PR #265) brings the Lives and Story tabs with the Gacha and Cards links (2026-12
 day section rather than a tab of its own), the phone's bar (Lives · Story · MENU · Gacha · Cards), the game's MENU
 window with its gacha button and icon grid and light mode
 (docs/ui.md, "Navigation" and "Light mode"). The 3D Viewer tab (with the demo and Members row, and MENU's Collection tile)
-joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: This
+joined the site with the character viewer's re-release on 2026-12-25 (#464). Still beta only, behind `__BETA__`: the 3D Viewer tab's Walk the campus link (2026-12-27), and This
 week's calendar link and mini calendar (the SEKAI tab was too until 2026-12-27, when the MVs went to the site behind the
 stamp instead). The beta-only section's module isn't on `main`, so `src/Home.tsx` finds it with `import.meta.glob`
 (`BETA_PARTS`) and a `main` build has none.
@@ -244,9 +244,12 @@ on (the reader's auto-continue) and the live viewer's Up next back to the story.
 merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta's sections there).
 
 **The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
-only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask). **The full campus**
-(`campus-full.html`, 2026-12-27, the user's go; desktop only, about 300 MB) plays hasu-campus's Unity WebGL build from
-`campus-web/` in the bucket, linked from `campus.html` ("Open the full campus"); `docs/campus.md` on the slice.
+only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask; the link was lost in the slice
+rebuild and came back on 2026-12-27, behind `__BETA__` in `src/Home.tsx`). **The full campus** (`campus-full.html`,
+2026-12-27, the user's go; computers only, about 300 MB) plays hasu-campus's Unity WebGL build from `campus-web/` in the
+bucket, and **replaced the three.js walk as the beta's campus** the same day (the user: "campus-full.html will replace the
+campus walk"): Walk the campus opens it, `campus.html` sends computers there, and the three.js walk stays as the phones'
+and touch screens' fallback; `docs/campus.md` on the slice.
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the

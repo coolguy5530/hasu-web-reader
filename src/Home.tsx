@@ -1,4 +1,5 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from "react";
+import { flushSync } from "react-dom";
 import { ChevronRight, ExternalLink, ListMusic, Moon, Sun } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
 import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
@@ -62,6 +63,9 @@ const HOME_UI = "/assets/live/ui/home";
 /** When the entrance last played (localStorage, ms): at most once a day. */
 const INTRO_KEY = "home:intro-at";
 const INTRO_COOLDOWN_MS = 24 * 3600 * 1000;
+/** the 3D Viewer tab's pill buttons */
+const PILL_LINK =
+  "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]";
 /** Text links in running text (the footer, a section's "all" link). */
 const TEXT_LINK = "font-medium text-fg underline decoration-line underline-offset-4 hover:decoration-fg";
 
@@ -140,10 +144,15 @@ export default function Home() {
   /**
    * Another tab: its panel from its top. Once the page has scrolled past the panel's top, it goes back up to it (under the
    * wide header), or the new panel would open part-way down (or at the clamped end of a short one). The menu closes.
+   * Rendered first, so the top is measured in the new layout (the tagline is on Lives only).
    */
+  // the site's tagline: on the home tab only (the other tabs need the room, the user 2026-12-28)
+  const tagline = tab === "lives";
   const openTab = (t: typeof tab) => {
-    menu.close(false);
-    setTab(t);
+    flushSync(() => {
+      menu.close(false);
+      setTab(t);
+    });
     const p = panelRef.current;
     const top = p ? p.getBoundingClientRect().top + window.scrollY - (wide ? HEADER_PX : 0) : 0;
     if (window.scrollY > top) window.scrollTo({ top });
@@ -401,21 +410,27 @@ export default function Home() {
       )}
       {/* the title on a phone (in the header on a wide screen) and the site's tagline (also every page's link-preview
           description, in index.html / live.html) */}
-      <div className={`px-5 pt-6 ${PAGE_X} ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
-        {!wide && (
-          <div className="mb-1 flex items-start justify-between gap-3">
-            <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
-            <div className="flex shrink-0">
-              <InstallButton className="-mt-1.5" />
-              {themeButton}
+      {(!wide || tagline) && (
+        <div className={`px-5 pt-6 ${PAGE_X} ${rise(wide ? 1 : 0).className}`} style={rise(wide ? 1 : 0).style}>
+          {!wide && (
+            <div className="flex items-start justify-between gap-3">
+              <h1 className="text-2xl font-medium tracking-tight">Hasunosora Archive</h1>
+              <div className="flex shrink-0">
+                <InstallButton className="-mt-1.5" />
+                {themeButton}
+              </div>
             </div>
-          </div>
-        )}
-        <p className="max-w-2xl text-[15px] leading-snug">
-          If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
-        </p>
-        <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
-      </div>
+          )}
+          {tagline && (
+            <>
+              <p className={`max-w-2xl text-[15px] leading-snug ${wide ? "" : "mt-1"}`}>
+                If <i>Link! Like! Love Live!</i> was so good, why isn’t there a <i>Link! Like! Love Live! 2</i>?
+              </p>
+              <p className="mt-1 max-w-2xl text-sm leading-snug text-muted">The story in 3D with English beside the Japanese, and the lives as they were streamed.</p>
+            </>
+          )}
+        </div>
+      )}
       {!wide && <PhoneTabBar tab={tab} onChange={openTab} menu={menu.button} className={rise(1).className} style={rise(1).style} />}
       {menu.menu}
 
@@ -446,7 +461,8 @@ export default function Home() {
           ref={panelRef}
           role="tabpanel"
           id={panelId(tab)}
-          // the 3D Viewer has no tab in the phone's bar (the menu's Collection tile opens it), SEKAI none at all (the stamp)
+          // SEKAI has no tab anywhere (the stamp opens it); on the beta, the 3D Viewer none in the phone's bar (Stage has its
+          // slot; the menu's Collection tile opens it)
           {...(hasTabButton(tab, wide, downloadsHere) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
@@ -651,13 +667,24 @@ export default function Home() {
                 // no demo (home_viewer_demo.json missing): the viewer as it starts
                 <a
                   href={`${BASE}characters.html`}
-                  className="inline-flex min-h-11 items-center gap-1.5 justify-self-start rounded-full bg-action-gradient px-6 py-2 text-sm font-medium text-white transition hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-action active:brightness-[0.78]"
+                  className={`${PILL_LINK} justify-self-start`}
                 >
                   Open the 3D viewer
                   <ChevronRight size={16} aria-hidden />
                 </a>
               )}
-              <MembersRow wrapWide />
+              <div className="space-y-6">
+                {__BETA__ && (
+                  // the campus walk, the beta's only (docs/campus.md on its slice): the full campus on a computer, which
+                  // sends phones and touch screens on to the three.js walk; with the members row, so the wide layout's
+                  // two columns stay as they are
+                  <a href={`${BASE}campus-full.html`} className={PILL_LINK}>
+                    Walk the campus
+                    <ChevronRight size={16} aria-hidden />
+                  </a>
+                )}
+                <MembersRow wrapWide />
+              </div>
             </div>
           )}
 

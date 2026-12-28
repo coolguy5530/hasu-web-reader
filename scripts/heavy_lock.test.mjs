@@ -1,8 +1,9 @@
 // heavy_lock.mjs with dummy holders that sleep (no Chrome), each in a HOME of its own so the Mac's real lock is never
 // touched: first come first served, a SIGKILLed waiter's ticket cleared, a SIGKILLed holder's lock taken over, runs
-// sharing the Mac when the (injected) headroom fits, an exclusive run alone, the lock file handed between holders, the
-// CPU history, decide()'s rules, and nobody holding it at once with a copy from before the queue or the slots (lock file
-// only). node --test scripts/heavy_lock.test.mjs
+// sharing the Mac when the (injected) memory fits, a Unity waiting for a Unity passed but nobody passing an exclusive or
+// a waiter short of memory, an exclusive run alone, the lock file handed between holders, the memory history,
+// decide()'s rules, and nobody holding it at once with a copy from before the queue or the slots (lock file only).
+// node --test scripts/heavy_lock.test.mjs
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decide, expectedCost, keyOf, thermalWarnings } from "./heavy_lock.mjs";
+import { availableGb, capped, decide, expectedGb, keyOf, thermalWarnings } from "./heavy_lock.mjs";
 
 const LOCK_URL = new URL("./heavy_lock.mjs", import.meta.url).href;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -23,11 +24,11 @@ const setup = () => {
 };
 
 /** A dummy run: takes the lock, notes when it held it, sleeps `ms` (or, with "held", until `release(label)`; with
- *  "spin", keeps a core busy for 5 s), exits. One at a time (HEAVY_SLOTS_MAX=1) unless `env` says otherwise. */
+ *  "mem", holds 400 MB for 5 s), exits. One at a time (HEAVY_SLOTS_MAX=1) unless `env` says otherwise. */
 const run = (ctx, label, ms, { lockUrl = LOCK_URL, pre = "", kind, env = {} } = {}) => {
   const hold = {
     held: `while (!existsSync(${JSON.stringify(join(ctx.home, `release-${label}`))})) await new Promise((r) => setTimeout(r, 50));`,
-    spin: "for (const t = Date.now(); Date.now() - t < 5000; );",
+    mem: "const b = Buffer.alloc(400 * 2 ** 20, 1); await new Promise((r) => setTimeout(r, 5000)); b[0];",
   }[ms] ?? `await new Promise((r) => setTimeout(r, ${ms}));`;
   const code = `import { holdHeavyLock } from ${JSON.stringify(lockUrl)};
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -55,6 +56,9 @@ const waitFor = async (pred, what, ms = 15000) => {
     await sleep(50);
   }
 };
+/** The lock file goes with the last holder, or within 2 s from its watchdog when two leaving at once left it naming one
+ *  of them (#618). */
+const lockGone = (ctx) => waitFor(() => !existsSync(join(ctx.dir, "heavy-browser.lock")), "the lock file to go", 5000);
 const events = (ctx) => (existsSync(ctx.log) ? readFileSync(ctx.log, "utf8").trim().split("\n").filter(Boolean).map((l) => l.split(" ")) : []);
 const started = (ctx, label) => events(ctx).some(([e, l]) => e === "start" && l === label);
 const order = (ctx) => events(ctx).filter(([e]) => e === "start").map(([, l]) => l);
@@ -87,7 +91,7 @@ test("waiters get the lock in the order they came", async () => {
     assert.deepEqual(order(ctx), ["holder", "w1", "w2", "w3", "w4"]);
     assertOneAtATime(ctx);
     assert.deepEqual(readdirSync(join(ctx.dir, "heavy-queue")), []);
-    assert.equal(existsSync(join(ctx.dir, "heavy-browser.lock")), false);
+    await lockGone(ctx);
   } finally {
     ctx.cleanup();
   }
@@ -164,11 +168,11 @@ const assertOldAlone = (ctx) => {
   }
 };
 
-/** Env for runs that share the Mac: injected headroom (plenty unless `headroom` says otherwise) and no waits. */
+/** Env for runs that share the Mac: injected headroom (plenty unless `headroom` says otherwise). */
 const sharing = (ctx, headroom = {}) => {
   const file = join(ctx.home, "headroom.json");
-  writeFileSync(file, JSON.stringify({ freeCores: 16, gpu: 10, pressure: 1, discharging: false, thermal: "", ...headroom }));
-  return { HEAVY_SLOTS_MAX: "", HEAVY_TEST_HEADROOM: file, HEAVY_MIN_HOLD_S: "0", HEAVY_ADMIT_GAP_S: "0" };
+  writeFileSync(file, JSON.stringify({ availableGb: 40, pressure: 1, discharging: false, thermal: "", ...headroom }));
+  return { HEAVY_SLOTS_MAX: "", HEAVY_TEST_HEADROOM: file };
 };
 const overlapped = (ctx, a, b) => {
   const at = (e, l) => Number(events(ctx).find(([x, y]) => x === e && y === l)?.[2]);
@@ -191,25 +195,31 @@ test("with headroom, runs share the Mac, in the order they came", async () => {
     await Promise.all([h.done, w1.done]);
     assert.deepEqual(order(ctx), ["holder", "w1", "w2"]);
     assert.ok(overlapped(ctx, "holder", "w2"));
-    assert.deepEqual(readdirSync(join(ctx.dir, "heavy-slots")), [".admitted"]);
-    assert.equal(existsSync(join(ctx.dir, "heavy-browser.lock")), false);
+    assert.deepEqual(readdirSync(join(ctx.dir, "heavy-slots")), []);
+    await lockGone(ctx);
   } finally {
     ctx.cleanup();
   }
 });
 
-test("without headroom the first in line says why and waits", async () => {
+test("short of memory the first in line says why and waits, and nobody passes it", async () => {
   const ctx = setup();
   try {
-    const env = sharing(ctx, { freeCores: 5 });
+    // 10 GB less the holder's 3 to come (3 GB by default, 0 so far) and the 4 GB reserve: 3 GB, and w1 needs 4
+    const env = sharing(ctx, { availableGb: 10 });
+    writeFileSync(join(ctx.dir, "heavy-history.json"), JSON.stringify({ w1: [{ gb: 4 }], w2: [{ gb: 0.5 }] }));
     const h = run(ctx, "holder", "held", { env });
     await waitFor(() => started(ctx, "holder"), "holder");
     const w1 = run(ctx, "w1", 200, { env });
     await waitFor(() => w1.stderrText.includes("first in line"), "w1 to queue");
-    assert.match(w1.stderrText, /1 running: holder .*; w1 needs ~4 cores, 3 free beyond the reserve/);
+    assert.match(w1.stderrText, /1 running: holder .*; w1 needs ~4 GB, 3 GB free beyond the reserve/);
+    const w2 = run(ctx, "w2", 200, { env });
+    await waitFor(() => w2.stderrText.includes("#2 in line"), "w2 to queue");
+    await sleep(1000);
+    assert.deepEqual(order(ctx), ["holder"]);
     release(ctx, "holder");
-    await Promise.all([h.done, w1.done]);
-    assertOneAtATime(ctx);
+    await Promise.all([h.done, w1.done, w2.done]);
+    assert.deepEqual(order(ctx), ["holder", "w1", "w2"]);
   } finally {
     ctx.cleanup();
   }
@@ -240,6 +250,40 @@ test("an exclusive run waits until it's alone, and those behind it wait for it",
   }
 });
 
+test("a Unity waiting for a Unity is passed, in order, but a waiting exclusive isn't", async () => {
+  const ctx = setup();
+  try {
+    const env = sharing(ctx);
+    const u1 = run(ctx, "u1", "held", { env, kind: "unity" });
+    await waitFor(() => started(ctx, "u1"), "u1");
+    const u2 = run(ctx, "u2", "held", { env, kind: "unity" });
+    await waitFor(() => u2.stderrText.includes("1 Unity at a time"), "u2 to queue");
+    const b1 = run(ctx, "b1", "held", { env });
+    await waitFor(() => started(ctx, "b1"), "b1 past u2");
+    assert.match(b1.stderrText, /started beside u1 .*ahead of u2 \(waiting for a Unity to end\)/);
+    const ex = run(ctx, "ex", "held", { env, kind: "exclusive" });
+    await waitFor(() => ex.stderrText.includes("ex runs alone"), "ex to queue");
+    const b2 = run(ctx, "b2", 200, { env });
+    await waitFor(() => b2.stderrText.includes("#3 in line"), "b2 to queue behind ex");
+    await sleep(1000);
+    assert.deepEqual(order(ctx), ["u1", "b1"]);
+    release(ctx, "u1");
+    await waitFor(() => started(ctx, "u2"), "u2 once u1 is done");
+    release(ctx, "b1");
+    release(ctx, "u2");
+    await waitFor(() => started(ctx, "ex"), "ex once they're done");
+    await sleep(1000);
+    assert.deepEqual(order(ctx), ["u1", "b1", "u2", "ex"]);
+    release(ctx, "ex");
+    await Promise.all([u1.done, u2.done, b1.done, ex.done, b2.done]);
+    assert.deepEqual(order(ctx), ["u1", "b1", "u2", "ex", "b2"]);
+    const at = (e, l) => Number(events(ctx).find(([x, y]) => x === e && y === l)?.[2]);
+    assert.ok(["u1", "b1", "u2"].every((l) => at("end", l) <= at("start", "ex")) && at("end", "ex") <= at("start", "b2"), "ex ran alone");
+  } finally {
+    ctx.cleanup();
+  }
+});
+
 test("the lock file is handed to a holder still there, and goes with the last", async () => {
   const ctx = setup();
   try {
@@ -256,70 +300,101 @@ test("the lock file is handed to a holder still there, and goes with the last", 
     assert.equal(holder(), "b");
     release(ctx, "b");
     await b.done;
-    assert.equal(existsSync(lock), false);
+    await lockGone(ctx);
   } finally {
     ctx.cleanup();
   }
 });
 
-test("a run's CPU goes in the history", async () => {
+test("a run's peak memory goes in the history", async () => {
   const ctx = setup();
   try {
-    const r = run(ctx, "spinner.mjs --flag", "spin", { env: { HEAVY_MIN_RECORDED_S: "1" } });
+    const r = run(ctx, "hog.mjs --flag", "mem", { env: { HEAVY_MIN_RECORDED_S: "1" } });
     await r.done;
     const file = join(ctx.dir, "heavy-history.json");
     await waitFor(() => existsSync(file), "the watchdog to record the run", 10000);
-    const [entry, ...more] = JSON.parse(readFileSync(file, "utf8"))["spinner.mjs"];
+    const [entry, ...more] = JSON.parse(readFileSync(file, "utf8"))["hog.mjs"];
     assert.equal(more.length, 0);
-    assert.ok(entry.cores > 0.5 && entry.cores < 1.5, `cores ${entry.cores}`);
-    assert.deepEqual(readdirSync(join(ctx.dir, "heavy-slots")), [".admitted"]);
+    assert.ok(entry.gb > 0.38 && entry.gb < 1.2, `gb ${entry.gb}`);
+    assert.deepEqual(readdirSync(join(ctx.dir, "heavy-slots")), []);
   } finally {
     ctx.cleanup();
   }
 });
 
 test("decide(): who takes a slot beside the holders", () => {
-  const now = 1_000_000_000;
-  const plenty = { freeCores: 12, gpu: 20, pressure: 1, discharging: false, thermal: "" };
+  const plenty = { availableGb: 20, rss: {}, pressure: 1, discharging: false, thermal: "" };
   const browser = { what: "story_capture.mjs", kind: "browser", key: "story_capture.mjs" };
-  const holder = (kind = "browser", ago = 120) => ({ what: `${kind} job`, kind, sinceMs: now - ago * 1000 });
-  const ask = (over = {}) =>
-    decide({ me: browser, holders: [holder()], cost: 4, headroom: () => plenty, lastAdmit: now - 120_000, now, env: {}, ...over });
+  const holder = (kind = "browser", gb = 3, pid = 100) => ({ what: `${kind} job`, kind, pid, gb });
+  const ask = (over = {}) => decide({ me: browser, holders: [holder()], needGb: 3, headroom: () => plenty, env: {}, ...over });
   const why = (over, headroom) => ask({ ...over, ...(headroom && { headroom: () => ({ ...plenty, ...headroom }) }) }).why;
 
   assert.equal(ask({ holders: [] }).ok, true);
   assert.equal(ask().ok, true);
-  assert.match(why({ cost: 11 }), /story_capture\.mjs needs ~11 cores, 10 free beyond the reserve/);
-  assert.equal(ask({ cost: 9, env: { HEAVY_RESERVE_CORES: "3" } }).ok, true);
-  assert.equal(ask({ cost: 10, env: { HEAVY_RESERVE_CORES: "3" } }).ok, false);
-  assert.match(why({ holders: [holder("browser", 30)] }), /the newest started 30 s ago/);
-  assert.match(why({ lastAdmit: now - 20_000 }), /the last start was 20 s ago/);
+  // 20 GB less the holder's 3 to come and the 4 GB reserve
+  assert.match(why({ needGb: 14 }), /story_capture\.mjs needs ~14 GB, 13 GB free beyond the reserve/);
+  assert.equal(ask({ needGb: 13 }).ok, true);
+  // what a holder has taken already is out of the available memory: only the rest of its expected peak is kept back
+  assert.equal(ask({ needGb: 14, headroom: () => ({ ...plenty, rss: { 100: 2 } }) }).ok, true);
+  assert.match(why({ needGb: 15.5 }, { rss: { 100: 2 } }), /15 GB free/);
+  assert.match(why({ needGb: 16.5 }, { rss: { 100: 5 } }), /16 GB free/);
+  assert.match(why({ holders: [holder(), holder("unity", 6, 101)], needGb: 8 }), /needs ~8 GB, 7 GB free/);
+  assert.equal(ask({ needGb: 12, env: { HEAVY_RESERVE_GB: "5" } }).ok, true);
+  assert.equal(ask({ needGb: 12.5, env: { HEAVY_RESERVE_GB: "5" } }).ok, false);
   assert.match(why({ holders: [holder("exclusive")] }), /exclusive job runs alone/);
   assert.match(why({ me: { ...browser, kind: "exclusive" } }), /story_capture\.mjs runs alone/);
   assert.match(why({ me: { ...browser, kind: "unity" }, holders: [holder("unity")] }), /1 Unity at a time/);
   assert.equal(ask({ me: { ...browser, kind: "unity" }, holders: [holder("unity")], env: { HEAVY_UNITY_MAX: "2" } }).ok, true);
   assert.match(why({ env: { HEAVY_SLOTS_MAX: "1" } }), /HEAVY_SLOTS_MAX is 1/);
-  assert.match(why({}, { gpu: 61 }), /GPU is 61% busy/);
-  assert.match(why({}, { gpu: null }), /can't read the GPU/);
   assert.match(why({}, { pressure: 2 }), /memory pressure is 2/);
   assert.match(why({}, { discharging: true }), /discharging/);
   assert.match(why({}, { thermal: "CPU_Speed_Limit = 80" }), /thermal: CPU_Speed_Limit = 80/);
   assert.match(why({}, { thermal: null }), /can't read the thermal state/);
-  assert.match(why({}, { freeCores: null }), /measuring the free CPU/);
+  assert.match(why({}, { availableGb: null }), /can't read the free memory/);
   // headroom isn't read when a cheaper rule already says no
   assert.equal(ask({ holders: [holder("exclusive")], headroom: () => assert.fail("read") }).ok, false);
+  assert.equal(ask({ me: { ...browser, kind: "unity" }, holders: [holder("unity")], headroom: () => assert.fail("read") }).ok, false);
 });
 
-test("expected cost: the median of the last 10 runs, or the kind's default", () => {
-  const runs = (...cores) => ({ "smoke.mjs": cores.map((c) => ({ cores: c })) });
-  assert.equal(expectedCost({}, "smoke.mjs", "browser"), 4);
-  assert.equal(expectedCost({}, "Unity", "unity"), 10);
-  assert.equal(expectedCost(runs(3, 1, 2), "smoke.mjs", "browser"), 2);
-  assert.equal(expectedCost(runs(1, 2, 3, 4), "smoke.mjs", "browser"), 2.5);
-  assert.equal(expectedCost(runs(100, 100, 100, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1), "smoke.mjs", "browser"), 1);
+test("capped(): only a Unity waiting for a Unity is passed", () => {
+  const unity = { kind: "unity" };
+  const browser = { kind: "browser" };
+  assert.equal(capped("unity", [unity], {}), true);
+  assert.equal(capped("unity", [browser], {}), false);
+  assert.equal(capped("unity", [unity], { HEAVY_UNITY_MAX: "2" }), false);
+  assert.equal(capped("unity", [], {}), false);
+  assert.equal(capped("browser", [unity], {}), false);
+  assert.equal(capped("exclusive", [unity], {}), false);
+  assert.equal(capped(null, [unity], {}), false);
+});
+
+test("expected memory: the largest of the last 10 runs, or the kind's default", () => {
+  const runs = (...gb) => ({ "smoke.mjs": gb.map((g) => ({ gb: g })) });
+  assert.equal(expectedGb({}, "smoke.mjs", "browser"), 3);
+  assert.equal(expectedGb({}, "Unity", "unity"), 6);
+  assert.equal(expectedGb(runs(1.5, 2.5, 2), "smoke.mjs", "browser"), 2.5);
+  assert.equal(expectedGb(runs(9, 9, 9, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1), "smoke.mjs", "browser"), 1);
+  // runs recorded before the memory (CPU only) don't count
+  assert.equal(expectedGb({ "smoke.mjs": [{ cores: 4 }, { cores: 2 }] }, "smoke.mjs", "browser"), 3);
+  assert.equal(expectedGb({ "smoke.mjs": [{ cores: 4 }, { gb: 1.2 }] }, "smoke.mjs", "browser"), 1.2);
   assert.equal(keyOf("Unity -runTests -testFilter X"), "Unity");
   assert.equal(keyOf("recon_render_server 8765"), "recon_render_server");
   assert.equal(keyOf(undefined), "?");
+});
+
+test("available memory from vm_stat", () => {
+  const text = `Mach Virtual Memory Statistics: (page size of 16384 bytes)
+Pages free:                                     9371.
+Pages active:                                1615421.
+Pages inactive:                              1614066.
+Pages speculative:                              1283.
+Pages throttled:                                   0.
+Pages wired down:                             693786.
+Pages purgeable:                               16012.
+`;
+  assert.equal(availableGb(text).toFixed(2), (((9371 + 1283 + 1614066) * 16384) / 1024 ** 3).toFixed(2));
+  assert.equal(availableGb(null), null);
+  assert.equal(availableGb("Pages free: 1."), null);
 });
 
 test("thermal warnings from pmset -g therm", () => {

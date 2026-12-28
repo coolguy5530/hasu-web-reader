@@ -286,6 +286,47 @@ ruby > rt {
   transform: translateX(-50%);
 }
 
+/* The story stage's top-right buttons, folded behind its menu button as Project SEKAI's story menu (App.tsx
+   #stageMenuButtons): open, they slide out leftwards from under it; closed, back in. The row moves its own width and the
+   0.5rem gap to the menu button while its right inset shrinks by the same, so the clip's edge stays at the menu button's
+   left edge and the buttons show only once past it. The other insets leave room for the shadows (shadow-lg reaches
+   22 px below) and tap areas; closed, its left one is 0, or the first button's shadow showed beside the menu button.
+   Below a 720 px stage it opens over the picture, out of the row's layout: with the menu button the row is seven, which
+   overran a 320 px phone's stage and cut the menu button off (six was the most that fit, #195); open there, it may
+   cover the cast button below about 350 px. From 720 px it keeps its place in the row, open or closed, so the loading
+   pill in the gap (.stage-status-pill) is never under it. Taps only while open (its wrapper takes none). */
+.stage-furl {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 0.5rem);
+  /* not the shrink-to-fit width of the menu button's box, which wrapped "ADV Cam" */
+  width: max-content;
+  pointer-events: none;
+  transform: translateX(calc(100% + 0.5rem));
+  clip-path: inset(-1rem 100% -1.5rem 0);
+  transition:
+    transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    clip-path 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.stage-furl[data-open] {
+  pointer-events: auto;
+  transform: none;
+  clip-path: inset(-1rem -0.5rem -1.5rem -1rem);
+}
+
+@container reader-stage (min-width: 720px) {
+  .stage-furl {
+    position: static;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-furl {
+    transition: none;
+  }
+}
+
 .stage-status-pill.beside-cast {
   left: auto;
   right: 0;

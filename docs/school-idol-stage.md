@@ -28,9 +28,9 @@ game's is under "What stands in", below.
 | Engine | `src/stage/engine/`, no DOM: `new Live(set, bonus, rng)`, `start()`, `tick(songTime)`, `use(i)`, `collect()`, `specialAppeal()` |
 | Tests | `node --experimental-strip-types --test src/stage/engine/*.test.mjs` (the engine's in CI): the recorded play, every song to its end, every card used, every stage loaded, the lent decks valid |
 | Data | `public/data/idol-stage/`: `cards.json`, `songs.json`, `sections.json`, `rental.json`, `chart/<song>.json`, `stages/<mode>.json`, by `scripts/build_stage_data.py`; `src/stage/library.ts` joins them and has the deck rules |
-| Page | `src/stage/page/`; `?mode=&group=&stage=&song=` opens a stage, decks are in this browser |
+| Page | `src/stage/page/`; `?mode=&group=&stage=&song=` opens a stage, decks are in this browser. Without `mode`, the mode menu (below, "The page's look") |
 | Picture | `src/stage/view/`. `node src/stage/tools/flow.mjs <out> 390x844 [skip to second] [query]` plays a stage and takes a picture at each step; `act.mjs <out> 390x844 20/1/0.5,2` uses a card (or `appeal`, or a line of JS on the live) at a song time and takes pictures after it |
-| Its assets | `live/idol-stage/` in the bucket and the store: `spine/`, `dance/`, `bg/`, `fx/`, `ui/`, `cards/`, `heart/`, `sound/`, by `scripts/export_stage_{spine,background,effects,ui,cards,hearts,sound}.py`. Under `live/` because the signer already serves that prefix |
+| Its assets | `live/idol-stage/` in the bucket and the store: `spine/`, `dance/`, `bg/`, `fx/`, `ui/`, `cards/`, `heart/`, `sound/`, `menu/`, `map/`, by `scripts/export_stage_{spine,background,effects,ui,cards,hearts,sound,menu,maps}.py`. Under `live/` because the signer already serves that prefix |
 | Charts | `musicscore_<id>.csv`, 236: when hearts, mood changes and sections come |
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
@@ -44,6 +44,31 @@ game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` 
 disassembly (`docs/game-data.md`) when something looks missing. `extract_raw.py` decodes the charts and masterdata from
 `llll-assets-raw.7z` (all 486 files, about 4 minutes). The masterdata we use is the final version: 249 of 250 tables are
 byte-identical to the R2606002 catalog's, and the other (`chaptermissions`) isn't used here.
+
+## The page's look (#692, 2026-12-28)
+
+The user found the list pages flat; they now use the game's own out-game pictures, placed as its code places them (the site's dark page
+around them, the user's pick of two mockups).
+- **Mode menu** (`page/ModeMenu.tsx`): the スクールアイドルステージ top's six buttons (`StandardLiveQuestSelectSceneView`, level32: the button
+  pictures with their icons where their RectTransforms put them), in the game's order; Grade Live opens Grade Quest / Grade Challenge
+  (`GradeLiveTopSceneView`, level49). The modes go by the game's names. Each mode's colour, sampled from its button, marks its pages.
+- **Quest Live** (`page/GameLists.tsx`): the areas as the area select's seasonal tickets (`image_quest_live_area_button_*_<ImageType>`;
+  ImageType 1–4 is the season, the same as the area id's season digits for all 60), and an area as its map, as the stage select draws it
+  (`QuestSelectPanel.Setup` 0x3FCFE68, `AreaMapPanel.LoadMapData` 0x49709C4, `AreaMapQuestIcon.Setup` 0x4970D9C): each stage a heart
+  (`image_quest_live_stage_icon_on_<season>`: lit when open, unlit when locked) 104 × 80 at its `quest_live_stage_position_<id>` entry
+  (mapType 1; mapType 0 entries are the path's dots), with its level (10 above the centre, in the game's digits: `spriteasset_quest_live_num_stage_lv_{on,off}_<season>`, ten 40 × 40
+  glyphs, `CreateQuestLevelText` 0x497117C; #718), the stars it has earned (32 below; none shown
+  for none, a fourth special star for a challenge clear) and its name (83 below, Mochiy Pop P One, white with a brown outline); the pin
+  (`image_quest_live_stage_select`) 90 above the stage to play next (`SetMapPin` 0x3FD0C34). Stages pair with icons in list order; the
+  server's order isn't in the dump and is taken as ascending (data-not-from-the-dump). The area's name sits in the game's title tab.
+- **The maps** (`scripts/export_stage_maps.py`): each `quest_live_area_bg_<id>` is a UI prefab of about 80 pictures (two ground halves,
+  roads, houses, trees: `__ui_map_*`), exported through `export_stage_ui.py` with a bundle adapter, drawn by our own renderer at 1080 ×
+  3840 (`src/stage/tools/screen-view/bake.mjs`; `screen-view/` draws any exported screen alone), the dots drawn on, written 810 wide
+  (lossy, 64–203 KB). `--work DIR` keeps the in-between files: the 60 bundle loads take about half an hour.
+- **Daily Live:** its cells (`image_daily_quest_area_select_<id>_1`). **Grade Quest:** the ranks under each season's ticket
+  (`image_grade_live_area_<season>`). **Learning Live:** a grid of the songs' jackets. **Live Grand Prix:** a calendar, each term's school
+  year in months with each Grand Prix's logo where it began. Stage rows elsewhere have the game's stars and lock.
+- Still plain: Dream Live, Grade Challenge and the stage setup (#716).
 
 ## How a live works
 

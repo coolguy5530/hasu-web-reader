@@ -1756,6 +1756,21 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   prefab's own objects (`Root/UniqueRoot/MirrorBall_anm/...`) aren't venue probes and are skipped.
   `export_live_lighting.py <live dir>` writes all of it to `renderers.json` (+ swapped textures);
   `src/live/stageLighting.ts` applies it.
+- **Track order** (2026-12-28). Where two tracks of one timeline set the same property on the same material, the
+  later one wins: the mixers hand their values to `RendererTrackCore.RegisterFrame*Value` (0x4FF7D24 for colours),
+  which stores them with `Dictionary.set_Item` keyed by (material, property) and flushes once a frame, and they run
+  in the graph's output order, `TimelineAsset.GetOutputTracks` (Timeline 1.7.7: the root tracks first, then each
+  root's children, `AddSubTracksRecursive`; less groups and `isSubTrack` children, those of their parent's own
+  type). The exporter wrote a group's tracks where the group sat until then; it now writes them in Unity's order,
+  and `stageLighting.ts` applies a timeline's tracks in file order. Between timelines (the Root timeline, then each
+  ControlTrack's sub-timeline, each on its own director) the file keeps that order too, which isn't checked against
+  the game: the directors' evaluation order decides there. Across the
+  six lives with `renderers.json` that changed one value: Bloom Garden Party's MC `3d_timeline_0031036392` has two
+  `MatcapColor` avatar tracks (Cloth, and Cloth + Skin) for the whole segment, and Cloth now takes
+  (0.40, 0.42, 0.50, 0.70) instead of (0.28, 0.32, 0.45, 1.0) after 0.17 s. The Buds' file only reordered tracks
+  with equal values (`ShadowFather_Body` / `_Hair`), so it wasn't re-uploaded; 撫子祭, 竜胆祭, 103期3月度 and
+  fes-20241028-2 don't change order (a re-export of those from today's exporter differs in content: they predate
+  later exporter changes).
 - **Member shading** (`src/live/memberToon.ts`): the live costumes use the very same shader objects
   as the story ones (`MELPOT/Toon/UberToonShader` from the same bundle, `Character/ToonShader_
   CharacterEye`, `..._CharacterHighlight`, `Highlight_Distortion` on the inactive EyeLens), so the

@@ -8,7 +8,7 @@
 // Headless Chrome through Playwright (--no-sandbox, ANGLE/Metal, the session's HTTPS_PROXY; as story_capture.mjs) in a
 // fresh context (empty cache), held at an iPhone's 390×844 CSS pixels (DPR 3, touch, iPhone UA), with Chrome DevTools'
 // network throttling presets and a CPU slowdown. It opens the link, notes when line 1's stage is ready (the Next button's
-// aria-busy clears: App's stageReady), taps "Click to start with sound" if the page shows it, and waits for line 1's
+// aria-busy clears: App's stageReady), taps "Tap to start with sound" if the page shows it, and waits for line 1's
 // voice to play (after the opening). Every request is logged with its bytes over the wire (CDP encodedDataLength:
 // headers and the gzip body as sent) and its start and end, and the requests started by then are waited for. Add
 // `&astc=0` to the URL for the plain GLBs. `--override` serves a local file for requests whose URL contains `substr` (a
