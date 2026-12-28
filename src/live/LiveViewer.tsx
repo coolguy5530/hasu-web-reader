@@ -1853,7 +1853,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       else if (k === "t" && index?.stage && !audioOnly) setStageChoice(!stageOn);
       else if (k === "m" && choreo) update({ mirror: !mirror });
       else if (/^[1-5]$/.test(k)) setCamera(CAMERAS[Number(k) - 1]);
-      else if (k === "6" && hasOnAir) setOnAir(!onAir);
+      else if (k === "6" && hasOnAir) {
+        if (!onAir) setShowCards(true); // like picking Dynamic in the View menu
+        setOnAir(!onAir);
+      }
       else if (k === "7" && fixedViews.length) selectFixedView(fixedView === "arena" ? null : "arena");
       else if (k === "8" && fixedViews.length) selectFixedView(fixedView === "stand" ? null : "stand");
       else if (k === "f") setFollowMember(null);
@@ -2286,10 +2289,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <Keyboard size={14} />
             </button>
-            {!audioOnly && !!dueCover && (
+            {!audioOnly && (!!dueCover || (onAir && hasCards && !showCards)) && (
               // while the stream shows a card (On air view): hide cards to see the stage, keeping the camera, or bring
-              // them back; remembered on the device, like the View panel's Cards. The hit area reaches past the pill
-              // on touch without making the row taller
+              // them back; remembered on the device, like the View panel's Cards. Once hidden it stays up through the
+              // On air view, between cards too, so there's always a way back. The hit area reaches past the pill on
+              // touch without making the row taller
               <button
                 onClick={() => setShowCards(!showCards)}
                 className={`relative rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 after:absolute after:-inset-2 after:content-[''] hover:bg-black/80 ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
@@ -2420,8 +2424,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 onStage={onStage}
                 focused={fanCam ? follow : null}
                 onSelect={(v) => {
-                  if (v === "dynamic") setOnAir(true);
-                  else selectFixedView(v);
+                  if (v === "dynamic") {
+                    // picking the stream's view brings back the cards Hide cards took away
+                    setOnAir(true);
+                    setShowCards(true);
+                  } else selectFixedView(v);
                   setCamMenuOpen(false);
                 }}
                 onFocus={(cid) => {
