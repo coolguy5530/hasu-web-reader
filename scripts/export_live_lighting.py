@@ -114,18 +114,32 @@ class TimelineReader:
         return self.by_pid.get(pptr.get("m_PathID")) if pptr and pptr.get("m_PathID") else None
 
     def tracks(self, timeline_tt: dict):
-        """(track object, typetree) for every unmuted track of a TimelineAsset, groups expanded."""
-        stack = [(r, False) for r in timeline_tt.get("m_Tracks", [])]
-        while stack:
-            ref, muted = stack.pop(0)
-            o = self.get(ref)
-            if o is None:
-                continue
-            tt = o.read_typetree()
-            m = muted or bool(tt.get("m_Muted"))
-            if self.script(o) == "GroupTrack":
-                stack[:0] = [(c, m) for c in tt.get("m_Children", [])]
-            elif not m:
+        """(track object, typetree) for every unmuted track of a TimelineAsset, groups expanded, in Unity's output
+        order: TimelineAsset.GetOutputTracks filters flattenedTracks, which lists the root tracks first, then each
+        root's children (AddSubTracksRecursive: all of a group's children, then each child's own; Timeline 1.7.7).
+        The graph runs the tracks' mixers in that order, and the game's RendererTrackCore.RegisterFrameColorValue
+        (0x4FF7D24) and its siblings store a frame's values with Dictionary.set_Item, so where two tracks set one
+        property of one material, the later in this order wins (Bloom Garden Party's mctodark_2603: two MatcapColor)."""
+        flat: list[tuple[object, dict, bool]] = []  # (track, typetree, muted in its hierarchy)
+
+        def add(refs: list, muted: bool) -> list:
+            items = []
+            for ref in refs:
+                o = self.get(ref)
+                if o is not None:
+                    tt = o.read_typetree()
+                    items.append((o, tt, muted or bool(tt.get("m_Muted"))))
+            flat.extend(items)
+            return items
+
+        def children(items: list):
+            for o, tt, m in items:
+                if self.script(o) == "GroupTrack":
+                    children(add(tt.get("m_Children", []), m))
+
+        children(add(timeline_tt.get("m_Tracks", []), False))
+        for o, tt, m in flat:
+            if self.script(o) != "GroupTrack" and not m:
                 yield o, tt
 
     def sub_timelines(self):
