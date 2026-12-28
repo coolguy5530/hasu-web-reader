@@ -357,13 +357,11 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
     setYear(fy);
     setSeriesId(index?.series.find((s) => s.segment === 0 && s.fiscalYear === fy)?.id ?? null);
   };
-  const totalParts = index?.series.reduce((n, s) => n + s.parts.length, 0) ?? 0;
   // English title: Hasu-KO's (in the index), else the catalog's for a readable part
   const selectedTitleEn =
     selected?.titleEn ?? selected?.parts.map((p) => byScript.get(p.scriptId)?.seriesTitleEn).find(Boolean) ?? null;
-  const readableParts = index?.series.reduce((n, s) => n + readableCount(s, readable), 0) ?? 0;
 
-  // header: 活動記録, the segments, the count
+  // header: 活動記録, the segments
   const header = (
     <div className={`shrink-0 border-b border-slate-800/80 bg-[#0c1422]/90 px-3 py-2.5 lg:px-6 ${inline ? "rounded-t-2xl" : ""}`}>
       <div className={`${column} flex w-full flex-wrap items-center justify-between gap-3`}>
@@ -395,11 +393,6 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
               </button>
             ))}
           </div>
-          {index && (
-            <span className="hidden md:inline text-[11px] text-slate-500">
-              {readableParts} of {totalParts} parts in the reader
-            </span>
-          )}
         </div>
         {headerExtras && <div className="flex items-center gap-3.5">{headerExtras}</div>}
       </div>
@@ -602,9 +595,6 @@ export const StorySelector: React.FC<StorySelectorProps> = ({
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
                   <span className="text-xs font-medium text-action">
                     {[termLabel(selected.yearText), selected.monthText].filter(Boolean).join(" · ")}
-                  </span>
-                  <span className="text-[11px] text-slate-500">
-                    {readableCount(selected, readable)} of {selected.parts.length} parts in the reader
                   </span>
                   {/* the episode's parts for offline, as the game downloaded a chapter (src/downloads); each part has its own */}
                   <DownloadButton
