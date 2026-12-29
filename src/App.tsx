@@ -2927,7 +2927,10 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="basis-full max-w-2xl">{languagePicker({ wide: true })}</div>
+                  {/* a row of its own (the width cap on a box inside, or it sits beside the text speed) */}
+                  <div className="basis-full">
+                    <div className="max-w-2xl">{languagePicker({ wide: true })}</div>
+                  </div>
                 </div>
 
                 {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}

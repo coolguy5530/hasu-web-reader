@@ -79,13 +79,13 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
             role="radio"
             aria-checked={o.on}
             onClick={o.pick}
-            // as wide as its words (English + 日本語 on one line in a desktop's menu), and a pair breaks after its + in a
-            // phone's narrow one, never inside a word
+            // as wide as its words (English + 日本語 on one line in a desktop's menu); a pair breaks after its + in a
+            // phone's narrow one, and no word breaks (日本 / 語 at 320 px)
             className={`flex-auto min-h-11 rounded-lg px-1.5 py-1 text-xs leading-tight transition ${FOCUS} ${
               o.on ? "bg-action-gradient font-medium text-white" : t.idle
             }`}
           >
-            {o.label}
+            {typeof o.label === "string" ? <span className="whitespace-nowrap">{o.label}</span> : o.label}
           </button>
         ))}
       </div>
