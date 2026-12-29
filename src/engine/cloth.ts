@@ -15,6 +15,7 @@
 import * as THREE from "three";
 import { DrapeWeights, ThighLift, thighSide } from "./seatedDrape";
 import { inSubtree } from "./sceneGraph";
+import { clothWasmReady, createMagicaClothWasm, loadClothWasm } from "./clothWasm";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
   createUtjSpringBonesFromJson,
@@ -187,10 +188,17 @@ export interface RotationConstraintJson {
 
 export type CostumeClothJson = (UtjClothJson | MagicaClothJson) & { rotationConstraints?: RotationConstraintJson[] };
 
-/** A costume's `_cloth.json`: null when it has none (404); rejects on any other failure, so callers can retry. */
+/**
+ * A costume's `_cloth.json`: null when it has none (404); rejects on any other failure, so callers can retry. A
+ * MagicaCloth costume's resolves once the WASM solver has loaded too (or failed to: clothWasm.ts), for createCostumeCloth.
+ */
 export async function fetchCostumeClothJson(url: string): Promise<CostumeClothJson | null> {
   const r = await fetch(url);
-  if (r.ok) return (await r.json()) as CostumeClothJson;
+  if (r.ok) {
+    const json = (await r.json()) as CostumeClothJson;
+    if (json.system === "magica2") await loadClothWasm();
+    return json;
+  }
   if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
   return null;
 }
@@ -269,7 +277,7 @@ export function tagGltfOrigNames(gltf: GLTF): void {
   });
 }
 
-function origNameOf(o: THREE.Object3D): string {
+export function origNameOf(o: THREE.Object3D): string {
   return typeof o.userData.__origName === "string" ? o.userData.__origName : o.name;
 }
 
@@ -2892,7 +2900,7 @@ interface TargetMeshBinding {
  * groups) shared with the original, which it remembers (`userData.clothRestGeometry`); freed with
  * releaseClothGeometry.
  */
-function clothGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
+export function clothGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.name = src.name;
   g.setIndex(src.index);
@@ -2911,7 +2919,7 @@ function clothGeometry(src: THREE.BufferGeometry): THREE.BufferGeometry {
  * Free a cloth geometry's own buffer: the shared attributes, index and morphs are let go first, so disposing it
  * doesn't delete GPU buffers the original (and other copies) still draw with.
  */
-function releaseClothGeometry(g: THREE.BufferGeometry): void {
+export function releaseClothGeometry(g: THREE.BufferGeometry): void {
   for (const name of Object.keys(g.attributes)) if (name !== "position") g.deleteAttribute(name);
   g.setIndex(null);
   g.morphAttributes = {};
@@ -3733,7 +3741,7 @@ class MeshClothSim {
 
 // ---- Factory -------------------------------------------------------------------------------------
 
-function collectSkinnedMeshes(node: THREE.Object3D): THREE.SkinnedMesh[] {
+export function collectSkinnedMeshes(node: THREE.Object3D): THREE.SkinnedMesh[] {
   const out: THREE.SkinnedMesh[] = [];
   if ((node as THREE.SkinnedMesh).isSkinnedMesh && !isSyntheticTwin(node)) {
     out.push(node as THREE.SkinnedMesh);
@@ -3980,7 +3988,8 @@ export function createCostumeCloth(
     };
   }
 
-  // MagicaCloth 2 -> clean-room PBD solver
+  // MagicaCloth 2: the Rust port of the solver below once it's loaded (fetchCostumeClothJson), else the solver below
+  if (clothWasmReady()) return createMagicaClothWasm(model, json, resolve, opts, constraints);
   model.updateMatrixWorld(true);
   const colliders: (PbdCollider | null)[] = json.colliders.map((c) => {
     const node = resolve(c.path);
