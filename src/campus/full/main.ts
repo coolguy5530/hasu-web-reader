@@ -78,8 +78,10 @@ function source(sigs: Signatures | null): { base: string; query: string } {
  * directory has a version, else the signer's; "" for anything outside `live/`.
  */
 function liveFileUrl(sigs: Signatures | null, path: string): string {
-  if (typeof path !== "string" || !/^live\/[^?#]+$/.test(path) || path.split("/").some((seg) => seg === ".." || seg === ".")) return "";
+  if (typeof path !== "string" || !/^live\/[^?#]+$/.test(path)) return "";
   const rest = encodeAssetPath(versioned(path));
+  // (after encoding, which decodes each segment first: a `%2e%2e` is a `..` by then)
+  if (rest.split("?")[0].split("/").some((seg) => seg === ".." || seg === ".")) return "";
   const signature = sigs?.prefixes["live/"];
   return signature && rest.includes("?v=") ? `${sigs!.base}/${rest}&${signature}` : `${SIGNER}/${rest}`;
 }
