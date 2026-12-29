@@ -145,23 +145,24 @@ displayed under each playable voice line on the card page (credited and linked b
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
-  both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
+  both get a 特訓1回目 / ボイスメッセージ switch; a card with only `message_0001` plays it as the first.
 - **The play bar** (2026-12-24, `src/gacha/VoiceBar.tsx`): the card page's picture carries the line's controls, so
   Voices needn't be scrolled to: YouTube's play bar (play / pause, stop, a playhead to tap or drag, the time: on a phone
   only where it stands, none under 375 px, the whole length from 640 px) while a line is on the channel. As on YouTube
   (2026-12-25) it hides itself only while the line plays, 3 s after a touch or the mouse's last move over the picture;
   held, ended or its file downloading, it stays. From 640 px the mouse moving over the picture brings it back (resting
   on a control keeps it up; a click only shows it); leaving the picture hides it; a tap on the picture shows or hides
-  it, and so does a click under 640 px (there the bar stands in for the switch, so hovering mustn't bring it back);
-  Space or K plays and pauses. On a phone (under 640 px) the picture keeps one row of controls (the user's call, 2026-12-24):
-  the bar, or else the 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch, at its left, and the picture's ♪,
-  subtitles and full-screen buttons always at its right, in place. From 640 px the bar has its own row above that one
-  (the user's call, 2026-12-25: the switch stays put and clickable with the mouse while the bar shows), and while a
-  line is on, the ♪, subtitles and full-screen buttons are at that row's right end, shown and hidden with the bar as
-  YouTube's are (the user, 2026-12-25: the buttons alone in a row under the bar looked unfinished); the row under it
-  keeps only the switch, and there's none without one. Hidden, that row only fades out, so its buttons stay in the tab
-  order (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting
-  on one does. The subtitle
+  it, and so does a click under 640 px; Space or K plays and pauses. The picture keeps one row of controls (the user's
+  call, 2026-12-24). On a phone (under 640 px): the bar at its left while it's up, and the picture's ♪, subtitles and
+  full-screen buttons always at its right, in place. From 640 px, while a line is on, the ♪, subtitles and full-screen
+  buttons are at the bar's right end, shown and hidden with it as YouTube's are (the user, 2026-12-25: the buttons alone
+  in a row under the bar looked unfinished). Hidden, that row only fades out, so its buttons stay in the tab order
+  (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting on
+  one does. The 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch is under the picture, at the right of the
+  イラスト / ホーム / 獲得演出 / 特訓演出 segment, or on a line of its own under it where both don't fit, and at the
+  picture's top left in full screen, which shows the picture's box alone (the user,
+  2026-12-28: a row for it under the play bar left a gap; before that it sat in the picture's row, under the bar from
+  640 px). The subtitle
   rises above the rows. The ♪ button lists the card's lines over the picture. Scrolled
   away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
   Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line

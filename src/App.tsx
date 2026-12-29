@@ -109,6 +109,7 @@ import {
 } from "./typesProxy";
 import { isJapanese, liveName } from "./i18n/liveNames";
 import { useStoryTerms } from "./i18n/storyTerms";
+import { useNowPlaying } from "./nowPlaying";
 
 /** The reader's Download's item, the same array while the part is (App draws again all through playback). */
 let readerItems: { ep: EpisodeSummary | undefined; items: DownloadItem[] } = { ep: undefined, items: [] };
@@ -1415,6 +1416,11 @@ export default function App() {
     settings.subtitleLayout,
     settings.showFurigana,
   ]);
+  // the lock screen's player: the part's name and its Download's picture
+  const playingEp = scenario?.episode;
+  useNowPlaying(
+    playingEp ? { title: playingEp.partTitleEn, artist: playingEp.seriesTitleEn, artwork: `/assets/${episodeDownloadItem(playingEp).thumb}` } : null
+  );
 
   if (!scenario || !currentTurn) {
     return (
