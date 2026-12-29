@@ -175,7 +175,7 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
   at once ([picture](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-cellular-warning.jpg)).
 - **Loading.** The page asks the signer for its prefix signatures (`GET /sign-prefixes`, the browser keeps the answer an
   hour), sets `window.hasuAssetQuery` to `v=<the build's version>&<the campus-web/ signature>`, and loads Unity's loader,
-  data, framework and wasm (14 MB) from `<cdn>/campus-web/Build/` with that query; the player appends it to every
+  data, framework and wasm (14 MB) from `<cdn>/<FOLDER>Build/` with that query; the player appends it to every
   StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Then the player fetches
   `files.json` and its start-up files (209 MB in the first build, 99 MB since 2026-12-28, gzipped on the wire) and the bundles of the place it starts in, and logs
   `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then its progress through the walk's start,
@@ -195,6 +195,19 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
   after 3 minutes, "This is taking longer than usual. If nothing changes, reload to try again." (a player from before
   #145 is silent through the whole start, so on a slow line this can come up while it's still downloading). The overlay stays until ready. Without a signature for `campus-web/` (prefix signing off, the
   signer's rollback) it loads every file through the signer, a round trip each.
+- **One folder per build** (since 2026-12-28, hasu-campus #151): each build is uploaded to its own
+  `campus-web/<build id>/` and `FOLDER` in `src/campus/full/main.ts` names the one the beta plays (first
+  `campus-web/2516986dd42f/`, hasu-campus `fa512c5`). It stays a single string literal: hasu-campus's `web_sync.mjs` reads it
+  from `beta`. The signature is still the signer's one for `campus-web/` (it covers every subfolder; looking it up by
+  `FOLDER` finds none and would send all ~12.8k files through the signer), and the whole folder still has one version.
+  A new build is then never mixed with the one the beta plays, which crashed the beta once (2026-12-28, an in-place upload).
+- **The concerts** (since 2026-12-28, hasu-campus #142): the player streams the twenty Fes×LIVE concerts from the live
+  viewer's own `live/` files (each concert's `index.json`, recordings, `audio.m4a`, `live/screen/<clip>.mp4`), asking the
+  page for each URL through `window.hasuAssetUrl(path)`. The page answers with a direct CDN link on the `live/` prefix
+  signature and the directory's version from `src/assetVersions.ts` (the signer's link when there's no signature or no
+  version; `""` for anything outside `live/`). The `index.json` fetches (all twenty on each visit) go direct too, unlike
+  the site's `assetUrl`, which keeps them on the signer to count live-viewer opens (docs/monitoring.md): the walk's
+  visits aren't opens. Without `hasuAssetUrl` the player offers no concerts.
 - **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a
   `VITE_BETA=1` dev server on localhost, with hasu-campus's `tools/web_walk_shots.mjs`'s steps: ready 87 s after opening
   with the CDN cold, 45 s once it had the files (a new browser profile both times); all 230 of the build's requests went

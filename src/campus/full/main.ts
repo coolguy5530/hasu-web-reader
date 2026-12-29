@@ -8,11 +8,21 @@
  * (hasu-campus's HasuPaths.Url), so it's set to the same query. With prefix signing off (the signer's rollback) the
  * files go through the signer instead, a round trip each.
  *
+ * The build itself sits in one build's folder under `campus-web/` (hasu-campus's per-build folders, #151): the signer's one
+ * prefix signature for `campus-web/` covers every subfolder. hasu-campus's web_sync.mjs reads FOLDER from the `beta`
+ * branch to know which folder the beta plays, so it stays a single string literal.
+ *
+ * The concerts' recordings, audio and screen videos are the live viewer's `live/` files: the player asks for each through
+ * `window.hasuAssetUrl(path)` (hasu-campus #142), a direct CDN link on the `live/` prefix signature. Even a concert's
+ * `index.json` goes direct, not through the signer like the site's assetUrl, where it would count as a live-viewer open
+ * (docs/monitoring.md, "Lives opened"): each visit lists all twenty concerts.
+ *
  * On cellular data or a slow connection (the Network Information API, Chrome's) it asks before downloading anything.
  */
 import "../../index.css";
 import { betaEarly } from "../../beta/early";
-import { parseSignatures, usable } from "../../assetSigningCore";
+import { versioned } from "../../assetPaths";
+import { encodeAssetPath, parseSignatures, usable, type Signatures } from "../../assetSigningCore";
 import { BETA_ASSET_VERSIONS } from "../../assetVersionsBeta";
 import { playsFullCampus } from "../device";
 
@@ -25,34 +35,53 @@ declare global {
   interface Window {
     /** read by the player for its StreamingAssets URLs (hasu-campus's Plugins/WebGL/HasuWeb.jslib) */
     hasuAssetQuery?: string;
+    /** read by the player for the concerts' `live/` files (hasu-campus's HasuPaths.AssetUrl): a URL to GET, or "" */
+    hasuAssetUrl?: (path: string) => string;
     createUnityInstance?: (canvas: HTMLCanvasElement, config: Record<string, unknown>, onProgress: (p: number) => void) => Promise<unknown>;
   }
 }
 
 const SIGNER = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
-const FOLDER = "campus-web/";
+const FOLDER = "campus-web/2516986dd42f/";
+/** the folder the signer signs: one signature for every build's folder in it */
+const SIGNED = "campus-web/";
 /** one version for the whole build (scripts/update_asset_versions.py, WHOLE_FOLDERS): the player adds one query to every URL */
 const VERSION = BETA_ASSET_VERSIONS["campus-web"];
 
 const $ = (id: string) => document.getElementById(id)!;
 const say = (text: string) => ($("status").textContent = text);
 
+/** The signer's prefix signatures, if it answers with usable ones. */
+async function signatures(): Promise<Signatures | null> {
+  try {
+    const res = await fetch(`${SIGNER}/sign-prefixes`, { credentials: "omit", signal: AbortSignal.timeout(20_000) });
+    const sigs = res.ok ? parseSignatures(await res.json()) : null;
+    return usable(sigs, Date.now()) ? sigs : null;
+  } catch {
+    // the signer unreachable: the per-file links fail the same way, and say so
+    return null;
+  }
+}
+
 /** Where the build's files are, and the query each of their URLs carries. */
-async function source(): Promise<{ base: string; query: string }> {
+function source(sigs: Signatures | null): { base: string; query: string } {
   const v = VERSION ? `v=${VERSION}` : "";
   // only a versioned build goes straight to the CDN, which keeps path + v for 7 days (nothing would replace an
   // unversioned copy); without a version the signer's unversioned links go to the bucket itself
-  if (v) {
-    try {
-      const res = await fetch(`${SIGNER}/sign-prefixes`, { credentials: "omit", signal: AbortSignal.timeout(20_000) });
-      const sigs = res.ok ? parseSignatures(await res.json()) : null;
-      // (the version first: the CDN wants the four signed parameters last)
-      if (usable(sigs, Date.now()) && sigs.prefixes[FOLDER]) return { base: `${sigs.base}/${FOLDER}`, query: `${v}&${sigs.prefixes[FOLDER]}` };
-    } catch {
-      // the signer unreachable: the per-file links below fail the same way, and say so
-    }
-  }
+  // (the version first: the CDN wants the four signed parameters last)
+  if (v && sigs?.prefixes[SIGNED]) return { base: `${sigs.base}/${FOLDER}`, query: `${v}&${sigs.prefixes[SIGNED]}` };
   return { base: `${SIGNER}/${FOLDER}`, query: v };
+}
+
+/**
+ * The player's link to a concert's file (`live/fes-20251228/audio.m4a`): direct on the `live/` signature when the file's
+ * directory has a version, else the signer's; "" for anything outside `live/`.
+ */
+function liveFileUrl(sigs: Signatures | null, path: string): string {
+  if (typeof path !== "string" || !/^live\/[^?#]+$/.test(path) || path.split("/").some((seg) => seg === ".." || seg === ".")) return "";
+  const rest = encodeAssetPath(versioned(path));
+  const signature = sigs?.prefixes["live/"];
+  return signature && rest.includes("?v=") ? `${sigs!.base}/${rest}&${signature}` : `${SIGNER}/${rest}`;
 }
 
 /** the player's progress through its start-up files (hasu-campus logs it every 5%): "[campus] loading 53% of 209 MB" */
@@ -236,8 +265,10 @@ async function start() {
     return;
   }
   await mayDownload();
-  const { base, query } = await source();
+  const sigs = await signatures();
+  const { base, query } = source(sigs);
   window.hasuAssetQuery = query;
+  window.hasuAssetUrl = (path) => liveFileUrl(sigs, path);
   const url = (path: string) => `${base}${path}${query ? `?${query}` : ""}`;
   const bar = loadingBar();
   const unwatch = watchConsole({
