@@ -212,7 +212,13 @@ export default function Home() {
       ro.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [split, tab]);
+  }, [split, view]);
+  // the Lives panel gone offline: a setlist sheet or preview open then doesn't come back by itself with the connection
+  useEffect(() => {
+    if (view !== "offline") return;
+    setSheet(null);
+    setPreview(null);
+  }, [view]);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -461,7 +467,7 @@ export default function Home() {
           className="pt-6 md:pt-8"
         >
           {view === "offline" && (
-            <div role="status" className="flex min-h-[50vh] flex-col items-center justify-center px-5 text-center">
+            <div className="flex min-h-[50vh] flex-col items-center justify-center px-5 text-center">
               <WifiOff size={40} aria-hidden className="text-muted" />
               <h2 className="mt-4 text-lg font-medium">You&apos;re offline</h2>
               {downloadsHere ? (
