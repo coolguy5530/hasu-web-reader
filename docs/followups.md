@@ -516,6 +516,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
+- **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
+  no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
+  element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.
 - **The standalone app** (#653) (2026-12-27, `docs/standalone-app.md`): the site as an installed PWA on phones and desktop,
   with the game's shell, full English, downloads on demand that play offline, and a beta app. Landed 2026-12-27: a real
   PWA (#654), downloads and offline (#655), beta and stable channels (#656), and the first parts of the game shell (#657:
