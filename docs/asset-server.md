@@ -882,7 +882,9 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
   episode is one row (its card from `story_index.json`, offline its first part's picture; its term, how many parts) that
   opens a page of its parts, a live a row of its own that plays; every picture is cropped to 16:9. The episode's page is
   the screen's own state, not a history entry (the front page switches tabs with `replaceState` and has no `popstate`). The installed app opened offline starts
-  on it, and the other tabs say it's offline with a link to it. In a browser tab that can install the site, the
+  on it. Offline, the other tabs are a blank page saying so, with a Go to Downloads button, as a phone's video app
+  has it (2026-12-29; their lists, the tagline and the footer come back, and their files load, when the connection
+  does; without downloads here it says to connect). In a browser tab that can install the site, the
   buttons say downloads are in the app and how to install it (`install.tsx`); in one that can't, there are none. The
   phone's bar has the Downloads tab in every browser (2026-12-28, so MENU stays in the middle); outside the app it says
   how to install it, or that this browser can't.
