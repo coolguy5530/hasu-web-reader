@@ -401,7 +401,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </button>
       )}
       {(media === "art" || canFullscreen()) && (
-        <button type="button" onClick={() => (media === "art" ? setZoom(true) : toggleFull())} aria-label={full ? p.unzoom : media === "art" ? p.zoom : p.full} title={full ? p.unzoom : media === "art" ? p.zoom : p.full} className={look()}>
+        <button type="button" onClick={() => {
+            if (media !== "art") return toggleFull();
+            // (the line list over the picture, reached from the keyboard, doesn't come along: Escape closes the top one)
+            setPicker(false);
+            setZoom(true);
+          }} aria-label={full ? p.unzoom : media === "art" ? p.zoom : p.full} title={full ? p.unzoom : media === "art" ? p.zoom : p.full} className={look()}>
           {full ? <Shrink size={16} /> : <Expand size={16} />}
         </button>
       )}
@@ -696,7 +701,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           voice={pageVoice}
           lang={lang}
           buttons={voiceButtons}
-          subtitles={<HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={54} />}
+          subtitles={<HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={44} />}
         >
           {linePicker}
         </Zoom>
@@ -1429,8 +1434,8 @@ function MemberStrip({ list, current, cards, lang, onOpen, labels }: { list: num
  * or R): it turns clockwise over 0.35 s, its size following so it always fits the screen (on its side, the image's width
  * is held to the screen's height). A vertical card's art (BR: stored a quarter turn round) opens upright. The card's
  * voice lines come with it, as on the picture: the line list and subtitles buttons at the bottom right, the play bar
- * beside them while a line is on (shown and hidden as the picture's is; a tap on the art shows or hides it), the line
- * subtitled over them.
+ * beside them while a line is on (shown and hidden as the picture's is; a tap on the art shows or hides it, a tap
+ * around it brings a hidden one back before it closes the view), the line subtitled over them.
  */
 function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, buttons, subtitles, children }: {
   src: string;
@@ -1475,7 +1480,7 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
     return () => removeEventListener("keydown", onKey);
   }, []);
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={onClose} {...bar.pointer(true)}>
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={() => (voice && !bar.shown ? bar.bump() : onClose())} {...bar.pointer(true)}>
       <img
         src={src}
         alt={alt}
@@ -1506,10 +1511,12 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
           <X size={18} />
         </button>
       </div>
-      {subtitles}
-      {/* hidden, the row only fades out: its buttons stay in the tab order (a key brings it back) */}
+      {/* the subtitle just above the row, both clear of an iPhone's home bar */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 bottom-[max(0.625rem,env(safe-area-inset-bottom))]">{subtitles}</div>
+      {/* hidden, the row only fades out: its buttons stay in the tab order (a key brings it back). Only the bar and the
+          buttons take a tap: the black either side of them still closes the view */}
       <div
-        className={`absolute inset-x-2.5 bottom-[max(0.625rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-end gap-1.5 transition-opacity duration-200 ${voice && !bar.shown ? "pointer-events-none opacity-0" : ""}`}
+        className={`pointer-events-none absolute inset-x-2.5 bottom-[max(0.625rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-end gap-1.5 transition-opacity duration-200 ${voice && !bar.shown ? "opacity-0" : "[&>*]:pointer-events-auto"}`}
         onClick={(e) => e.stopPropagation()}
         {...bar.focus}
       >
