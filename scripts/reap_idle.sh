@@ -1,5 +1,5 @@
 #!/bin/bash
-# Stops what sessions leave drawing power with nobody using it (docs/dev-environment.md, "One heavy thing at a time"):
+# Stops what sessions leave drawing power with nobody using it (docs/dev-environment.md, "Sharing the Mac"):
 # - a headless Chrome the repo's scripts or Playwright started (a live-capture-*, costume-thumbs-* or playwright_*
 #   profile, or DevTools
 #   over a pipe, which nothing can reach once its script is gone) whose script is gone (its parent is launchd), older

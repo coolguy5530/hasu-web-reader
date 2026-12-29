@@ -66,10 +66,11 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   - Another agent may have re-exported a file: run `uv run scripts/check_store.py <prefix>… [--fix]` before trusting
     a copy for an export or a measurement (`docs/asset-server.md`, "Is the local store current?"). `cp` chunk folders
     down, never `rsync` (it can't match them and fetches them all).
-- **One heavy thing at a time, and close what you open.** Every session shares this Mac's battery and CPU. Headless
-  Chrome runs queue on `scripts/heavy_lock.mjs` (a new script that starts Chrome calls `holdHeavyLock()`), and a hook
-  refuses a second simulator. When a check is done, shut your simulator down and close VS Code browser tabs running a
-  viewer (`docs/dev-environment.md`, "One heavy thing at a time").
+- **Share the Mac, and close what you open.** Every session shares this Mac's battery and CPU. Headless Chrome and
+  Unity runs queue on `scripts/heavy_lock.mjs`, which starts as many as the free memory fits, one Unity at a time (a new script that starts
+  Chrome calls `holdHeavyLock()`, with `{ kind: "exclusive" }` if it measures time or memory), and a hook refuses a
+  second simulator. When a check is done, shut your simulator down and close VS Code browser tabs running a
+  viewer (`docs/dev-environment.md`, "Sharing the Mac").
 - **When a change is done:** open a PR, run `/code-review` on it and fix what it finds, wait for CI
   to pass, then merge it yourself (squash). Keep the branch (local and remote; no
   `gh pr merge --delete-branch`) and the worktree: a session whose branch is gone can't be reopened
@@ -77,7 +78,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
 - **Log follow-ups as GitHub issues too** (since 2026-12-17): anything put off or left over goes in
   `docs/followups.md` (with a date) **and** an issue, its number after the entry's title. Labels: a priority
   (`P1` fix soon, hurts phone users or blocks work; `P2` should do; `P3` nice to have), an area (`story`,
-  `live`, `character-viewer`, `front-page`, `infra`, `tooling`), `bug` or `enhancement`, and `needs-decision` (the user's call,
+  `live`, `character-viewer`, `front-page`, `infra`, `tooling`, `idol-stage`), a feature's own label where it has one (`grand-prix`: every
+  Live Grand Prix issue and PR, since 2026-12-27), `bug` or `enhancement`, and `needs-decision` (the user's call,
   including bucket writes), `needs-check` (verify first) or `ready` (a fix is tested) where they apply.
   Close the issue when the work merges (`Fixes #N` in the PR) and remove the doc entry. Side quests stay
   out of issues. Issues are public: no secrets, signed URLs or game data in them.
@@ -87,9 +89,10 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   break those. Put the grid in the PR (docs bucket, `scripts/upload_docs_media.sh`). The video checks
   the result; it isn't where behaviour comes from (still the dump and the game's code, above).
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
-- **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, Project
-  Sekai videos, the campus walk. SIFAS motion, otaku mode, the MVs and the campus walk are slices of the beta
-  (`docs/beta.md`), never `main`. (The Project Sekai cast swap is not a side quest: it's on `main`.)
+- **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, the
+  campus walk. SIFAS motion, otaku mode and the campus walk are slices of the beta (`docs/beta.md`), never `main`. (The
+  Project Sekai cast swap is on `main`, and so is the Project Sekai MV player since 2026-12-27, the user's go: no tab,
+  the front page's stamp opens its song list.)
 - **Beta features go to testers first** (since 2026-12-17, `docs/beta.md`): the `beta` branch is rebuilt, never
   committed to: `main` plus the slice branches `beta-slice/<name>` (`services/beta/rebuild.sh`, since 2026-12-23). Make a
   beta change on a branch off `beta`, open its PR with base `beta`, and land it with `services/beta/land.sh <PR>`
@@ -130,6 +133,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   cameras, venues, lighting and moving lights, the crowd, the archive list, the cast editor, the character viewer.
 - `docs/school-idol-stage.md`: the card game being rebuilt for the beta (`src/stage/`, on `beta-slice/idol-stage`): its
   rules, effects, data and how to read its code.
+- `docs/grand-prix.md`: the Live Grand Prix on School Idol Stage (#638): what the dump holds of it, and the rules the game kept
+  on its server, reconstructed for the user's approval.
 - `docs/asset-server.md`: the bucket, the `hasu-asset-signer` service, uploading, asset versions
   and caching, local capture & offline MP4 export.
 - `docs/pjsk-cast-swap.md`: Project SEKAI models standing in for the Hasu cast (the reader's cast setting
@@ -137,8 +142,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   helper bones and constraints, the PJSK shaders, spring bones.
 - `docs/gacha.md`: the gacha simulator (beta): banners and rates, the game's top screen and result, the pull
   animation played from the game's timelines, its sound and loading.
-- `docs/pjsk-mv.md` (on `beta-slice/pjsk-mv`, a side quest): the Project Sekai 3D MV section: the game's MV bundles,
-  what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
+- `docs/pjsk-mv.md`: the Project Sekai MV player (`live.html?mv=<id>`, opened from the front page's stamp): the game's
+  MV bundles, what they hold, and baking the dances into humanoid poses in Unity (`MvBake.cs`).
 - `docs/card-viewer.md`: the card pages (`cards.html`, `card/<series>.html`): stats by the game's level formula, both
   skill sets, voices, link previews, kachagain's English skill text.
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
@@ -152,6 +157,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   next to the archive video (`scripts/compare_archive.py`).
 - `docs/followups.md`: work asked for or put off that isn't on `main` yet, each with its GitHub issue; check
   it (and the open issues) before starting something new, and keep both current.
+- `docs/standalone-app.md`: the site as an installable app (#653): the PWA and its service worker, downloads on demand
+  and offline use, the beta app, the game shell, full English; the plan by phase.
 - `docs/data-not-from-the-dump.md`: every place the site shows something the dump doesn't give directly (stand-ins,
   archive-picked versions, composed lists), with whether it's approved; add a row whenever you add one.
 - `docs/choreo-viewer-performance.md` (measured optimizations), `docs/missing-archive-data.md` (what no

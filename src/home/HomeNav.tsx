@@ -1,29 +1,33 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Menu, X } from "lucide-react";
+import { Download, Menu, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { HomeLink } from "../components/HomeLink";
 import { sharePath } from "../gacha/share";
 import { launchersOnThisDay, loadLaunchers } from "../gacha/onThisDay";
+import { SettingsSheet } from "../app/SettingsSheet";
+import { useUiLang } from "../i18n/lang";
+import { useDownloadsAvailable } from "../downloads/DownloadButton";
 
 /**
  * Site-wide navigation (docs/ui.md "Navigation"): consistent, always-accessible tabs across the front page and every
  * subpage, with the game's MENU button opening the game's home menu.
- * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer (plus SEKAI on the beta) switch the page below in
- *   place (`?tab=`), while Gacha and Cards open their own pages.
+ * - On the front page (src/Home.tsx), Lives, Story and 3D Viewer switch the page below in place (`?tab=`), while Gacha
+ *   and Cards open their own pages. Project SEKAI's MVs (`?tab=sekai`) are a view of it too, with no tab: the footer's
+ *   stamp opens them (an easter egg, the user, 2026-12-27).
  * - On every other page, `useSiteNav` mounts the wide top header on `md` and up (every tab linking straight to its
  *   section with `aria-current="page"`); on a phone (below `md`), the bottom tab bar stays on the front page only so
  *   subpages keep their full vertical height, and a hamburger button in each subpage's existing header opens a slide-out
  *   navigation drawer with every section.
- * - On a phone (below `md`, front page), a bar flush with the screen's foot: Lives · Story · MENU · Gacha · Cards, each
- *   the game's line icon over a Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask
+ * - On a phone (below `md`, front page), a bar flush with the screen's foot: Lives · Story · 3D Viewer · MENU · Gacha ·
+ *   Cards · Downloads, MENU in the middle with three either side (the user, 2026-12-27), each the game's line icon over a
+ *   Poppins label (in the game's #65defc -> #938aff gradient when chosen, the icon as a mask
  *   in `muted` when not; the icons are scripts/export_home_tabs_ui.py's), MENU in the middle as in the game's footer.
  * - On a wide screen (`md` and up), a sticky top header: the site title, the sections as text tabs (with icons from `lg`),
  *   then the Gacha and Cards links, and MENU at its right.
  * The menu is the game's HomeMenu window (HeadFootCanvas/Footer/HomeMenu in the client's data.unity3d): スクールアイドル
  * コネクト (the lives), 活動記録 (the story), the gacha button with this day's picture, and the game's eight icon tiles (Collection:
- * the 3D Viewer, which has no slot in the phone's bar), with the game's open and close
- * tweens and MENU's own clips. The beta has one more tab, SEKAI (docs/beta.md).
+ * the 3D Viewer), with the game's open and close tweens and MENU's own clips.
  * In the front page's light mode (src/home/theme.ts; docs/ui.md "Light mode") the bar and the header are the game's white
  * (`surface`) on its #e7e9ea (`line`), the unchosen icons the _gray twins' #9cacb4, the labels `muted` and `fg` when chosen
  * (the gradient and #9cacb4 are 2.3:1 and under on white), and the menu is the game's own window and backdrop.
@@ -36,18 +40,25 @@ const ALL_TABS = [
   { id: "story", label: "Story", href: `${BASE}?tab=story` },
   // the character viewer (characters.html); the id stays "characters" so ?tab=characters links (and the icon) keep working
   { id: "characters", label: "3D Viewer", href: `${BASE}?tab=characters` },
-  // Project SEKAI's MVs (the MV player, live.html?mv=); short so it fits a fifth of a 360 px phone
+  // Project SEKAI's MVs (the MV player, live.html?mv=): a view with no tab, which the footer's stamp opens
   { id: "sekai", label: "SEKAI", name: "Project SEKAI MVs", href: `${BASE}?tab=sekai` },
+  // what's downloaded for offline (src/downloads/DownloadsScreen.tsx): the phone bar's last tab everywhere (in a browser
+  // it says how to install the app, where downloads run); the wide header's only where downloads run
+  { id: "downloads", label: "Downloads", href: `${BASE}?tab=downloads` },
 ] as const;
 type TabDef = (typeof ALL_TABS)[number];
 export type HomeTab = TabDef["id"];
-/** The MV player is on the beta only (docs/beta.md), and so is its tab */
-const HOME_TABS: readonly TabDef[] = __BETA__ ? ALL_TABS : ALL_TABS.filter((t) => t.id !== "sekai");
+/** The tabs on screen: SEKAI has none, the footer's stamp opens it (the user, 2026-12-27); Downloads joins where
+ * downloads run (withDownloads) */
+const HOME_TABS: readonly TabDef[] = ALL_TABS.filter((t) => t.id !== "sekai" && t.id !== "downloads");
+const DOWNLOADS_TAB = ALL_TABS.find((t) => t.id === "downloads")!;
 /**
- * The phone's bar has four slots around MENU, the tabs left of it and the Gacha and Cards links right of it: the 3D Viewer
- * is the menu's Collection tile there, and SEKAI gave its slot to the card view's link (the user, 2026-12-21)
+ * The phone's bar: six slots around MENU, the tabs left of it, the Gacha and Cards links right of it, then Downloads at
+ * the right end (as a phone's video app has it), in every browser so MENU stays in the middle
  */
-const BAR_TABS = HOME_TABS.filter((t) => t.id !== "characters" && t.id !== "sekai");
+const BAR_TABS: readonly TabDef[] = [...HOME_TABS, DOWNLOADS_TAB];
+/** The wide header's tabs, with Downloads last where downloads run (the installed app) */
+const withDownloads = (tabs: readonly TabDef[], dl: boolean): readonly TabDef[] => (dl ? [...tabs, DOWNLOADS_TAB] : tabs);
 /**
  * After the tabs, the pages of their own: the gacha opens at its This day section (src/gacha/GachaPage.tsx; an old
  * `?tab=gacha` link goes there too, src/main.tsx)
@@ -59,17 +70,19 @@ const LINKS = [
 /** Any top-level section highlighted in the site navigation (tabs and linked pages alike). */
 export type SiteSection = HomeTab | (typeof LINKS)[number]["id"];
 
-const isTab = (v: string | null): v is HomeTab => HOME_TABS.some((t) => t.id === v);
+const isTab = (v: string | null): v is HomeTab => ALL_TABS.some((t) => t.id === v);
 
 /**
  * The open tab, kept in the address (`?tab=`) so a shared link or a reload opens it; replaced, not pushed, so Back leaves
  * the page rather than stepping back through the tabs. Without `?tab=`: Lives, also for someone part-way through a part
- * (the user, 2026-12-20; Continue reading is on the Story tab).
+ * (the user, 2026-12-20; Continue reading is on the Story tab); the installed app opened offline, Downloads (as a
+ * phone's video app opens on its downloads with no connection).
  */
 export function useHomeTab(): [HomeTab, (t: HomeTab) => void] {
   const [tab, setTabState] = useState<HomeTab>(() => {
     const asked = new URLSearchParams(location.search).get("tab");
-    return isTab(asked) ? asked : "lives";
+    if (isTab(asked)) return asked;
+    return !navigator.onLine && navigator.serviceWorker?.controller ? "downloads" : "lives";
   });
   const setTab = useCallback((t: HomeTab) => {
     setTabState(t);
@@ -82,8 +95,8 @@ export function useHomeTab(): [HomeTab, (t: HomeTab) => void] {
 
 export const tabId = (t: HomeTab) => `home-tab-${t}`;
 export const panelId = (t: HomeTab) => `home-panel-${t}`;
-/** Whether a tab of that id is on screen (the beta's phone bar has no 3D Viewer or SEKAI tab) */
-export const hasTabButton = (t: HomeTab, wide: boolean) => (wide ? HOME_TABS : BAR_TABS).some((x) => x.id === t);
+/** Whether a tab of that id is on screen (SEKAI has none anywhere; Downloads in the wide header only where downloads run) */
+export const hasTabButton = (t: HomeTab, wide: boolean, dl: boolean) => (wide ? withDownloads(HOME_TABS, dl) : BAR_TABS).some((x) => x.id === t);
 /** A tab's name, for its panel when the tab isn't on screen */
 export const tabName = (t: HomeTab) => {
   const def = ALL_TABS.find((x) => x.id === t)!;
@@ -150,7 +163,7 @@ function useTabKeys(tabs: readonly TabDef[], tab: SiteSection | null, onChange?:
 /** Optional accessible name for a tab whose short label is abbreviated (e.g. SEKAI -> Project SEKAI MVs). */
 const tabAriaLabel = (t: TabDef): string | undefined => ("name" in t ? t.name : undefined);
 
-/** A tab's shared attributes; with no tab of the list open (the 3D Viewer on a phone), the first takes the focus stop. */
+/** A tab's shared attributes; with no tab of the list open (SEKAI), the first takes the focus stop. */
 const tabProps = (t: TabDef, tab: SiteSection | null, tabs: readonly TabDef[], onChange: (t: HomeTab) => void) => {
   const on = t.id === tab;
   const stop = on || (!tabs.some((x) => x.id === tab) && t === tabs[0]);
@@ -226,6 +239,8 @@ const LINE_REST = { 1: lineTransform(12, 0), 2: lineTransform(-15, 0) };
 const LINE_CROSS = { 1: lineTransform(0, 45), 2: lineTransform(0, -45) };
 
 const MENU_ID = "home-menu";
+/** sheets the menu opens over itself (its settings, downloads, their confirmations): the menu stays open under them */
+const OVER_MENU = "[data-over-menu],[data-confirm-popup]";
 
 function MenuToggle({
   open,
@@ -297,8 +312,11 @@ function MenuToggle({
 // The tabs
 
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
- * mode its own #9cacb4). `size`: the phone bar's 28 x 22, or the wide header's (beside 14 px text) */
-function TabIcon({ id, on, size = "h-[22px] w-7" }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size?: string }) {
+ * mode its own #9cacb4). `size`: the phone bar's (BAR_ICON), the wide header's (beside 14 px text) or the drawer's */
+function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size: string }) {
+  // the game had no downloads section, so no icon of its own: Lucide's, in the chosen tab's blue or `muted`
+  if (id === "downloads")
+    return <Download aria-hidden strokeWidth={2.25} className={`${size} shrink-0 ${on ? "text-action light:text-fg" : "text-muted light:text-game-gray"}`} />;
   const icon = assetUrl(`${UI}/tab_icon_${id}.png`);
   const mask = { mask: `url(${icon}) center / contain no-repeat`, WebkitMask: `url(${icon}) center / contain no-repeat` };
   return on ? (
@@ -307,6 +325,17 @@ function TabIcon({ id, on, size = "h-[22px] w-7" }: { id: HomeTab | (typeof LINK
     <span aria-hidden className={`${size} shrink-0 bg-muted light:bg-game-gray`} style={mask} />
   );
 }
+/**
+ * The phone bar's slots, in order: the tabs left of MENU, MENU, the links, Downloads. The long labels' slots (58 px DOWNLOADS,
+ * 47 px 3D VIEWER at 9 px) are wider, the rest narrower, so with one long label each side MENU stays in the middle and
+ * DOWNLOADS fits from a 340 px screen
+ */
+const BAR_SLOTS = [...HOME_TABS.map((t) => t.id), "menu", ...LINKS.map((l) => l.id), DOWNLOADS_TAB.id];
+const LONG_LABEL = new Set<string>(["characters", "downloads"]);
+const SLOT_FR = BAR_SLOTS.map((id) => (id === "menu" ? 1 : LONG_LABEL.has(id) ? 1.2 : 0.9));
+const slotOf = (id: string) => BAR_SLOTS.indexOf(id);
+/** The phone bar's icons: 25 x 20, a size under the game's 28 x 22, for seven slots */
+const BAR_ICON = "h-5 w-[25px]";
 /** The wide header's icons: from 1024 px (at 768 the tabs, links and MENU only just fit as text) */
 const HEADER_ICON = "hidden h-[18px] w-[22px] lg:block";
 
@@ -329,11 +358,14 @@ export function PhoneTabBar({
   className?: string;
   style?: CSSProperties;
 }) {
-  const { list, onKeyDown } = useTabKeys(BAR_TABS, tab, onChange);
-  // the tabs, then MENU's slot in the middle (the third of five), then the links
-  const slots = BAR_TABS.length + 1 + LINKS.length;
+  const tabs = BAR_TABS;
+  const { list, onKeyDown } = useTabKeys(tabs, tab, onChange);
+  // the tabs, then MENU's slot in the middle (the fourth of seven), then the links, then Downloads
+  const total = SLOT_FR.reduce((a, b) => a + b, 0);
+  const slotAt = (i: number) => ({ left: `${(100 * SLOT_FR.slice(0, i).reduce((a, b) => a + b, 0)) / total}%`, width: `${(100 * SLOT_FR[i]) / total}%` });
+  // seven to a 360 px phone: the labels at 9 px, the icons a size down from the game's 28 x 22
   const labelClass = (on: boolean) =>
-    `font-poppins text-[10px] font-medium uppercase leading-none tracking-[0.02em] ${
+    `max-w-full truncate font-poppins text-[9px] font-medium uppercase leading-none ${
       on ? "bg-game-grad bg-clip-text text-transparent light:bg-none light:text-fg" : "text-muted"
     }`;
   return (
@@ -350,19 +382,20 @@ export function PhoneTabBar({
           aria-label={onChange ? "Sections" : undefined}
           onKeyDown={onChange ? onKeyDown : undefined}
           className="grid h-full"
-          style={{ gridTemplateColumns: `repeat(${slots}, minmax(0, 1fr))` }}
+          style={{ gridTemplateColumns: SLOT_FR.map((f) => `minmax(0, ${f}fr)`).join(" ") }}
         >
-          {BAR_TABS.map((t, i) => {
+          {tabs.map((t, i) => {
             const on = t.id === tab;
+            const column = slotOf(t.id) + 1;
             const inner = (
               <>
-                <TabIcon id={t.id} on={on} />
+                <TabIcon id={t.id} on={on} size={BAR_ICON} />
                 <span className={labelClass(on)}>{t.label}</span>
               </>
             );
             const itemClass = `flex min-w-0 flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`;
             return onChange ? (
-              <button key={t.id} {...tabProps(t, tab, BAR_TABS, onChange)} style={{ gridColumnStart: i + 1 }} className={itemClass}>
+              <button key={t.id} {...tabProps(t, tab, tabs, onChange)} style={{ gridColumnStart: column }} className={itemClass}>
                 {inner}
               </button>
             ) : (
@@ -372,7 +405,7 @@ export function PhoneTabBar({
                 onClick={onLeave}
                 aria-current={on ? "page" : undefined}
                 aria-label={tabAriaLabel(t)}
-                style={{ gridColumnStart: i + 1 }}
+                style={{ gridColumnStart: column }}
                 className={itemClass}
               >
                 {inner}
@@ -380,11 +413,11 @@ export function PhoneTabBar({
             );
           })}
         </div>
-        <div className="absolute inset-y-0" style={{ left: `${(100 * BAR_TABS.length) / slots}%`, width: `${100 / slots}%` }}>
+        <div className="absolute inset-y-0" style={slotAt(slotOf("menu"))}>
           {menu}
         </div>
         {/* the gacha and the card view, their own pages (outside the tablist, as MENU is) */}
-        {LINKS.map((l, i) => {
+        {LINKS.map((l) => {
           const on = l.id === tab;
           return (
             <a
@@ -393,9 +426,9 @@ export function PhoneTabBar({
               onClick={onLeave}
               aria-current={on ? "page" : undefined}
               className={`absolute inset-y-0 flex flex-col items-center justify-center gap-1 ${FOCUS} focus-visible:-outline-offset-2`}
-              style={{ left: `${(100 * (BAR_TABS.length + 1 + i)) / slots}%`, width: `${100 / slots}%` }}
+              style={slotAt(slotOf(l.id))}
             >
-              <TabIcon id={l.id} on={on} />
+              <TabIcon id={l.id} on={on} size={BAR_ICON} />
               <span className={labelClass(on)}>{l.label}</span>
             </a>
           );
@@ -427,7 +460,8 @@ export function WideHeader({
   className?: string;
   style?: CSSProperties;
 }) {
-  const { list, onKeyDown } = useTabKeys(HOME_TABS, tab, onChange);
+  const tabs = withDownloads(HOME_TABS, useDownloadsAvailable());
+  const { list, onKeyDown } = useTabKeys(tabs, tab, onChange);
   const itemClass = (on: boolean) =>
     `relative flex items-center gap-1.5 whitespace-nowrap px-3 text-sm font-medium transition-colors ${
       on ? "text-fg" : "text-muted hover:text-fg"
@@ -463,10 +497,10 @@ export function WideHeader({
         {onChange ? (
           <div className="flex min-w-0 flex-1 items-stretch gap-1">
             <div ref={list} role="tablist" aria-label="Sections" onKeyDown={onKeyDown} className="flex items-stretch gap-1">
-              {HOME_TABS.map((t) => {
+              {tabs.map((t) => {
                 const on = t.id === tab;
                 return (
-                  <button key={t.id} {...tabProps(t, tab, HOME_TABS, onChange)} className={itemClass(on)}>
+                  <button key={t.id} {...tabProps(t, tab, tabs, onChange)} className={itemClass(on)}>
                     {/* the phone bar's icons (the user, 2026-12-22) */}
                     <TabIcon id={t.id} on={on} size={HEADER_ICON} />
                     {t.label}
@@ -479,7 +513,7 @@ export function WideHeader({
           </div>
         ) : (
           <nav aria-label="Sections" className="flex min-w-0 flex-1 items-stretch gap-1">
-            {HOME_TABS.map((t) => renderLink({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) }))}
+            {tabs.map((t) => renderLink({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) }))}
             {LINKS.map(renderLink)}
           </nav>
         )}
@@ -581,11 +615,13 @@ const TILE = 168;
  * tile, a 168 x 70 band of #5e6c75 across its middle, the label in white Noto Sans JP Medium 26). The game's label is
  * 近日オープン予定 ("opening soon"); the game has closed, so the band says what's true here.
  */
-function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React.MouseEvent) => void }) {
+function IconGrid({ top, onCollection, onSettings }: { top: number; onCollection?: (e: React.MouseEvent) => void; onSettings?: () => void }) {
   return (
     <ul aria-label="More of the game's menu" className="absolute inset-x-0" style={{ top: u(top), height: u(ICONS_H) }}>
       {ICON_TILES.map((t) => {
         const live = t.name === "Collection";
+        // SubMenu (items, sound, settings and more): the site's settings (the language, downloads, installing)
+        const settings = t.name === "SubMenu" && onSettings;
         const face = (
           <>
             {/* ButtonShadow: mostly under the tile, its soft edge showing round it (SubMenu's is 20 % in the game: in light
@@ -646,6 +682,15 @@ function IconGrid({ top, onCollection }: { top: number; onCollection?: (e: React
               >
                 {face}
               </a>
+            ) : settings ? (
+              <button
+                type="button"
+                aria-label="Settings"
+                onClick={onSettings}
+                className="group absolute inset-0 rounded-[inherit] transition-[filter] duration-100 hover:brightness-[0.96] active:brightness-[0.784] focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent"
+              >
+                {face}
+              </button>
             ) : (
               // not a link: no screen of the site behind it (not focusable, no hover or press)
               <span role="button" aria-label={`${t.label}: not archived`} aria-disabled="true" className="absolute inset-0 cursor-default rounded-[inherit]">
@@ -697,6 +742,7 @@ function MenuBox({
   title,
   pic,
   onClick,
+  caption,
   children,
 }: {
   top: number;
@@ -708,8 +754,11 @@ function MenuBox({
   title?: string;
   pic: { src: string; w: number; h: number };
   onClick?: (e: React.MouseEvent) => void;
+  /** in English, what the picture's own Japanese says (docs/standalone-app.md: captions beside the game's sprites) */
+  caption?: string;
   children?: ReactNode;
 }) {
+  const lang = useUiLang();
   return (
     <a
       href={href}
@@ -732,6 +781,16 @@ function MenuBox({
         className="pointer-events-none max-w-none transition-[filter] duration-100 group-hover:brightness-[0.96] group-active:brightness-[0.784]"
         style={{ width: u(pic.w), height: u(pic.h) }}
       />
+      {caption && lang === "en" && (
+        <span
+          data-caption
+          aria-hidden
+          className="pointer-events-none absolute rounded-full bg-black/60 font-medium text-white"
+          style={{ left: u(24), bottom: u(18), padding: `${u(6)} ${u(18)}`, fontSize: u(30), lineHeight: 1.1 }}
+        >
+          {caption}
+        </span>
+      )}
       {children}
     </a>
   );
@@ -763,6 +822,8 @@ export function GameMenu({
 }) {
   const [shown, setShown] = useState(open);
   const [launcher, setLauncher] = useState<Launcher | null>(null);
+  // the SubMenu tile's settings sheet (src/app/SettingsSheet.tsx)
+  const [settings, setSettings] = useState(false);
   const bgRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const boxRef = useRef<HTMLDivElement>(null);
@@ -855,15 +916,16 @@ export function GameMenu({
       });
       box.querySelector<HTMLElement>("a")?.focus({ preventScroll: true });
       const onKey = (e: globalThis.KeyboardEvent) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || document.querySelector(OVER_MENU)) return; // a sheet over the menu closes first
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose(true);
       };
       window.addEventListener("keydown", onKey, { capture: true });
-      // focus gone on into the page (Tab on from MENU): closed, where the focus went
+      // focus gone on into the page (Tab on from MENU): closed, where the focus went (not into a sheet over the menu)
       const onFocus = (e: FocusEvent) => {
         const to = e.target as Node;
+        if ((to as Element).closest?.(OVER_MENU)) return;
         if (!document.getElementById(MENU_ID)?.contains(to) && to !== returnFocus.current) onClose(false);
       };
       document.addEventListener("focusin", onFocus);
@@ -936,7 +998,7 @@ export function GameMenu({
         // the menu sits at the end of the page's order (a portal), so Tab out of it, either way, goes back to MENU, which
         // leads on into the page
         if (e.key !== "Tab") return;
-        const links = [...e.currentTarget.querySelectorAll<HTMLElement>("a")];
+        const links = [...e.currentTarget.querySelectorAll<HTMLElement>("a, button")];
         if (document.activeElement === (e.shiftKey ? links[0] : links[links.length - 1])) {
           e.preventDefault();
           returnFocus.current?.focus();
@@ -991,6 +1053,7 @@ export function GameMenu({
             h={BOX.h}
             href={`${BASE}live.html`}
             label="スクールアイドルコネクト: every Fes×LIVE and With×MEETS"
+            caption="School Idol Connect · Lives"
             pic={{ src: assetUrl(`${UI}/launcher_1_0.webp`), ...LAUNCHER_PIC }}
             onClick={onLeave}
           >
@@ -1007,6 +1070,7 @@ export function GameMenu({
             h={BOX.h}
             href={`${BASE}?menu=1`}
             label="活動記録: the story, every chapter"
+            caption="Activity Records · Story"
             pic={{ src: assetUrl(`${UI}/launcher_2_0.webp`), ...LAUNCHER_PIC }}
             onClick={onLeave}
           />
@@ -1029,9 +1093,10 @@ export function GameMenu({
             </MenuBox>
           )}
           {/* the Icons grid; Collection opens the 3D Viewer tab (in place on the front page) */}
-          <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} />
+          <IconGrid top={iconsTop} onCollection={onTab ? toTab("characters") : onLeave} onSettings={() => setSettings(true)} />
         </div>
       </div>
+      {settings && <SettingsSheet onClose={() => setSettings(false)} />}
     </div>,
     document.body,
   );
@@ -1084,6 +1149,7 @@ function MobileNavDrawer({
   const [shown, setShown] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const tabs = withDownloads(HOME_TABS, useDownloadsAvailable());
 
   if (open && !mounted) setMounted(true);
 
@@ -1108,7 +1174,7 @@ function MobileNavDrawer({
       });
       closeRef.current?.focus({ preventScroll: true });
       const onKey = (e: globalThis.KeyboardEvent) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || document.querySelector(OVER_MENU)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         onClose(true);
@@ -1133,7 +1199,7 @@ function MobileNavDrawer({
   if (!mounted) return null;
 
   const sections: { id: SiteSection; label: string; href: string; name?: string }[] = [
-    ...HOME_TABS.map((t) => ({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) })),
+    ...tabs.map((t) => ({ id: t.id, label: t.label, href: t.href, name: tabAriaLabel(t) })),
     ...LINKS,
   ];
 

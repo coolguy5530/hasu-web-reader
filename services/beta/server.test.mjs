@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { signSession } from "../shared/auth.mjs";
 import { createBetaStore } from "../shared/betaStore.mjs";
-import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, previewPath, siteObject } from "./server.mjs";
+import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, inviteToken, pastedPage, previewPath, siteObject } from "./server.mjs";
 
 let now = Date.UTC(2026, 11, 17, 12);
 const clock = () => now;
@@ -199,6 +199,22 @@ const fromInvite = { cookie: r.headers.get("set-cookie").split(";")[0] };
 assert.equal(await (await get("/characters.html?chara=1041", fromInvite)).text(), "<p>chara</p>");
 assert.deepEqual(await (await get("/api/me", fromInvite)).json(), { name: "Hana" });
 assert.equal((await get(`/?invite=${other.token}`)).headers.get("location"), "/");
+// an invite link pasted into the signed-out page's box (an installed app: its own cookies): its token, and the page it
+// was pasted on
+assert.equal(inviteToken(`https://hasu-beta.example/?invite=${friend.token}`), friend.token);
+assert.equal(inviteToken(`  https://x.example/live.html?live=fes-1&invite=${friend.token}&t=3  `), friend.token);
+assert.equal(inviteToken(friend.token), friend.token);
+assert.equal(inviteToken(`https://x.example/?invite=${friend.token}.`), friend.token); // a chat's full stop
+assert.equal(inviteToken(`<https://x.example/?invite=${friend.token}>`), friend.token);
+// it lands on the pasted link's page, never on another host
+assert.equal(pastedPage(`https://x.example/live.html?live=fes-1&invite=${friend.token}&t=3`), "/live.html?live=fes-1&t=3");
+assert.equal(pastedPage(`//evil.example.com/x?invite=${friend.token}`), "/x");
+assert.equal(pastedPage(friend.token), null);
+r = await get(`/live.html?invite=${encodeURIComponent(`https://hasu-beta.example/characters.html?chara=1041&invite=${friend.token}`)}`);
+assert.equal(r.status, 302);
+assert.equal(r.headers.get("location"), "/characters.html?chara=1041");
+assert.match(r.headers.get("set-cookie"), /^hasu_beta=/);
+assert.match(await (await get("/")).text(), /Or paste your invite link/);
 // never a redirect off the site, whatever the raw path
 const rawGet = (path, headers) =>
   new Promise((ok, fail) => http.get({ host: "127.0.0.1", port: server.address().port, path, headers }, (res) => ok(res.resume())).on("error", fail));

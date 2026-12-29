@@ -187,6 +187,11 @@ def tween_value(start: list[float], end: list[float], p: float, easing: Any) -> 
     return [round(a + (b - a) * e, 4) for a, b in zip(start, end)]
 
 
+# The fades the game draws with a cover of its own rather than BlackOut's flat colour (`wipe` in the scenario; the
+# "Screen fades" handler below): BlackOutX from the left or right, DoubleDarkling's disc
+FADE_COVERS = {"ブラックアウトフロムレフト": "left", "ブラックアウト": "right", "円": "circle"}
+
+
 def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     """The game's StoryMnemonic keeps a command's vector arguments (`x,y,z`) in a list of their own,
     apart from the plain strings, and commands index each list separately: in
@@ -204,6 +209,11 @@ def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
             pass
         strings.append(a)
     return strings, vectors
+
+
+def vec3_at(vectors: list[list[float]], i: int, default: list[float]) -> list[float]:
+    """The mnemonic's vector `i` (split_mnemonic), or `default` when the command has none there or it isn't x,y,z."""
+    return vectors[i] if len(vectors) > i and len(vectors[i]) == 3 else default
 
 
 def sound_operands(args: list[str]) -> tuple[list[str], list[float]]:
@@ -1307,12 +1317,21 @@ def compile_script(
         # with no SetParent: an instance a hand prop command attached (the same table, below) takes them in the bone's
         # space. 103-ep17-part4: Sayaka's hand cup `teacup02`, never let go (the hide names `teacup`), goes 2.5 m off her
         # hand at line 14 instead of onto the table, and Rurino's `teacup03` the same way as she's given it.
+        # The vectors are the mnemonic's own list (DoExecute, RVA 0x413A338, reads vec3Values 0-2), so a third string
+        # doesn't shift them: 103-ep17-part4's `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 …]` and
+        # its two baskets. LoadedResource parents the instance under GameObject.Find(<model space's name> + "/" +
+        # string 2) when there are 3 strings, and a Find that finds nothing throws (a NullReferenceException after the
+        # call at RVA 0x413A730), so the prop would never load; the recording has all three on the table at these
+        # model-space positions (lines 54 and 78), so `01` doesn't reach the strings or names nothing that moves them.
+        # Read by position until 2026-12-26 (#510): scale (0, -0.303, -2.777) at the origin, a squashed basket in front
+        # of line 57's camera.
         if cmd == "3Dオブジェクト表示" and len(args) >= 2:
             alias = args[1]
             prop_id = prop_by_alias.setdefault(alias, args[0])
-            pos = parse_vec(args[2], [0.0, 0.0, 0.0]) if len(args) >= 3 else [0.0, 0.0, 0.0]
-            scale = parse_vec(args[3], [1.0, 1.0, 1.0]) if len(args) >= 4 else [1.0, 1.0, 1.0]
-            rot = parse_vec(args[4], [0.0, 0.0, 0.0]) if len(args) >= 5 else [0.0, 0.0, 0.0]
+            _, vectors = split_mnemonic(args[2:])
+            pos = vec3_at(vectors, 0, [0.0, 0.0, 0.0])
+            scale = vec3_at(vectors, 1, [1.0, 1.0, 1.0])
+            rot = vec3_at(vectors, 2, [0.0, 0.0, 0.0])
             holder = item_holder.get(alias)
             if holder is not None:
                 c = state["characters"].get(holder)
@@ -1367,9 +1386,8 @@ def compile_script(
                 continue
             char_name, where, prop_id, key = strings[:4]
             if cmd == "キャラ小物直接表示":
-                vec_or = lambda i, d: vectors[i] if len(vectors) > i and len(vectors[i]) == 3 else d
-                item = {"bone": where, "socketPath": None, "position": vec_or(0, [0.0, 0.0, 0.0]),
-                        "rotation": vec_or(1, [0.0, 0.0, 0.0]), "scale": vec_or(2, [1.0, 1.0, 1.0])}
+                item = {"bone": where, "socketPath": None, "position": vec3_at(vectors, 0, [0.0, 0.0, 0.0]),
+                        "rotation": vec3_at(vectors, 1, [0.0, 0.0, 0.0]), "scale": vec3_at(vectors, 2, [1.0, 1.0, 1.0])}
             else:
                 socket = ITEM_SOCKETS.get(where)
                 if socket is None:
@@ -1645,9 +1663,12 @@ def compile_script(
             continue
 
         # 6. Screen Fades
-        # ブラックアウトフロムレフト_* (TransitionBlackOutXFromLeftIn/OutCommand.DoExecute, 5.1.0 RVAs 0x41456F8 / 0x4145E00) is a wipe from the
-        # left played by TransitionAnimationManager; drawn as the black fade here (its wipe isn't ported). Unhandled until
-        # 2026-12-16, its _アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
+        # 暗転_* is the flat BlackOut; the others are the game's own covers (`wipe`, drawn by StageCanvas's transitionCover;
+        # docs/story-reader.md, "Screen fades"), black fades until 2026-12-26: ブラックアウトフロムレフト_*
+        # (TransitionBlackOutXFromLeftIn/OutCommand, 5.1.0 RVAs 0x41456F8 / 0x4145E00) BlackOutX from the left (#123),
+        # ブラックアウト_* (TransitionBlackOutXIn/OutCommand, lambdas 0x41461A0 / 0x41463BC) BlackOutX from the right
+        # (#603), 円_* (TransitionDoubleDarklingIn/OutCommand) DoubleDarkling's disc (#604). Unhandled until 2026-12-16,
+        # ブラックアウトフロムレフト_アウト never lifted the black: 103-ep17-part8 stayed black from line 16 on (15 uses).
         if cmd in ("暗転_イン", "暗転_アウト", "ブラックアウト_イン", "ブラックアウト_アウト", "円_イン", "円_アウト",
                    "ブラックアウトフロムレフト_イン", "ブラックアウトフロムレフト_アウト"):
             is_in = cmd.endswith("_イン")
@@ -1658,8 +1679,10 @@ def compile_script(
                 else [0, 0, 0]
             )
             hex_color = "#ffffff" if rgb == [255, 255, 255] else "#000000"
-            state["fade"] = {"active": is_in, "color": hex_color, "duration": dur}
-            attach_event({"type": "fade", "command": cmd, "active": is_in, "color": hex_color, "duration": dur})
+            cover = FADE_COVERS.get(cmd.rsplit("_", 1)[0])
+            wipe = {"wipe": cover} if cover else {}
+            state["fade"] = {"active": is_in, "color": hex_color, "duration": dur, **wipe}
+            attach_event({"type": "fade", "command": cmd, "active": is_in, "color": hex_color, "duration": dur, **wipe})
             # `完了待ち`: the timeline waits for the fade (TransitionCommand.IsWaitPlayEnd)
             if "完了待ち" in arg_str and dur > 0:
                 advance_time(dur)
@@ -2074,6 +2097,26 @@ def compile_script(
             print(f"  [WARN] {script_id}: Riimuda has {len(riimuda['rows'])} rows for {len(turns)} lines; "
                   f"{len(turns) - len(riimuda_map)} line(s) left without its translation")
 
+    # Machine translation (data_cache/mt_en/<slug>.json, #658): only for the parts no person's English covers (102期 Shades
+    # of Stars on 2026-12-27), credited as such. Rows in line order, each with the Japanese it translates, matched to the
+    # lines by that Japanese (a line the script added or changed since stays without one; a repeated line takes its rows
+    # in order).
+    mt_matched = 0
+    if not (en_hasuko or idolst or riimuda):
+        mt_path = DATA_CACHE_DIR / "mt_en" / f"{slug_for_script_id(script_id)}.json"
+        if mt_path.exists():
+            by_jp: dict[str, list[dict]] = {}
+            for row in json.loads(mt_path.read_text(encoding="utf-8"))["rows"]:
+                if row["text"]:
+                    by_jp.setdefault(row["jp"], []).append(row)
+            for t in turns:
+                if by_jp.get(t["textJp"]):
+                    row = by_jp[t["textJp"]].pop(0)
+                    t["translations"]["en_mt"] = {"speaker": row["speaker"] or t["speakerEn"], "text": row["text"]}
+                    mt_matched += 1
+            if mt_matched < len(turns):
+                print(f"  [WARN] {script_id}: the machine translation matches {mt_matched} of {len(turns)} lines")
+
     hasuko_en_url = f"https://hasu-ko.vercel.app/en/story/{hasuko_id}"
     hasuko_ko_url = f"https://hasu-ko.vercel.app/story/{hasuko_id}"
     translation_sources = []
@@ -2118,6 +2161,14 @@ def compile_script(
             "homepage": riimuda["homepage"],
             "note": riimuda["note"],
             "credits": riimuda["credits"],
+        })
+    if mt_matched:
+        translation_sources.append({
+            "id": "en_mt",
+            "lang": "en",
+            "label": "English (machine translation)",
+            "attribution": "Machine translation (Claude)",
+            "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person.",
         })
     if ko_hasuko:
         translation_sources.append({

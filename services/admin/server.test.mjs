@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { generateKeyPairSync, sign } from "node:crypto";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Readable } from "node:stream";
+import { createDirStorage } from "../shared/dirStorage.mjs";
+import { createGpStore } from "../shared/gpStore.mjs";
 import {
   SESSION_COOKIE,
   createGoogleKeys,
@@ -444,6 +449,70 @@ assert.equal((await invoke({ url: "/api/fixes", headers: session })).status, 503
   assert.deepEqual(reviews[0], [report.id, { action: "accept", to: 1.25, by: "me@example.com", group: null }]);
   assert.equal((await call({ method: "POST", url: `/api/fixes/${report.id}`, headers: { ...write, origin: "https://evil.example.com" }, body: { action: "accept" } })).status, 403);
   assert.equal((await call({ method: "POST", url: "/api/fixes/nope", headers: write, body: { action: "reject" } })).status, 404);
+}
+
+// the Live Grand Prix: 503 without its bucket; with one, the seasons' boards and hiding a player (../shared/gpStore.mjs)
+assert.equal((await invoke({ url: "/api/gp", headers: session })).status, 503);
+{
+  const dir = mkdtempSync(join(tmpdir(), "admin-gp-"));
+  const storage = createDirStorage(dir);
+  const pt = (v) => ({ pt: String(v), love: "1", stage: 1, song: 1, at: 1, run: "r" });
+  await storage.put("days/803107-p2026-12-27/2026-12-27.json", JSON.stringify({ d1: { name: "Kaho", series: { 8031071: pt(500) } }, d3: { name: "A", series: { 8031071: pt(7) } } }));
+  await storage.put("days/803107-p2026-12-27/2026-12-28.json", JSON.stringify({ d2: { name: "Sayaka", series: { 8031072: pt(9) } } }));
+  // a run's file isn't a board
+  await storage.put("seasons/803107-p2026-12-27/runs/d1/r.json", "{}");
+  const gpHandler = createAdminHandler({
+    project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock,
+    gp: createGpStore(storage), gpUrl: "https://gp.example",
+    fetchImpl: async (url) => (assert.equal(url, "https://gp.example/schedule"), new Response(JSON.stringify({ now: 5, tests: [] }))),
+  });
+  const call = (opts) => invokeWith(gpHandler, opts);
+  const write = { ...session, ...json, origin: "https://admin.run.app" };
+  const o = (await call({ url: "/api/gp", headers: session })).json();
+  assert.deepEqual(o.seasons.map((x) => [x.key, x.days.map((d) => d.day)]), [["803107-p2026-12-27", ["2026-12-28", "2026-12-27"]]]);
+  // the highest Pt. first
+  assert.deepEqual(o.seasons[0].days[1].players.map((p) => [p.user, p.series]), [["d1", { 8031071: "500" }], ["d3", { 8031071: "7" }]]);
+  assert.deepEqual(o.hidden, []);
+  assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: true } })).json(), { hidden: ["d1"] });
+  assert.deepEqual(JSON.parse(readFileSync(join(dir, "moderation.json"), "utf8")), { hidden: ["d1"] });
+  assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "../x", hidden: true } })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/hidden", headers: { ...write, origin: "https://evil.example.com" }, body: { user: "d1", hidden: false } })).status, 403);
+  assert.deepEqual((await call({ method: "POST", url: "/api/gp/hidden", headers: write, body: { user: "d1", hidden: false } })).json(), { hidden: [] });
+  // test events: the schedule as the service sees it, beside events.json; add, move a clock, take off, delete
+  assert.deepEqual((await call({ url: "/api/gp/schedule", headers: session })).json(), { schedule: { now: 5, tests: [] }, events: [] });
+  const ev = (body) => call({ method: "POST", url: "/api/gp/events", headers: write, body });
+  assert.equal((await ev({ action: "add", gp: 803107, first: "2026-12-27" })).status, 200);
+  assert.equal((await ev({ action: "add", gp: 803107, first: "2026-12-27" })).status, 409);
+  assert.equal((await ev({ action: "add", gp: 12, first: "2026-12-27" })).status, 400);
+  assert.equal((await ev({ action: "add", gp: 805112, first: "27 Dec" })).status, 400);
+  assert.equal((await ev({ action: "clock", key: "803107-p2026-12-27", offsetMs: 61 * 86_400_000 })).status, 400);
+  assert.equal((await ev({ action: "clock", key: "803107-p2026-12-27", offsetMs: 86_400_000 })).status, 200);
+  assert.equal((await ev({ action: "off", key: "803107-p2026-12-27", off: true })).status, 200);
+  assert.equal((await ev({ action: "clock", key: "nope", offsetMs: 1 })).status, 404);
+  assert.equal((await ev({ action: "explode", key: "803107-p2026-12-27" })).status, 400);
+  assert.equal((await call({ method: "POST", url: "/api/gp/events", headers: { ...write, origin: "https://evil.example.com" }, body: { action: "delete", key: "803107-p2026-12-27" } })).status, 403);
+  const saved = JSON.parse(readFileSync(join(dir, "events.json"), "utf8")).events;
+  assert.deepEqual(saved.map(({ gp, first, offsetMs, off }) => ({ gp, first, offsetMs, off })), [{ gp: 803107, first: "2026-12-27", offsetMs: 86_400_000, off: true }]);
+  assert.deepEqual((await ev({ action: "delete", key: "803107-p2026-12-27" })).json(), { events: [] });
+  for (let i = 0; i < 10; i++) await ev({ action: "add", gp: 803101 + i, first: "2026-12-27" });
+  assert.equal((await ev({ action: "add", gp: 805112, first: "2026-12-27" })).status, 409);
+  rmSync(dir, { recursive: true, force: true });
+  // a lost race with another edit (412) is read again and the edit made on what's there now
+  let stored = { data: { hidden: ["x"] }, generation: "1" };
+  let races = 1;
+  const racing = createGpStore({
+    getJson: async () => stored,
+    put: async (_name, body, _type, { ifGenerationMatch }) => {
+      if (races-- > 0) {
+        stored = { data: { hidden: ["x", "y"] }, generation: "2" };
+        throw Object.assign(new Error("precondition"), { status: 412 });
+      }
+      assert.equal(ifGenerationMatch, "2");
+      stored = { data: JSON.parse(body), generation: "3" };
+    },
+    list: async () => [],
+  });
+  assert.deepEqual(await racing.setHidden("z", true), ["x", "y", "z"]);
 }
 
 // sign-out clears the cookie

@@ -30,8 +30,8 @@ Sets (`--set`, all by default), each one sprite per bundle written at its own re
            (the newer `item` atlas, GIFT_ITEM_ATLAS: the bundle index keeps the older copy; then the index's bundle for
            the rest), icon_itemframe_item_<rarity:D2> and
            ui_gacha_icon_giftbonus_<rank> (1等–6等) -> gacha/item/<id>.webp, frame_<rarity>.webp, grade_<rank>.webp
-  cardview CardView's corner: icon_skill_<sk:D8> -> gacha/skill/<sk>.webp (128 px of the 320) for every gacha card, and
-           the AP digits from the spriteasset_card_view_num_card_ap_<mood> TMP sprite sheets -> gacha/skill/ap_<mood>_<d>.webp
+  cardview CardView's corner: the AP digits from the spriteasset_card_view_num_card_ap_<mood> TMP sprite sheets ->
+           gacha/skill/ap_<mood>_<d>.webp (its skill icon is gacha/icon/skill/'s, export_card_icons.py: one copy, 2026-12-26)
   apsheet  the same AP digits as the game keeps them, each mood's whole sheet (480 x 48, digit d at x = 48 d) ->
            gacha/skill/ap_<mood>.webp, what CardCorner draws from (one file per mood instead of ten)
   giftsheet the gift bonus's four rarity frames (256 x 256, top row) and six rank badges (140 x 104, under them) in one
@@ -145,19 +145,6 @@ def sets(catalog: dict, cards: dict) -> dict[str, list[tuple[str, str]]]:
 GIFT_ITEM_ATLAS = DATA / "data-inspect" / "ios-full" / "ios" / "6s" / "6sp6lrcjax5rbh3q4ipxpvp75e"
 
 
-def sprite_rgba(sprite) -> Image.Image:
-    """A sprite's pixels at its own rect: a tightly packed one padded back (textureRectOffset is from the rect's bottom
-    left, the rest transparent), so a pivot normalized over the rect places it as Unity does."""
-    img = sprite.image.convert("RGBA")
-    w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
-    if img.size != (w, h):
-        off = sprite.m_RD.textureRectOffset
-        full = Image.new("RGBA", (w, h))
-        full.paste(img, (round(off.x), h - img.height - round(off.y)))
-        img = full
-    return img
-
-
 def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: int) -> int:
     """The gift bonus items' icons, frames and rank badges (GachaGiftBonusIcon: GameDefine.GetGachaGradeImageAddress,
     ItemsRecord.GetItemIconAddress / GetFrameItemAddress), picked by name from their atlases."""
@@ -198,7 +185,7 @@ def export_gift(index: "UA.BundleIndex", catalog_dir: Path, out: Path, quality: 
             if not rel or sp.m_Name in done:
                 continue
             done.add(sp.m_Name)
-            img = sprite_rgba(sp)
+            img = UA.sprite_rgba(sp)
             dest = out / rel
             dest.parent.mkdir(parents=True, exist_ok=True)
             img.save(dest, "WEBP", quality=quality, method=6)
@@ -283,9 +270,6 @@ def export_gift_sheet(index: "UA.BundleIndex", out: Path, quality: int) -> int:
     return dest.stat().st_size
 
 
-SKILL_PX = 128
-
-
 def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int, only: list[str] | None, failed: list[str]) -> int:
     """The pull's card faces: each card's full art (image_card_full of its first card) cropped to the box the catalog
     gives (`fb`, build_gacha_catalog.py face_box), unscaled: the pull draws it at the game's resolution. The few whose art
@@ -326,7 +310,7 @@ def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int,
             if c["fb"] != face_box(c.get("fc"), w, h):
                 stale.append(c["c"])
                 continue
-            crop = sprite_rgba(sp).crop(tuple(c["fb"]))
+            crop = UA.sprite_rgba(sp).crop(tuple(c["fb"]))
             # opaque art stays RGB (no alpha plane); a padded one keeps its transparent edge
             if crop.getchannel("A").getextrema() == (255, 255):
                 crop = crop.convert("RGB")
@@ -348,20 +332,11 @@ def export_face(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int,
     return total
 
 
-def export_cardview(index: "UA.BundleIndex", catalog: dict, out: Path, quality: int) -> int:
-    """CardView's corner (GachaCardResultCell -> CardView.Initialize): each gacha card's skill icon (one sprite per
-    bundle) and the three moods' AP digit glyphs (each sheet's m_SpriteCharacterTable names them num_card_ap_<mood>_<d>;
+def export_cardview(index: "UA.BundleIndex", out: Path, quality: int) -> int:
+    """CardView's corner (GachaCardResultCell -> CardView.Initialize): the three moods' AP digit glyphs (each sheet's m_SpriteCharacterTable names them num_card_ap_<mood>_<d>;
     glyph rects are bottom-up in the texture)."""
     total, n = 0, 0
     (out / "skill").mkdir(parents=True, exist_ok=True)
-    for sk in sorted({c["sk"] for c in catalog["cards"].values() if c.get("sk")}):
-        env = index.load_env(f"icon_skill_{sk:08d}")
-        sp = next(o.read() for o in env.objects if o.type.name == "Sprite")
-        img = sp.image.convert("RGBA").resize((SKILL_PX, SKILL_PX), Image.LANCZOS)
-        dest = out / "skill" / f"{sk}.webp"
-        img.save(dest, "WEBP", quality=quality, method=6)
-        total += dest.stat().st_size
-        n += 1
     for mood in (1, 2, 3):
         env = index.load_env(f"spriteasset_card_view_num_card_ap_{mood}")
         mb = next(o for o in env.objects if o.type.name == "MonoBehaviour").read_typetree()
@@ -400,7 +375,7 @@ def main() -> None:
     anim_geo: dict[str, list] = {}
     cards = json.loads(CARDS.read_text())
     if not args.sets or "cardview" in args.sets:
-        total += export_cardview(index, catalog, out, args.quality)
+        total += export_cardview(index, out, args.quality)
     if not args.sets or "gift" in args.sets:
         total += export_gift(index, CATALOG.parent, out, args.quality)
     if not args.sets or "face" in args.sets:
@@ -423,7 +398,7 @@ def main() -> None:
                     # texture whole, at a centred pivot and 100 px per unit like its siblings
                     tex = next(o.read() for o in env.objects if o.type.name == "Texture2D")
                     sprite = _TextureAsSprite(tex)
-                img = sprite_rgba(sprite)
+                img = UA.sprite_rgba(sprite)
                 w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
                 if name == "full" and img.width > FULL_WIDTH:
                     img = img.resize((FULL_WIDTH, round(img.height * FULL_WIDTH / img.width)), Image.LANCZOS)

@@ -58,7 +58,7 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 - Frame costs of the choreo viewer: `scripts/live_perf.mjs` (playback, a scrub and an orbit, CPU and GPU time per
   frame, variants measured in turn, a CPU throttle for phone-class numbers); `docs/choreo-viewer-performance.md`.
 
-## One heavy thing at a time
+## Sharing the Mac
 
 Every session shares one Mac and its battery. On 2026-12-19 it drew about 55 W (`ioreg -rn AppleSmartBattery`,
 `SystemLoad` in mW) on a 60 W charger (`pmset -g ac`), so the battery barely charged, ran down, and the CPU throttled.
@@ -66,26 +66,81 @@ The biggest draws were things left drawing frames: a 3D viewer open in a VS Code
 process and WindowServer, ~170% CPU), a booted iPhone simulator nobody looked at (~76% plus the GPU), and a headless
 Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrome alone dropped the draw to about 41 W.
 
-- Headless Chrome runs take turns: `scripts/heavy_lock.mjs` holds `~/.cache/hasu-web-reader/heavy-browser.lock` for the
-  run, and others wait (up to `HEAVY_LOCK_WAIT_MIN`, 30 by default; `HEAVY_LOCK=0` skips the wait, and CI never takes
-  it). They queue, first come first served: each waiter leaves a ticket in `~/.cache/hasu-web-reader/heavy-queue/`
-  (`<n>-<pid>.json`, n one past the highest there; pid, start time, label) and says its place and who's ahead, and only
-  the first in line tries for the lock (every 0.5 s), saying so when the holder has had it over 20 min. Until then
-  whoever polled first won: on 2026-12-21 a probe waited about an hour while another session's back-to-back scripts
-  passed the lock along. A ticket or lock whose process is gone (pid dead, or now another process's) or that never got
-  its contents is cleared. `node scripts/heavy_lock.mjs` prints the holder and the line; `scripts/heavy_lock.test.mjs`
-  (CI) checks the order, a killed waiter and a killed holder with dummy runs in a temporary `HOME`. Copies from before
-  the queue (#271, other worktrees until they rebase) take the same lock file but no ticket: never at the same time as
-  anyone, but they jump the line when they poll first and otherwise wait until it's empty, as they only look every 5 s
-  (`OLD_HEAVY_LOCK=<old copy>` runs the test mixing both). `scripts/headless_live.mjs` (live captures, clips, `live_perf.mjs`)
-  and the Playwright scripts (`smoke.mjs`, `story_capture.mjs`, `story_load.mjs`, `story_memory.mjs`,
-  `story_audio_slow.mjs`) take it, and so do the compare scripts that run them and `render_costume_thumbs.mjs` (#274;
-  `check_costume_thumbs.mjs` skips `heavy_lock.mjs`, which isn't drawn). A new script that starts Chrome calls
-  `holdHeavyLock()` first.
-- Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a watchdog that kills the script's children once
-  it's gone: Playwright's Chrome doesn't quit by itself (2026-12-19: still running 33 s after a `kill -9` of its node,
-  though Playwright talks to it over a pipe; with the watchdog, gone within 4 s). `headless_live.mjs` also talks to
-  Chrome over `--remote-debugging-pipe`, which its Chrome does quit on (gone within 3 s).
+- Heavy jobs (headless Chrome, Unity batch runs) share the Mac through `scripts/heavy_lock.mjs`, as many at once as its
+  memory fits (2026-12-28). It ran one at a time until 2026-12-26, when the queue was 10–15 deep, some waiting over an
+  hour, while the holder (a Unity compiling shaders) left the Mac 45% idle. Then it fitted jobs to the idle CPU (#600),
+  which still left the Mac idle while jobs waited (on 2026-12-28 a Unity waiting for the running one held up the
+  browser jobs behind it). The OS scheduler already shares the CPU: oversubscribed, each job runs slower and the total
+  stays about the same. So the lock keeps only what the scheduler doesn't handle: memory, one Unity at a time,
+  measurements alone, and power and heat. A script calls `holdHeavyLock(what, { kind })` before starting one:
+  - `kind`: `"browser"` (the default) shares the Mac. `"unity"` shares it too, but one Unity at a time
+    (`HEAVY_UNITY_MAX`, 1): Roslyn's compiler servers share one pipe name per install (CS2012), and hasu-campus's
+    `run_unity.mjs` kills them once it holds the lock, so a second Unity's compile would die. `"exclusive"` runs alone,
+    for anything that measures time, memory or performance: `story_memory.mjs`, `viewer_room_memory.mjs`,
+    `story_audio_slow.mjs`, `story_load.mjs`, `live_cache.mjs` and `live_perf.mjs`. A `what` starting with `Unity` is
+    `"unity"` when no kind is given (hasu-campus's `run_unity.mjs`).
+  - Waiters queue, first come first served: each leaves a ticket in `~/.cache/hasu-web-reader/heavy-queue/`
+    (`<n>-<pid>.json`, n one past the highest there) and says its place, who's running and, when first, why it isn't
+    starting yet. Only the first in line tries (every 0.5 s). Before the queue whoever polled first won: on 2026-12-21 a
+    probe waited about an hour while another session's back-to-back scripts passed the lock along.
+  - Who may pass whom: a `"unity"` waiter while `HEAVY_UNITY_MAX` Unity run is passed by those behind it, in order (it
+    says `passing …` in their status). It can't start until that Unity ends, and the jobs passing it don't change when
+    that is. If they've taken the memory it needs by then, it's short of memory, and from then on nobody passes it. No
+    other waiter is passed: not an `"exclusive"` one, which has to wait for the Mac to drain and would never see it
+    drained if jobs kept passing it, and not one short of memory, which a stream of smaller jobs passing it could keep
+    waiting for good.
+  - Each holder has a file in `heavy-slots/` (`<pid>.json`). With no slot held, the first in line takes one. With slots
+    held, it takes one when its expected memory fits. That's the largest peak RSS of the script and everything under it
+    over that script's last 10 runs of 20 s or more (`heavy-history.json`, keyed by `what`'s first word; shorter runs
+    are mostly ones that failed starting, `HEAVY_MIN_RECORDED_S`). Before there's history it's
+    3 GB for browser (a WebGL capture, `web_walk_shots.mjs`, came to 2.6 GB on 2026-12-28) and 6 GB for unity (Unity
+    alone takes 3 GB or more, and its tree includes the compilers it starts). The largest rather than the median, since
+    a run short of memory is what this guards against, and a guess too high only waits. RSS counts pages shared
+    between Chrome's processes once per process, so it errs high, but it leaves out GPU memory (Metal buffers,
+    IOSurfaces), so a WebGL Chrome's may read low. The physical footprint that counts it isn't readable from a session
+    (`top` and `footprint` gave "operation not permitted" on 2026-12-28); the available memory below has it, and the
+    reserve and the pressure check cover the rest. It must fit in:
+    - the memory available, `vm_stat`'s free, speculative and inactive pages (inactive ones are the next the kernel
+      takes back; 25 GB of the 64 on 2026-12-28 with 13 sessions open),
+    - less what the holders may still grow to: each one's expected peak less its RSS now, so a job just started counts
+      in full and a burst of starts can't all see the same free memory,
+    - less a reserve (`HEAVY_RESERVE_GB`, 4) for everything outside the lock.
+
+    These must hold too:
+    - `kern.memorystatus_vm_pressure_level` is 1;
+    - `pmset -g batt` doesn't say discharging;
+    - `pmset -g therm` has no warning.
+
+    A reading that fails counts as a no. `HEAVY_SLOTS_MAX` caps the count (1 is the old one at a time). Nothing is
+    preempted: when headroom shrinks the lock just stops admitting. There's no GPU check: #600's (at most 60% busy) was
+    a throughput guess, like the CPU fitting, with no failure on record that it prevented.
+  - Waits are up to `HEAVY_LOCK_WAIT_MIN`, 30 by default. `HEAVY_LOCK=0` skips the wait, and CI never takes it. Tickets,
+    slots and the lock file of gone processes (pid dead, or now another process's), or files that never got their
+    contents, are cleared.
+  - `node scripts/heavy_lock.mjs` prints who's running (with its RSS now and expected peak), the line with each waiter's
+    expected memory and whether it's being passed, and the headroom.
+  - `scripts/heavy_lock.test.mjs` (CI) runs dummies in a temporary `HOME`, with the headroom injected
+    (`HEAVY_TEST_HEADROOM`). It checks: the order, a killed waiter and holder, runs sharing the Mac, a waiter short of
+    memory not passed, a Unity waiting for a Unity passed but an exclusive not, an exclusive one alone, the lock file's
+    handover, the memory history, and `decide()`'s rules.
+  - Copies from before the slots (other worktrees until they rebase, and hasu-campus while the main checkout is behind)
+    only know `~/.cache/hasu-web-reader/heavy-browser.lock`. So it exists while any slot is held, handed from holder to
+    holder, and they wait for it to be free. One of them holding it runs alone (`[lock file only, alone]` in the
+    status). `OLD_HEAVY_LOCK=<old copy>` runs the test mixing them: with `a7824191` (before the queue) and `3fcc347b`
+    (the queue before the slots), they never held it beside anyone in 3 runs each (2026-12-26).
+  - Who takes it: `scripts/headless_chrome.mjs` (`launchChrome()`, through `headless_live.mjs` for live captures, clips
+    and `live_perf.mjs`, and `render_costume_thumbs.mjs`), the Playwright scripts (`smoke.mjs`, `story_capture.mjs`,
+    `story_load.mjs`, `story_memory.mjs`, `story_audio_slow.mjs`) and the compare scripts that run them
+    (`check_costume_thumbs.mjs` skips `heavy_lock.mjs`, which isn't drawn). A new script that starts Chrome calls `holdHeavyLock()` first, with `{ kind: "exclusive" }` if it measures.
+- Chrome goes with its script, a SIGKILL too. `holdHeavyLock()` starts a detached watchdog (a node process) that kills
+  the script's children once it's gone. Playwright's Chrome doesn't quit by itself: on 2026-12-19 it was still running
+  33 s after a `kill -9` of its node, though Playwright talks to it over a pipe; with the watchdog, gone within 4 s.
+  `headless_chrome.mjs` also talks to Chrome over `--remote-debugging-pipe`, which its Chrome does quit on (gone within
+  3 s). The watchdog also:
+  - samples the script and everything under it every 2 s (`ps -o rss`);
+  - records the peak of their summed RSS over the time it held a slot, for runs of 20 s or more, even when it was
+    SIGKILLed (runs recorded before 2026-12-28 have the average cores instead, and don't count);
+  - keeps the lock file up while its slot is held.
 - One iOS simulator: a `PreToolUse` hook (`.claude/hooks/one-simulator.sh`) refuses `simctl boot` and `open -a Simulator`
   while another device is booted (run as a command; a grep or a commit message naming them passes). Reuse it, and `xcrun
   simctl shutdown <udid>` when done. Running simctl or idb on a booted device (its udid, or simctl's `booted`) touches
@@ -262,7 +317,7 @@ be there (`npm run cache-assets -- <scriptId>`).
   data container's `Library/Caches` and `tmp`. The simulator boots headless here (no Simulator.app in this Xcode,
   2026-12-17); its AudioContext starts `interrupted` and runs after a tap that lands while the page is idle (the Auto
   button once line 1 is up: `idb ui tap 175 508 --udid <udid>`, points), not one during a long task. One simulator at a
-  time ("One heavy thing at a time" above): reuse the booted one, and shut yours down when the check is done.
+  time ("Sharing the Mac" above): reuse the booted one, and shut yours down when the check is done.
 - `uv run --with numpy scripts/story_audio_dropouts.py <name>.pcm` counts dropouts (exact digital silence inside a sound)
   and writes `<name>.wav` to listen to; the Chrome runs keep theirs as `<name>.pcm` too.
 - Safari with its memory alongside (#193): `uv run scripts/story_audio_sim.py --udid <udid> --dist <dist> --story

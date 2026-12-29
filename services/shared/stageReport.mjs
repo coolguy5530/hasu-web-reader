@@ -32,6 +32,6 @@ export const STAGE_KILLED = ["killed", "killed-hidden", "discarded"];
  * start and at each hide) when it had a script error or lost its WebGL context, so a run's resends warn once.
  */
 export const stageWarns = (r) => STAGE_FAILED.includes(r.outcome) || (r.outcome !== "playing" && (r.errors > 0 || r.glLost === true));
-export const STAGE_MODES = ["standard", "learning", "dream", "daily", "grade", "challenge"];
+export const STAGE_MODES = ["standard", "learning", "dream", "daily", "grade", "challenge", "grandprix"];
 /** what didn't load: the stage lists, the song's chart, the stage or deck (something the engine doesn't port), the live */
 export const STAGE_STEPS = ["stages", "chart", "set", "live"];

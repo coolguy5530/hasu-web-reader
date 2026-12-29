@@ -7,14 +7,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第1話『a falling star』",
-      "partTitleEn": "第1話『a falling star』",
+      "partTitleEn": "Episode 1: \"a falling star\"",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 620,
       "totalDurationSec": 2701.141,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 11,
         "backgrounds": 10,
@@ -146,14 +154,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第2話『Sparkly Spot』",
-      "partTitleEn": "第2話『Sparkly Spot』",
+      "partTitleEn": "Episode 2: \"Sparkly Spot\"",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 509,
       "totalDurationSec": 2369.058,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 4,
         "backgrounds": 7,
@@ -215,14 +231,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第3話『Reflection in the mirror』前編",
-      "partTitleEn": "第3話『Reflection in the mirror』前編",
+      "partTitleEn": "Episode 3: \"Reflection in the mirror\" (Part 1)",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 439,
       "totalDurationSec": 1993.857,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 4,
         "backgrounds": 4,
@@ -284,14 +308,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第4話『Reflection in the mirror』後編",
-      "partTitleEn": "第4話『Reflection in the mirror』後編",
+      "partTitleEn": "Episode 4: \"Reflection in the mirror\" (Part 2)",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 338,
       "totalDurationSec": 1448.76,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 5,
         "backgrounds": 4,
@@ -363,14 +395,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第5話『Love with the world』",
-      "partTitleEn": "第5話『Love with the world』",
+      "partTitleEn": "Episode 5: \"Love with the world\"",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 394,
       "totalDurationSec": 1943.934,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 5,
         "backgrounds": 7,
@@ -442,14 +482,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第6話『On your mark』前編",
-      "partTitleEn": "第6話『On your mark』前編",
+      "partTitleEn": "Episode 6: \"On your mark\" (Part 1)",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 320,
       "totalDurationSec": 1669.383,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 0,
         "backgrounds": 9,
@@ -470,14 +518,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "第7話『On your mark』後編",
-      "partTitleEn": "第7話『On your mark』後編",
+      "partTitleEn": "Episode 7: \"On your mark\" (Part 2)",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 384,
       "totalDurationSec": 1718.792,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 0,
         "backgrounds": 10,
@@ -498,14 +554,22 @@
       "term": "102nd Term (2022)",
       "month": "Spring",
       "seriesTitleJp": "～Shades of Stars～",
-      "seriesTitleEn": "～Shades of Stars～",
+      "seriesTitleEn": "~Shades of Stars~",
       "partTitleJp": "エピローグ",
-      "partTitleEn": "エピローグ",
+      "partTitleEn": "Epilogue",
       "descriptionJp": "母親に強制的に入学させられた蓮ノ空で燻る藤島慈は、背の小さい先輩に連れられたスクールアイドルクラブの部室で「運命の出会い」を果たす！",
-      "descriptionEn": "",
+      "descriptionEn": "Stuck at Hasunosora, where her mother forced her to enroll, Megumi Fujishima is led by a tiny upperclassman to the School Idol Club's clubroom, and there has a \"fateful encounter\"!",
       "totalTurns": 69,
       "totalDurationSec": 309.937,
-      "translationSources": [],
+      "translationSources": [
+        {
+          "id": "en_mt",
+          "lang": "en",
+          "label": "English (machine translation)",
+          "attribution": "Machine translation (Claude)",
+          "note": "Machine-translated from the game's Japanese where no person's translation exists. Not checked by a person."
+        }
+      ],
       "assetCounts": {
         "characters": 0,
         "backgrounds": 3,

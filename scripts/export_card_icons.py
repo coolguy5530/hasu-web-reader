@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Export the icons the card page shows (#156, docs/card-viewer.md) from the iOS bundles.
 
-- skill/<id>.webp: `icon_skill_<SkillIcon>` (CardSkillSeriesRecord.SkillIcon) of every School Idol Stage skill the
-  card files use (public/data/cards/*.json, scripts/card_details.py); the rhythm-game skills have no icon in the game's
-  status view (RhythmGameCardStatusView has no Image for them).
+- skill/<id>.webp: every `icon_skill_<SkillIcon>` (CardSkillSeriesRecord.SkillIcon) in the bundles, the one copy the card
+  pages, the gacha's card corner and School Idol Stage all draw (2026-12-26): each at its sprite's rect (they're tightly
+  packed, a 320 × 320 rect around a 284 × 293 part), so it sits in the icon box as the game's does. The rhythm-game skills
+  have no icon in the game's status view (RhythmGameCardStatusView has no Image for them). A file already there is kept,
+  so re-export with --force after a change to how they're made.
 - style/<1-4>.webp: `icon_style_type_0<n>` (CardDatasRecord.Style: Performer, Moodmaker, Cheerleader, Trickstar).
 - mood/<1-3>.webp: `icon_mood_<n>` (CardDatasRecord.Mood: Happy, Neutral, Mellow).
 - member/<chara>.webp: `icon_charasymbol_<chara>` (CardDetailPanel._charaSymboleIcon).
@@ -23,7 +25,7 @@ from __future__ import annotations
 
 import argparse
 import io
-import json
+import re
 import sys
 from pathlib import Path
 
@@ -31,10 +33,9 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from build_live_index import DATA  # noqa: E402
-from unity_assets import BundleIndex  # noqa: E402
+from unity_assets import BundleIndex, sprite_rgba  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-CARDS = ROOT / "public" / "data" / "cards"
 # this checkout's store (a worktree links the main checkout's folders into its own public/assets)
 OUT = ROOT / "public" / "assets" / "gacha" / "icon"
 INDEX = DATA / ".inspect-tmp" / "ios_index.jsonl"
@@ -45,8 +46,8 @@ MAX_SIDE = 144
 
 
 def encode(img: Image.Image, keep_size: bool = False) -> io.BytesIO:
-    """The small icons (style, mood, member: 80–120 px) lossless; the skill icons (about 284 × 293, shown at 44 px)
-    scaled to MAX_SIDE and lossy, which takes them from 29 KB to about 8 KB each (40 MB → 13 MB for all)."""
+    """The small icons (style, mood, member: 80–120 px) lossless; the skill icons (320 × 320, drawn at 44 px on the card
+    page and less in a live) scaled to MAX_SIDE and lossy, which takes them from about 25 KB to about 8 KB each."""
     buf = io.BytesIO()
     if keep_size:
         img.save(buf, "WEBP", quality=90, alpha_quality=100, method=6)
@@ -63,13 +64,12 @@ def main() -> None:
     ap.add_argument("--force", action="store_true", help="write icons that already exist")
     args = ap.parse_args()
 
-    skills = sorted({s["i"] for f in CARDS.glob("*.json") for s in json.loads(f.read_text(encoding="utf-8"))["skills"].values() if "i" in s})
-    wanted = {f"icon_skill_{i}": OUT / "skill" / f"{i}.webp" for i in skills}
+    index = BundleIndex(INDEX)
+    wanted = {name: OUT / "skill" / f"{name.removeprefix('icon_skill_')}.webp" for name in index.by_container if re.fullmatch(r"icon_skill_\d+", name)}
     wanted |= {f"icon_style_type_{n:02d}": OUT / "style" / f"{n}.webp" for n in range(1, 5)}
     wanted |= {f"icon_mood_{n}": OUT / "mood" / f"{n}.webp" for n in range(1, 4)}
     wanted |= {f"icon_charasymbol_{c}": OUT / "member" / f"{c}.webp" for c in MEMBERS}
     wanted |= {f"icon_face_sd_{c:04d}_01": OUT / "face" / f"{c}.webp" for c in MEMBERS}
-    index = BundleIndex(INDEX)
     missing, written, total = [], 0, 0
     for name, dest in sorted(wanted.items()):
         if dest.exists() and not args.force:
@@ -83,7 +83,8 @@ def main() -> None:
         if sprite is None:
             missing.append(name)
             continue
-        buf = encode(sprite.image, keep_size=name.startswith("icon_face_sd_"))
+        img = sprite_rgba(sprite) if name.startswith("icon_skill_") else sprite.image
+        buf = encode(img, keep_size=name.startswith("icon_face_sd_"))
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_bytes(buf.getvalue())
         written += 1

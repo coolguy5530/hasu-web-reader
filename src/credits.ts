@@ -118,6 +118,12 @@ export const CREDITS: CreditGroup[] = [
         contribution: "English for 103 Episode 9 to the end of the 105th term, and the bonus chapters.",
         url: "https://pastebin.com/u/kahokozusaikou",
       },
+      {
+        name: "Machine translation",
+        by: "Claude",
+        contribution:
+          "English where no person's translation exists: 102期 Shades of Stars, the lives' names, the story's places and BGM titles, the venues. Not checked by a person.",
+      },
     ],
   },
   {

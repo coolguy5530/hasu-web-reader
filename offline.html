@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b0e14" />
+    <meta name="robots" content="noindex" />
+    <title>Offline — Hasunosora Archive</title>
+    <!-- what the service worker (sw/sw.ts) shows for a page it has no copy of when there's no network; the colours are
+         src/index.css's dark tokens (ink, fg, muted, action) -->
+    <style>
+      html { background: #0b0e14; color: #edf0f5; font: 16px/1.5 system-ui, -apple-system, sans-serif; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
+      main { max-width: 22rem; text-align: center; }
+      h1 { font-size: 1.25rem; font-weight: 500; margin: 0 0 8px; }
+      p { margin: 0 0 20px; color: #98a2b3; }
+      a { display: inline-block; padding: 10px 18px; border-radius: 8px; background: #9db8ff; color: #0b0e14; text-decoration: none; font-weight: 500; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>You're offline</h1>
+      <p>This page isn't saved on this device.</p>
+      <a href="%BASE_URL%">Front page</a>
+    </main>
+  </body>
+</html>

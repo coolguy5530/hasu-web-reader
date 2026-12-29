@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { brotliDecompressSync } from "node:zlib";
 import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
 import type { GachaIndex } from "./src/gacha/catalog";
 import { bannerShareText, escapeAttr, shareImageSize } from "./src/gacha/share";
 import { READER_PARAMS, THEME_BAR, THEME_KEY } from "./src/frontPage";
@@ -131,6 +132,48 @@ function sharePages(basePath: string, assetBaseUrl: string, siteOriginEnv: strin
   };
 }
 
+/**
+ * The beta's installed app (docs/standalone-app.md, phase 1; docs/beta.md, "The installed beta"): its own name and its
+ * icons with a BETA band (public/*-beta.png), so a tester's phone shows it beside the site's. Its manifests and touch
+ * icon are rewritten in dist/ after public/'s files are copied, and before the service worker lists them (both run last,
+ * in this order).
+ */
+function betaApp() {
+  let outDir = resolve(ROOT, "dist");
+  return {
+    name: "beta-app",
+    configResolved(cfg: { root: string; build: { outDir: string } }) {
+      outDir = resolve(cfg.root, cfg.build.outDir);
+    },
+    transformIndexHtml(html: string) {
+      // (the Home Screen fits about 12 letters)
+      return html.replace(/(<meta name="apple-mobile-web-app-title" content=")([^"]*)/, (_m, a: string, name: string) =>
+        `${a}${name === "Hasu Lives" ? "Lives Beta" : "Hasu Beta"}`);
+    },
+    closeBundle: {
+      sequential: true,
+      order: "post" as const,
+      handler() {
+        const icons = [
+          { src: "favicon-beta.png", sizes: "192x192", type: "image/png" },
+          { src: "icon-beta-512.png", sizes: "512x512", type: "image/png" },
+        ];
+        for (const [file, name, short] of [
+          ["manifest.webmanifest", "Hasunosora Archive Beta", "Hasu Beta"],
+          ["live.webmanifest", "Fes×LIVE and With×MEETS in 3D — Hasunosora Archive Beta", "Hasu Lives Beta"],
+        ]) {
+          const path = resolve(outDir, file);
+          if (!existsSync(path)) continue;
+          const manifest = JSON.parse(readFileSync(path, "utf8"));
+          writeFileSync(path, JSON.stringify({ ...manifest, name, short_name: short, icons }, null, 2) + "\n");
+        }
+        if (existsSync(resolve(outDir, "apple-touch-icon-beta.png")))
+          cpSync(resolve(outDir, "apple-touch-icon-beta.png"), resolve(outDir, "apple-touch-icon.png"));
+      },
+    },
+  };
+}
+
 export default defineConfig(({ command, mode }) => {
   const fileEnv = loadEnv(mode, ROOT, "");
   const basePath = process.env.VITE_BASE_PATH || fileEnv.VITE_BASE_PATH || "/";
@@ -212,6 +255,27 @@ export default defineConfig(({ command, mode }) => {
           }
         },
       },
+      // the service worker (sw/sw.ts; docs/asset-server.md, "Offline: the service worker"), registered by the pages when
+      // the site runs installed (src/app/pwa.ts). Built last (closeBundleOrder), once the share pages and public/'s files
+      // are in dist/; its list is the pages at the top and the built code (precached) and data/'s top-level indexes
+      // (fetched into its data cache), never the rest of data/ (500 MB) or the share pages. On the beta's build too, after
+      // betaApp has made it the beta's own app.
+      beta && betaApp(),
+      VitePWA({
+        strategies: "injectManifest",
+        srcDir: "sw",
+        filename: "sw.ts",
+        injectRegister: false,
+        manifest: false,
+        injectManifest: {
+          globPatterns: ["*.{html,webmanifest,png,ico}", "static/**/*.{js,css,wasm}", "data/*.json"],
+          // the other app's icons (betaApp): the site's manifest names icon-512.png, the beta's icon-beta-512.png
+          globIgnores: beta ? ["icon-512.png", "apple-touch-icon-beta.png"] : ["*beta*.png"],
+          // the largest file is data/catalog.json, 2.4 MB (2026-12-27)
+          maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        },
+        integration: { closeBundleOrder: "post" },
+      }),
     ],
     build: {
       assetsDir: "static",
@@ -222,6 +286,8 @@ export default defineConfig(({ command, mode }) => {
           characters: fileURLToPath(new URL("./characters.html", import.meta.url)),
           gacha: fileURLToPath(new URL("./gacha.html", import.meta.url)),
           cards: fileURLToPath(new URL("./cards.html", import.meta.url)),
+          // the service worker's page for a page it has no copy of offline (sw/sw.ts); built for its %BASE_URL% link
+          offline: fileURLToPath(new URL("./offline.html", import.meta.url)),
           // the card collection and the calendar are beta only for now (the live site's first gacha release has the card
           // view, not the collection: the user, 2026-12-21); a dev server serves them either way
           ...(beta

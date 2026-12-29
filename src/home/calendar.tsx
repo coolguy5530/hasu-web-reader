@@ -5,6 +5,7 @@ import { MEMBER_NAMES_EN } from "../live/memberColors";
 import { MemberBadge } from "../components/MemberBadge";
 import { jstDate } from "../live/format";
 import { clipPoster, liveLink, type HomeClip } from "./clips";
+import { useLiveName } from "../i18n/liveNames";
 
 /**
  * The front page's calendar: lives and streams from this week in earlier years, the members' birthdays, and the
@@ -98,6 +99,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, strip, 
   className?: string;
   style?: CSSProperties;
 }) {
+  const liveName = useLiveName();
   const { birthdays, events } = useMemo(() => {
     const birthdays = (cal?.birthdays ?? [])
       .map((b) => {
@@ -149,7 +151,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, strip, 
                   <span key={l.viewer!.id}>
                     {" · "}
                     <a href={fromTheStart(l.viewer!.id, cal)} className="font-jp text-fg underline decoration-line underline-offset-2 hover:decoration-fg">
-                      {l.name}
+                      {liveName(l.name)}
                     </a>
                   </span>
                 ))}
@@ -170,7 +172,7 @@ export function ThisWeek({ lives, cal, clips, skip, today, calendarHref, strip, 
                 )}
                 <span className="min-w-0">
                   <span className="block text-xs text-muted">{anniversaryLabel(l.liveStart!, today)}</span>
-                  <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{l.name}</span>
+                  <span className="line-clamp-2 font-jp text-sm leading-snug group-hover:underline group-hover:underline-offset-4">{liveName(l.name)}</span>
                   <span className="block text-xs text-muted">{(l.liveType ?? 1) === 1 ? "Fes×LIVE" : "With×MEETS"} · from the start</span>
                 </span>
               </a>

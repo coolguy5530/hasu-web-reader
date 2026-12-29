@@ -744,6 +744,108 @@ async function renderTesters() {
   }
 }
 
+// ---- Grand Prix: the Live Grand Prix's boards (docs/grand-prix.md), and who's left off the rankings ----
+
+async function renderGrandPrix() {
+  const el = $("#grandprix");
+  el.innerHTML = `<div id="gp-schedule"></div><div id="gp-boards"><p class="dim">Loading…</p></div>`;
+  drawGpSchedule($("#gp-schedule"));
+  let data;
+  try {
+    data = await api("/api/gp");
+  } catch (e) {
+    $("#gp-boards").innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  drawGrandPrix($("#gp-boards"), data);
+}
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+/** a game day's start (04:00 JST, 19:00 UTC the day before) at or after a moment */
+const nextDayStart = (t) => Math.ceil((t - 19 * HOUR) / DAY) * DAY + 19 * HOUR;
+const jst = (t) => new Date(t).toLocaleString("en-GB", { timeZone: "Asia/Tokyo", dateStyle: "medium", timeStyle: "short" }) + " JST";
+
+/** A test event's clock moves (docs/grand-prix.md). Each reads the schedule again when pressed, so a move counts from where its clock is
+ *  then: `c` is { off, now: its time, real: the service's real time, times } */
+const GP_MOVES = [
+  ["−1 day", (c) => c.off - DAY],
+  ["+1 hour", (c) => c.off + HOUR],
+  ["+1 day", (c) => c.off + DAY],
+  // (already in those 2 minutes: the next day's)
+  ["2 min before the next 04:00", (c) => nextDayStart(c.now + 2 * 60_000 + 1000) - 2 * 60_000 - c.real],
+  ["Last day", (c) => c.times[1] - 12 * HOUR - c.real],
+  ["Its results", (c) => c.times[1] + 60_000 - c.real],
+  ["Real time", () => 0],
+];
+const gpDays = (days) => (days.length ? `${days[0]} – ${days.at(-1)} (${days.length} days)` : "");
+const gpStatus = (x) => (x.status === "open" ? `day ${x.days.indexOf(x.today) + 1} of ${x.days.length}` : x.status);
+
+/** The test events (schedule, clocks, on or off the banner) and the anniversaries the beta runs */
+async function drawGpSchedule(el) {
+  el.innerHTML = `<p class="dim">Loading the schedule…</p>`;
+  let got;
+  try {
+    got = await api("/api/gp/schedule");
+  } catch (e) {
+    el.innerHTML = `<p class="error">${esc(e.message)}</p>`;
+    return;
+  }
+  const sch = got.schedule;
+  if (!sch) {
+    el.innerHTML = `<p class="error">The Grand Prix service didn't answer (GP_URL).</p>`;
+    return;
+  }
+  const names = new Map(sch.grandPrix.map((g) => [g.id, g]));
+  const terms = [...new Set(sch.grandPrix.map((g) => g.term))].sort((a, b) => b - a);
+  const today = new Date(Date.now() + 5 * HOUR).toISOString().slice(0, 10);
+  const row = (x) => `<tr${x.off ? ` class="dim"` : ""}><td>${esc(x.key)}${x.key === sch.shown ? " <b>(on the banner)</b>" : ""}<br><span class="dim">${esc(x.name)}</span></td>
+    <td>${esc(gpDays(x.days))}</td><td>${esc(gpStatus(x))}${x.off ? " (off)" : ""}<br><span class="dim">its time ${jst(x.now)}${x.offsetMs ? `, moved ${x.offsetMs > 0 ? "ahead" : "back"} ${(Math.abs(x.offsetMs) / HOUR).toFixed(1)} h` : ""}</span></td>
+    <td>${GP_MOVES.map(([label], i) => `<button data-key="${esc(x.key)}" data-move="${i}">${esc(label)}</button>`).join(" ")}
+      <button data-key="${esc(x.key)}" data-off="${x.off ? "" : "1"}">${x.off ? "Put back on the banner" : "Take off the banner"}</button>
+      <button data-key="${esc(x.key)}" data-delete="1">Delete</button></td></tr>`;
+  el.innerHTML = `<div class="panel"><h2>Test events</h2>
+    <form id="gp-add" class="toolbar"><select required>${terms.map((t) => `<optgroup label="${t}期">${sch.grandPrix.filter((g) => g.term === t).map((g) => `<option value="${g.id}">${esc(g.name)} (ran ${esc(g.ran[0].slice(0, 10))})</option>`).join("")}</optgroup>`).join("")}</select>
+      <input type="date" required value="${today}" title="Its first day (JST)"><button>Schedule</button></form>
+    ${sch.tests.length ? `<table><tr><th>Event</th><th>Days</th><th>Status</th><th></th></tr>${sch.tests.map(row).join("")}</table>` : `<p class="dim">No test events.</p>`}
+    <p class="dim">A test event runs a Grand Prix early, from the first day you pick, on its own clock, with its own scores (its key). The newest one that's up shows on the beta's banner; a real Grand Prix always comes first. Changes show within 15 seconds. Runs already started keep their day.</p></div>
+    <div class="panel"><h2>Anniversaries</h2><table><tr><th>Grand Prix</th><th>Days</th><th>Status</th></tr>${sch.anniversaries.map((x) => `<tr><td>${esc(x.key)}${x.key === sch.shown ? " <b>(on the banner)</b>" : ""}<br><span class="dim">${esc(x.name)}</span></td><td>${esc(gpDays(x.days))}</td><td>${esc(gpStatus(x))}</td></tr>`).join("")}</table>
+    <p class="dim">Each Grand Prix of the year's term on its own days (2027 103期, 2028 104期, 2029 105期).</p></div>`;
+  const post = async (body) => {
+    for (const x of el.querySelectorAll("button")) x.disabled = true;
+    try {
+      await api("/api/gp/events", { method: "POST", body });
+      el.querySelector("p, table")?.insertAdjacentHTML("beforebegin", `<p class="dim">Saved. The service picks it up within 15 seconds…</p>`);
+      setTimeout(() => drawGpSchedule(el), 16_000);
+    } catch (e) {
+      alert(e.message);
+      drawGpSchedule(el);
+    }
+  };
+  $("#gp-add").onsubmit = (e) => {
+    e.preventDefault();
+    const [sel, date] = e.target.querySelectorAll("select, input");
+    post({ action: "add", gp: Number(sel.value), first: date.value });
+  };
+  for (const b of el.querySelectorAll("[data-key]")) {
+    b.onclick = async () => {
+      const key = b.dataset.key;
+      if (b.dataset.delete) return confirm(`Delete ${key}? Its scores stay in the bucket under its key.`) && post({ action: "delete", key });
+      if (b.dataset.off !== undefined) return post({ action: "off", key, off: !!b.dataset.off });
+      // a clock move, from where its clock is now
+      try {
+        const fresh = (await api("/api/gp/schedule")).schedule;
+        const x = fresh?.tests.find((t) => t.key === key);
+        if (!x) throw new Error("That test event is gone.");
+        const real = x.now - (x.offsetMs || 0);
+        post({ action: "clock", key, offsetMs: Math.round(GP_MOVES[Number(b.dataset.move)][1]({ off: x.offsetMs || 0, now: x.now, real, times: x.times })) });
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+  }
+}
+
 // ---- Stage: School Idol Stage's runs (the signer's stage-report events) ----
 
 const STAGE_OUTCOME_NAMES = {
@@ -905,7 +1007,7 @@ async function renderKaraoke() {
 
 // ---- sign-in and tabs ----
 
-const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, karaoke: renderKaraoke };
+const RENDER = { overview: renderOverview, loads: renderLoads, reading: renderReading, gacha: renderGacha, viewer: renderViewer, stage: renderStage, events: renderEvents, feedback: renderFeedback, testers: renderTesters, grandprix: renderGrandPrix, karaoke: renderKaraoke };
 const loaded = new Set();
 function showTab(tab) {
   for (const b of document.querySelectorAll("nav button")) b.classList.toggle("on", b.dataset.tab === tab);

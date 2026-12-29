@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 import UnityPy
+from PIL import Image
 
 # ---------------------------------------------------------------------------
 # Bundles
@@ -706,3 +707,16 @@ def write_motion_glb(path: str | Path, avatar: Avatar, baked_clips: list[tuple[s
         animations.append({"name": name, "samplers": samplers, "channels": channels})
     b.gltf["animations"] = animations
     b.write(path)
+
+
+def sprite_rgba(sprite) -> Image.Image:
+    """A sprite's pixels at its own rect: a tightly packed one padded back (textureRectOffset is from the rect's bottom
+    left, the rest transparent), so a pivot normalized over the rect places it as Unity does."""
+    img = sprite.image.convert("RGBA")
+    w, h = round(sprite.m_Rect.width), round(sprite.m_Rect.height)
+    if img.size != (w, h):
+        off = sprite.m_RD.textureRectOffset
+        full = Image.new("RGBA", (w, h))
+        full.paste(img, (round(off.x), h - img.height - round(off.y)))
+        img = full
+    return img

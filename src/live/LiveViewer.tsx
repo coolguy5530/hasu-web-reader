@@ -9,6 +9,8 @@ import { liveByChapter, liveSongs } from "./setlist";
 import { DATA_SAVER_KEY, isMobilePhone, loadDataSaverAnswer, meteredConnection, onCellular, onConnectionChange, onWifi } from "./dataSaver";
 import { PlaybackClock } from "./clock";
 import ShareButton from "./ShareButton";
+import { DownloadButton, type DownloadItem } from "../downloads/DownloadButton";
+import { useUiLang } from "../i18n/lang";
 import ScreenshotPopover from "./ScreenshotPopover";
 import PhotoStudio from "./PhotoStudio";
 import VideoExportDialog from "./VideoExportDialog";
@@ -49,6 +51,9 @@ import { LOOKED_AROUND_RAD, LookTip, lookTipDue, lookedAround, noteLookTipShown,
 import { parseCast, parseHidden, setOverride, setParam, writeCast, writeHidden, type Cast, type CastOverride } from "./wardrobe";
 import { GameRange } from "../components/GameRange";
 import { loadShown } from "../loadReport";
+import { isIOS, runsInstalled } from "../app/pwa";
+import { liveName, useLiveName } from "../i18n/liveNames";
+import { useNowPlaying } from "../nowPlaying";
 
 /**
  * Fes×LIVE 3D choreo viewer: the decoded live motion of every member on a free-camera stage,
@@ -285,6 +290,8 @@ const fullscreenElement = () =>
   document.fullscreenElement ?? (document as unknown as { webkitFullscreenElement?: Element | null }).webkitFullscreenElement ?? null;
 
 export default function LiveViewer({ liveId }: { liveId: string }) {
+  // the live's name in the UI language (src/i18n/liveNames.ts); draws again when the English names arrive
+  const liveTitle = useLiveName();
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const [browserOpen, setBrowserOpen] = useState(false);
   const browserOpenRef = useRef(false);
@@ -445,6 +452,8 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   useEffect(() => save(GLIDE_KEY, glide ? null : "0"), [glide]);
   const [showCards, setShowCards] = useState(() => loadFlag(CARDS_KEY));
   useEffect(() => save(CARDS_KEY, showCards ? null : "0"), [showCards]);
+  /** Hide cards on the picture: only until On air is picked again (setOnAir), leaving the saved Cards setting alone. */
+  const [cardsHidden, setCardsHidden] = useState(false);
   useEffect(() => save(detailKey(choreo), manual && JSON.stringify(manual)), [manual, choreo]);
   /** An Advanced value changed: what's drawn now, with that change, becomes the chosen quality. */
   const updateDetail = (p: Partial<Detail>) => {
@@ -735,9 +744,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     if (!el) return;
     const fake = () => {
       setFs("fake");
-      const homeScreen = matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone;
-      const iOS = /iP(hone|od|ad)/.test(navigator.userAgent);
-      if (iOS && !homeScreen && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
+      if (isIOS() && !runsInstalled() && !localStorage.getItem(HOME_TIP_STORAGE_KEY)) setHomeTip(true);
     };
     const req = el.requestFullscreen ?? el.webkitRequestFullscreen;
     if (!req) return fake();
@@ -928,8 +935,33 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
 
   // A Fes×LIVE held as several lives that evening (live_index.json slots): each part, linked where it's in the viewer
   const [parts, setParts] = useState<{ name: string; id: string | null; current: boolean }[]>([]);
+  // its archive entry's name (the game's) and picture, for its download: the archive list's, so the Downloads tab shows
+  // the same
+  const [archiveEntry, setArchiveEntry] = useState<{ name: string; thumb?: string } | null>(null);
+  const uiLangNow = useUiLang();
+  const indexTitle = index?.title;
+  // (the same array between draws: the viewer draws all through playback)
+  const liveDownload = useMemo<DownloadItem[] | null>(() => {
+    const name = archiveEntry?.name ?? indexTitle;
+    return liveId && name ? [{ key: liveId, title: liveTitle(name), thumb: archiveEntry?.thumb }] : null;
+    // (liveTitle reads the UI language: uiLangNow stands for it)
+  }, [liveId, archiveEntry, indexTitle, uiLangNow]);
+  // the lock screen's player: the live's name, and its archive picture once the archive entry is in
+  const nowPlaying = liveDownload?.[0];
+  useNowPlaying(nowPlaying ? { title: nowPlaying.title, artwork: nowPlaying.thumb && `/assets/${nowPlaying.thumb}` } : null);
+  // Download tapped before the archive entry is in: fetched then, for its picture
+  const resolveLiveDownload = useCallback(
+    () =>
+      loadLiveIndex().then((ix): DownloadItem[] => {
+        const own = ix.lives.find((l) => l.viewer?.id === liveId);
+        if (!own || !liveId) throw new Error(`${liveId} isn't in the archive index`);
+        return [{ key: liveId, title: liveTitle(own.name), thumb: own.thumbnail ?? undefined }];
+      }),
+    [liveId, liveTitle]
+  );
   useEffect(() => {
     let live = true;
+    setArchiveEntry(null);
     // the whole archive index (~175 KB) for six lives' parts: once the page is idle, not alongside the live's own loads
     const load = () =>
       loadLiveIndex()
@@ -937,7 +969,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           const own = ix.lives.find((l) => l.viewer?.id === liveId);
           const byArchive = new Map(ix.lives.map((l) => [l.archiveId, l]));
           const list = (own?.slots ?? []).map((a) => byArchive.get(a)).filter((l) => !!l);
-          if (live) setParts(list.map((l) => ({ name: l.name, id: l.viewer?.id ?? null, current: l === own })));
+          if (!live) return;
+          setParts(list.map((l) => ({ name: liveName(l.name), id: l.viewer?.id ?? null, current: l === own })));
+          if (own) setArchiveEntry({ name: own.name, thumb: own.thumbnail ?? undefined });
         })
         .catch(() => {}); // no parts list without the index
     const idle = typeof requestIdleCallback === "function" ? requestIdleCallback(load, { timeout: 15000 }) : null;
@@ -1625,6 +1659,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     setOnAirState(on);
     const stage = stageRef.current;
     if (on) {
+      setCardsHidden(false); // picking the stream's view again brings back the cards Hide cards took away
       // the stream's camera replaces following a member, the fan cam and the Arena / Stand view
       setFixedViewState(null);
       setFollow(null);
@@ -1872,8 +1907,12 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return name;
   }, [index, time, audioOnly, onAir]);
   // Hide cards / the Cards setting turn them off in a live with members (one with nobody in 3D has nothing else to show)
-  const currentCover = audioOnly || showCards ? dueCover : "";
+  const cardsOn = showCards && !cardsHidden;
+  const currentCover = audioOnly || cardsOn ? dueCover : "";
   const hasCards = useMemo(() => !!index?.covers?.some(([, n]) => n), [index]);
+  // the pill over the picture: Hide cards while one shows; Show cards all through the On air view while they're off
+  // (between cards too), so there's always a way back
+  const cardsPill = !audioOnly && (cardsOn ? !!dueCover : onAir && hasCards);
   const subCues = useMemo(() => (subs && subMode !== "off" ? activeCues(subs.cues, time, MAX_SUB_CUES, subs.maxDur) : []), [subs, subMode, time]);
   // a loaded cover hides a stream's stage (On air view with members): the render loop skips drawing under it
   const [coverShown, setCoverShown] = useState("");
@@ -2043,7 +2082,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
    * The status pills (the stage's top-left row) share the top of a phone's stage, and of a narrow one in full screen,
    * with the loading bar: while any is up the bar joins their row, shorter, rather than cover them.
    */
-  const statusPills = (!audioOnly && !!dueCover) || playRate !== 1 || mirror || (linkFixes.length > 0 && !!karaoke && karaokeMode !== "off") ||
+  const statusPills = cardsPill || playRate !== 1 || mirror || (linkFixes.length > 0 && !!karaoke && karaokeMode !== "off") ||
     loopOn || follow !== null || (!!silent && playing);
   const loadInRow = narrowStage && (phone || !!fs) && statusPills;
   const venueWord = choreo ? "stage" : "room";
@@ -2094,11 +2133,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         >
           <LayoutGrid size={12} /> Archive
         </button>
-        <span className="truncate text-slate-400">{index?.title ?? "Loading…"}</span>
+        <span className="truncate text-slate-400">{index?.title ? liveTitle(index.title) : "Loading…"}</span>
         {currentSong && (
           <span className="hidden max-w-[240px] truncate rounded bg-action/15 px-2 py-0.5 text-action wide:inline">
             {byChapter ? "" : "♪ "}{currentSong.label}
-            {currentSong.sub && <span className="ml-1.5 font-jp text-action/70">{currentSong.sub}</span>}
+            {currentSong.sub && <span lang="ja" className="ml-1.5 font-jp text-action/70">{currentSong.sub}</span>}
           </span>
         )}
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
@@ -2133,9 +2172,25 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <Film size={12} />
             <span className="hidden sm:inline">Export MP4</span>
           </button>
+          {/* this live for offline (src/downloads): in the installed app; in a browser tab that can install it, a hint to
+              install it */}
+          {liveDownload && (
+            <DownloadButton
+              kind="live"
+              items={liveDownload}
+              resolveItems={resolveLiveDownload}
+              what="this live"
+              here
+              plain={{
+                button: `relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 touch:px-3 touch:py-2 ${TAP_MIN_44}`,
+                label: "hidden sm:inline",
+                icon: 12,
+              }}
+            />
+          )}
           <ShareButton
             liveId={liveId}
-            title={index?.title}
+            title={index?.title && liveTitle(index.title)}
             getTime={() => clockRef.current?.time ?? time}
           />
         </div>
@@ -2242,16 +2297,22 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             >
               <Keyboard size={14} />
             </button>
-            {!audioOnly && !!dueCover && (
-              // while the stream shows a card (On air view): hide cards to see the stage, keeping the camera, or bring
-              // them back; remembered on the device, like the View panel's Cards. The hit area reaches past the pill
-              // on touch without making the row taller
+            {cardsPill && (
+              // On air view (cardsPill): hide cards to see the stage, keeping the camera, until On air is picked again;
+              // Show cards also turns the View panel's saved Cards back on. The hit area reaches past the pill on touch
+              // without making the row taller
               <button
-                onClick={() => setShowCards(!showCards)}
+                onClick={() => {
+                  if (cardsOn) setCardsHidden(true);
+                  else {
+                    setCardsHidden(false);
+                    setShowCards(true);
+                  }
+                }}
                 className={`relative rounded bg-black/60 px-1.5 py-0.5 text-slate-200 transition-opacity duration-300 after:absolute after:-inset-2 after:content-[''] hover:bg-black/80 ${chromeHidden ? "opacity-0" : "pointer-events-auto"}`}
-                title={showCards ? "Show the stage instead of the stream's cards" : "Show the stream's cards again"}
+                title={cardsOn ? "Show the stage instead of the stream's cards" : "Show the stream's cards again"}
               >
-                {showCards ? "Hide cards" : "Show cards"}
+                {cardsOn ? "Hide cards" : "Show cards"}
               </button>
             )}
             {playRate !== 1 && (
@@ -2523,7 +2584,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               aria-valuenow={gate.done}
               aria-valuetext={gate.label}
             >
-              <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ?? ""}</div>
+              <div className="max-w-[80%] truncate px-3 text-sm text-slate-300">{index?.title ? liveTitle(index.title) : ""}</div>
               <div className="h-1.5 w-[min(18rem,70%)] overflow-hidden rounded-full bg-white/15">
                 <div
                   className="h-full rounded-full bg-action-gradient transition-[width] duration-300"
@@ -2923,8 +2984,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             <LabeledCheckbox
               label="Cards"
               title="The stream's waiting cards and slides in the On air view"
-              checked={showCards}
-              onChange={setShowCards}
+              checked={cardsOn}
+              onChange={(on) => {
+                setShowCards(on);
+                setCardsHidden(false);
+              }}
             />
           )}
           {!audioOnly && (
@@ -3047,7 +3111,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
               </button>
               <button onClick={() => seek(s.start)} className="min-w-0 flex-1 text-left leading-tight hover:text-white touch:py-2" title={s.sub || s.label}>
                 <span className="block truncate">{s.label}</span>
-                {s.sub && <span className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
+                {s.sub && <span lang="ja" className="block truncate font-jp text-xs text-slate-500">{s.sub}</span>}
               </button>
               <button onClick={() => loopSong(s)} className="text-slate-500 hover:text-emerald-300 touch:p-2.5" title={byChapter ? "Loop this chapter" : "Loop this song"}>
                 <Repeat size={13} />

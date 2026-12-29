@@ -114,18 +114,32 @@ class TimelineReader:
         return self.by_pid.get(pptr.get("m_PathID")) if pptr and pptr.get("m_PathID") else None
 
     def tracks(self, timeline_tt: dict):
-        """(track object, typetree) for every unmuted track of a TimelineAsset, groups expanded."""
-        stack = [(r, False) for r in timeline_tt.get("m_Tracks", [])]
-        while stack:
-            ref, muted = stack.pop(0)
-            o = self.get(ref)
-            if o is None:
-                continue
-            tt = o.read_typetree()
-            m = muted or bool(tt.get("m_Muted"))
-            if self.script(o) == "GroupTrack":
-                stack[:0] = [(c, m) for c in tt.get("m_Children", [])]
-            elif not m:
+        """(track object, typetree) for every unmuted track of a TimelineAsset, groups expanded, in Unity's output
+        order: TimelineAsset.GetOutputTracks filters flattenedTracks, which lists the root tracks first, then each
+        root's children (AddSubTracksRecursive: all of a track's children, then each child's own; Timeline 1.7.7),
+        less groups and sub-tracks (isSubTrack: a child of the same type as its parent, e.g. an AnimationTrack's
+        override tracks, which play through their parent). The graph runs the tracks' mixers in that order, and the
+        game's RendererTrackCore.RegisterFrameColorValue (0x4FF7D24) and its siblings store a frame's values with
+        Dictionary.set_Item, so where two tracks set one property of one material, the later in this order wins
+        (Bloom Garden Party's mctodark_2603: two MatcapColor)."""
+        flat: list[tuple[object, dict, bool]] = []  # (track, typetree, muted in its hierarchy), flattenedTracks' order
+
+        def walk(refs: list, muted: bool, parent: str | None):
+            items = []
+            for ref in refs:
+                o = self.get(ref)
+                if o is not None:
+                    tt = o.read_typetree()
+                    m = muted or bool(tt.get("m_Muted"))
+                    items.append((o, tt, m))
+                    if self.script(o) != parent:
+                        flat.append((o, tt, m))
+            for o, tt, m in items:
+                walk(tt.get("m_Children", []), m, self.script(o))
+
+        walk(timeline_tt.get("m_Tracks", []), False, None)
+        for o, tt, m in flat:
+            if self.script(o) != "GroupTrack" and not m:
                 yield o, tt
 
     def sub_timelines(self):

@@ -4,6 +4,7 @@ import { Play, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { jstDate, liveLink } from "../live/format";
 import { LiveContext, MemberRow, SetlistJackets, type StageLive } from "./clips";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
 
 /**
  * A concert's setlist on a phone, where the list can't point the stage at it (no hover, and the stage is above the list):
@@ -12,6 +13,7 @@ import { LiveContext, MemberRow, SetlistJackets, type StageLive } from "./clips"
  * (Home.tsx); Escape, the ✕ or a tap outside it closes it, and focus goes back to the button.
  */
 export function SetlistSheet({ live, opener, onClose }: { live: StageLive; opener: MutableRefObject<HTMLElement | null>; onClose: () => void }) {
+  const liveName = useLiveName();
   const panel = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -50,12 +52,12 @@ export function SetlistSheet({ live, opener, onClose }: { live: StageLive; opene
         ref={panel}
         role="dialog"
         aria-modal="true"
-        aria-label={`Setlist of ${live.name}`}
+        aria-label={`Setlist of ${liveName(live.name)}`}
         className="max-h-[88dvh] w-full overflow-y-auto overscroll-contain rounded-t-2xl bg-surface px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-3 text-fg"
       >
         <div className="flex items-start gap-3">
-          <p lang="ja" className="min-w-0 flex-1 pt-2.5 font-jp font-medium leading-snug">
-            {live.name}
+          <p lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className="min-w-0 flex-1 pt-2.5 font-jp font-medium leading-snug">
+            {liveName(live.name)}
           </p>
           <button
             ref={closeButton}
@@ -74,7 +76,7 @@ export function SetlistSheet({ live, opener, onClose }: { live: StageLive; opene
         <LiveContext venue={live.venue} after={live.after} />
         {live.thumbnail && <img src={assetUrl(`/assets/${live.thumbnail}`)} alt="" className="mt-3 aspect-video w-full rounded-lg bg-line object-cover" />}
         {live.setlist.length > 0 && (
-          <SetlistJackets live={live.id} name={live.name} duration={live.duration} setlist={live.setlist} cols={4} className="mt-4" />
+          <SetlistJackets live={live.id} name={liveName(live.name)} duration={live.duration} setlist={live.setlist} cols={4} className="mt-4" />
         )}
         <a
           href={liveLink(live.id)}

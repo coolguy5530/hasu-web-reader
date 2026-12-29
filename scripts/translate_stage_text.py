@@ -12,7 +12,7 @@ must use every number of its Japanese exactly once, or the run fails.
 
 Reads the built public/data/idol-stage/ files (scripts/build_stage_data.py), not the dump; writes
 public/data/idol-stage/en.json: the English of the skills', sections', stage and grade skills' and challenges' texts, the
-names, songs and places, and the screens' words, each keyed by a hash of the game's Japanese (key()), so the page and the
+names, songs and places, and the screens' words (the Live Grand Prix's from grandprix.json too), each keyed by a hash of the game's Japanese (key()), so the page and the
 live look up what they show.
 
   uv run python -I scripts/translate_stage_text.py              # write en.json; fails listing what no pattern matches
@@ -93,6 +93,8 @@ def shape(text: str) -> Text:
     # a list of main effects is one hole's worth of words: メイン効果がA、Bのスキル
     while (m := re.search(r"(メイン効果が[^、。のを]*)、(?=[^。を]*?のスキル)", s)):
         s = s[:m.start()] + m.group(1) + "・" + s[m.end():]
+    # and generations' members are one list: 102期生、103期生のスキル
+    s = re.sub(r"(\d+期生)、(?=\d+期生)", r"\1と", s)
 
     def title(m: re.Match) -> str:
         name = m.group(1)
@@ -331,7 +333,7 @@ def translate(text: str) -> Result:
         lead = ""
         nouns: list[str] = []  # bare terms sharing the next segment's verb: AP、ボルテージ、メンタルを無限に
         for seg in segs:
-            seg = re.sub(r"^さらに、?", "", seg.strip())
+            seg = re.sub(r"^(?:さらに|また)、?", "", seg.strip())
             if not seg:
                 continue
             # a list shares its modifier: 次に使用するAを+1、Bを+2 is the next A and the next B
@@ -542,10 +544,12 @@ def texts() -> dict[str, dict[str, str]]:
                  "on main this script is card_templates() for scripts/card_details.py")
     cards = json.loads((DATA / "cards.json").read_text())
     sections = json.loads((DATA / "sections.json").read_text())
+    gp = grand_prix()
     return {
         "skills": {k: s["text"] for k, s in cards["skills"].items()},
-        "sections": {str(i): s["text"] for i, s in enumerate(sections["sections"])},
-        "lives": {k: s["text"] for k, s in sections["lives"].items()},
+        # the Live Grand Prix's own sections and live stages (grandprix.json) with the other modes'
+        "sections": {s["text"]: s["text"] for s in sections["sections"] + gp.get("sections", [])},
+        "lives": {s["text"]: s["text"] for s in [*sections["lives"].values(), *gp.get("lives", {}).values()]},
         "gradeSkills": {k: s["text"] for k, s in sections["gradeSkills"].items()},
         "missions": {m["text"]: m["text"] for ms in cards["missions"].values() for m in ms},
     }
@@ -565,6 +569,13 @@ def key(ja: str) -> str:
             return out
 
 
+@lru_cache(maxsize=None)
+def grand_prix() -> dict:
+    """grandprix.json (the Live Grand Prix, docs/grand-prix.md), or nothing where it isn't built"""
+    f = DATA / "grandprix.json"
+    return json.loads(f.read_text()) if f.exists() else {}
+
+
 def name_lists() -> tuple[set[str], set[str]]:
     """The names the page and the live show: (names, song titles). Learning mode's groups are its songs."""
     cards = json.loads((DATA / "cards.json").read_text())
@@ -577,6 +588,11 @@ def name_lists() -> tuple[set[str], set[str]]:
         for g in json.loads(f.read_text())["groups"]:
             (songs if f.stem == "learning" else names).add(g["name"])
             names |= {s["name"] for s in g["stages"]}
+    for g in grand_prix().get("grandPrix", []):
+        names.add(g["name"])
+        for s in g["series"]:
+            names.add(s["name"])
+            names |= {st["name"] for st in s["stages"]}
     return names, songs
 
 

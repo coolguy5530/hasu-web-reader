@@ -1,4 +1,4 @@
-import { MEMBER_NAMES_EN } from "../live/memberColors";
+import { CAST_NAMES_EN, MEMBER_NAMES_EN } from "../live/memberColors";
 import { MEMBER_ORDER, type GachaBanner, type GachaIndex, type LimitedType } from "./catalog";
 
 /**
@@ -29,7 +29,9 @@ export const KINDS: Kind[] = ["", "normal", "standard", "paid", "ticket"];
 /** the gacha page's, which lists the select tickets too (the calendar, sharing KINDS, has only gachas) */
 export const LIST_KINDS: Kind[] = [...KINDS, "select"];
 
-export const NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 1011: "Sachi" };
+/** with the card members outside the lives' cast: Sachi, and the 106th term's Maika and Aoi (1054, 1055; the cast's
+ * 9012, 9013; their one card is B.G.P. 撮影係, #477) */
+export const NAMES_EN: Record<number, string> = { ...MEMBER_NAMES_EN, 1011: "Sachi", 1054: CAST_NAMES_EN[9012], 1055: CAST_NAMES_EN[9013] };
 
 /** The list's state and the banner from the address, field by field over the defaults (a hand-edited link can't
  * break the page). */

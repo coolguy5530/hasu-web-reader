@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { SUB_BONE_DEFINITIONS, type SubBoneDefinition } from "./subBoneDefinitions";
+import { SUB_BONE_DEFINITIONS, type SubBoneDefinition } from "./subBoneDefinitions.ts";
 
 /**
  * The game's `Inspix.SubBoneController` (5.1.0 libil2cpp.so): every LateUpdate it drives a costume's helper
@@ -19,7 +19,7 @@ import { SUB_BONE_DEFINITIONS, type SubBoneDefinition } from "./subBoneDefinitio
  *   input axis, wrapped to (-180, 180], clamped to [min, max] (and measured from the nearer limit when the
  *   range excludes 0), then localPosition = rest position + outputAxis · magnification / 180 · angle.
  * Checked against the game's own helper values in the Bloom Garden Party stream (Ceras, 40 frames):
- * rotations median 0.03°, positions within the packet's 1 mm truncation.
+ * rotations median 0.03°, positions within the packet's 1 mm truncation. Both Slerps are Unity's (slerp below).
  *
  * The math runs in Unity space (the costume GLBs flip x: t (-x, y, z), q (x, -y, -z, w)).
  */
@@ -42,13 +42,27 @@ const IDENTITY: Quat = [0, 0, 0, 1];
 const RIGHT: Vec3 = [1, 0, 0];
 const AXIS: Record<number, Vec3> = { 1: [0, 0, 1], 2: [0, 1, 0], 3: [1, 0, 0] };
 
-/** Unity's Quaternion.Slerp(Unclamped) from a to b by t (shortest path). */
+/** Unity's 0.95f: from there its Slerp is a normalized lerp. */
+const LERP_DOT = Math.fround(0.95);
+
+/**
+ * Unity's Quaternion.Slerp(Unclamped) from a to b by t (shortest path). Both call the engine's
+ * `Slerp(Quaternionf const&, Quaternionf const&, float)` (2022.3.62f2, the game's build; disassembled from the
+ * editor's binary, which keeps its symbols: libunity.so isn't in the dump): b flipped to a's side, then a true slerp
+ * while |a·b| < 0.95, a normalized lerp from there (a and b within about 36.4°). The lerp doesn't extrapolate
+ * like a slerp: a 34.24° arm twist gives LArmRoll (t = −1) −31.48° in Unity, not −34.24° (#428). The branch is
+ * picked in float32, as Unity does (the two branches are up to 2.7° apart there at t = −1).
+ */
 export function slerp(a: Quat, b: Quat, t: number): Quat {
   let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
   let s = 1;
   if (d < 0) [d, s] = [-d, -1];
-  const th = Math.acos(Math.min(1, d));
-  if (th < 1e-6) return a.map((x, i) => x + (s * b[i] - x) * t) as Quat;
+  if (Math.fround(d) >= LERP_DOT) {
+    const q = a.map((x, i) => x + (s * b[i] - x) * t) as Quat;
+    const n = Math.hypot(...q);
+    return q.map((x) => x / n) as Quat;
+  }
+  const th = Math.acos(d);
   const k0 = Math.sin((1 - t) * th) / Math.sin(th), k1 = (s * Math.sin(t * th)) / Math.sin(th);
   return a.map((x, i) => x * k0 + b[i] * k1) as Quat;
 }

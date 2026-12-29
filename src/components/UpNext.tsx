@@ -4,6 +4,7 @@ import { assetUrl } from "../remoteAssets";
 import { jstDate } from "../live/format";
 import { liveTarget, targetAttrs, type StoryLive, type TimelineItem } from "../storyTimeline";
 import { TAP_44_SMALL } from "./readerFocus";
+import { useLiveName } from "../i18n/liveNames";
 
 const BASE = import.meta.env.BASE_URL;
 
@@ -40,6 +41,7 @@ export function UpNextCard({
   compact?: boolean;
   className?: string;
 }) {
+  const liveName = useLiveName();
   let href: string;
   let thumb: string | null;
   let title: string;
@@ -67,7 +69,7 @@ export function UpNextCard({
     href = target.href;
     external = target.external;
     thumb = live.thumbnail ? assetUrl(`/assets/${live.thumbnail}`) : null;
-    title = live.name;
+    title = liveName(live.name);
     sub = `Fes×LIVE · ${jstDate(live.liveStart)}${external ? " · YouTube" : ""}`;
     wide = false;
   }
@@ -78,7 +80,7 @@ export function UpNextCard({
     onOpenPart(scriptId);
   };
   // a live the viewer doesn't have still happened here: say so, so the next part reads as after it
-  if (passed.length) sub = `After ${passed.map((l) => l.name).join(", ")} (not in the 3D viewer)`;
+  if (passed.length) sub = `After ${passed.map((l) => liveName(l.name)).join(", ")} (not in the 3D viewer)`;
   // the pieces both sizes share: the link's attributes, the thumbnail and the X
   const linkProps = {
     ...targetAttrs({ href, external }),

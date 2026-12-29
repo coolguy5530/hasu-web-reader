@@ -1,7 +1,7 @@
 # School Idol Stage (スクールアイドルステージ) in the browser
 
 The game's card game, `Tecotec.QuestLive` in the code ("スクステ"). Being rebuilt for the beta lane from the game's own code
-and data; nothing in it may be invented (the user, 2026-12-23). Out of scope: Live Grand Prix, raids and other multiplayer,
+and data; nothing in it may be invented (the user, 2026-12-23). Out of scope: raids and other multiplayer (the Live Grand Prix is being added: `docs/grand-prix.md`, #638),
 story mode, drops and levelling (every card is at max level).
 
 The code is on `beta-slice/idol-stage` (`docs/beta.md`), not `main`; this page is `main`'s.
@@ -28,9 +28,9 @@ game's is under "What stands in", below.
 | Engine | `src/stage/engine/`, no DOM: `new Live(set, bonus, rng)`, `start()`, `tick(songTime)`, `use(i)`, `collect()`, `specialAppeal()` |
 | Tests | `node --experimental-strip-types --test src/stage/engine/*.test.mjs` (the engine's in CI): the recorded play, every song to its end, every card used, every stage loaded, the lent decks valid |
 | Data | `public/data/idol-stage/`: `cards.json`, `songs.json`, `sections.json`, `rental.json`, `chart/<song>.json`, `stages/<mode>.json`, by `scripts/build_stage_data.py`; `src/stage/library.ts` joins them and has the deck rules |
-| Page | `src/stage/page/`; `?mode=&group=&stage=&song=` opens a stage, decks are in this browser |
+| Page | `src/stage/page/`; `?mode=&group=&stage=&song=` opens a stage, decks are in this browser. Without `mode`, the mode menu (below, "The page's look") |
 | Picture | `src/stage/view/`. `node src/stage/tools/flow.mjs <out> 390x844 [skip to second] [query]` plays a stage and takes a picture at each step; `act.mjs <out> 390x844 20/1/0.5,2` uses a card (or `appeal`, or a line of JS on the live) at a song time and takes pictures after it |
-| Its assets | `live/idol-stage/` in the bucket and the store: `spine/`, `dance/`, `bg/`, `fx/`, `ui/`, `cards/`, `heart/`, `sound/`, by `scripts/export_stage_{spine,background,effects,ui,cards,hearts,sound}.py`. Under `live/` because the signer already serves that prefix |
+| Its assets | `live/idol-stage/` in the bucket and the store: `spine/`, `dance/`, `bg/`, `fx/`, `ui/`, `cards/`, `heart/`, `sound/`, `menu/`, `map/`, by `scripts/export_stage_{spine,background,effects,ui,cards,hearts,sound,menu,maps}.py`. Under `live/` because the signer already serves that prefix |
 | Charts | `musicscore_<id>.csv`, 236: when hearts, mood changes and sections come |
 | The recorded play | `src/stage/engine/fixtures/recorded-play.json`, from the MEGA captures (all six that hold a play have the same one) |
 | Live screen, result screen | `QuestLive.unity` and `QuestLiveResult.unity`: level5 and level6 of the client's `data.unity3d` |
@@ -44,6 +44,31 @@ game's own names: `rd.sh <Class::Method | 0xRVA>` reads one, `view/<Class>.txt` 
 disassembly (`docs/game-data.md`) when something looks missing. `extract_raw.py` decodes the charts and masterdata from
 `llll-assets-raw.7z` (all 486 files, about 4 minutes). The masterdata we use is the final version: 249 of 250 tables are
 byte-identical to the R2606002 catalog's, and the other (`chaptermissions`) isn't used here.
+
+## The page's look (#692, 2026-12-28)
+
+The user found the list pages flat; they now use the game's own out-game pictures, placed as its code places them (the site's dark page
+around them, the user's pick of two mockups).
+- **Mode menu** (`page/ModeMenu.tsx`): the スクールアイドルステージ top's six buttons (`StandardLiveQuestSelectSceneView`, level32: the button
+  pictures with their icons where their RectTransforms put them), in the game's order; Grade Live opens Grade Quest / Grade Challenge
+  (`GradeLiveTopSceneView`, level49). The modes go by the game's names. Each mode's colour, sampled from its button, marks its pages.
+- **Quest Live** (`page/GameLists.tsx`): the areas as the area select's seasonal tickets (`image_quest_live_area_button_*_<ImageType>`;
+  ImageType 1–4 is the season, the same as the area id's season digits for all 60), and an area as its map, as the stage select draws it
+  (`QuestSelectPanel.Setup` 0x3FCFE68, `AreaMapPanel.LoadMapData` 0x49709C4, `AreaMapQuestIcon.Setup` 0x4970D9C): each stage a heart
+  (`image_quest_live_stage_icon_on_<season>`: lit when open, unlit when locked) 104 × 80 at its `quest_live_stage_position_<id>` entry
+  (mapType 1; mapType 0 entries are the path's dots), with its level (10 above the centre, in the game's digits: `spriteasset_quest_live_num_stage_lv_{on,off}_<season>`, ten 40 × 40
+  glyphs, `CreateQuestLevelText` 0x497117C; #718), the stars it has earned (32 below; none shown
+  for none, a fourth special star for a challenge clear) and its name (83 below, Mochiy Pop P One, white with a brown outline); the pin
+  (`image_quest_live_stage_select`) 90 above the stage to play next (`SetMapPin` 0x3FD0C34). Stages pair with icons in list order; the
+  server's order isn't in the dump and is taken as ascending (data-not-from-the-dump). The area's name sits in the game's title tab.
+- **The maps** (`scripts/export_stage_maps.py`): each `quest_live_area_bg_<id>` is a UI prefab of about 80 pictures (two ground halves,
+  roads, houses, trees: `__ui_map_*`), exported through `export_stage_ui.py` with a bundle adapter, drawn by our own renderer at 1080 ×
+  3840 (`src/stage/tools/screen-view/bake.mjs`; `screen-view/` draws any exported screen alone), the dots drawn on, written 810 wide
+  (lossy, 64–203 KB). `--work DIR` keeps the in-between files: the 60 bundle loads take about half an hour.
+- **Daily Live:** its cells (`image_daily_quest_area_select_<id>_1`). **Grade Quest:** the ranks under each season's ticket
+  (`image_grade_live_area_<season>`). **Learning Live:** a grid of the songs' jackets. **Live Grand Prix:** a calendar, each term's school
+  year in months with each Grand Prix's logo where it began. Stage rows elsewhere have the game's stars and lock.
+- Still plain: Dream Live, Grade Challenge and the stage setup (#716).
 
 ## How a live works
 
@@ -100,10 +125,10 @@ rounded to a whole number) and gives each a playable of animation clips.
 **Background.** `quest_bg_<BackGroundId>`, a picture and particle systems on `StageCanvas`: a plane 100 from the camera, scaled so
 864 × 864 always fits. The picture is opaque and writes depth (URP Unlit), so particles behind its plane are hidden. The
 classroom's light shafts, glow and flare never show in the game: their meshes aren't readable and the stock additive shader
-can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles. This is what its live exports leave out (#505):
-- mesh particles turn on all three axes: basis × system scale × Euler(x, y, z) × size;
-- size limits are a fraction of the view's width at the particle's distance, not its height;
-- prewarm goes on until the longest-lived particle would have died.
+can't draw them instanced, so Unity draws nothing. The exporter leaves such systems out and says so. `src/live/particles.ts` plays the particles, as Unity does since #505 (2026-12-26; docs/live-viewer.md, "Size limits, 3D
+rotation and prewarm, measured"): mesh particles turn on all three axes, size limits are a fraction of the view's width at the
+particle's depth, and Play's prewarm goes on until the longest-lived particle would have died (the background and the UI
+systems no longer add cycles of their own, #616; a UI system warms up once it's set up as carried, trailed and carrying).
 
 **Hearts.** `QuestLiveHeartObject` (0x433578C..0x4337448) moves them with DOTween; `src/stage/view/hearts.ts` does the same sums,
 `tween.ts` has the eases as the client's DOTween has them (default OutQuad; the swelling is InOutFlash, a second there and back).
@@ -144,13 +169,35 @@ turns, sizes, colours and what's on all the same):
 - a texture goes on past its edges by its own wrap mode. Without it the glow on the hand's cards (`bu01_cross02_mir`, a quarter of a
   sparkle, mirrored) was solid slabs and the halftones were missing, in 205 effects (2026-12-25). The exporters write `wrap` where a
   material takes its picture past 0..1.
+- a SpriteRenderer tiled with borders (Continuous) keeps its corners at their own size and repeats its edges and middle from the bottom
+  left, the last one cut (Unity's manual; not measured in Unity: on screen only the middle shows). Every 4★ card's special appeal has one,
+  its line `cutinline_SR_<member>_00` (97 × 56, borders 27 at each side, drawn 25 wide), 147 cut-ins. Until 2026-12-27 it threw
+  each frame, so the frame stopped part drawn: the stage, the UI and the card's picture went black while the appeal played (#673).
 
-**Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals`): the live holds while one's
-open.
+**Popups** (`ui/popups.ts`; the prefabs are in `resources.assets`, `export_stage_ui.py menu settings appeals report`): the live holds while
+one's open.
 - The menu (`TPopupQuestLiveMenu`): how the live stands, カード確認, 設定 and the way out. The two counts above the hand open it at its card
   list: every card by where it is (the hand, discards, deck, on stage, out), the left one from the top and the right one from the discards.
 - 設定 in a live is only at how many waiting hearts they're collected: 50 to 100 in tens (`TPopupQuestLiveSettings`, `TabMode.AutoOnly`).
 - The special appeals' list (`TPopupQuestLiveExSpecialAppeal`), once a skill has added some: the first tap says what one does, the next uses it.
+- The result's play report (`TPopupPlayReport`, `ui/report.ts`, #597, 2026-12-26), from the result's button (the scene has it on in every
+  mode). The live keeps it as `PlayReportDataFolder` does (`engine/report.ts`): LOVE at each change as steps from (0, 0)
+  (`QuestLiveScoreGauge.AddPlayReportScore`: a change at the same millisecond replaces the last point), the mood each frame it changes
+  (`QuestLiveAnalyzer.UpdateMood`), both ending at the song's end (`FinishLive`); when the center's own special appeal was used and the
+  LOVE once it ran (`OnCallbackUseSpecialSkill`; EX ones are left out); and each member's cards with their uses from the hand
+  (`QuestLiveDeckManager.ActiveSkill`, by place). The popup (`BindUI`): the total; the LOVE (pink) and mood (yellow, -100 to 100) lines
+  in whole seconds (`PlayReportModel`, `time / 1000` in integers) as `Tecotec.QuestLive.LineRenderer` draws them (a quad along each
+  segment, a triangle each side at each joint); START and GOAL at the mood's ends; the SP mark; a magenta line and icon where each
+  section begins; rows of three members (`FancyGridView` cells 250 × 340, 26 apart, 10 between rows) with the member's deck frame,
+  their main card's cut-out (`image_deck_frame_chara_<CardSeriesId>`, cards with a Spine model), MAIN/SIDE marks, the cards
+  (`CardView.Initialize`: art, plain small frame, skill icon and cost) and their uses, the center or singer tag, and the lent card's
+  own layout (FRIEND, `friendFrameColor`, the card bigger). The popup grows with the rows, to 1920 − 30 at the most. Pictures:
+  `export_stage_cards.py frame chara` (`cards/frame/`, 59; `cards/chara/`, 544, 22.7 MB), a play fetching its members' as the result
+  comes up. Those sprites are tightly packed (a cut-out's rect 240 × 320, its packed part about 183 × 296 at `textureRectOffset`), so
+  they're saved at the rect with the part where it sits (`whole()`, #622, 2026-12-26); the exporter skips files that exist, so delete
+  old ones before re-exporting (or pass `--force`). Skill icons are packed the same way (rect 320 × 320 at 100 px a unit, part 284 × 293):
+  since #634 (2026-12-26) the stage draws the card pages' one copy, `gacha/icon/skill/` (`export_card_icons.py`, each rect as a 144 px
+  file), and its pictures keep the 320 rect, as the cards' SpriteRenderers size an icon by it. No card art or jacket is packed (0 of 1,955).
 - Their words are the client's own, 1,529 of them in `TextManager`'s static constructor (0x41A63A8), read by `.inspect-tmp/idol-stage/texts.py`.
 - Words with an outline or underlay come from a distance field, as TextMeshPro's do: an atlas pixel is 1 / (2 × `_GradientScale`) of it
   (measured in the client's atlas).
@@ -246,11 +293,14 @@ Japanese font.
   questions before it starts over or quits, a card's details and the stage's hints are the page's too.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
 - **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
-  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and shows the title, stars, LOVE and best. What
-  each mode adds there is progress (points, mastery, items, a Grade Challenge's season totals) and stays off; so do the second
-  page (Learning's song and mastery), the play report and the remaining tries. The center's line by stars reached and
-  `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own background (#582) and each mode's own layout (#592:
-  play videos of Learning, Grade Live and Grade Challenge results differ from the standard one ours uses).
+  stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and is laid out by the mode's own setup in
+  `LiveResultView` (#592): `Initialize` (standard and daily) shows the title, stars, LOVE gauge and best; `InitializeDream` the
+  one-star row and no best; `InitializeLearning` no stars; `InitializeGrade` only the title and LOVE; `InitializeGradeChallenge`
+  its gauge label and the season's total best LOVE, which here is this browser's bests of the season's stages, with what the play
+  added. The `<size>` tags in that total's text read as plain text. What comes from progress (points, mastery, items, Grade Pt.,
+  the Grade Live gauge) stays off; so do Learning's Next button and second page (its song and mastery) and the remaining tries. Its
+  play report is in (see "Popups"). The center's line by stars reached and `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own
+  background (#582).
 - **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
   0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
   (`SetupBackBlur`, which 5.1.0 uses only outside the live).

@@ -218,7 +218,7 @@ widens instead of growing what it has:
   column, `MembersRow wrapWide`: two unit boxes a row, wrapping, no paging) and the demo's caption and steps go under
   its picture: across the page the demo (960 × 540 too) was 1 470 px wide at 1920 px and pushed the members below the
   fold; beside them it's about 1 100.
-- **SEKAI** (the beta only, as the tab is): from 1280 px the jackets fill the row at 208 px or more: 6 across at 1920 px (about 225 px each), 3 at
+- **SEKAI** (the stamp's view; the beta's tab until 2026-12-27): from 1280 px the jackets fill the row at 208 px or more: 6 across at 1920 px (about 225 px each), 3 at
   1280 px, more columns rather than bigger jackets on wider screens (the jackets are 256 px). At 144 px, 9 across at
   1920 px, they were too small to tell apart (the user, 2026-12-22: "only like 6 per row"). The list view 3 columns from
   1536 px.
@@ -232,12 +232,13 @@ note with a reload link when a data file fails to load (the old page stayed blan
 On the beta the page grew to eight sections in one scroll, the gacha near the bottom, so the user asked for tabs to find
 your way around: **Lives**, **Story**, **3D Viewer** (first "Characters"; renamed 2026-12-20), **Gacha**, and (the user's
 ask the same day) **SEKAI**, Project SEKAI's MVs, which no page linked to before. The site has had Lives and Story
-since 2026-12-22, with the Gacha and Cards links, the menu and light mode, and 3D Viewer since 2026-12-25 (#464); SEKAI stays on the beta (`__BETA__` in `HomeNav.tsx`; its
-module is only on the beta lane, so `src/Home.tsx` looks it up with `import.meta.glob` rather than importing
-it, and This week's mini calendar the same way). On the front page they switch the page in place (the user's
+since 2026-12-22, with the Gacha and Cards links, the menu and light mode, and 3D Viewer since 2026-12-25 (#464). SEKAI was a beta tab until 2026-12-27; since then it's on the site with no tab,
+opened by the footer's stamp (`?tab=sekai`). This week's mini calendar is still beta only (its module is only on the beta
+lane, so `src/Home.tsx` looks it up with `import.meta.glob` rather than importing it). On the front page they switch the page in place (the user's
 pick over tabs that link straight to the viewers). Since 2026-12-25 (the user's ask: consistent and always accessible across the site like Cleista, with the mobile bar kept to the front page and subpages putting the tabs behind a hamburger drawer so they keep full vertical height) `useSiteNav` mounts the wide top header and `MENU` (`md` and up) on every subpage — `cards.html` / `card/<series>.html`, `gacha.html` / `gacha/<id>.html`, `live.html` (both the archive list and the choreo viewer), `characters.html`, the story reader (`/?story=`), `/?credits=1`, and the beta's `calendar.html` and `collection.html` — hiding only in full screen or Hide UI, with every tab linking straight to its section and the current section lit (`Lives` on `live.html`, `Story` on the reader, `Gacha` on `gacha.html`, `Cards` on `cards.html` / `collection.html`, `3D Viewer` on `characters.html`; `aria-current="page"`). On phones (below `md`) the bottom bar stays on the front page only; on every subpage a hamburger button (`homeOrMenu` / `mobileMenuButton`, replacing `HomeLink` in each page's existing header — and inside Gacha's left banner drawer) opens a slide-out navigation drawer (`MobileNavDrawer`, `z-[60]`) listing every section with the game's tab icons, the current section highlighted, and a Credits link. On wide subpages the header's title links home (`<a>`, keeping each page's own `<h1>`), each page's own sticky bar sits under the header (`HEADER_OUTER_PX`, 57 px) and full-viewport screens (`gacha.html`, `live.html`, `collection.html`, `characters.html`) size to the room left under the header, while `WideHeader` / `PhoneTabBar` sit at `z-[48]` above `GameMenu` (`z-[45]`) and page subheaders (`z-20`–`z-[35]`) and below modals and full-screen overlays (`z-50`+). What
 each front-page tab holds: Lives the montage, the featured With×MEETS, This week and the Fes×LIVE list; Story Continue reading and the reader's own chapter
-menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row; SEKAI the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
+menu ("The Story tab" below); 3D Viewer the viewer's demo (below) and the Members row. SEKAI, a view with no tab since 2026-12-27
+(the footer's 「セカイにようこそ～」 stamp opens it, `?tab=sekai`, in place; before that a beta tab): the 170 song MVs the MV player plays (`live.html?mv=<id>`), by id, with a box that finds a
 title in English or Japanese (katakana and hiragana alike), from `public/data/pjsk_mv_index.json`
 (`scripts/build_pjsk_mv_index.py` over each MV's `mv.json`; the 58 cut-ins play inside their parent MV and aren't listed).
 No covers: the bucket has none of the songs' jackets. The game home menu's buttons, the lives' スクールアイドルコネクト
@@ -264,17 +265,22 @@ the page (one set of ids for the panel's `aria-labelledby`):
 
 - **Phone** (below `md`, front page only): a bar fixed flush with the screen's foot, 56 px plus the home indicator's safe area (the game's
   footer is 160 of its 1080 units: 58 px on a 390 px phone), `ink` with the page's `line` along its top, no blur or
-  translucency. Five slots: Lives · Story · MENU · Gacha · Cards. Each tab is a line icon over a 10 px Poppins label, the
+  translucency. Seven slots (2026-12-28, the user: Downloads had pushed MENU off centre): Lives · Story · 3D Viewer · MENU ·
+  Gacha · Cards · Downloads, MENU in the middle with three either side; Downloads is there in every browser (outside the
+  installed app its tab says how to install it). The slots are 0.9 / 0.9 / 1.2 / 1 / 0.9 / 0.9 / 1.2 wide, mirrored, so
+  DOWNLOADS (58 px) and 3D VIEWER (47 px) fit from a 340 px screen; on the beta, School Idol Stage takes the 3D Viewer's
+  slot. Each tab is a 25 × 20 line icon over a 9 px Poppins label, the
   chosen one in the game's #65defc → #938aff gradient, the others the same icon as a CSS mask over `muted` (the game's
   `_gray` twins are #9cacb4). Gacha and Cards are links, outside the tablist as MENU is; Cards took SEKAI's slot (the user, 2026-12-21: "remove project sekai from the bottom tabs on mobile, and replace with
-  the card collection"). The 3D Viewer (and on the beta SEKAI) have no slot: the menu's Collection tile opens the 3D Viewer, and
-  `?tab=characters` (and on the beta `?tab=sekai`) still open their sections on a phone, with no tab lit. The front page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
+  the card collection"). SEKAI has no slot (nor a tab anywhere): `?tab=sekai` still opens it on a phone, with no tab lit; the
+  menu's Collection tile opens the 3D Viewer too. The front page keeps 56 px + the safe area + 40 px clear at its foot so nothing ends under
   the bar, and `scroll-padding-bottom` keeps keyboard focus above it. Subpages replace `HomeLink` on phones with a hamburger button that opens `MobileNavDrawer` (2026-12-25) so they keep their full vertical height without losing access to any section. The beta's feedback tab sits on the left edge at
   62 % of the height and clears the bar; dragged to its lowest (92 %) on a short phone it can reach it. The montage's
   controls are inside its frame and scroll with it.
 - **Wide** (`md` and up): the page's top header, 56 px, `ink` with a `line` foot, sticking to the top as the page scrolls:
   the title on the left (`<h1>` on the front page, link home on subpages), the sections as 14 px text tabs (three on the site, four on the beta) and then the Gacha and Cards links (the chosen one in `fg` over a 2 px foot in the game's tab
-  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page.
+  blue, `ui_common_tab_base_on` #7cb5fd; the others `muted`), and MENU at its right. The tagline stays in the page under it on the front page's Lives tab only (the
+  other tabs need the room, the user 2026-12-28; on a phone the title row stays on every tab).
   From 1024 px each tab and link has the phone bar's icon before its label (the user, 2026-12-22: "use an icon too like
   we do for the mobile version"), 22 × 18 px: the chosen tab's in the game's gradient, the others' shape in `muted`
   (`TabIcon`, `HEADER_ICON`). Not at 768 px, where the text alone only just fits.
@@ -287,10 +293,10 @@ its ARCHIVES screen's `ui_idolmeet_tab_icon_*`): the With×STATION tab's video c
 notebook (story), the collection screen's school-idol star (characters) and card list (Cards; Gacha's until
 2026-12-21), the gacha screen's card ticket for Gacha (the game has no gacha line icon; the user's pick, 2026-12-21), and the MUSIC VIDEO tab's note (SEKAI), cut from their
 labels by `scripts/export_home_tabs_ui.py`. The open tab is in the address
-(`?tab=lives|story|characters`, and on the beta `sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
+(`?tab=lives|story|characters|sekai`, replaced, not pushed, so Back leaves the page); without it, Lives, for everyone
 (the user, 2026-12-20: not Story for someone part-way through a part). The arrow keys, Home and End move between tabs
 (WAI-ARIA tabs, automatic activation); MENU is outside the tablist (it isn't a tab). A tab picked once the page has
-scrolled past the panel's top goes back up to it. The SEKAI tab's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
+scrolled past the panel's top goes back up to it (the stamp opening SEKAI too). The SEKAI panel's accessible name is "Project SEKAI MVs"; the 3D Viewer tab
 keeps the id `characters` (`?tab=characters`, and its icon's file name), so links from before the rename work.
 
 **MENU** is the game's footer button (HeadFootCanvas/SafeArea/Footer's `ui_footer_menubtn`, in the client's built-in
@@ -307,7 +313,13 @@ lines switch without moving.
   (`launcher_1_0`, the button 882 × 218, its top 42 under the window's), 活動記録 (`launcher_2_0`, 60 under it), the gacha
   button (57 under that), the rhythm game's widget (stamina, School Idol Stage and Show; 63 under the gacha button) and,
   60 under the widget, the Icons grid (962 × 436 on the window's foot). The site keeps all but the widget (the rhythm game
-  isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録):
+  isn't archived), the grid 60 under the gacha button (1,309 units tall; without the gacha box, 60 under 活動記録). The
+  beta keeps the widget's two halves (2026-12-27, #708): School Idol Stage (`launcher_4_0`, 441 × 218, the widget's left
+  half) opens `stage.html`, and School Idol Show (`launcher_5_0`, the right half) is greyed with the grid's "Not archived"
+  band, low beside its notch so its logo shows. They're the pictures `LauncherBannerImage.ImagePath` gives when no
+  `launcherbanners.tsv` row runs; the one dated Stage picture (`launcher_4001`, 2024-01-24–29 and 2024-02-20–03-04) is
+  left out. The stamina gauge and the widget's white 70 % plate are left out too. In English, Stage's caption sits under
+  its picture (the user: not over it), and the grid moves down 46 units for it:
   スクールアイドルコネクト opens the archive list (`live.html`, both kinds); 活動記録 the reader's chapter menu (`?menu=1`);
   the gacha button shows the picture the game showed at this moment in the latest earlier year (`launchersOnThisDay` in
   `src/gacha/onThisDay.ts`, the gacha page's This day rule: the running launcher rows' highest Id) and opens that gacha in the simulator
@@ -317,7 +329,7 @@ lines switch without moving.
   menu as it is while the next page loads (a closing tween there only started before the page changed, which looked broken:
   the user, 2026-12-20); a page restored from the back-forward cache (`pageshow`, `persisted`) has the menu shut at once,
   no tween, and the page's scroll freed, so Back never returns to a stuck menu. Crossing 768 px with the menu open only moves
-  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place (it has no slot in the phone's bar). The launcher pictures are 978 × 314 with 48 px of glow each side,
+  the window (no second opening tween or refocus); the grid's Collection tile switches the page to the 3D Viewer tab in place. The launcher pictures are 978 × 314 with 48 px of glow each side,
   the gacha's 942 × 278 with 30, centred on their 882 × 218 buttons. Pressed, a box dims to 78 % in 0.1 s and hovered to
   96 % (ButtonCommon's pressed #c8c8c8 and highlighted #f5f5f5).
 - **スクールアイドルコネクト's badges**: `ui_homemenu_batch_feslive` (280 × 48) and `ui_homemenu_batch_withmeets` (330 × 48),
@@ -377,7 +389,9 @@ was the 440 px 活動記録 carousel with the 活動記録 button beside it): a 
 Fes×LIVEs where they happened"), Continue reading (the part left mid-way: its thumbnail, the chapter, the part and line;
 `?resume=1`), then the reader's chapter menu itself, `StorySelector`'s inline variant, the width of the page's column
 (edge to edge on a phone): its 活動記録 header with the segments, the years, the monthly cards with the Fes×LIVEs among
-them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. Each part is a
+them, the chosen chapter's synopsis and its parts on their line. One component, so the two stay one design. The synopsis
+shows in one language (the user, 2026-12-28: both read as clutter): the UI language's here, the reader's subtitle
+languages in its drawer (where "both" keeps both); English falls back to the Japanese where Hasu-KO has none. Each part is a
 link to the reader (`?story=<slug>`, with `&resume=1` for a part left mid-way so the reader finds its saved line by its
 text, as Continue reading's `?resume=1` does). The tab loads `story_index.json` once and hands it to the menu (one
 request, and one note if it fails). The 440 px
@@ -439,7 +453,7 @@ the focus outline and the state marks in `#73a1ff` (2.4:1), the filled controls'
 (home-menu buttons, gacha launchers with their glow, unit logos, the SEKAI stamp) and the montage's video controls are
 unchanged; the entrance stays dark, its curtain until the wallpaper arrives and its scrim under the white title
 (`data-theme="dark"` on it brings the dark tokens back). The sun / moon and MENU are one group at the wide header's right,
-so the beta's five tabs still fit at 768 px.
+so five tabs still fit at 768 px.
 
 ## Archive list (`src/live/LiveBrowser.tsx`)
 
@@ -483,11 +497,18 @@ is the accent, made a single shade at the user's word (the end of this section):
   sit in scrolling rows that would clip it), the header's buttons, the search pill, the drawer's two links and the
   Bookmarks and Credits dialogs' close buttons.
 - 44 px tap areas on touch screens without changing what's drawn: an `::after` round the 36 px header buttons (the
-  areas of neighbours meet in the 8 px gap between them), padding with a matching negative margin on the drawer's
-  links, a bigger `::after` on the 24 px close buttons.
-- On phones (below `sm`) the search pill had 0 px for its field beside the header's buttons, so a magnifier takes its
-  place and opens the field and the speaker picker across the header row (✕ or Esc closes it, keeping the search;
-  the magnifier turns `action` while a search or speaker filter is on). The user picked this on 2026-12-17.
+  areas of neighbours meet in the 8 px gap between them; below 375 px the gap is 6 px and they overlap by 4), padding
+  with a matching negative margin on the drawer's links, a bigger `::after` on the 24 px close buttons.
+- The search pill (search and speaker filter) is only in a desktop's header (`lg`, 1024 px and up). On phones a
+  magnifier opened it across the header row (2026-12-17) until Download joined the header (#694) and the row no
+  longer fit: the user had the magnifier removed on 2026-12-28 as the least useful button; on a phone on its side
+  the pill had been squeezed to its speaker picker.
+- The header row fits a 320 px screen with Download and a bookmark count (below 375 px: 6 px gaps, 8 px padding, the
+  language pill without its ▾), and the page clips sideways (`overflow-x: clip`). A row wider than the screen made
+  iOS widen the page, and the reader's CSS full screen (`fixed`, `w-screen`, `mx-auto`) then sat centred in the wider
+  page, shrunk, with the page showing down both sides (Chrome on an iPhone, 2026-12-28). It's now the fixed box itself
+  (`inset-0`, no `w-screen` / `h-dvh`), so a wider page can't leave it short. The transcript's "Showing N of M lines"
+  clears the filter, for a window narrowed below `lg` after a search.
 - The volume and language popovers no longer run off a 320 px screen (their width is capped to what's left beyond
   their button; the volume sliders may shrink below a range input's default width).
 - The year row (« 102期 … 105期 ») stays on one line from 320 px: the pills are tighter below 375 px (the `xs`
@@ -500,6 +521,15 @@ is the accent, made a single shade at the user's word (the end of this section):
   them allowed to shrink, each with a 44 px `::after` on touch screens (`TAP_44_BARE`). From `sm` up it's the nine it
   was (with the camera, subtitles and mute). Checked at 320, 360, 390 and 430 px in headless Chrome with touch
   emulation.
+- Since 2026-12-27 the buttons on the right (camera to full screen) fold behind a menu button at the top right, as
+  Project SEKAI's story menu (the user's ask): a ‹ that unfurls them leftwards from under it, turning to ›, and furls
+  them back on a second tap (`#stageMenuButtons`, `index.css` `.stage-furl`: the row slides its width while its clip
+  shrinks by the same, so it shows only past the menu button's edge; 280 ms, none with reduced motion). It starts
+  closed on every load. On a stage 720 px or wider the folded row keeps its place in the layout, so nothing moves when
+  it opens and the loading pill stays clear of it; on a narrower one it opens over the picture, as with the menu button
+  the row is seven and overran a 320 px phone's stage (it may cover the cast button there while open). Closed, the row
+  is `inert` and its room takes no taps; B, C and M still work, and the sliders under the picture still open the
+  settings. A tap on the menu button with the settings popover open closes both.
 - The stage's cog opens the settings over the picture, in and out of full screen, as Cleista's does
   (`#stageSettingsPanel`, `setStageSettingsOpen` in its `reader/index.js`, fetched 2026-12-17): under the buttons on
   the right, a title and ✕ over a body that scrolls, closed by a tap outside or Esc (taken first, so the CSS full

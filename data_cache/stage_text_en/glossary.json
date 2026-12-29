@@ -88,7 +88,11 @@
     "メンタルガード": "Mental Guard",
     "ムード変化": "Mood change",
     "イミテーション": "Imitation",
-    "スキルハート獲得": "Skill Heart gain"
+    "スキルハート獲得": "Skill Heart gain",
+    "ムード値変動": "Mood change",
+    "プロテクト": "Protect",
+    "ガード": "Guard",
+    "手札全使用": "using the whole hand"
   },
   "cards": {
     "_": "card kinds the skills add, katakana back to its English",

@@ -427,6 +427,7 @@ export class GachaScene {
     return {
       pos: [pos.x, pos.y, -pos.z], right: [right.x, right.y, -right.z], up: [up.x, up.y, -up.z], fwd: [fwd.x, fwd.y, -fwd.z],
       tanHalfFov: Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)),
+      aspect: this.camera.aspect, // size limits go by the view's width (#505)
     };
   }
 

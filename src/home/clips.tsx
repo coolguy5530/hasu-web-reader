@@ -7,6 +7,10 @@ import { REDUCED_MOTION } from "./visibility";
 import { CAROUSEL_ARROW, scrollCarouselTo, useCarouselPaging } from "../components/scrollCarousel";
 import { fmtClock, jstDate, liveLink } from "../live/format";
 import type { LiveIndexEntry } from "../live/LiveBrowser";
+import { isJapanese, useLiveName } from "../i18n/liveNames";
+import { termLabel } from "../i18n/terms";
+import { useStoryTerms } from "../i18n/storyTerms";
+import { uiLang } from "../i18n/lang";
 
 /**
  * The front page's clips: a few seconds of the choreo viewer at moments picked by hand, rendered silent ahead of time
@@ -245,15 +249,21 @@ function SetlistRibbon({ setlist, duration, t }: { setlist: SetlistSong[]; durat
 
 /** Where the concert was and where it falls in the story: "金沢城公園特設ステージ · After 103期 Episode 7, Part 2". */
 export function LiveContext({ venue, after }: { venue?: string; after?: StageLive["after"] }) {
+  const terms = useStoryTerms();
   if (!venue && !after) return null;
+  const place = venue && terms.venue(venue);
   return (
     <p className="mt-1 flex flex-wrap items-baseline gap-x-1.5 text-xs text-muted">
-      {venue && <span className="font-jp">{venue}</span>}
+      {place && (
+        <span lang={isJapanese(place) ? "ja" : undefined} className={isJapanese(place) ? "font-jp" : undefined}>
+          {place}
+        </span>
+      )}
       {venue && after && <span aria-hidden>·</span>}
       {after && (
         // the reader at the part the live comes after (its 44 px tap height out of the line's)
         <a href={`${BASE}?story=${after.slug}`} className="-my-2.5 py-2.5 underline decoration-line underline-offset-2 hover:text-fg hover:decoration-fg">
-          After {after.label}
+          After {termLabel(after.label)}
         </a>
       )}
     </p>
@@ -284,7 +294,7 @@ export function SetlistJackets({ live, name, duration, setlist, t, cols, classNa
       <ol className="mt-2 grid gap-2" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {setlist.map((s, i) => {
           const current = inSong(t, s);
-          const title = s.en !== s.ja ? `${s.ja} (${s.en})` : s.ja;
+          const title = s.en === s.ja ? s.ja : uiLang() === "en" ? `${s.en} (${s.ja})` : `${s.ja} (${s.en})`;
           return (
             // keyed by its start: a live can play a song twice (105期 竜胆祭 opens with Dream Believers in two timelines)
             <li key={s.start} className="min-w-0">
@@ -347,6 +357,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
   /** a moment picked while a concert from the list is held on the stage: the list lets go of it (Home.tsx) */
   onRelease?: () => void;
 }) {
+  const liveName = useLiveName();
   const [index, setIndex] = useState(0);
   // the pointer or keyboard focus in the moments: the clip holds (loops), so the one aimed at stays put
   const [pointerIn, setPointerIn] = useState(false);
@@ -500,7 +511,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
             <ClipVideo media={clipMedia(clip)} loop={!!held || !!still || clips.length < 2 || pointerIn || focusIn} onEnded={() => step(1, false)} videoRef={video} suspended={!!still} className="aspect-video w-full md:rounded-lg" frame>
               <a href={clipLink(clip)} tabIndex={still ? -1 : undefined} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
                 <span className="sr-only">
-                  Open {clip.name} at {fmtClock(clip.t, clip.duration)}
+                  Open {liveName(clip.name)} at {fmtClock(clip.t, clip.duration)}
                 </span>
               </a>
             </ClipVideo>
@@ -514,10 +525,10 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
             {still.thumbnail ? (
               <img src={assetUrl(`/assets/${still.thumbnail}`)} alt="" className="absolute inset-0 h-full w-full object-cover" />
             ) : (
-              <span className="absolute inset-0 flex items-center justify-center p-6 text-center font-jp text-lg text-muted">{still.name}</span>
+              <span className="absolute inset-0 flex items-center justify-center p-6 text-center font-jp text-lg text-muted">{liveName(still.name)}</span>
             )}
             <a href={liveLink(still.id)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
-              <span className="sr-only">Open {still.name}</span>
+              <span className="sr-only">Open {liveName(still.name)}</span>
             </a>
           </div>
         )}
@@ -526,12 +537,20 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
         <div className="flex items-start gap-3">
           <a href={still ? liveLink(still.id) : clipLink(clip!)} ref={titleRef} className="min-w-0 flex-1 hover:underline hover:decoration-muted hover:underline-offset-4">
             {!still && clip!.song && (
-              <span className="block truncate font-jp text-base font-medium text-fg">
-                {clip!.song.ja}
-                {clip!.song.en !== clip!.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip!.song.en}</span>}
-              </span>
+              uiLang() === "en" ? (
+                // the song's official English title (the song database's: data_cache/hasu_song_titles.json), its own beside
+                <span className="block truncate text-base font-medium text-fg">
+                  {clip!.song.en}
+                  {clip!.song.en !== clip!.song.ja && <span lang="ja" className="ml-2 font-jp text-sm font-normal text-muted">{clip!.song.ja}</span>}
+                </span>
+              ) : (
+                <span className="block truncate font-jp text-base font-medium text-fg">
+                  {clip!.song.ja}
+                  {clip!.song.en !== clip!.song.ja && <span className="ml-2 font-sans text-sm font-normal text-muted">{clip!.song.en}</span>}
+                </span>
+              )
             )}
-            <span className={`block truncate font-jp ${still ? "text-base font-medium text-fg" : "text-sm text-muted"}`}>{live.name}</span>
+            <span className={`block truncate font-jp ${still ? "text-base font-medium text-fg" : "text-sm text-muted"}`}>{liveName(live.name)}</span>
           </a>
           {!held && !still && clips.length > 1 && (
             <div className="-mr-2 -mt-2 flex shrink-0 items-center text-muted">
@@ -594,7 +613,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                         <button
                           type="button"
                           onClick={() => pick(i)}
-                          aria-label={c.song ? `${c.song.ja}, ${c.name}` : c.name}
+                          aria-label={c.song ? `${uiLang() === "en" ? c.song.en : c.song.ja}, ${liveName(c.name)}` : liveName(c.name)}
                           aria-current={on ? "true" : undefined}
                           className="group block w-full text-left focus-visible:outline-none"
                         >
@@ -604,9 +623,9 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
                             loading="lazy"
                             className={`aspect-video w-full rounded-md bg-surface object-cover outline-offset-2 transition group-hover:brightness-110 group-focus-visible:outline group-focus-visible:outline-2 group-focus-visible:outline-action light:bg-line ${on ? "outline outline-2 outline-action" : ""}`}
                           />
-                          {c.song && <span className={`mt-1.5 block truncate font-jp text-xs ${on ? "font-medium" : ""}`}>{c.song.ja}</span>}
+                          {c.song && <span className={`mt-1.5 block truncate font-jp text-xs ${on ? "font-medium" : ""}`}>{uiLang() === "en" ? c.song.en : c.song.ja}</span>}
                           {/* two lines: cut to one, "105期 Fes×LIVE -竜胆祭-" and "-撫子祭-" both read "105期 Fes×LIVE …" */}
-                          <span className={`line-clamp-2 font-jp text-[11px] leading-snug text-muted ${c.song ? "" : "mt-1.5"}`}>{c.name}</span>
+                          <span className={`line-clamp-2 font-jp text-[11px] leading-snug text-muted ${c.song ? "" : "mt-1.5"}`}>{liveName(c.name)}</span>
                         </button>
                       </li>
                     );
@@ -628,6 +647,7 @@ export function ClipStage({ clips, lives, preview, fallback, extras = false, onL
  * room is re-exported.
  */
 export function FeaturedStream({ live, clip, label, startLink }: { live: LiveIndexEntry; clip?: HomeClip; label: string; startLink: string }) {
+  const liveName = useLiveName();
   const cues = clip?.quote ?? [];
   const speaker = cues.find((c) => c.c)?.c ?? null;
   if (!clip) {
@@ -639,8 +659,8 @@ export function FeaturedStream({ live, clip, label, startLink }: { live: LiveInd
           <span className="block aspect-video w-full rounded-lg bg-surface light:bg-line" />
         )}
         <span className="mt-2 block text-xs text-muted">{label}</span>
-        <span lang="ja" className="mt-0.5 block font-jp font-medium leading-snug group-hover:underline group-hover:underline-offset-4">
-          {live.name}
+        <span lang={isJapanese(liveName(live.name)) ? "ja" : undefined} className="mt-0.5 block font-jp font-medium leading-snug group-hover:underline group-hover:underline-offset-4">
+          {liveName(live.name)}
         </span>
         <span className="mt-1 flex items-center gap-3 text-xs text-muted">
           <span className="tabular-nums">{jstDate(live.liveStart)}</span>
@@ -655,7 +675,7 @@ export function FeaturedStream({ live, clip, label, startLink }: { live: LiveInd
     <figure className={clip.portrait ? "flex gap-4" : "flex flex-col gap-3"}>
       <ClipVideo media={clipMedia(clip)} loop className={clip.portrait ? "aspect-[9/16] w-28 shrink-0 rounded-lg md:w-32" : "aspect-video w-full rounded-lg"}>
         <a href={clipLink(clip)} className="absolute inset-0 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-action">
-          <span className="sr-only">Open {clip.name} at {fmtClock(clip.t, clip.duration)}</span>
+          <span className="sr-only">Open {liveName(clip.name)} at {fmtClock(clip.t, clip.duration)}</span>
         </a>
       </ClipVideo>
       <div className="flex min-w-0 flex-col">

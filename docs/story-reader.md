@@ -82,9 +82,20 @@ face FBX (`__scsch011kah_face_normal.fbx`), materials, and runtime Unity compone
   prefab's `SubBoneMetaData` is the rest pose (the bones' rest locals; `initialMainRight` is the input's
   rest *world* right), so it's derived from the GLB. The live viewer runs it too where the stream has no
   helper values (the Sub-bones setting off, a gap), set up when each rig is built. Checked against the helper values the game computed in
-  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°; upper-arm/thigh rolls up to
-  3°, the performer-side pose not surviving the muscle round trip), positions within the packet's 1 mm
+  the Bloom Garden Party stream: rotations median 0.03° (hand rolls within 0.1°), positions within the packet's 1 mm
   truncation. Without them, the twist the hand now takes (see "Twist distribution") pinches the wrist.
+  - **Unity's `Quaternion.Slerp` isn't always a slerp** (#428, 2026-12-26). `SlerpUnclamped` (5.1.0 RVA 0x8A889F4)
+    and `Slerp` are icalls into the engine's `Slerp(Quaternionf const&, Quaternionf const&, float)`; libunity.so
+    isn't in the dump, so it was read from the 2022.3.62f2 editor binary (the game's build; it keeps its symbols:
+    0x1008d8ed8, called by `Quaternion_CUSTOM_SlerpUnclamped_Injected` without clamping t). It flips b to a's side,
+    then takes a true slerp (`acosf`, `sinf`) while |a·b| < 0.95 and a normalized lerp `normalize(a + (b − a)·t)` from
+    there, i.e. for a and b within 36.4°. The lerp extrapolates differently: for the `*Roll` (t = −1) and
+    `*RollHalf` (−0.5) helpers a 34.24° arm twist gives −31.48° and −16.38° (Unity 2022.3.62f2 measured the same,
+    2026-12-22), not −34.24° and −17.12°; around a 36° twist the old true slerp was 2.7° off. This was the
+    "upper-arm/thigh rolls up to 3°" once put down to the muscle round trip. The game's own values agree: in the
+    Bloom Garden Party stream (744,841 member frames), predicting `*RollHalf` from `*Roll` (and `*HandRollHalf`
+    from `*HandRoll`) by Unity's rule is off 0.001° median, 0.003° p99 (the packet's rounding) on both branches;
+    a true slerp is off 0.12–0.14° median, 0.74° p99 on the lerp side.
 - **Face rig coupling & expressions (`Inspix.FaceBonesCopier`, `ExpressionSettings`, `BlinkController`, `CryEyeController`):**
   - `FaceBonesCopier` on `3d_face_<id>` links the body's `spine03`, `neck`, `head`, `leftEye`, and
     `rightEye` transforms to the face rig.
@@ -569,9 +580,8 @@ Commands `scripts/build_scenarios.py` handles:
   流涙停止` (see "Tears" below; unhandled until 2026-12-16)
 - **Stage**: `3Dオブジェクト表示/非表示` (props), `背景表示/移動/回転`, `カメラ移動/回転`,
   `被写界深度開始/変更/終了` (see "Depth of field" below), `プリセットポストエフェクト開始/終了` (see "Post-processing" below), `セピア開始/終了`, `モノクロ開始/終了` (see "Sepia and monochrome" below),
-  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (a wipe from the left in the game,
-  `TransitionBlackOutXFromLeftIn/OutCommand.DoExecute`, 5.1.0 RVAs 0x41456F8 / 0x4145E00; drawn as the black fade; unhandled until 2026-12-16,
-  its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
+  fades `暗転_イン/アウト`, `ブラックアウト_…`, `円_…`, `ブラックアウトフロムレフト_…` (see "Screen fades" below; the last
+  unhandled until 2026-12-16, its `_アウト` never lifted the black: 103 Episode 17 Part 8 stayed black from line 16)
 - **Audio**: `BGM再生`, `BGMクロスフェード再生`, `BGM停止`, `SE再生 <id> <volume> <fadeInSec>`,
   `SE停止 <id> <fadeOutSec>`, `ボイス再生`, `BGMボリューム変更`, `SEボリューム変更` (see "Audio commands" below),
   `スナップショット設定 <name>` / `スナップショット解除` (reverb, "Bus snapshots" above)
@@ -1189,8 +1199,10 @@ first is under black), then the text and voice; Next skips it to the text. On a 
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
 subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
 slider still work). The subtitles under a novel line carry
-only its translation (the Japanese is on the page), and nothing for 102-ep501, which has no translation (Hasu-KO has no
-page for it, 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); 105-ep5-part7 has Riimuda's English. An
+only its translation (the Japanese is on the page). 102-ep501 has no person's translation (Hasu-KO has no page for it,
+404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); since 2026-12-27 it carries credited machine translation
+(source `en_mt`, from `data_cache/mt_en/<slug>.json`, the user's call, #658; the build checks each row against its line's
+Japanese and uses it only where no person's English exists). 105-ep5-part7 has Riimuda's English. An
 unvoiced novel line's reading time is the game's 0.06 s a character.
 Checked against the recording (`compare_story_youtube.py 105-ep5-part7 --lines 7,9,31,63,95,140`): all of the part's 40 s
 chunks agree on one offset, lines drift 1.6 s over its 10 minutes (the build's auto timing matches the game's), and
@@ -1223,6 +1235,61 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   over an effect already on. Under a frozen novel picture a change shows at the next capture (the game's view would change
   at once; in both monochrome parts the changes are under a black fade before a capture). Checked against the recordings:
   105-ep5-part7 lines 84–114, 104-ep4-part8 lines 50 and 56 (sepia full and mid-fade), 104-ep1-part12 line 24.
+
+## Screen fades (`Tecotec.Transition*Command`, `TransitionAnimationManager`)
+
+`[<fade>_イン|_アウト <picture> <sec> <r> <g> <b> [完了待ち]]`: `TransitionCommand.OnExecute` (5.1.0 RVA 0x4145804) reads the
+time from rValue 0 and the colour from rValues 1–3 ÷ 255 (white when there are fewer than 3; all 4,801 fades in the
+scripts give the three, 2026-12-26), and a picture other than
+`画像指定なし` replaces the colour with white × the picture. `TransitionAnimationManager` (0x4179C44 `Init`:
+`Resources.Load("Materials/<name>")`, the APK's resources.assets) plays each kind with its own material on one UI
+`transitionImage` (alpha blended); `TransitionAnimBase.UpdateAnim` (0x417A520) tweens the material's amount from
+`From` to `To` linearly over the time on `Time.deltaTime`: 0 → 1 for `_イン`, 1 → 0 for `_アウト`; an `_アウト` turns the
+image off at its end. The reader draws every fade on App's `.story-fade` layer (`applyFade` in `StageCanvas.tsx`):
+
+- **`暗転_…`** (4,003 uses; `TransitionBlackOutIn/OutCommand` → `BlackOut`, `Unlit/BlackOut`): the colour at alpha = the
+  amount (`_ColorAmount`), a flat fade.
+- **`ブラックアウト_…`** (#603, 2026-12-26; 781 uses in 162 parts; `TransitionBlackOutXIn/OutCommand`, lambdas at
+  0x41461A0 / 0x41463BC, calling `BlackOutX(Normal|Reverse, Right, params)`): the `BlackOutX` below from the right
+  (`_ColorPosX` 0, `FROM_RIGHT_COLOR_POS_X`, unset in the constructor): alpha A·(1 + u), the right edge covered at
+  A = 0.5, and an `_アウト` clears the left first. The build marks it `wipe: "right"`. Checked against the recording:
+  103-ep1-part2 line 52 half-way through its 2 s `_イン` lets through 0.45 / 0.30 / 0.20 / 0.12 / 0.00 of the picture at
+  5 / 30 / 50 / 70 / 95% across, the reader 0.47 / 0.32 / 0.24 / 0.14 / 0.01 (1 − 0.5·(1 + u): 0.48 / 0.35 / 0.25 / 0.15
+  / 0.03). Until then drawn as the flat fade.
+- **`円_…`** (#604, 2026-12-26; 2 uses, a camera shutter in 104-ep13-part12's opening; `TransitionDoubleDarklingIn/
+  OutCommand` → `DoubleDarkling`, 0x417A32C, `Unlit/DoubleDarkling`, shader 972, alpha blended): `_Color` the command's
+  colour (`TransitionAnimBase.SetColor`, 0x417A6F4), `_CenterSize` 0.5, `_CenterAlpha` 1 and `_ParimeterAlpha` 0.3
+  (`PlayAnim`, 0x417966C), and `_Value` (V) tweened 0 → 3 / 3 → 0 (its own `DEFAULT_TO`, 3). The program measures
+  d = |((u − 0.5)·16/9, v − 0.5)|, discards beyond V and draws the colour at alpha 1 within V·0.5 and 0.3 between: a
+  black disc with a faint rim growing from the centre, covering the corners (d 1.02) from V 2.04, then shrinking back.
+  The build marks it `wipe: "circle"`; the reader draws an elliptical `radial-gradient` V·56.25% of the width by V of
+  the height (the program's uv formula on any aspect) with hard stops at 50% and 100%. The recording (every 0.1 s around
+  12.0 s and 13.3 s of the opening) shows the disc, its rim and the shrinking; the opening can't be captured per line,
+  so the cover was checked as CSS over the recording's frames. Until then drawn as the flat fade.
+- **`ブラックアウトフロムレフト_…`** (#123, 2026-12-26; 15 uses in 7 parts; `TransitionBlackOutXFromLeftIn/OutCommand`,
+  RVAs 0x41456F8 / 0x4145E00, calling `BlackOutX(Normal|Reverse, Left, params)`, 0x417A214): the `BlackOutX` material
+  (`Unlit/BlackOutX`, path id 168, shader 953) with `_ColorPosX` 1 (`FromDirectionType.Left`; `Center` would be 0.5,
+  `Right` 0, from the constructor at 0x4178C50), `_XStartColor` the colour at alpha 0 and `_XEndColor` at alpha 1
+  (`SetColor` / `PlayAnim`, 0x4178CF0 / 0x4178E60), and `_ColorAmountX` (A) tweened. Its fragment program (GLES3):
+  `mix(_XStartColor, _XEndColor, clamp(A + A·|_ColorPosX − u|, 0, 1)) × _MainTex` (white: no picture), so from the left
+  the alpha at u (0 at the left edge, 1 at the right) is A·(2 − u). It darkens from the left: the left edge is covered at
+  A = 0.5 and the right at 1, and an `_アウト` clears the right first. Not a hard-edged wipe. The build marks the fade
+  `wipe: "left"`. Until then it was drawn as the flat black fade.
+
+The reader draws these three covers with `transitionCover` (`StageCanvas.tsx`): the BlackOutX ones as a gradient whose
+21 stops are A·(1 + |P − u|) (each clamped to 1 on its own, within 0.025 of the program's per-pixel clamp), the circle
+as above, over the registered custom property `--story-wipe` (`index.css`; A, or V for the circle) transitioned
+linearly, so they pause with the stage like the flat fade's opacity. As in the game (`PlayAnim` sets the amount to
+`From` with the timer at 0) a fade command starts its cover from 0 (`_イン`) or its end (`_アウト`) whatever the overlay
+shows; every kind is clear at 0 and covers at its end, so after another kind has finished (a `暗転_イン` lifted by a
+`ブラックアウトフロムレフト_アウト`) nothing jumps. A line's snapshot doesn't restart one: `stateBefore` keeps the last
+fade, with its kind and seconds, on every later line, and a line reached in order applies it with those seconds (a flat
+fade then transitions to the opacity it already has). Until #624 (2026-12-26) that replayed the last
+ブラックアウトフロムレフト cover from its start on every later line read in order, and a tap during one restarted it;
+now a snapshot leaves a cover alone that is at its state or on its way there (the game's tween runs on across a
+message). A browser without `@property` (Safari before 16.4, Firefox before 128), whose transition would jump to the
+end, gets the flat fade (`COVERS_RUN`). A custom property's transition repaints the gradient on the main thread each
+frame where the flat fade's opacity runs on the compositor; each lasts 0.3–3 s.
 
 ## Props and hand props (`ItemShowCommand`, `Tecotec.CharaItem*Command`)
 
@@ -1291,7 +1358,15 @@ and 105-ep8-part8 monochrome; 2026-12-16, 5.1.0 code):
   with the hides, 45 parts changed when it came in.
 - `StoryMnemonic` keeps vector arguments (`x,y,z`) in a separate list from the strings, so stray
   tokens (`… sayakasp  kahosp pos rot scale`) shift the strings but not pos/rot/scale
-  (`split_mnemonic` in `build_scenarios.py`).
+  (`split_mnemonic` in `build_scenarios.py`). `3Dオブジェクト表示` too (`ItemShowCommand.DoExecute`, RVA 0x413A338, reads
+  `vec3Values` 0–2): 103 Episode 17 Part 4's `[3Dオブジェクト表示 ppadv306_applepie applepie 01 0,-0.303,-2.777 1,1,1
+  0,0,0]` and its donut and nut baskets have a third string. `LoadedResource` (RVA 0x413A528) parents the instance under
+  `GameObject.Find(<model space's name> + "/" + string 2)` when there are 3 strings (`sValues.Length >= 3`), and a Find
+  that finds nothing throws (a NullReferenceException after the call at 0x413A730), so the prop would never load. The
+  recording has all three on the table at the vectors' model-space positions (lines 54 and 78), so `01` doesn't reach
+  `sValues` (the scripts' compiler, not in the client, may file it as a number) or names nothing that moves them. The
+  build read these by position until 2026-12-26 (#510): scale (0, −0.303, −2.777) at the origin, a squashed basket in
+  front of line 57's camera that the recording doesn't have. The only 3 such shows in the scripts.
 - Hand props are ordinary `ppadv` prop bundles, exported with `scripts/export_costume.py <id> --out
   public/assets/3d/ppadv` (most use `Universal Render Pipeline/Unlit`: texture × `_BaseColor`).
 - **Sets with the room background shader.** 101 props (2,441 renderers, the local exports on 2026-12-16), the beach,
@@ -1873,8 +1948,9 @@ the beta lane (`docs/beta.md`).
   longer stream) its card and stop in the menu, Up next and the script's foot open that video in a new tab ("YouTube" with
   an external mark); the three Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link): Up next passes
   them over, named as below, and the menu shows them locked, "Not in the 3D viewer".
-- **In the menu** (`StorySelector`): a live is a card of its own in the monthly carousel after the chapter it fell in
-  (its archive thumbnail, which has its date in a red frame, "Fes×LIVE", its name), and a stop on that chapter's line
+- **In the menu** (`StorySelector`): a live is a tile of its own in the monthly carousel after the chapter it fell in
+  (just its archive thumbnail, which has its date in a red frame, with a play, YouTube or lock mark in its corner; the
+  user, 2026-12-27: no box with blank space around it), and a stop on that chapter's line
   between the parts (the thumbnail in the parts' row, a square play node, its date), each a link to
   `live.html?live=<id>` (or its YouTube upload). The front page's Story tab is the same component inline. The monthly
   row and a chapter's part line have paging arrows over their edges for a mouse (`src/components/EdgeArrows.tsx`: only
@@ -1970,11 +2046,11 @@ loading gates, fullscreen layout, pause-on-hide/scroll, line-list scrolling, con
 
 | Area | Cleista files (`/tmp/cleista/src/` & `css/`) | Key symbols & behaviour |
 | --- | --- | --- |
-| Stage DOM skeleton | `reader/stage-template.js`, `index.html` | `.reader-stage` (`container-type: size; container-name: reader-stage`), `#stageFullcolor` (initial black cover, 1.0 s opacity fade), `#stageLoader` (centered spinner), `#stageJpLoading` (top-center loading pill), `#stagePrev` / `#stageNext` (`.stage-nav-btn`, fullscreen-only), `#stageSettingsPanel` (on-stage settings popover), `#dialogueOverlay` |
+| Stage DOM skeleton | `reader/stage-template.js`, `index.html` | `.reader-stage` (`container-type: size; container-name: reader-stage`), `#stageFullcolor` (initial black cover, 1.0 s opacity fade), `#stageLoader` (centered spinner), `#stageJpLoading` (top-center loading pill; ours sits in the button row's gap on a stage 720 px or wider, shrinking to fit, and under the row on a narrower one, since 2026-12-25: centred over the buttons it covered them), `#stagePrev` / `#stageNext` (`.stage-nav-btn`, fullscreen-only), `#stageSettingsPanel` (on-stage settings popover), `#dialogueOverlay` |
 | Initial load & per-line asset gate | `reader/step-assets.js`, `reader/crash-guard.js`, `reader/index.js` | `warmStepAssets()` holds `runBeat()` (voice, typewriter, timed events) until stage assets settle (`FIRST_PAINT_WARM_TIMEOUT_MS = 15000`, `WARM_GATE_TIMEOUT_MS = 5000`). `#stageJpLoading` uses an 80 ms show grace timer and 200 ms hide debounce. While `storyLoading`, transport controls and keyboard/stage advance are blocked (`syncLineChrome()`), and `#dialogueOverlay` is hidden before first paint or while seeking to an unready line. |
 | Script list & transport chrome | `reader/line-chrome.js` | `syncLineChrome()` sets `prevBtn.disabled` / `nextBtn.disabled` / `stagePrev.disabled` / `stageNext.disabled` from `storyLoading` + line index bounds, and scrolls `.line-list` minimally so the active `.line-item` stays in view without scrolling `window`. |
 | Fullscreen & subtitle scaling | `reader/dialogue-layout.js`, `reader/index.js`, `css/reader-stage-hud.css`, `css/reader-layout.css` | Fullscreens `.reader-stage` via `requestFullscreen()` / `webkitRequestFullscreen()`, falling back to `.is-fake-fullscreen` (`position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 1000`). Subtitles stay anchored at the bottom (`inset: auto 0 0 0; padding: 2.5rem 7% 5%`) with no max-width cap (`width: 100%; max-width: none; grid-template-columns: 1fr 1fr; gap: 4.2cqmin`) and scale proportionally via `cqmin` (`font-size: clamp(..., 3cqmin, 42px)`). |
-| Phone layout (seen in Chrome on an Android emulator, 2026-12-13) | (live site) | Over the stage only back, play, settings and full screen; under it one row: ‹, a large ›, Auto, Voice and the settings sliders (which open inline under the progress bar). Subtitles stay small (about 12 px) at the stage's bottom left, speaker name over a short underline, English then Japanese, only as tall as the line. Portrait full screen letterboxes the 16:9 picture and puts larger subtitles in the band under it, with ‹ › on the picture's edges. Ours copies this (`src/index.css` `@container reader-stage (max-height: 320px)` / `(max-aspect-ratio: 1 / 1)`, the letterbox wrapper round `StageCanvas` in `App.tsx`). Outside full screen Cleista's portrait stage is a 4:3 box (`reader.css`: `height: calc((100vw - 36px) * 3 / 4)` under 720 px) that its picture fills, the background cropped at the sides, with the subtitles over its lower part and no bars (re-checked 2026-12-17, #194). Ours keeps the game's 16:9 stage there, the subtitles over the picture: from 2026-12-14 to 2026-12-17 it was a 4:3 box with our 16:9 picture at its top and the subtitles in the band under it, which read as a black bar (#194). A line too tall for the room under the buttons shrinks to 85% (each scale measured: the text re-wraps), then drops its furigana and shrinks as far as it needs (`App.tsx` `subFit`); the languages picked always stay (a long English line used to drop the Japanese one). Measured 2026-12-17 over 103 Ep1 Pt1 and 105 Ep6 Pt1: the smallest line scale was 86% at 390 px, 76% at 360 px, 62% at 320 px. The speaker names are blocks there, not in a line box of the page's 16 px text, which had made each name 27 px tall round 10 px of text. Mute (the stage's button from `sm` up, the stage settings' on phones, and M) mutes everything; the header's volume slider keeps its level. Our phone row is six since #195 (back, cast, bookmark, play, settings, full screen; `docs/ui.md`). The stage's cog opens Cleista's on-stage settings popover in and out of full screen (`#stageSettingsPanel`; its languages and translation rows only in full screen, as Cleista's `stage-settings-fs-only` rows: outside it they're in the inline panel); the sliders under the progress bar open the inline panel. |
+| Phone layout (seen in Chrome on an Android emulator, 2026-12-13) | (live site) | Over the stage only back, play, settings and full screen; under it one row: ‹, a large ›, Auto, Voice and the settings sliders (which open inline under the progress bar). Subtitles stay small (about 12 px) at the stage's bottom left, speaker name over a short underline, English then Japanese, only as tall as the line. Portrait full screen letterboxes the 16:9 picture and puts larger subtitles in the band under it, with ‹ › on the picture's edges. Ours copies this (`src/index.css` `@container reader-stage (max-height: 320px)` / `(max-aspect-ratio: 1 / 1)`, the letterbox wrapper round `StageCanvas` in `App.tsx`). Outside full screen Cleista's portrait stage is a 4:3 box (`reader.css`: `height: calc((100vw - 36px) * 3 / 4)` under 720 px) that its picture fills, the background cropped at the sides, with the subtitles over its lower part and no bars (re-checked 2026-12-17, #194). Ours keeps the game's 16:9 stage there, the subtitles over the picture: from 2026-12-14 to 2026-12-17 it was a 4:3 box with our 16:9 picture at its top and the subtitles in the band under it, which read as a black bar (#194). A line too tall for the room under the buttons shrinks to 85% (each scale measured: the text re-wraps), then drops its furigana and shrinks as far as it needs (`App.tsx` `subFit`); the languages picked always stay (a long English line used to drop the Japanese one). Measured 2026-12-17 over 103 Ep1 Pt1 and 105 Ep6 Pt1: the smallest line scale was 86% at 390 px, 76% at 360 px, 62% at 320 px. The speaker names are blocks there, not in a line box of the page's 16 px text, which had made each name 27 px tall round 10 px of text. Mute (the stage's button from `sm` up, the stage settings' on phones, and M) mutes everything; the header's volume slider keeps its level. Our phone row is six since #195 (back, cast, bookmark, play, settings, full screen; `docs/ui.md`); since 2026-12-27 the ones on the right fold behind a menu button, as Project SEKAI's story menu (`docs/ui.md`). The stage's cog opens Cleista's on-stage settings popover in and out of full screen (`#stageSettingsPanel`; its languages and translation rows only in full screen, as Cleista's `stage-settings-fs-only` rows: outside it they're in the inline panel); the sliders under the progress bar open the inline panel. |
 | Pause when hidden / scrolled away | `reader/index.js`, `live2d.js`, `global-audio.js`, `reader/effect-clock.js`, `reader/auto-advance.js`, `reader/auto-resume.js`, `reader/freeze-probe.js` | `visibilitychange` (gated by `pauseWhenHidden`), overlay open state, and an `IntersectionObserver` (`threshold: [0, 0.05, 0.25]`) on the stage container pause audio, stop the 3D/Live2D `requestAnimationFrame` loop, freeze the virtual effect clock, pause CSS/WAAPI fade animations and mid-line timers, and discard the paused delta on wake so animations resume without a `dt` catch-up jump. |
 | UI strings | `i18n/catalog/en.js` (and other locales) | `stageLoadingStory` (`"Loading {0}…"`), `stageLoadingLineAsset` (`"Loading line {0}/{1} · {2}…"`), button tooltips and aria labels. |
 

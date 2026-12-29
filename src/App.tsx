@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { flushSync } from "react-dom";
 import {
   ArrowLeft,
   BookOpen,
@@ -59,6 +58,9 @@ import { HEADER_OUTER_PX, useSiteNav } from "./home/HomeNav";
 import { FOCUS, TAP_44, TAP_44_BARE } from "./components/readerFocus";
 import { TAP_MIN_44 } from "./components/tapArea";
 import { episodePartLabel, scriptIdFromSlug, slugForScriptId } from "./storySlug";
+import { smartAdvance } from "./downloads/queue";
+import { episodeDownloadItem, partDownloadItem } from "./components/EpisodeTimeline";
+import { DownloadButton, type DownloadItem } from "./downloads/DownloadButton";
 import { dataUrl, rewriteAssetUrls } from "./remoteAssets";
 import { loadShown } from "./loadReport";
 import { readLine } from "./readReport";
@@ -92,8 +94,8 @@ const DEFAULT_SCRIPT_ID = "10300101";
 const BOOKMARKED_FILTER = "__bookmarked__";
 
 /** Translation shown until the reader picks one: Riimuda where it exists (103 Ep9 onward), else
- *  Idol Story, else Hasu-KO. */
-const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko"];
+ *  Idol Story, else Hasu-KO, else (102期 Shades of Stars, no person's English) the credited machine translation. */
+const DEFAULT_TRANSLATION_ORDER = ["en_riimuda", "en_idolst", "en_hasuko", "en_mt"];
 import { AudioMixer } from "./AudioMixerSingleton";
 import { noteTabPosition } from "./tabEnds";
 import {
@@ -105,45 +107,15 @@ import {
   ScenarioData,
   StageResolution,
 } from "./typesProxy";
+import { isJapanese, liveName } from "./i18n/liveNames";
+import { useStoryTerms } from "./i18n/storyTerms";
+import { useNowPlaying } from "./nowPlaying";
 
-const SCENE_LOCATION_EN: Record<string, string> = {
-  金沢駅前: "In Front of Kanazawa Station",
-  "蓮ノ空女学院（学校）校庭・体育館外観昼": "Hasunosora Schoolyard & Gym Exterior (Day)",
-  "学校 屋上": "School Rooftop",
-  "市内バス車内（朝）": "Inside City Bus (Morning)",
-  "市内バス車内（昼）": "Inside City Bus (Day)",
-  "蓮ノ空女学院 正門前": "Hasunosora Main Gate",
-  "学校(蓮ノ空女学院)正門前(パン演出用の青空込)": "Hasunosora Main Gate",
-  "学生寮 食堂": "Dormitory Dining Hall",
-  "学校 教室（朝）": "Classroom (Morning)",
-  "学校 教室（昼）": "Classroom (Day)",
-  "学校 廊下": "School Corridor",
-  "学校 中庭": "School Courtyard",
-  "学校 部室（昼）": "School Idol Clubroom (Day)",
-  "学校 部室（夕）": "School Idol Clubroom (Evening)",
-  "学校 音楽堂": "School Music Hall",
-  "学生寮 廊下（夜）": "Dormitory Corridor (Night)",
-  "学校 中庭（夜）": "School Courtyard (Night)",
-};
-
-function translateSceneComment(commentJp: string | null): string {
-  if (!commentJp) return "";
-  if (SCENE_LOCATION_EN[commentJp]) return SCENE_LOCATION_EN[commentJp];
-  return commentJp
-    .replace("蓮ノ空女学院", "Hasunosora")
-    .replace("学校", "School")
-    .replace("学生寮", "Dormitory")
-    .replace("市内バス車内", "Inside City Bus")
-    .replace("正門前", "Main Gate")
-    .replace("教室", "Classroom")
-    .replace("部室", "Clubroom")
-    .replace("屋上", "Rooftop")
-    .replace("中庭", "Courtyard")
-    .replace("廊下", "Corridor")
-    .replace("（朝）", " (Morning)")
-    .replace("（昼）", " (Day)")
-    .replace("（夕）", " (Evening)")
-    .replace("（夜）", " (Night)");
+/** The reader's Download's item, the same array while the part is (App draws again all through playback). */
+let readerItems: { ep: EpisodeSummary | undefined; items: DownloadItem[] } = { ep: undefined, items: [] };
+function readerDownloadItems(ep: EpisodeSummary | undefined): DownloadItem[] {
+  if (ep !== readerItems.ep) readerItems = { ep, items: ep ? [episodeDownloadItem(ep)] : [] };
+  return readerItems.items;
 }
 
 // a line's voice that doesn't start (a stalled download) holds its stage this long at most
@@ -164,6 +136,8 @@ const SUBTITLE_LANGUAGE_OPTIONS = (
 );
 
 export default function App() {
+  // the story's backgrounds and BGM titles in English (src/i18n/storyTerms.ts)
+  const storyTerms = useStoryTerms();
   const [catalog, setCatalog] = useState<EpisodeSummary[]>([]);
   const library = useReaderLibrary();
   // Opened without a `?story=` link: go back to the part last left mid-way.
@@ -207,37 +181,18 @@ export default function App() {
   // the stage's settings popover (its cog), over the picture in and out of full screen as Cleista's; settingsOpen is the
   // panel under the progress bar (the sliders button)
   const [stageSettingsOpen, setStageSettingsOpen] = useState(false);
+  // the stage's top-right buttons, folded behind its menu button until it's tapped (Project SEKAI's story menu)
+  const [stageMenuOpen, setStageMenuOpen] = useState(false);
   const stageSettingsRef = useRef<HTMLDivElement>(null);
   const [creditsOpen, setCreditsOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
   const overlayOpenRef = useRef(false);
   overlayOpenRef.current = sidebarOpen || creditsOpen || bookmarksOpen;
-  // Phones (below sm): the header has no room for the search pill beside its buttons, so a magnifier button opens it
-  // across the whole row, and ✕ or Esc puts the buttons back.
-  const [phoneSearchOpen, setPhoneSearchOpen] = useState(false);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const searchButtonRef = useRef<HTMLButtonElement>(null);
-  // The chapter drawer, the header popovers (volume, language) and the phone search are never open together.
+  // The chapter drawer and the header popovers (volume, language) are never open together.
   const toggleSidebar = () => {
     setSidebarOpen((v) => !v);
     setVolumeOpen(false);
     setLangMenuOpen(false);
-    setPhoneSearchOpen(false);
-  };
-  const openPhoneSearch = () => {
-    // rendered at once and focused inside the tap, so iOS counts it as the user's and brings up the keyboard
-    flushSync(() => {
-      setPhoneSearchOpen(true);
-      setVolumeOpen(false);
-      setLangMenuOpen(false);
-      setSidebarOpen(false);
-    });
-    searchInputRef.current?.focus({ preventScroll: true });
-  };
-  /** `refocus`: from the keyboard, focus goes back to the magnifier (after a tap it's left alone, ringless). */
-  const closePhoneSearch = (refocus: boolean) => {
-    setPhoneSearchOpen(false);
-    if (refocus) requestAnimationFrame(() => searchButtonRef.current?.focus({ preventScroll: true }));
   };
   const [searchQuery, setSearchQuery] = useState("");
   const [speakerFilter, setSpeakerFilter] = useState("ALL");
@@ -253,7 +208,7 @@ export default function App() {
   const [scenarioLoadingSlug, setScenarioLoadingSlug] = useState<string | null>(null);
   const [stageLoadProgress, setStageLoadProgress] = useState<StageLoadProgress | null>(null);
   const [firstTurnReady, setFirstTurnReady] = useState(false);
-  const [visibleStatusPill, setVisibleStatusPill] = useState<string | null>(null);
+  const [visibleStatusPill, setVisibleStatusPill] = useState<{ text: string; asset?: string } | null>(null);
 
   // Audio volume & BGM mini-player UI state
   const [masterVol, setMasterVol] = useState(0.85);
@@ -703,15 +658,16 @@ export default function App() {
   }, [firstTurnReady, scenario, scenarioLoadingSlug, settings.enable3DStage]);
 
   // Cleista top-center loading status pill (#stageJpLoading) with 80ms show grace & 200ms hide debounce
+  // (the asset's name apart, as the pill shortens it first)
   const rawStatusText = useMemo(() => {
     if (scenarioLoadingSlug) {
-      return `Loading ${scenarioLoadingSlug}…`;
+      return { text: `Loading ${scenarioLoadingSlug}…` };
     }
     if (!stageReady && !openingPlaying && currentTurn && scenario) {
       if (stageLoadProgress && stageLoadProgress.total > 0) {
-        return `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total} · ${stageLoadProgress.assetName}…`;
+        return { text: `Loading line ${stageLoadProgress.done}/${stageLoadProgress.total}`, asset: `${stageLoadProgress.assetName}…` };
       }
-      return `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…`;
+      return { text: `Loading line ${currentTurn.lineNumber}/${scenario.totalTurns}…` };
     }
     return null;
   }, [scenarioLoadingSlug, stageReady, openingPlaying, currentTurn, scenario, stageLoadProgress]);
@@ -782,6 +738,28 @@ export default function App() {
     [timelineData, scenarioScriptId, catalogIds]
   );
   const upNext = upNextFound?.item ?? null;
+  // Smart Downloads (src/downloads/queue.ts): a downloaded part read to its last line makes way for the next part. Read
+  // to it here, from an earlier line (not opened there: a reload, a shared link), and once the timeline and the catalog
+  // are in, so "no next part" means there's none
+  const atLastLine = !!scenario && !!currentTurn && currentTurn.lineNumber >= scenario.turns.length;
+  const smartDone = useRef<string | null>(null);
+  const readFrom = useRef<{ slug: string; line: number } | null>(null);
+  useEffect(() => {
+    if (!scenario || !currentTurn) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (readFrom.current?.slug !== slug) readFrom.current = { slug, line: currentTurn.lineNumber };
+    else readFrom.current.line = Math.min(readFrom.current.line, currentTurn.lineNumber);
+  }, [scenario, currentTurn]);
+  useEffect(() => {
+    if (!atLastLine || !scenario || !timelineData || !catalogIds.size) return;
+    const slug = scenario.slug ?? slugForScriptId(scenario.scriptId);
+    if (smartDone.current === slug || readFrom.current?.slug !== slug || readFrom.current.line >= scenario.turns.length) return;
+    smartDone.current = slug;
+    const next = upNextFound?.part ? partDownloadItem(upNextFound.part.series, upNextFound.part.part) : null;
+    void smartAdvance(slug, next && { key: next.key, title: next.title, meta: { thumb: next.thumb, group: next.group } }).catch((e) =>
+      console.warn("[downloads] Smart Downloads:", e)
+    );
+  }, [atLastLine, scenario, timelineData, catalogIds, upNextFound]);
   const currentSeriesId = useMemo(
     () => timelineData?.index.series.find((s) => s.parts.some((p) => p.scriptId === scenarioScriptId))?.id ?? null,
     [timelineData, scenarioScriptId]
@@ -1259,7 +1237,13 @@ export default function App() {
     };
     const onClick = (e: MouseEvent) => {
       const t = e.target as Node;
-      if (stageSettingsRef.current?.contains(t) || document.getElementById("settingsToggleBtn")?.contains(t)) return;
+      // the menu button furls the row and closes the popover itself, in one tap
+      if (
+        stageSettingsRef.current?.contains(t) ||
+        document.getElementById("settingsToggleBtn")?.contains(t) ||
+        document.getElementById("stageMenuBtn")?.contains(t)
+      )
+        return;
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 8) return;
       closeStageSettings();
       if (stageContainerRef.current?.contains(t)) {
@@ -1432,6 +1416,11 @@ export default function App() {
     settings.subtitleLayout,
     settings.showFurigana,
   ]);
+  // the lock screen's player: the part's name and its Download's picture
+  const playingEp = scenario?.episode;
+  useNowPlaying(
+    playingEp ? { title: playingEp.partTitleEn, artist: playingEp.seriesTitleEn, artwork: `/assets/${episodeDownloadItem(playingEp).thumb}` } : null
+  );
 
   if (!scenario || !currentTurn) {
     return (
@@ -1451,9 +1440,13 @@ export default function App() {
   const activeTlSource = scenario.translationSources.find(
     (s) => s.id === settings.primaryTranslationId
   );
+  // with Japanese only picked, the translation pickers are hidden (the pick stays for when a translation is back on)
+  // and the header's language button reads JA
+  const headerLang = settings.subtitleLanguages === "jp" ? "JA" : (activeTlSource?.lang || "en").toUpperCase();
 
   const remainingSec = Math.max(0, scenario.totalDurationSec - currentTurn.timestampSec);
   const currentEpisodeIdx = catalog.findIndex((e) => e.scriptId === scenario.scriptId);
+  const readerDownload = readerDownloadItems(catalog[currentEpisodeIdx]);
   const prevEpisode = currentEpisodeIdx > 0 ? catalog[currentEpisodeIdx - 1] : null;
   const nextEpisode =
     currentEpisodeIdx !== -1 && currentEpisodeIdx + 1 < catalog.length
@@ -1550,7 +1543,7 @@ export default function App() {
 
       {/* Right: Second Language (Japanese) with Ruby Furigana & Interactive Word Lookup (a novel line's is on its page) */}
       {showJapaneseSubtitle && (
-        <div className="font-jp">
+        <div className="font-jp" lang="ja">
           {currentTurn.speakerJp && (
             <div>
               <span className="cleista-speaker-text inline-block font-medium text-white cleista-speaker-stroke">
@@ -1610,15 +1603,19 @@ export default function App() {
   const lineBookmarked = turnBookmarks.has(currentTurn.index);
 
   return (
-    <div className="min-h-screen bg-[#080d14] text-slate-100 flex flex-col">
+    // clipped sideways: a row wider than the phone (the header's buttons, #694) made iOS widen the page, and the CSS
+    // full screen (fixed, w-screen) then filled the wider page, not the screen, with the page showing down its sides
+    <div className="min-h-screen overflow-x-clip bg-[#080d14] text-slate-100 flex flex-col">
       {nav.header}
       {/* Top Header Bar (modeled directly on pjsk.cleista.cc; stays anchored above the slide-down chapter drawer) */}
       <header
-        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-3 lg:px-6 flex items-center justify-center"
+        className="sticky top-0 z-[35] h-14 border-b border-slate-800/70 bg-[#0a1019]/95 backdrop-blur-md px-2 xs:px-3 lg:px-6 flex items-center justify-center"
         style={nav.wide && !isFullscreen ? { top: HEADER_OUTER_PX } : undefined}
       >
+        {/* under 375 px a little tighter (the gaps, the language pill), so a 320 px screen's row fits with Download and a
+            bookmark count: wider, iOS widened the page, and the CSS full screen with it */}
         <div className="max-w-5xl w-full flex items-center justify-between gap-2.5">
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
+          <div className="flex items-center gap-1.5 xs:gap-2">
             {nav.homeOrMenu({ className: `h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 transition hover:bg-[#182336] ${TAP_44} ${FOCUS}` })}
             {/* Circular Cleista Volume Button + Audio Visualizer Ring */}
             <div className="relative">
@@ -1719,7 +1716,7 @@ export default function App() {
                       className="h-8 w-8 rounded-full border border-slate-700/80 bg-[#182436] text-slate-200 hover:bg-slate-700 flex items-center justify-center shrink-0 transition"
                       title={
                         currentTurn.stateBefore.audio.bgmTitle
-                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${currentTurn.stateBefore.audio.bgmTitle})`
+                          ? `${bgmPlaying ? "Pause" : "Play"} BGM (${storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)})`
                           : "BGM Play/Pause"
                       }
                     >
@@ -1753,7 +1750,7 @@ export default function App() {
                     <div className="px-1 flex items-center gap-1.5 text-[11px] text-slate-400">
                       <Music className="w-3 h-3 text-action shrink-0" />
                       <span className="truncate">
-                        BGM: <span className="text-slate-200">{currentTurn.stateBefore.audio.bgmTitle}</span>
+                        BGM: <span className="text-slate-200">{storyTerms.bgm(currentTurn.stateBefore.audio.bgmTitle)}</span>
                       </span>
                     </div>
                   )}
@@ -1812,27 +1809,28 @@ export default function App() {
               )}
             </div>
 
-            {/* Compact Language / Translation Source Pill Button (EN ▾) */}
+            {/* Compact Language / Translation Source Pill Button (EN ▾; JA ▾ and Languages only with 日本語 picked) */}
             <div className="relative">
               <button
                 type="button"
-                aria-label={`Translation language: ${(activeTlSource?.lang || "en").toUpperCase()}`}
+                aria-label={`Language: ${headerLang}`}
                 aria-expanded={langMenuOpen}
                 onClick={() => {
                   setLangMenuOpen((v) => !v);
                   setVolumeOpen(false);
                   setSidebarOpen(false);
                 }}
-                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
+                className={`h-9 rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2.5 xs:px-3.5 text-xs font-medium text-slate-100 inline-flex items-center gap-1.5 transition ${TAP_44} ${FOCUS}`}
               >
                 <Languages className="w-3.5 h-3.5 text-action" />
-                <span>{(activeTlSource?.lang || "en").toUpperCase()}</span>
-                <span className="text-slate-400 text-[10px]">▾</span>
+                <span>{headerLang}</span>
+                <span className="hidden xs:inline text-slate-400 text-[10px]">▾</span>
               </button>
 
               {langMenuOpen && (
                 // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
                 <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
+                  {showTranslationSubtitle && (
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Translation source
@@ -1850,6 +1848,7 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+                  )}
                   <div>
                     <label className="block text-[11px] font-medium text-slate-400 mb-1">
                       Languages
@@ -1869,24 +1868,13 @@ export default function App() {
           </div>
 
           {/* Unified Pill Search + Speaker Filter Bar (Cleista header style) */}
-          {/* on phones only while opened from the magnifier (phoneSearchOpen), then across the whole row; the ring goes
-              round the whole pill, which would clip one drawn round the field or the select inside it */}
-          <div
-            className={`flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action sm:flex ${
-              phoneSearchOpen ? "flex" : "hidden"
-            }`}
-            onKeyDown={(e) => {
-              // Esc anywhere in the pill closes the phone search (keeping what's typed: a search field would clear it)
-              if (e.key === "Escape" && phoneSearchOpen) {
-                e.preventDefault();
-                closePhoneSearch(true);
-              }
-            }}
-          >
+          {/* only where it has room (a desktop): a phone's magnifier button went to make room for Download, and on a phone
+              on its side the pill was squeezed to its speaker picker; the ring goes round the whole pill, which would clip
+              one drawn round the field or the select inside it */}
+          <div className="hidden lg:flex flex-1 min-w-0 max-w-lg items-center h-9 rounded-full border border-slate-700/80 bg-[#111927] overflow-hidden has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-action">
             <div className="flex-1 flex items-center pl-3 min-w-0 self-stretch">
               <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-2" />
               <input
-                ref={searchInputRef}
                 type="search"
                 aria-label="Search"
                 placeholder="Search"
@@ -1917,7 +1905,7 @@ export default function App() {
               {!searchQuery && <span className="w-2 shrink-0" />}
             </div>
             <div className="h-5 w-px bg-slate-700/80" />
-            {/* narrow phones: the speaker select gives way (its text cut short) rather than push the header off the edge */}
+            {/* a narrow window: the speaker select gives way (its text cut short) rather than push the header off the edge */}
             <div className="flex min-w-0 shrink items-center px-2 sm:px-3">
               <User className="w-3.5 h-3.5 text-slate-400 mr-1.5 shrink-0" />
               <select
@@ -1943,30 +1931,22 @@ export default function App() {
               </select>
             </div>
           </div>
-          {phoneSearchOpen && (
-            <button
-              type="button"
-              // detail 0: pressed from the keyboard, not tapped
-              onClick={(e) => closePhoneSearch(e.detail === 0)}
-              aria-label="Close search"
-              className={`sm:hidden h-9 w-9 shrink-0 rounded-full border border-slate-700/80 bg-[#111927] text-slate-200 flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
-            >
-              <X className="w-4 h-4" />
-            </button>
-          )}
-
           {/* Right Header Buttons: Credits & Menu Drawer */}
-          <div className={`items-center gap-2 sm:flex ${phoneSearchOpen ? "hidden" : "flex"}`}>
-            {/* phones: the search pill's place; the icon in the accent colour while a search or speaker filter is on */}
-            <button
-              ref={searchButtonRef}
-              type="button"
-              onClick={openPhoneSearch}
-              aria-label={searchQuery || speakerFilter !== "ALL" ? "Search (filter on)" : "Search"}
-              className={`sm:hidden h-9 w-9 rounded-full border border-slate-700/80 bg-[#111927] flex items-center justify-center transition hover:bg-[#182336] ${TAP_44} ${FOCUS}`}
-            >
-              <Search className={`w-4 h-4 ${searchQuery || speakerFilter !== "ALL" ? "text-action" : "text-slate-200"}`} />
-            </button>
+          <div className="flex items-center gap-1.5 xs:gap-2">
+            {/* this part for offline (src/downloads), where it's easy to find: in the installed app; in a browser tab that
+                can install it, a hint to install it */}
+            {readerDownload.length > 0 && (
+              <DownloadButton
+                kind="story"
+                items={readerDownload}
+                what="this part"
+                here
+                plain={{
+                  button: `relative inline-flex items-center gap-1.5 h-9 min-w-9 justify-center rounded-full border border-slate-700/80 bg-[#111927] hover:bg-[#182336] px-2 sm:px-3 text-xs font-medium text-slate-200 transition ${TAP_44} ${FOCUS}`,
+                  label: "hidden sm:inline",
+                }}
+              />
+            )}
             <button
               type="button"
               onClick={() => {
@@ -2023,6 +2003,7 @@ export default function App() {
         catalog={catalog}
         library={library}
         formatDuration={formatMmSs}
+        synopsisLang={settings.subtitleLanguages}
         onClose={() => setSidebarOpen(false)}
         onSelect={openPart}
         onHoverPart={(scriptId) => {
@@ -2115,7 +2096,9 @@ export default function App() {
               ref={stageContainerRef}
               className={`cleista-stage mx-auto overflow-hidden bg-slate-950 shadow-2xl ${
                 fakeFullscreen
-                  ? "fixed inset-0 z-[1000] w-screen h-dvh rounded-none border-0"
+                  ? // the fixed box itself, not w-screen / h-dvh: where the page was wider than the screen (a header row
+                    // too wide, #694) iOS widened the layout, and a 100vw stage sat centred in it with the page beside it
+                    "fixed inset-0 z-[1000] rounded-none border-0"
                   : isFullscreen
                   ? "relative w-full h-full rounded-none border-0"
                   : // the game's 16:9 on a phone too, the subtitles over the picture and fitted under the
@@ -2158,7 +2141,8 @@ export default function App() {
                 renderNovelPage={renderNovelPage}
               />
               </div>
-              {/* The story's fades (StageCanvas sets its colour and opacity): over the whole stage, so in full screen
+              {/* The story's fades (StageCanvas's applyFade sets its colour and opacity, or for ブラックアウト, ブラックアウトフロムレフト
+                  and 円 a gradient, --story-wipe and data-wipe): over the whole stage, so in full screen
                   they cover the letterbox bars too, and never the page (a fixed layer inside StageCanvas covered the
                   whole window until 2026-12-16: container-type doesn't make the stage its containing block). Right
                   after the picture, before the overlays below: over the 3D view, novel view and movie, under the
@@ -2206,43 +2190,34 @@ export default function App() {
 
               {/* Start button while the first line waits for a user gesture (the browser blocked
                   autoplay); the window-level gesture listener does the starting, this only swallows
-                  the click */}
+                  the click. Centred below the top row of buttons (pt-14), smaller on a phone, so a short
+                  stage doesn't put it over them. "Tap" on a touch screen */}
               {awaitingStart && firstTurnReady && !scenarioLoadingSlug && (
                 <button
                   id="stageStart"
                   type="button"
                   aria-label="Start playback"
                   onClick={(e) => e.stopPropagation()}
-                  className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-3 bg-black/35 cursor-pointer"
+                  className="group absolute inset-0 z-[25] flex flex-col items-center justify-center gap-2 sm:gap-3 pt-14 bg-black/35 cursor-pointer"
                 >
-                  <span className="flex h-16 w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
-                    <Play className="ml-1 h-7 w-7 fill-current" />
+                  <span className="flex h-12 w-12 sm:h-16 sm:w-16 items-center justify-center rounded-full border border-white/30 bg-black/45 text-white/90 backdrop-blur-sm transition-colors group-hover:bg-black/65 group-hover:text-white">
+                    <Play className="ml-0.5 sm:ml-1 h-5 w-5 sm:h-7 sm:w-7 fill-current" />
                   </span>
                   <span className="rounded-full bg-black/55 px-3 py-1 text-[13px] font-medium text-white/85">
-                    Click to start with sound
+                    <span className="touch:hidden">Click</span>
+                    <span className="hidden touch:inline">Tap</span> to start with sound
                   </span>
                 </button>
               )}
 
-              {/* Cleista top-center loading status pill (#stageJpLoading) */}
-              {visibleStatusPill && (
-                <div
-                  id="stageJpLoading"
-                  role="status"
-                  aria-live="polite"
-                  // phones: under the button row (it's as wide as the stage there)
-                  className="pointer-events-none absolute top-[3.75rem] sm:top-3 left-1/2 -translate-x-1/2 z-40 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap"
-                >
-                  {visibleStatusPill}
-                </div>
-              )}
-
               {/* Floating White Pill Controls on Stage Canvas (exact pjsk.cleista.cc layout) */}
-              {/* above the subtitles (z-30), so a long line can't cover them or take their taps. A phone's row is six
+              {/* above the subtitles (z-30, on each button: the row itself has no z-index, so the loading pill in it can
+                  go over Up next), so a long line can't cover them or take their taps. A phone's row is six
                   (back, cast, bookmark, play, settings, full screen: Cleista's back, play, settings and full screen and
                   ours; seven didn't fit at 390 px, #195), 12 px in so it fits at 320; sound is the header's and the
-                  settings' */}
-              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
+                  settings'. Since the right-hand ones fold behind a menu button, a stage under 720 px opens them over
+                  the picture instead (index.css .stage-furl) */}
+              <div className="absolute top-3.5 inset-x-3 sm:inset-x-4 flex items-center justify-between gap-2 pointer-events-none">
                 {/* Top-Left White Back Pill */}
                 <button
                   type="button"
@@ -2255,7 +2230,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className={`pointer-events-auto h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                  className={`pointer-events-auto z-30 h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -2270,7 +2245,7 @@ export default function App() {
                     e.stopPropagation();
                     setCastStripOpen((o) => !o);
                   }}
-                  className={`pointer-events-auto mr-auto h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                  className={`pointer-events-auto z-30 h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
                     castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
@@ -2278,160 +2253,218 @@ export default function App() {
                   <Users className="w-4 h-4" />
                 </button>
 
-                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute) */}
-                <div className="pointer-events-auto flex shrink-0 items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setSettings((s) => ({
-                        ...s,
-                        cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
-                      }));
+                {/* Cleista's top-center loading status pill (#stageJpLoading), in the gap between the buttons, which it
+                    shrinks to fit (the asset's name first) instead of covering them; a narrow stage's gap is too small, so
+                    it goes under the row there (index.css .stage-status-pill), beside the cast strip while that's open and
+                    under the settings panel (z-30) while that is */}
+                {/* -mx-1: the row's two gaps beside an empty slot add up to one */}
+                <div className="-mx-1 flex min-w-0 flex-1 justify-center">
+                  {visibleStatusPill && (
+                    <div
+                      id="stageJpLoading"
+                      role="status"
+                      aria-live="polite"
+                      className={`stage-status-pill ${castStripOpen ? "beside-cast" : ""} ${stageSettingsOpen ? "under-panel" : ""} pointer-events-none flex min-w-0 rounded-full bg-black/55 border border-white/20 backdrop-blur-md px-3.5 py-1 text-[13px] font-medium text-[#f1f3f4] shadow-lg whitespace-nowrap`}
+                    >
+                      {/* the asset's name gives way first, all of it before the line's count (which, shrinking by a fraction of a
+                          pixel with it, lost its last digits to the ellipsis); a no-break space, as a flex item drops a
+                          leading one */}
+                      <span className="min-w-0 max-w-full shrink-0 truncate">{visibleStatusPill.text}</span>
+                      {visibleStatusPill.asset && <span className="min-w-0 truncate">{`\u00a0· ${visibleStatusPill.asset}`}</span>}
+                    </div>
+                  )}
+                </div>
+
+                {/* Top-Right White Floating Controls: Camera Mode, Bookmark, Subtitles, Autoplay, Mute, Reader Settings, Fullscreen (phones: no Camera, Subtitles or Mute),
+                    folded behind a menu button as Project SEKAI's story: a tap unfurls them leftwards from behind it, another
+                    furls them back (index.css .stage-furl). Takes no taps but its buttons', so the folded row's room stays the
+                    stage's */}
+                <div className="relative z-30 flex shrink-0 items-center gap-2">
+                  <div
+                    // folded, its buttons take no focus or taps (inert set as a property, as StorySelector's drawer: React
+                    // 18 has no prop for it); a callback ref, as the stage mounts after the reader
+                    ref={(el) => {
+                      if (el) el.inert = !stageMenuOpen;
                     }}
-                    // phones: in the settings (the row above)
-                    // on: the game's gradient, as the bookmark beside it
-                    className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
-                      settings.cameraMode === "orbit"
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Camera"
+                    id="stageMenuButtons"
+                    className="stage-furl flex items-center gap-2"
+                    data-open={stageMenuOpen || undefined}
                   >
-                    <Camera className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">
-                      {settings.cameraMode === "adv" ? "ADV Cam" : "3D Orbit"}
-                    </span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setSettings((s) => ({
+                          ...s,
+                          cameraMode: s.cameraMode === "adv" ? "orbit" : "adv",
+                        }));
+                      }}
+                      // phones: in the settings (the row above)
+                      // on: the game's gradient, as the bookmark beside it
+                      className={`h-9 px-3 rounded-full text-xs font-medium shadow-lg hidden sm:flex items-center gap-1.5 transition ${TAP_44_BARE} ${
+                        settings.cameraMode === "orbit"
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Camera"
+                    >
+                      <Camera className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">
+                        {settings.cameraMode === "adv" ? "ADV Cam" : "3D Orbit"}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Bookmark this line"
+                      aria-pressed={lineBookmarked}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleBookmark(currentTurn);
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        lineBookmarked
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    >
+                      {lineBookmarked ? (
+                        <BookmarkCheck className="w-4 h-4" />
+                      ) : (
+                        <BookmarkIcon className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Subtitles"
+                      aria-pressed={settings.showSubtitles}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleSubtitles();
+                      }}
+                      // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
+                      // (which here means a toggle is on)
+                      className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
+                        settings.showSubtitles
+                          ? "bg-white/95 hover:bg-white text-slate-900"
+                          : "bg-amber-400 text-slate-950"
+                      }`}
+                      title={
+                        settings.showSubtitles
+                          ? "Hide subtitles (C)"
+                          : "Show subtitles (C)"
+                      }
+                    >
+                      {settings.showSubtitles ? (
+                        <Captions className="w-4 h-4" />
+                      ) : (
+                        <CaptionsOff className="w-4 h-4" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Autoplay"
+                      aria-pressed={autoPlay}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleAutoPlay();
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        autoPlay
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Autoplay"
+                    >
+                      {autoPlay ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current ml-0.5" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Mute"
+                      aria-pressed={muted}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setMuted((m) => !m);
+                      }}
+                      // phones: the header's sound button and the settings
+                      className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
+                        muted
+                          ? "bg-rose-400 text-slate-950"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title={muted ? "Unmute (M)" : "Mute (M)"}
+                    >
+                      {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                    </button>
+
+                    <button
+                      id="settingsToggleBtn"
+                      type="button"
+                      aria-label="Reader settings"
+                      aria-haspopup="dialog"
+                      aria-expanded={stageSettingsOpen}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setStageSettingsOpen((v) => !v);
+                        setSettingsOpen(false); // one copy of the settings at a time
+                      }}
+                      className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                        stageSettingsOpen
+                          ? "bg-action-gradient text-white"
+                          : "bg-white/95 hover:bg-white text-slate-900"
+                      }`}
+                      title="Reader settings"
+                    >
+                      <Settings className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      id="fullscreenBtn"
+                      type="button"
+                      aria-label="Toggle fullscreen"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleFullscreen();
+                      }}
+                      className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                      title={isFullscreen ? "Exit full screen" : "Full screen"}
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-4 h-4" />
+                      ) : (
+                        <Maximize2 className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
 
                   <button
+                    id="stageMenuBtn"
                     type="button"
-                    aria-label="Bookmark this line"
-                    aria-pressed={lineBookmarked}
+                    aria-label="Reader menu"
+                    aria-controls="stageMenuButtons"
+                    aria-expanded={stageMenuOpen}
                     onClick={(e) => {
                       e.stopPropagation();
-                      toggleBookmark(currentTurn);
+                      if (stageMenuOpen) closeStageSettings();
+                      setStageMenuOpen((o) => !o);
                     }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      lineBookmarked
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title={lineBookmarked ? "Remove bookmark (B)" : "Bookmark this line (B)"}
+                    // above the buttons it furls, which slide out from behind it
+                    className={`pointer-events-auto z-10 h-9 w-9 shrink-0 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                    title="Menu"
                   >
-                    {lineBookmarked ? (
-                      <BookmarkCheck className="w-4 h-4" />
-                    ) : (
-                      <BookmarkIcon className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Subtitles"
-                    aria-pressed={settings.showSubtitles}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleSubtitles();
-                    }}
-                    // phones: in the settings. Lit while the subtitles are off: a warning, so amber, not the accent
-                    // (which here means a toggle is on)
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
-                      settings.showSubtitles
-                        ? "bg-white/95 hover:bg-white text-slate-900"
-                        : "bg-amber-400 text-slate-950"
-                    }`}
-                    title={
-                      settings.showSubtitles
-                        ? "Hide subtitles (C)"
-                        : "Show subtitles (C)"
-                    }
-                  >
-                    {settings.showSubtitles ? (
-                      <Captions className="w-4 h-4" />
-                    ) : (
-                      <CaptionsOff className="w-4 h-4" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Autoplay"
-                    aria-pressed={autoPlay}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleAutoPlay();
-                    }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      autoPlay
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Autoplay"
-                  >
-                    {autoPlay ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current ml-0.5" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    aria-label="Mute"
-                    aria-pressed={muted}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setMuted((m) => !m);
-                    }}
-                    // phones: the header's sound button and the settings
-                    className={`h-9 w-9 rounded-full shadow-lg hidden sm:flex items-center justify-center transition ${TAP_44_BARE} ${
-                      muted
-                        ? "bg-rose-400 text-slate-950"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title={muted ? "Unmute (M)" : "Mute (M)"}
-                  >
-                    {muted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                  </button>
-
-                  <button
-                    id="settingsToggleBtn"
-                    type="button"
-                    aria-label="Reader settings"
-                    aria-haspopup="dialog"
-                    aria-expanded={stageSettingsOpen}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setStageSettingsOpen((v) => !v);
-                      setSettingsOpen(false); // one copy of the settings at a time
-                    }}
-                    className={`h-9 w-9 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
-                      stageSettingsOpen
-                        ? "bg-action-gradient text-white"
-                        : "bg-white/95 hover:bg-white text-slate-900"
-                    }`}
-                    title="Reader settings"
-                  >
-                    <Settings className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    id="fullscreenBtn"
-                    type="button"
-                    aria-label="Toggle fullscreen"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      toggleFullscreen();
-                    }}
-                    className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
-                    title={isFullscreen ? "Exit full screen" : "Full screen"}
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-4 h-4" />
-                    ) : (
-                      <Maximize2 className="w-4 h-4" />
-                    )}
+                    {/* turns with the row's slide (.stage-furl's timing) */}
+                    <ChevronLeft
+                      aria-hidden
+                      className={`w-4 h-4 stroke-[2.2] transition-transform duration-[280ms] ease-[cubic-bezier(0.2,0.8,0.2,1)] motion-reduce:transition-none ${stageMenuOpen ? "rotate-180" : ""}`}
+                    />
                   </button>
                 </div>
               </div>
@@ -2545,6 +2578,7 @@ export default function App() {
                       </select>
                     </div>
 
+                    {showTranslationSubtitle && (
                     <div className="flex items-center gap-2">
                       <span className="text-slate-300">Translation:</span>
                       <select
@@ -2560,6 +2594,7 @@ export default function App() {
                         ))}
                       </select>
                     </div>
+                    )}
                     </>
                     )}
                   </div>
@@ -2690,7 +2725,7 @@ export default function App() {
                   )
                 ) : shortStage ? (
                   // a phone's short stage (either way up): one compact row, so the picture stays visible; under the
-                  // buttons' tap areas, and under the loading pill (z-40)
+                  // buttons' tap areas, and under the loading pill (z-40, under the row on a narrow stage)
                   upNextCard("absolute z-30 flex left-3 right-3 top-14 max-w-[26rem]", true)
                 ) : (
                   upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-3 sm:left-4 top-14")
@@ -2922,6 +2957,7 @@ export default function App() {
                     </select>
                   </div>
 
+                  {showTranslationSubtitle && (
                   <div
                     className="flex items-center gap-2"
                     title="Select which community or curated translation source to display."
@@ -2940,6 +2976,7 @@ export default function App() {
                       ))}
                     </select>
                   </div>
+                  )}
                 </div>
 
                 {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}
@@ -3200,10 +3237,21 @@ export default function App() {
               </div>
 
               <div className="flex items-center gap-2">
+                {/* clears it too: the search pill is only in a desktop's header, so a window narrowed (or a tablet turned)
+                    after a search has no other way back */}
                 {(searchQuery || speakerFilter !== "ALL") && (
-                  <span className="text-xs text-action">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setSpeakerFilter("ALL");
+                    }}
+                    aria-label="Show all lines"
+                    className="inline-flex items-center gap-1 text-xs text-action hover:text-white transition"
+                  >
                     Showing {filteredTurns.length} of {scenario.totalTurns} lines
-                  </span>
+                    <X className="w-3 h-3" />
+                  </button>
                 )}
                 <button
                   type="button"
@@ -3241,7 +3289,8 @@ export default function App() {
                   prevTurn.stateBefore.background.comment !==
                     t.stateBefore.background.comment;
                 const sceneCommentJp = t.stateBefore.background.comment;
-                const sceneCommentEn = translateSceneComment(sceneCommentJp);
+                // (machine translation of the game's names: src/i18n/storyTerms.ts)
+                const sceneCommentEn = sceneCommentJp ? storyTerms.background(sceneCommentJp) : "";
 
                 return (
                   <React.Fragment key={t.index}>
@@ -3257,10 +3306,11 @@ export default function App() {
                       >
                         <div className="flex items-center gap-2 font-medium text-slate-300">
                           <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
-                          <span>{sceneCommentEn}</span>
+                          {/* a background with no English yet stays the game's Japanese, marked so */}
+                          <span lang={sceneCommentEn === sceneCommentJp ? "ja" : undefined}>{sceneCommentEn}</span>
                         </div>
                         {twoColTranscript && (
-                          <div className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
+                          <div lang="ja" className="flex items-center justify-between gap-2 md:pl-3 font-jp text-slate-300">
                             <span className="inline-flex items-center gap-2">
                               <Sparkles className="w-3.5 h-3.5 text-action shrink-0" />
                               {sceneCommentJp}
@@ -3338,7 +3388,7 @@ export default function App() {
                         </div>
 
                         {/* Right: Official Japanese Column */}
-                        <div className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
+                        <div lang="ja" className="font-jp border-t md:border-t-0 md:border-l border-slate-800/70 pt-2 md:pt-0 md:pl-3">
                           <div className="flex items-center justify-between gap-2 mb-0.5">
                             <span
                               className="text-xs font-medium"
@@ -3416,7 +3466,7 @@ export default function App() {
                       {/* a live streamed in between that can't be watched: said here too (the compact Up next has no room) */}
                       {!!upNextFound?.passed.length && (
                         <div className="basis-full text-right text-[11px] text-slate-400">
-                          After {upNextFound.passed.map((l) => l.name).join(", ")} (not in the 3D viewer)
+                          After {upNextFound.passed.map((l) => liveName(l.name)).join(", ")} (not in the 3D viewer)
                         </div>
                       )}
                       {upNext?.kind === "live" && (
@@ -3427,7 +3477,7 @@ export default function App() {
                           <div className="flex items-center justify-end gap-1 text-action">
                             Fes×LIVE{liveTarget(upNext.live)?.external ? <> · YouTube<ExternalLink className="h-3 w-3" aria-hidden /></> : " →"}
                           </div>
-                          <div lang="ja" className="font-jp font-medium text-white mt-0.5">{upNext.live.name}</div>
+                          <div lang={isJapanese(liveName(upNext.live.name)) ? "ja" : undefined} className="font-jp font-medium text-white mt-0.5">{liveName(upNext.live.name)}</div>
                         </a>
                       )}
                       {footerNext && (
