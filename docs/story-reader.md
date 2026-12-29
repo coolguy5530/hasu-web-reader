@@ -1860,6 +1860,26 @@ context doesn't reload the page.
   ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
+## Subtitle languages (`src/components/LanguagePicker.tsx`)
+
+One picker, the same in the header's language menu (the EN / KO / JA pill), the settings panel under the progress
+bar and the full-screen settings (2026-12-29; until then two dropdowns in each, whose "English" stayed English with the
+Korean picked):
+
+- **On screen**: the translation and the Japanese, the translation alone, or 日本語 alone (`subtitleLanguages`
+  `both` / `en` / `jp`; `en` means the translation, whichever language it is). The buttons name the picked
+  translation's language: 한국어 + 日本語 with Hasu-KO's Korean.
+- **Look**, with 日本語 alone: the site's subtitles (`jp`) or **Like the game** (`jp-game`, #739): the game's
+  `StoryUIWindow` message and `[name]` centred at the picture's foot at its 1920 × 1080 sizes (the numbers in
+  `src/characters/storyLine.ts`), Klee One loaded with `loadStoryFont()`, no furigana, word lookup kept, and unrevealed
+  characters held invisible so the centred line doesn't shift as it types out. Upright on a 390 px phone that's 9.8 px
+  text: a 12.5 px floor was tried and dropped, as about 11% of lines would then wrap where the game doesn't.
+- **Translation**: the part's `translationSources` as a list (language, then translator from the label's brackets),
+  greyed while 日本語 is alone so the pick is still there to come back to.
+
+A novel line has no subtitles with 日本語 alone in either look: its Japanese is on the novel page. The settings reset
+on reload, like the reader's others.
+
 ## Furigana and word lookup (`scripts/jp_lexer.py`, `scripts/hasu_terms.json`)
 
 The build splits each line into words (`tokensJp`) with a Yomitan-style parser over JMdict plus `hasu_terms.json`,
