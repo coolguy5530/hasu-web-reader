@@ -8,9 +8,12 @@
  * (hasu-campus's HasuPaths.Url), so it's set to the same query. With prefix signing off (the signer's rollback) the
  * files go through the signer instead, a round trip each.
  *
- * The build itself sits in one build's folder under `campus-web/` (hasu-campus's per-build folders, #151): the signer's one
- * prefix signature for `campus-web/` covers every subfolder. hasu-campus's web_sync.mjs reads FOLDER from the `beta`
- * branch to know which folder the beta plays, so it stays a single string literal.
+ * Each build sits in its own folder under `campus-web/` (hasu-campus's per-build folders, #151), never written again once
+ * it's up, so the build's id versions every file in it. The page reads which one to play from the pointer,
+ * `campus-web/current.json`, which hasu-campus's web_sync.mjs rewrites after a new folder passes its check (and `--point`
+ * rolls back): a campus release needs nothing from here. The pointer comes through the signer, unversioned, so from the
+ * bucket itself, where its `no-store` holds (the CDN would keep it a week). web_sync.mjs takes the POINTER declaration on
+ * the `beta` branch as the sign that the page follows the pointer, so it stays one declaration as it is.
  *
  * The concerts' recordings, audio and screen videos are the live viewer's `live/` files: the player asks for each through
  * `window.hasuAssetUrl(path)` (hasu-campus #142), a direct CDN link on the `live/` prefix signature. Even a concert's
@@ -23,7 +26,6 @@ import "../../index.css";
 import { betaEarly } from "../../beta/early";
 import { versioned } from "../../assetPaths";
 import { encodeAssetPath, parseSignatures, usable, type Signatures } from "../../assetSigningCore";
-import { BETA_ASSET_VERSIONS } from "../../assetVersionsBeta";
 import { playsFullCampus } from "../device";
 
 if (__BETA__) {
@@ -42,11 +44,9 @@ declare global {
 }
 
 const SIGNER = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
-const FOLDER = "campus-web/2516986dd42f/";
+const POINTER = "campus-web/current.json";
 /** the folder the signer signs: one signature for every build's folder in it */
 const SIGNED = "campus-web/";
-/** one version for the whole build (scripts/update_asset_versions.py, WHOLE_FOLDERS): the player adds one query to every URL */
-const VERSION = BETA_ASSET_VERSIONS["campus-web"];
 
 const $ = (id: string) => document.getElementById(id)!;
 const say = (text: string) => ($("status").textContent = text);
@@ -63,14 +63,23 @@ async function signatures(): Promise<Signatures | null> {
   }
 }
 
-/** Where the build's files are, and the query each of their URLs carries. */
-function source(sigs: Signatures | null): { base: string; query: string } {
-  const v = VERSION ? `v=${VERSION}` : "";
-  // only a versioned build goes straight to the CDN, which keeps path + v for 7 days (nothing would replace an
-  // unversioned copy); without a version the signer's unversioned links go to the bucket itself
-  // (the version first: the CDN wants the four signed parameters last)
-  if (v && sigs?.prefixes[SIGNED]) return { base: `${sigs.base}/${FOLDER}`, query: `${v}&${sigs.prefixes[SIGNED]}` };
-  return { base: `${SIGNER}/${FOLDER}`, query: v };
+/** The build the pointer names: its folder (`campus-web/2516986dd42f/`) and id, or null if it can't be read. */
+async function currentBuild(): Promise<{ folder: string; build: string } | null> {
+  try {
+    const res = await fetch(`${SIGNER}/${POINTER}`, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20_000) });
+    const { folder, build } = res.ok ? await res.json() : {};
+    return typeof folder === "string" && /^campus-web\/[0-9a-f]{12}\/$/.test(folder) && folder === `campus-web/${build}/` ? { folder, build } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Where the build's files are, and the query each of their URLs carries: the build's id is their version. */
+function source(sigs: Signatures | null, { folder, build }: { folder: string; build: string }): { base: string; query: string } {
+  const v = `v=${build}`;
+  // straight to the CDN, which keeps path + v for 7 days (the version first: the CDN wants the four signed parameters last)
+  if (sigs?.prefixes[SIGNED]) return { base: `${sigs.base}/${folder}`, query: `${v}&${sigs.prefixes[SIGNED]}` };
+  return { base: `${SIGNER}/${folder}`, query: v };
 }
 
 /**
@@ -268,11 +277,15 @@ async function start() {
     return;
   }
   await mayDownload();
-  const sigs = await signatures();
-  const { base, query } = source(sigs);
+  const [sigs, build] = await Promise.all([signatures(), currentBuild()]);
+  if (!build) {
+    say("Couldn't load the campus. Reload the page to try again.");
+    return;
+  }
+  const { base, query } = source(sigs, build);
   window.hasuAssetQuery = query;
   window.hasuAssetUrl = (path) => liveFileUrl(sigs, path);
-  const url = (path: string) => `${base}${path}${query ? `?${query}` : ""}`;
+  const url = (path: string) => `${base}${path}?${query}`;
   const bar = loadingBar();
   const unwatch = watchConsole({
     ready() {
