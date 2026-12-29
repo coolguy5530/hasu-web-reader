@@ -353,12 +353,22 @@ JA_SENT_END_RE = re.compile(r"[。！？!?♪♡～〜ー]+[」』）)]*$|[」�
 JA_ASK_RE = re.compile(r"[？?][」』）)]*$")
 EN_SENT_END_RE = re.compile(r"(?:[.!?]|\.\.\.|…)[\"”’'»)\]*]*$")
 EN_CLAUSE_END_RE = re.compile(r"[,;:—–\-][\"”’')\]]*$|(?:\.\.\.|…|‥)$")
-EN_QUOTE_END_RE = re.compile(r"[\"”’»]$")
+# not ’: it's an apostrophe far more often (givin’, girls’); a quote closed after . ! ? is a sentence end anyway
+EN_QUOTE_END_RE = re.compile(r"[\"”»]$")
+EN_ABBREV_RE = re.compile(r"^[\"“‘(]*(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof|vs|etc)\.$")
 EN_CONJ_RE = re.compile(
     r"^(?:and|but|so|because|since|when|while|if|or|though|although|even|until|before|after|then|that|which|who|"
-    r"where|like|as|just|to)$",
+    r"where|as)$",
     re.I,
 )
+# words that lead into the next one: a cut after them leaves half a phrase ("make this the" | "best show")
+EN_LEADS_ON_RE = re.compile(
+    r"^(?:the|a|an|my|your|his|her|our|their|its|this|these|those|of|to|in|on|at|for|with|from|by|into|about|"
+    r"i|i[’']ll|i[’']m|i[’']d|i[’']ve|we|you|they|he|she|it|is|are|was|were|be|been|am|will|would|can|could|"
+    r"should|must|have|has|had|do|does|did|not|very|so|such|more|most|keep|kept|really|just|even)$|[’']s$",
+    re.I,
+)
+
 # A piece's share of the English against its phrase's share of the Japanese (both by characters), at every cut
 EN_DRIFT_W = 2.5
 EN_RATIO_W = 1.5
@@ -410,12 +420,16 @@ def _cut_words(ja_texts: list[str], words: list[str]) -> list[str]:
         if k >= w_count:
             return 0.0, "sent"
         prev, nxt = words[k - 1].rstrip(), words[k].strip()
+        if EN_ABBREV_RE.match(prev):
+            return 1.8, "word"
         if EN_SENT_END_RE.search(prev):
             return 0.0, "sent"
         if EN_QUOTE_END_RE.search(prev):
             return 0.2, "sent"
         if EN_CLAUSE_END_RE.search(prev):
             return 0.45, "clause"
+        if EN_LEADS_ON_RE.search(prev.strip("\"“‘(")):
+            return 3.0, "word"
         if EN_CONJ_RE.match(re.sub(r"[^A-Za-z]", "", nxt)) or nxt[:1] in "“\"‘(":
             return 1.1, "word"
         return 1.8, "word"
@@ -473,6 +487,7 @@ def _cut_words(ja_texts: list[str], words: list[str]) -> list[str]:
         return cost
 
     # Cuts go at punctuation or before a conjunction; any word boundary only when those are too few for the phrases
+    # (also allowing them inside long runs, 2026-12-29: 46 fewer empty phrases but 243 more mid-clause cuts, 5x slower)
     cands = [k for k in range(w_count + 1) if k in (0, w_count) or breaks[k][0] <= 1.1]
     if len(cands) < n + 1:
         cands = list(range(w_count + 1))
@@ -504,7 +519,7 @@ def _cut_words(ja_texts: list[str], words: list[str]) -> list[str]:
             k_range = [w_count] if last else [k for k in cands[cj:] if k <= lim]
             for k in k_range:
                 if k == j:
-                    cost = EMPTY_PIECE_COST
+                    cost = EMPTY_PIECE_COST + EN_DRIFT_W * abs(en_cum[k] - ja_cum[i + 1])
                 else:
                     piece = en_cum[k] - en_cum[j]
                     share = ja_lens[i] / ja_tot
@@ -531,11 +546,13 @@ def _cut_words(ja_texts: list[str], words: list[str]) -> list[str]:
 
 
 EMBED_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# pinned, and loaded from the local Hugging Face cache only (fetch it once with `huggingface_hub.snapshot_download`)
+EMBED_REVISION = "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
 _EMBEDDER = None
 
 
 class _Embedder:
-    """Multilingual sentence embeddings (mean-pooled MiniLM, trained on parallel text), cached by text."""
+    """Multilingual sentence embeddings (mean-pooled MiniLM, trained on parallel text)."""
 
     def __init__(self) -> None:
         import torch
@@ -543,13 +560,14 @@ class _Embedder:
 
         self.torch = torch
         self.device = "mps" if torch.backends.mps.is_available() else "cpu"
-        self.tok = AutoTokenizer.from_pretrained(EMBED_MODEL_ID)
-        self.model = AutoModel.from_pretrained(EMBED_MODEL_ID).to(self.device).eval()
-        self.cache: dict[str, np.ndarray] = {}
+        kw = {"revision": EMBED_REVISION, "local_files_only": True}
+        self.tok = AutoTokenizer.from_pretrained(EMBED_MODEL_ID, **kw)
+        self.model = AutoModel.from_pretrained(EMBED_MODEL_ID, **kw).to(self.device).eval()
 
     def embed(self, texts: list[str]) -> dict[str, np.ndarray]:
-        todo = sorted({t for t in texts if t not in self.cache}, key=len)
+        todo = sorted(set(texts), key=len)
         torch = self.torch
+        vecs: dict[str, np.ndarray] = {}
         for b in range(0, len(todo), 128):
             batch = todo[b:b + 128]
             enc = self.tok(batch, padding=True, truncation=True, max_length=128, return_tensors="pt").to(self.device)
@@ -558,9 +576,8 @@ class _Embedder:
             mask = enc["attention_mask"].unsqueeze(-1).float()
             vec = (out * mask).sum(1) / mask.sum(1).clamp(min=1e-9)
             vec = torch.nn.functional.normalize(vec, dim=-1).cpu().numpy()
-            for t, v in zip(batch, vec):
-                self.cache[t] = v
-        return {t: self.cache[t] for t in texts}
+            vecs.update(zip(batch, vec))
+        return vecs
 
 
 def _similarities(ja_texts: list[str], pieces: dict[tuple[int, int], str]) -> list[dict[tuple[int, int], float]]:
@@ -685,6 +702,10 @@ def pair_ja_en_segments(
                 turn_en = " ".join([*pending_en, en_turns[j0][1]]).strip()
                 pending_en.clear()
                 out.extend(_pair_solo_dp(ja_turns[i0][1], turn_en))
+        if pending_en:
+            # English turns before any Japanese one was matched, and none matched after: keep them on the first phrase
+            s, e, ja, en, cid = out[0]
+            out[0] = (s, e, ja, " ".join([*pending_en, en]).strip(), cid)
         return out
 
     return _pair_solo_dp(ja_timed, en_text)
@@ -900,12 +921,14 @@ def pair_english(cards: list[int] | None) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--cards", nargs="*", type=int, help="Specific card series IDs")
-    ap.add_argument("--force", action="store_true", help="Re-align even if per-card cache exists")
-    ap.add_argument("--no-write-merged", action="store_true", help="Skip writing data_cache/card_voice_subs_ja.json")
+    ap.add_argument("--force", action="store_true", help="With --ja-only: re-align even if per-card cache exists")
+    ap.add_argument("--no-write-merged", action="store_true", help="With --ja-only: skip writing card_voice_subs_ja.json")
     ap.add_argument("--ja-only", action="store_true", help="Align the Japanese to the audio (card_voice_subs_ja.json)")
     args = ap.parse_args()
 
     if not args.ja_only:
+        if args.force or args.no_write_merged:
+            ap.error("--force and --no-write-merged are for --ja-only (the English pairing reads no audio)")
         pair_english(args.cards)
         return
 
