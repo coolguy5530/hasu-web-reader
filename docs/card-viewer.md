@@ -189,7 +189,9 @@ displayed under each playable voice line on the card page (credited and linked b
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
   still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
-  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), full
+  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright; the
+  voice lines as on the picture, 2026-12-28: the line list and 字幕 at the bottom right, the play bar beside them while a
+  line is on, hidden and shown as the picture's (a tap on the art), the line subtitled, Space / K), full
   screen for the home, get and training movies (#412, 2026-12-25; `src/gacha/fullscreen.ts`), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop; tapping the movie that's on, or 最初から再生 / Replay in its full screen, starts it
   over from the intro with its line, 2026-12-25). A switch keeps the view on screen until the next has a frame, with the loading pill

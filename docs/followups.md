@@ -381,6 +381,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 - **The full campus at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
   devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor.
+- **campus-web: a version per build folder** (#733) (2026-12-29): `campus-web` has one version over every
+  `campus-web/<build id>/`, so uploading a build the beta doesn't play refetches the one it does (~99 MB start, its
+  bundles). Version each folder; hasu-campus's `web_sync.mjs` computes the same version and changes in step.
 
 ## Story reader (`index.html`)
 
