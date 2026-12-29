@@ -87,7 +87,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
-| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,760 | 2.9 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
+| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below; a folder per build, two on 2026-12-29) | 25,593 | 6.9 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -445,7 +445,9 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   `build` must be 12 hex digits and `folder` `campus-web/<build>/`; a pointer that can't be read stops the page with
   "Couldn't load the campus" (as an unreachable signer does) and no fallback folder, which would need keeping in step.
   Checked 2026-12-29 with the beta's `Origin`: signer 302 → GCS 200, both `Access-Control-Allow-Origin: *`; beta
-  `8e76f4d5` deployed with it. Never remove `current.json` or the folder it names.
+  `8e76f4d5` deployed with it. Never remove `current.json` or the folder it names. An older folder is still read by tabs
+  opened before the pointer moved (the player fetches each place's bundles as it's walked to) and is `--point`'s way back,
+  so remove one only once neither matters.
 - **Signed by prefix.** At start the player fetches `files.json` and about 1,631 small files (99.5 MB, 2026-12-29), then
   bundles per place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those
   URLs. The page sets that to `v=<build id>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the
@@ -468,7 +470,8 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   and the dome played, clock within 0.3 ms of the audio; 7,115 requests to `campus-web/2516986dd42f/` and 159 to `live/`,
   all direct, signed and versioned; the signer saw only `/sign-prefixes`. In an earlier run, four bundles there came back
   403 from the CDN and gave 200 with the same signature a minute later (not seen again).
-- **No `Cache-Control` on the objects** (uploaded by hasu-campus, not `upload_assets_gcs.sh`): the CDN's `FORCE_CACHE_ALL`
+- **No `Cache-Control` on the build's files** (uploaded by hasu-campus, not `upload_assets_gcs.sh`; only `current.json`
+  has one, `no-store`): the CDN's `FORCE_CACHE_ALL`
   gives browsers its 7-day client TTL anyway, but a link to GCS itself (`SIGNING_MODE=gcs`, or unversioned) isn't cached.
 - **Live since signer revision `hasu-asset-signer-00022-5sr`** (2026-12-27, deployed from `main` 5dafa120): checked that
   day, a `campus-web/` file with its prefix signature → 200 from the CDN (`Access-Control-Allow-Origin: *`,
@@ -721,7 +724,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
   register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build
   (`campus-web/`) is in none: its page versions each build's files by the build's id (above, "The campus walk's web
-  build"). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  build"). The tables cover the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
