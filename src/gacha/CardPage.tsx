@@ -9,13 +9,14 @@ import { useEscape } from "./escape";
 import { MEMBER_ORDER, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, thumbTrained, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound, loadSoundJson, useActiveVoice, type ActiveVoice } from "./sound";
 import { cueAt, HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
 import { BAR_TEXT, fmtLength, LineDownload, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
 import { useMedia } from "../useMedia";
+import { useNowPlaying } from "../nowPlaying";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import { canFullscreen, elementFullscreen, enterFullscreen, exitFullscreen, useIsFullscreen, type WebkitVideo } from "./fullscreen";
 import {
@@ -338,6 +339,16 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       .map((m) => ({ m, list: all.filter(([, c]) => c.m.includes(m)).map(([s]) => Number(s)) }))
       .filter((row) => row.list.length > 1);
   }, [cards, card]);
+  // the lock screen's player, for a voice line or a movie: the card's name, its member and its picture as shown
+  useNowPlaying(
+    card
+      ? {
+          title: lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name,
+          artist: lang === "en" ? NAMES_EN[card.m[0]] : cards.members[card.m[0]],
+          artwork: after && card.art.length > 1 ? thumbTrained(series) : thumb(series),
+        }
+      : null
+  );
 
   if (!card) return null;
   const artId = after ? card.art[card.art.length - 1] : card.art[0];
