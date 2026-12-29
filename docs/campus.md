@@ -174,8 +174,9 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
   Mac): the warning, and no `campus-web/` or signer request in 15 s, until Load anyway; `wifi` unthrottled (`4g`) starts
   at once ([picture](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-cellular-warning.jpg)).
 - **Loading.** The page asks the signer for its prefix signatures (`GET /sign-prefixes`, the browser keeps the answer an
-  hour), sets `window.hasuAssetQuery` to `v=<the build's version>&<the campus-web/ signature>`, and loads Unity's loader,
-  data, framework and wasm (14 MB) from `<cdn>/<FOLDER>Build/` with that query; the player appends it to every
+  hour) and the pointer (below) for the build, sets `window.hasuAssetQuery` to `v=<build id>&<the campus-web/ signature>`,
+  and loads Unity's loader,
+  data, framework and wasm (14 MB) from `<cdn>/<folder>Build/` with that query; the player appends it to every
   StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Then the player fetches
   `files.json` and its start-up files (209 MB in the first build, 99 MB since 2026-12-28, gzipped on the wire) and the bundles of the place it starts in, and logs
   `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then its progress through the walk's start,
@@ -196,11 +197,23 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
   #145 is silent through the whole start, so on a slow line this can come up while it's still downloading). The overlay stays until ready. Without a signature for `campus-web/` (prefix signing off, the
   signer's rollback) it loads every file through the signer, a round trip each.
 - **One folder per build** (since 2026-12-28, hasu-campus #151): each build is uploaded to its own
-  `campus-web/<build id>/` and `FOLDER` in `src/campus/full/main.ts` names the one the beta plays (first
-  `campus-web/2516986dd42f/`, hasu-campus `fa512c5`). It stays a single string literal: hasu-campus's `web_sync.mjs` reads it
-  from `beta`. The signature is still the signer's one for `campus-web/` (it covers every subfolder; looking it up by
-  `FOLDER` finds none and would send all ~12.8k files through the signer), and the whole folder still has one version.
-  A new build is then never mixed with the one the beta plays, which crashed the beta once (2026-12-28, an in-place upload).
+  `campus-web/<build id>/`, never written again once it's up. The signature is still the signer's one for `campus-web/`
+  (it covers every subfolder; looking one up by the build's folder finds none and would send all ~12.8k files through
+  the signer). A new build is then never mixed with the one the beta plays, which crashed the beta once (2026-12-28, an
+  in-place upload).
+- **The pointer** (since 2026-12-29, hasu-campus #165): `campus-web/current.json`
+  (`{ "folder": "campus-web/2516986dd42f/", "build": "2516986dd42f", "at": … }`) names the build the beta plays.
+  hasu-campus's `web_sync.mjs --upload` rewrites it only after a new folder passes its check through the CDN, and `--point
+  <build id>` rolls back, so a campus release needs nothing from hasu-web-reader: no constant, no version regenerated,
+  no deploy. The page fetches it through the signer (`cache: "no-store"`), not the CDN, whose `FORCE_CACHE_ALL` would keep
+  it a week: unversioned, the signer redirects to the bucket itself, where the object's `Cache-Control: no-store` holds.
+  `build` must be 12 hex digits and `folder` `campus-web/<build>/`; if the pointer can't be read (or the signer can't be
+  reached) the page says "Couldn't load the campus. Reload the page to try again." and logs why. No fallback folder: one
+  would need keeping in step again. The build's id is every file's version (`v=<build>`), since its folder never changes.
+  `const POINTER = "campus-web/current.json";` in `src/campus/full/main.ts` stays one declaration: `web_sync.mjs` reads
+  it on `beta` as the sign that the page follows the pointer, reads the pointer for the folder the beta plays, and never
+  uploads into that one. Checked 2026-12-29 in headless Chrome from a `VITE_BETA=1` dev server: ready in about 20 s, the
+  pointer 200 from the signer, 223 of the build's files 200 straight from the CDN under `campus-web/2516986dd42f/`.
 - **The concerts** (since 2026-12-28, hasu-campus #142): the player streams the twenty Fes×LIVE concerts from the live
   viewer's own `live/` files (each concert's `index.json`, recordings, `audio.m4a`, `live/screen/<clip>.mp4`), asking the
   page for each URL through `window.hasuAssetUrl(path)`. The page answers with a direct CDN link on the `live/` prefix
