@@ -67,9 +67,12 @@ async function signatures(): Promise<Signatures | null> {
 async function currentBuild(): Promise<{ folder: string; build: string } | null> {
   try {
     const res = await fetch(`${SIGNER}/${POINTER}`, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(20_000) });
-    const { folder, build } = res.ok ? await res.json() : {};
-    return typeof folder === "string" && /^campus-web\/[0-9a-f]{12}\/$/.test(folder) && folder === `campus-web/${build}/` ? { folder, build } : null;
-  } catch {
+    if (!res.ok) throw new Error(`${POINTER}: HTTP ${res.status}`);
+    const { folder, build } = await res.json();
+    if (typeof build === "string" && /^[0-9a-f]{12}$/.test(build) && folder === `campus-web/${build}/`) return { folder, build };
+    throw new Error(`${POINTER}: no build in ${JSON.stringify({ folder, build })}`);
+  } catch (e) {
+    console.warn("[campus-full]", e);
     return null;
   }
 }
