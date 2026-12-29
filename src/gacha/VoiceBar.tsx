@@ -194,8 +194,10 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
 /**
  * The card's lines in a menu that opens out of the line list button, above it (rendered in a `relative` box with the
  * button): one tapped plays (the one on the channel pauses or plays) and the menu closes. A tap outside it only closes
- * it (the tap goes no further: not the picture's show/hide, not the full screen's close). It fits in the picture
- * (`[data-picture]`) above the button, the list scrolling where the lines don't.
+ * it (a tap on the picture goes no further: not its show/hide, not the full screen's close; elsewhere on the page it
+ * does what it does), as does the focus leaving it; closed, the focus goes back to the button. It fits in the picture
+ * (`[data-picture]`) above the button and below any `[data-picture-top]` controls, shifted in from the picture's left
+ * edge on a narrow phone, the list scrolling where the lines don't.
  */
 export function VoicePicker({ lines, current, lang, onPick, onClose }: {
   lines: { cue: string; name: string; length?: number }[];
@@ -208,31 +210,55 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
   const ref = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  // the room above the button, and opened (it grows out of the button on the frame after it's placed)
-  const [maxHeight, setMaxHeight] = useState<number>();
+  // where it fits (measured as it opens and as the screen changes), and opened (it grows out of the button on the
+  // frame after it's placed)
+  const [place, setPlace] = useState<{ maxHeight: number; width: number; right: number }>();
   const [open, setOpen] = useState(false);
   useLayoutEffect(() => {
-    const box = ref.current?.parentElement;
-    if (!box) return;
-    const top = box.getBoundingClientRect().top;
-    const bound = box.closest("[data-picture]")?.getBoundingClientRect().top ?? 0;
-    setMaxHeight(Math.max(112, top - bound - 16));
+    const menu = ref.current;
+    const box = menu?.parentElement;
+    if (!menu || !box) return;
+    const measure = () => {
+      const b = box.getBoundingClientRect();
+      const picture = box.closest("[data-picture]");
+      const p = picture?.getBoundingClientRect() ?? { top: 0, left: 0, width: innerWidth };
+      const top = Math.max(p.top, picture?.querySelector("[data-picture-top]")?.getBoundingClientRect().bottom ?? 0);
+      const width = Math.min(256, p.width - 16);
+      setPlace({ maxHeight: Math.max(112, b.top - top - 16), width, right: -Math.max(0, p.left + 8 - (b.right - width)) });
+    };
+    measure();
+    addEventListener("resize", measure);
     // the line on the channel (else the first) takes the focus, for the keyboard
-    (ref.current?.querySelector<HTMLElement>("[aria-pressed=true]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+    (menu.querySelector<HTMLElement>("[aria-pressed=true]") ?? menu.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
     const raf = requestAnimationFrame(() => setOpen(true));
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      removeEventListener("resize", measure);
+      cancelAnimationFrame(raf);
+      // (the button is the box's first)
+      if (menu.contains(document.activeElement)) box.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    };
   }, []);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
-      if (ref.current?.parentElement?.contains(e.target as Node)) return;
-      // the click this press makes is the menu's alone
+      const box = ref.current?.parentElement;
+      if (!box || box.contains(e.target as Node)) return;
+      close.current();
+      if (!box.closest("[data-picture]")?.contains(e.target as Node)) return;
+      // a press on the picture: its click is the menu's alone (none comes from a drag: the next press or a cancel
+      // disarms it)
+      const disarm = () => {
+        removeEventListener("click", eat, true);
+        removeEventListener("pointerdown", disarm, true);
+        removeEventListener("pointercancel", disarm, true);
+      };
       const eat = (c: MouseEvent) => {
         c.stopPropagation();
         c.preventDefault();
+        disarm();
       };
-      addEventListener("click", eat, { capture: true, once: true });
-      setTimeout(() => removeEventListener("click", eat, { capture: true }), 600);
-      close.current();
+      addEventListener("click", eat, true);
+      addEventListener("pointercancel", disarm, true);
+      setTimeout(() => addEventListener("pointerdown", disarm, true));
     };
     addEventListener("pointerdown", onDown, true);
     return () => removeEventListener("pointerdown", onDown, true);
@@ -242,8 +268,11 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
       ref={ref}
       role="dialog"
       aria-label={t.lines}
-      style={{ maxHeight }}
-      className={`absolute bottom-full right-0 z-40 mb-2 flex w-64 max-w-[calc(100vw-1.25rem)] origin-[calc(100%-1.25rem)_100%] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#10141c]/95 shadow-2xl backdrop-blur transition duration-150 ease-out motion-reduce:transition-none ${open ? "scale-100 opacity-100" : "scale-75 opacity-0"}`}
+      style={place}
+      onBlur={(e) => {
+        if (e.relatedTarget && !e.currentTarget.parentElement?.contains(e.relatedTarget as Node)) close.current();
+      }}
+      className={`absolute bottom-full right-0 z-40 mb-2 flex w-64 origin-[calc(100%-1.25rem)_100%] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#10141c]/95 shadow-2xl backdrop-blur transition duration-150 ease-out motion-reduce:transition-none ${open ? "scale-100 opacity-100" : "scale-75 opacity-0"}`}
       {...keep}
     >
       <div className="shrink-0 px-3 pb-1 pt-2.5 font-jp text-xs font-medium text-white/60">{t.lines}</div>

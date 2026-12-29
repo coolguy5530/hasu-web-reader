@@ -208,6 +208,13 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     return () => io.disconnect();
   }, [!!card]);
   const docked = stageAway && !full && !zoom && !!pageVoice && !pageVoice.ended;
+  // the line list closes as the art's full screen opens or closes (it's in the view on top: one reached past from the
+  // keyboard doesn't come along, nor does the full screen's come back over the picture) and as the picture's scrolled
+  // away
+  useEffect(() => setPicker(false), [zoom]);
+  useEffect(() => {
+    if (stageAway) setPicker(false);
+  }, [stageAway]);
   const dockSub = useActiveVoiceSub(series, detail, card?.m[0] ?? null, docked);
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
@@ -443,8 +450,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       {(media === "art" || canFullscreen()) && (
         <button type="button" onClick={() => {
             if (media !== "art") return toggleFull();
-            // (an open line list, reached past from the keyboard, doesn't come along: Escape closes the top one)
-            setPicker(false);
             setZoom(true);
           }} aria-label={full ? p.unzoom : media === "art" ? p.zoom : p.full} title={full ? p.unzoom : media === "art" ? p.zoom : p.full} className={look()}>
           {full ? <Shrink size={16} /> : <Expand size={16} />}
@@ -1508,7 +1513,7 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
         className="max-w-none transition-transform duration-[350ms] ease-out motion-reduce:transition-none"
         style={{ touchAction: "pinch-zoom", width: fitW, height: fitW / aspect, transform: `rotate(${turn}deg) scale(${scale})` }}
       />
-      <div className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
+      <div data-picture-top className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
         <button
           type="button"
           onClick={(e) => {
