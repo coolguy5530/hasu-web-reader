@@ -1198,7 +1198,8 @@ fade up from black shows Kozue's eyes on the old point for 0.5 s, then the secon
 first is under black), then the text and voice; Next skips it to the text. On a part's last line, Next (enabled while its
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
 subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
-slider still work). The subtitles under a novel line carry
+slider still work) and Up next comes up over the black picture (below). The stage plays the closing with the 3D characters
+off too (since 2026-12-29 Next and auto mode do as well; until then only a tap did). The subtitles under a novel line carry
 only its translation (the Japanese is on the page). 102-ep501 has no person's translation (Hasu-KO has no page for it,
 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); since 2026-12-27 it carries credited machine translation
 (source `en_mt`, from `data_cache/mt_en/<slug>.json`, the user's call, #658; the build checks each row against its line's
@@ -1965,7 +1966,11 @@ the beta lane (`docs/beta.md`).
   its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
   (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone either way up:
   `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
-  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date, the "after …
+  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill. A part that ends with a
+  closing (its last line's `postEvents`: the nine novel parts, 102-ep501-part1..8 and 105-ep5-part7, and no dialogue part
+  on 2026-12-29) offers it only once the closing has played ("Novel mode" above), not in its last three lines: a novel
+  page starts at the picture's top left too, and those parts' last pages are 1–4 lines, so the card covered the story's
+  last lines (105-ep5-part7's 色づいて見えたんだ。 entirely, on a laptop and a phone; the user's pick, 2026-12-29). Its date, the "after …
   (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the
   user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
   opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live

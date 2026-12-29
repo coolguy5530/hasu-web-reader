@@ -614,8 +614,8 @@ export default function App() {
   const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
-  // the last line's closing is still to play (the 3D stage plays it)
-  const closingAhead = settings.enable3DStage && Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
+  // the last line's closing is still to play (the stage plays it with the 3D characters off too: page, BGM and fade)
+  const closingAhead = Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
@@ -706,7 +706,8 @@ export default function App() {
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
-  // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines, what follows it in the story's timeline
+  // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines (after a novel part's closing,
+  // `upNextDue`), what follows it in the story's timeline
   // (src/storyTimeline.ts: the next part, the next chapter, or a Fes×LIVE streamed in between), as the live viewer and the
   // MV player offer what follows in their last seconds. The reader steps by lines, not a clock: three lines are about the
   // live viewer's 20 s. The script's foot offers the same. The timeline's files (story_index, the chapter menu's too,
@@ -1472,9 +1473,13 @@ export default function App() {
   // the script's foot: the timeline's next part (after a live too: the live gets its own link beside it), else the
   // catalog's next
   const footerNext = (upNextFound?.part && catalog.find((e) => e.scriptId === upNextFound.part!.part.scriptId)) || nextEpisode;
+  // A part that ends with a closing (the nine novel parts: their last page, 1–4 lines, starts where the card goes) offers
+  // Up next once the closing has played, over the black picture, not in its last lines
+  const endsWithClosing = Boolean(scenario.turns[scenario.turns.length - 1]?.postEvents?.length);
+  const upNextDue = endsWithClosing ? atLastLine && closingPlayed : nearEnd;
   const showUpNext =
     !!upNext &&
-    nearEnd &&
+    upNextDue &&
     upNextHiddenFor !== scenario.scriptId &&
     firstTurnReady &&
     !openingPlaying &&
