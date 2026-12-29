@@ -9,7 +9,8 @@
 //           calls alone. Medians and p95 over every round's frames.
 //   frames: node scripts/cloth_ab.mjs frames --url … --t 2852 --seconds 30 --out <dir> [--fps 30] [--width 1280 --height 720]
 //           Playback from t, one PNG every 1/fps s of stream time into <dir>/wasm/ and <dir>/ts/ (f00000.png, …):
-//           the same frames from both solvers, for scripts/cloth_ab_compare.py and the side-by-side videos.
+//           the same frames from both solvers, for scripts/cloth_ab_compare.py and the side-by-side videos. --engines ts
+//           (or wasm) captures just one.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { holdHeavyLock } from "./heavy_lock.mjs";
@@ -35,7 +36,7 @@ const height = Number(args.height ?? (mode === "perf" ? 844 : 720));
 const dpr = Number(args.dpr ?? (mode === "perf" ? 3 : 1));
 const throttle = Number(args["cpu-throttle"] ?? (mode === "perf" ? 4 : 1));
 const quality = args.quality ?? (mode === "perf" ? "light" : "game");
-const ENGINES = ["wasm", "ts"];
+const ENGINES = (args.engines ?? "wasm,ts").split(","); // frames: --engines ts to capture one again
 
 // live_perf.mjs's presets
 const QUALITY = {
@@ -66,7 +67,7 @@ const WRAP = `(() => {
 })()`;
 
 const ENGINE_USED = `(() => ({
-  wasmFetched: performance.getEntriesByType("resource").some((e) => e.name.includes("clothWasm")),
+  wasmFetched: performance.getEntriesByType("resource").some((e) => e.name.includes("clothWasm.wasm")),
 }))()`;
 
 const PLAY = `(t0, n, wrap) => {
