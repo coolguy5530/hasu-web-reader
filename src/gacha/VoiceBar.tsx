@@ -1,18 +1,18 @@
-import { useEffect, useRef, type ReactNode } from "react";
-import { LoaderCircle, Pause, Play, RotateCcw, Square, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { LoaderCircle, Pause, Play, RotateCcw, Square } from "lucide-react";
 import { gachaSound, useLineLoading, type ActiveVoice } from "./sound";
 import type { Lang } from "./strings";
 
 /**
  * The card page's voice line controls on the picture (#156): YouTube's play bar in one row (play / pause, stop, the
- * playhead to drag, the time), the list of lines to play over the picture, and the same bar docked at the bottom of
+ * playhead to drag, the time), the menu of lines to play out of its button, and the same bar docked at the bottom of
  * the screen when the picture is scrolled away. They drive gachaSound's line clock: a movie's line with its movie
  * (sound.ts, ActiveVoice).
  */
 
 export const BAR_TEXT = {
-  ja: { play: "再生", pause: "一時停止", stop: "停止", replay: "もう一度", seek: "再生位置", lines: "ボイス", close: "閉じる", back: "カードへ戻る" },
-  en: { play: "Play", pause: "Pause", stop: "Stop", replay: "Replay", seek: "Seek", lines: "Voices", close: "Close", back: "Back to the card" },
+  ja: { play: "再生", pause: "一時停止", stop: "停止", replay: "もう一度", seek: "再生位置", lines: "ボイス", back: "カードへ戻る" },
+  en: { play: "Play", pause: "Pause", stop: "Stop", replay: "Replay", seek: "Seek", lines: "Voices", back: "Back to the card" },
 };
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
@@ -191,7 +191,12 @@ export function VoiceBar({ voice, lang, name, onInteract, className = "", childr
   );
 }
 
-/** The card's lines over the picture: one tapped plays (the one on the channel pauses or plays), and the list closes. */
+/**
+ * The card's lines in a menu that opens out of the line list button, above it (rendered in a `relative` box with the
+ * button): one tapped plays (the one on the channel pauses or plays) and the menu closes. A tap outside it only closes
+ * it (the tap goes no further: not the picture's show/hide, not the full screen's close). It fits in the picture
+ * (`[data-picture]`) above the button, the list scrolling where the lines don't.
+ */
 export function VoicePicker({ lines, current, lang, onPick, onClose }: {
   lines: { cue: string; name: string; length?: number }[];
   current: ActiveVoice | null;
@@ -200,15 +205,49 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
   onClose: () => void;
 }) {
   const t = BAR_TEXT[lang];
+  const ref = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  // the room above the button, and opened (it grows out of the button on the frame after it's placed)
+  const [maxHeight, setMaxHeight] = useState<number>();
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const box = ref.current?.parentElement;
+    if (!box) return;
+    const top = box.getBoundingClientRect().top;
+    const bound = box.closest("[data-picture]")?.getBoundingClientRect().top ?? 0;
+    setMaxHeight(Math.max(112, top - bound - 16));
+    // the line on the channel (else the first) takes the focus, for the keyboard
+    (ref.current?.querySelector<HTMLElement>("[aria-pressed=true]") ?? ref.current?.querySelector<HTMLElement>("button"))?.focus({ preventScroll: true });
+    const raf = requestAnimationFrame(() => setOpen(true));
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  useEffect(() => {
+    const onDown = (e: PointerEvent) => {
+      if (ref.current?.parentElement?.contains(e.target as Node)) return;
+      // the click this press makes is the menu's alone
+      const eat = (c: MouseEvent) => {
+        c.stopPropagation();
+        c.preventDefault();
+      };
+      addEventListener("click", eat, { capture: true, once: true });
+      setTimeout(() => removeEventListener("click", eat, { capture: true }), 600);
+      close.current();
+    };
+    addEventListener("pointerdown", onDown, true);
+    return () => removeEventListener("pointerdown", onDown, true);
+  }, []);
   return (
-    <div className="absolute inset-0 z-40 flex flex-col bg-black/85 backdrop-blur-sm" {...keep}>
-      <div className="flex h-11 shrink-0 items-center justify-between pl-3.5 pr-1">
-        <span className="font-jp text-sm font-medium text-white">{t.lines}</span>
-        <button type="button" onClick={onClose} aria-label={t.close} title={t.close} className={`flex h-10 w-10 items-center justify-center rounded-full text-white hover:bg-white/15 ${FOCUS}`}>
-          <X size={18} />
-        </button>
-      </div>
-      <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+    <div
+      ref={ref}
+      role="dialog"
+      aria-label={t.lines}
+      style={{ maxHeight }}
+      className={`absolute bottom-full right-0 z-40 mb-2 flex w-64 max-w-[calc(100vw-1.25rem)] origin-[calc(100%-1.25rem)_100%] flex-col overflow-hidden rounded-xl border border-white/10 bg-[#10141c]/95 shadow-2xl backdrop-blur transition duration-150 ease-out motion-reduce:transition-none ${open ? "scale-100 opacity-100" : "scale-75 opacity-0"}`}
+      {...keep}
+    >
+      <div className="shrink-0 px-3 pb-1 pt-2.5 font-jp text-xs font-medium text-white/60">{t.lines}</div>
+      <ul className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-1.5">
         {lines.map((l) => {
           const on = current?.cue === l.cue;
           return (
@@ -217,7 +256,7 @@ export function VoicePicker({ lines, current, lang, onPick, onClose }: {
                 type="button"
                 onClick={() => onPick(l.cue)}
                 aria-pressed={on}
-                className={`flex h-10 w-full items-center gap-2.5 rounded-md px-2 text-left font-jp text-[13px] text-white ${on ? "bg-white/15" : "hover:bg-white/10"} ${FOCUS}`}
+                className={`flex h-10 w-full items-center gap-2.5 rounded-lg px-2 text-left font-jp text-[13px] text-white ${on ? "bg-white/15" : "hover:bg-white/10"} ${FOCUS}`}
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-action-gradient" aria-hidden>
                   {on && gachaSound.waiting(current) ? <LoaderCircle size={12} className="animate-spin" /> : on && current?.playing ? <Pause size={11} className="fill-white" /> : <Play size={11} className="ml-px fill-white" />}

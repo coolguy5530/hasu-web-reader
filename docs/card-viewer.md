@@ -163,7 +163,9 @@ displayed under each playable voice line on the card page (credited and linked b
   picture's top left in full screen, which shows the picture's box alone (the user,
   2026-12-28: a row for it under the play bar left a gap; before that it sat in the picture's row, under the bar from
   640 px). The subtitle
-  rises above the rows. The ♪ button lists the card's lines over the picture. Scrolled
+  rises above the rows. The ♪ button opens the card's lines as a menu growing out of it, above it and inside the picture
+  (scrolling where they don't fit); a tap outside closes only the menu, and the bar stays up while it's open (the user,
+  2026-12-29: the list covering the whole picture looked terrible, worst in full screen). Scrolled
   away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
   Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
   on its own starts at 0 on it; a movie's line sits at the movie's wait (5 s, 4 s or 1 s), the clock counting from the
