@@ -1199,7 +1199,7 @@ first is under black), then the text and voice; Next skips it to the text. On a 
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
 subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
 slider still work) and Up next comes up over the black picture (below). The stage plays the closing with the 3D characters
-off too (since 2026-12-29 Next and auto mode do as well; until then only a tap did). The subtitles under a novel line carry
+off too, once the line's stage is in (since 2026-12-29 Next and auto mode do as well; until then only a tap did). The subtitles under a novel line carry
 only its translation (the Japanese is on the page). 102-ep501 has no person's translation (Hasu-KO has no page for it,
 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); since 2026-12-27 it carries credited machine translation
 (source `en_mt`, from `data_cache/mt_en/<slug>.json`, the user's call, #658; the build checks each row against its line's
@@ -1968,7 +1968,8 @@ the beta lane (`docs/beta.md`).
   `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
   YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill. A part that ends with a
   closing (its last line's `postEvents`: the nine novel parts, 102-ep501-part1..8 and 105-ep5-part7, and no dialogue part
-  on 2026-12-29) offers it only once the closing has played ("Novel mode" above), not in its last three lines: a novel
+  on 2026-12-29) offers it only once the closing has run ("Novel mode" above; the sum of its waits, 1–3.2 s, when its
+  picture is black: 102-ep501-part1's has no `ノベルテキスト削除`, so its page stays until `ノベル終了` at 2 s), not in its last three lines: a novel
   page starts at the picture's top left too, and those parts' last pages are 1–4 lines, so the card covered the story's
   last lines (105-ep5-part7's 色づいて見えたんだ。 entirely, on a laptop and a phone; the user's pick, 2026-12-29). Its date, the "after …
   (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the

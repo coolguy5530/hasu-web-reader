@@ -34,6 +34,7 @@ import {
   PreloadProgress,
   prewarmEpisodeCast,
   StageCanvas,
+  closingSeconds,
   openingSeconds,
   StageLoadProgress,
   startTieredEpisodePreloader,
@@ -614,8 +615,20 @@ export default function App() {
   const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
-  // the last line's closing is still to play (the stage plays it with the 3D characters off too: page, BGM and fade)
-  const closingAhead = Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
+  // the last line's closing is still to play, and can be played (the stage arms closingRef once the line's stage is in,
+  // the 3D characters off too: page, BGM and fade)
+  const closingToCome = Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
+  const closingAhead = closingToCome && currentTurn !== null && stageReadyTurn === currentTurn;
+  // the closing has run its course (its picture black, 1–3.2 s after the tap): Up next waits for it
+  const [closingEnded, setClosingEnded] = useState(false);
+  useEffect(() => {
+    if (!closingPlayed || !currentTurn) return;
+    const timer = window.setTimeout(() => setClosingEnded(true), closingSeconds(currentTurn) * 1000);
+    return () => {
+      window.clearTimeout(timer);
+      setClosingEnded(false);
+    };
+  }, [closingPlayed, currentTurn]);
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
@@ -1015,10 +1028,11 @@ export default function App() {
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
     const last = currentTurn.index >= scenario.turns.length - 1;
-    if (last && !closingAhead) {
+    if (last && !closingToCome) {
       setAutoPlay(false);
       return;
     }
+    if (last && !closingAhead) return; // (the closing waits for the line's stage, with the 3D characters off too)
     let waitMs: number;
     if (autoJustEnabledRef.current) {
       waitMs = 150;
@@ -1042,7 +1056,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, closingToCome]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1474,9 +1488,9 @@ export default function App() {
   // catalog's next
   const footerNext = (upNextFound?.part && catalog.find((e) => e.scriptId === upNextFound.part!.part.scriptId)) || nextEpisode;
   // A part that ends with a closing (the nine novel parts: their last page, 1–4 lines, starts where the card goes) offers
-  // Up next once the closing has played, over the black picture, not in its last lines
+  // Up next once the closing has played, over the black picture, not in its last lines (only a last line has postEvents)
   const endsWithClosing = Boolean(scenario.turns[scenario.turns.length - 1]?.postEvents?.length);
-  const upNextDue = endsWithClosing ? atLastLine && closingPlayed : nearEnd;
+  const upNextDue = endsWithClosing ? closingEnded : nearEnd;
   const showUpNext =
     !!upNext &&
     upNextDue &&
