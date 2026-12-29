@@ -43,16 +43,14 @@ interface ClothExports {
 let wasm: ClothExports | null = null;
 let loading: Promise<boolean> | null = null;
 
-/** `?cloth=ts`: the TS solver (cloth.ts), for comparing the two. */
-function tsAsked(): boolean {
-  return typeof location !== "undefined" && new URLSearchParams(location.search).get("cloth") === "ts";
-}
+/** `?cloth=ts`: the TS solver (cloth.ts), for comparing the two. Read as the page loads (the live viewer's cast rewrites the address). */
+const tsAsked = typeof location !== "undefined" && new URLSearchParams(location.search).get("cloth") === "ts";
 
 /** Fetch and start the solver once; true when it's ready. Never rejects (false: cloth.ts's solver is used). */
 export function loadClothWasm(): Promise<boolean> {
   if (!loading) {
     loading = (async () => {
-      if (tsAsked() || typeof WebAssembly === "undefined" || typeof fetch === "undefined") return false;
+      if (tsAsked || typeof WebAssembly === "undefined" || typeof fetch === "undefined") return false;
       const r = await fetch(new URL("./clothWasm.wasm", import.meta.url));
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const { instance } = await WebAssembly.instantiate(await r.arrayBuffer());
