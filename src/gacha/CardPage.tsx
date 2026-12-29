@@ -364,6 +364,31 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const versions = media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1;
   const trainSwitch = media === "training" && bothTrainVoices;
   const showsMore = !!(card.home?.length || card.movie || detail?.training);
+  const versionSwitch = versions ? (
+    <Segmented
+      label={p.version}
+      value={after ? "after" : "before"}
+      options={[
+        { value: "before", label: p.before },
+        { value: "after", label: p.after },
+      ]}
+      onChange={(x) => setAfter(x === "after")}
+    />
+  ) : trainSwitch ? (
+    <Segmented
+      label={p.training}
+      value={trainMode}
+      options={[
+        { value: "training" as const, label: p.train1 },
+        { value: "message" as const, label: p.trainMsg },
+      ]}
+      onChange={(m) => {
+        gachaSound.unlock(true);
+        if (m === trainMode) setReplayRun((n) => n + 1);
+        setTrainMode(m);
+      }}
+    />
+  ) : null;
   // from 640 px, while a line is on, the picture's buttons are at the right end of the bar's row, shown and hidden with
   // it, as YouTube's are (the user, 2026-12-25: a row under the bar for the buttons alone looked unfinished). Hidden,
   // the row only fades out: its buttons stay in the tab order (a key brings the row back) and keep their focus, and
@@ -463,7 +488,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 it's up, the picture's buttons at its right, which stay put (no jump under a finger, focus kept). From
                 640 px, while a line is on, the play bar with the buttons at its end */}
             <div
-              className={`absolute inset-x-2.5 z-30 flex flex-col gap-1.5 ${full ? "bottom-[max(0.625rem,env(safe-area-inset-bottom))]" : "bottom-2.5"}`}
+              className={`absolute inset-x-2.5 z-30 ${full ? "bottom-[max(0.625rem,env(safe-area-inset-bottom))]" : "bottom-2.5"}`}
               onFocus={(e) => {
                 if (!keyboardFocus(e.target)) return;
                 focusInControls.current = true;
@@ -487,6 +512,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                 </div>
               )}
             </div>
+            {/* in full screen (the picture's box alone) the version switch is at its top left */}
+            {full && versionSwitch && (
+              <div className="absolute left-[max(0.625rem,env(safe-area-inset-left))] top-[max(0.625rem,env(safe-area-inset-top))] z-30 rounded-full bg-black/55 backdrop-blur">
+                {versionSwitch}
+              </div>
+            )}
             {picker && detail?.voices && (
               <VoicePicker
                 lines={detail.voices.map(([cue, name]) => ({ cue, name: p.voiceName(cue, name), length: detail.voiceLen?.[cue] }))}
@@ -503,8 +534,8 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             )}
           </Stage>
           {/* what the picture shows (the popup's Show segment), only where there's more than the art; at its right (or
-              under it, where both don't fit) the version switch */}
-          {(showsMore || versions || trainSwitch) && (
+              under it, where both don't fit) the version switch, but for full screen */}
+          {(showsMore || (!full && versionSwitch)) && (
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2.5 lg:px-0">
               {showsMore && (
                 <div className="min-w-0 max-w-full overflow-x-auto [scrollbar-width:none]">
@@ -525,32 +556,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                   />
                 </div>
               )}
-              {versions && (
-                <Segmented
-                  label={p.version}
-                  value={after ? "after" : "before"}
-                  options={[
-                    { value: "before", label: p.before },
-                    { value: "after", label: p.after },
-                  ]}
-                  onChange={(x) => setAfter(x === "after")}
-                />
-              )}
-              {trainSwitch && (
-                <Segmented
-                  label={p.training}
-                  value={trainMode}
-                  options={[
-                    { value: "training" as const, label: p.train1 },
-                    { value: "message" as const, label: p.trainMsg },
-                  ]}
-                  onChange={(m) => {
-                    gachaSound.unlock(true);
-                    if (m === trainMode) setReplayRun((n) => n + 1);
-                    setTrainMode(m);
-                  }}
-                />
-              )}
+              {!full && versionSwitch}
             </div>
           )}
         </div>

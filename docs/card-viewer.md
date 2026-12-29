@@ -159,7 +159,8 @@ displayed under each playable voice line on the card page (credited and linked b
   in a row under the bar looked unfinished). Hidden, that row only fades out, so its buttons stay in the tab order
   (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting on
   one does. The 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch is under the picture, at the right of the
-  イラスト / ホーム / 獲得演出 / 特訓演出 segment, or on a line of its own under it where both don't fit (the user,
+  イラスト / ホーム / 獲得演出 / 特訓演出 segment, or on a line of its own under it where both don't fit, and at the
+  picture's top left in full screen, which shows the picture's box alone (the user,
   2026-12-28: a row for it under the play bar left a gap; before that it sat in the picture's row, under the bar from
   640 px). The subtitle
   rises above the rows. The ♪ button lists the card's lines over the picture. Scrolled
