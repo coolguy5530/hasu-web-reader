@@ -75,10 +75,11 @@ function source(sigs: Signatures | null): { base: string; query: string } {
 
 /**
  * The player's link to a concert's file (`live/fes-20251228/audio.m4a`): direct on the `live/` signature when the file's
- * directory has a version, else the signer's; "" for anything outside `live/`.
+ * directory has a version, else the signer's; "" for anything outside `live/`. The player asks for `live/` itself to learn
+ * whether the page signs at all (hasu-campus's WebLive.Available), so that gets a (signer's) link too.
  */
 function liveFileUrl(sigs: Signatures | null, path: string): string {
-  if (typeof path !== "string" || !/^live\/[^?#]+$/.test(path)) return "";
+  if (typeof path !== "string" || !/^live\/[^?#]*$/.test(path)) return "";
   const rest = encodeAssetPath(versioned(path));
   // (after encoding, which decodes each segment first: a `%2e%2e` is a `..` by then)
   if (rest.split("?")[0].split("/").some((seg) => seg === ".." || seg === ".")) return "";
