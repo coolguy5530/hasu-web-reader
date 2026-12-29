@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-FONT = "/System/Library/Fonts/Supplemental/Arial Bold.ttf"
+FONT = "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc"  # (song titles are Japanese)
 SEEN = 8  # a channel off by more than this is a visible difference
 
 

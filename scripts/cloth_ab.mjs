@@ -11,6 +11,7 @@
 //           Playback from t, one PNG every 1/fps s of stream time into <dir>/wasm/ and <dir>/ts/ (f00000.png, …):
 //           the same frames from both solvers, for scripts/cloth_ab_compare.py and the side-by-side videos. --engines ts
 //           (or wasm) captures just one.
+// --eval "<js>": run on each page once it's loaded (e.g. the fan cam on a member: __liveStage.fanCam(cid)).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { holdHeavyLock } from "./heavy_lock.mjs";
@@ -97,6 +98,7 @@ async function openEngine(browser, engine) {
   await sleep(Number(args.settle ?? 3000));
   const used = await evaluate(ENGINE_USED);
   const cloths = await evaluate(WRAP);
+  if (args.eval) console.log(`${engine}: --eval gave ${JSON.stringify(await evaluate(args.eval))}`);
   if ((engine === "wasm") !== used.wasmFetched) throw new Error(`${engine}: the WASM solver was ${used.wasmFetched ? "" : "not "}fetched`);
   return cloths;
 }
@@ -156,6 +158,8 @@ async function main() {
   browser = await launchChrome({ width, height });
   const { send, evaluate } = browser;
   await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
+  // the dev server's hundreds of module requests overflow the default 250 entries ENGINE_USED reads
+  await send("Page.addScriptToEvaluateOnNewDocument", { source: "performance.setResourceTimingBufferSize(100000)" });
   await send("Page.navigate", { url: `${new URL(args.url).origin}/favicon.png` });
   await sleep(500);
   await evaluate(`localStorage.setItem("live-viewer:detail", ${JSON.stringify(JSON.stringify(QUALITY[quality]))})`);
