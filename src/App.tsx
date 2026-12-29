@@ -1840,7 +1840,8 @@ export default function App() {
 
               {langMenuOpen && (
                 // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
-                <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 text-xs">
+                // and no taller than the screen under the header (two rows on a phone on its side: 111 px down), or it scrolls
+                <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 text-xs">
                   {languagePicker()}
                 </div>
               )}

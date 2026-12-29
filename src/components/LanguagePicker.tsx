@@ -64,20 +64,22 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
   wide = false,
 }) => {
   const t = TONES[tone];
-  const active = sources.find((s) => s.id === translationId) ?? sources[0];
+  // (no fallback to the first source: App's pill and credit line read the same id)
+  const active = sources.find((s) => s.id === translationId);
   const language = active ? describe(active).language : LANGUAGE_NAMES.en;
   const jpOnly = languages === "jp" || languages === "jp-game";
 
+  const heading = (label: string) => <div className={`mb-1.5 text-[11px] font-medium ${t.heading}`}>{label}</div>;
+
   const segments = (label: string, options: { value: string; label: React.ReactNode; on: boolean; pick: () => void }[]) => (
     <div>
-      <div className={`mb-1.5 text-[11px] font-medium ${t.heading}`}>{label}</div>
-      <div role="radiogroup" aria-label={label} className={`flex gap-1 rounded-xl border p-1 ${t.track}`}>
+      {heading(label)}
+      <div role="group" aria-label={label} className={`flex gap-1 rounded-xl border p-1 ${t.track}`}>
         {options.map((o) => (
           <button
             key={o.value}
             type="button"
-            role="radio"
-            aria-checked={o.on}
+            aria-pressed={o.on}
             onClick={o.pick}
             // as wide as its words (English + 日本語 on one line in a desktop's menu); a pair breaks after its + in a
             // phone's narrow one, and no word breaks (日本 / 語 at 320 px)
@@ -118,8 +120,8 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
 
   const translations = sources.length > 0 && (
     <div>
-      <div className={`mb-1.5 text-[11px] font-medium ${t.heading}`}>Translation</div>
-      <div role="radiogroup" aria-label="Translation" className="flex flex-col gap-0.5">
+      {heading("Translation")}
+      <div role="group" aria-label="Translation" className="flex flex-col gap-0.5">
         {sources.map((src) => {
           const { language: name, who } = describe(src);
           const on = src.id === active?.id;
@@ -127,10 +129,10 @@ export const LanguagePicker: React.FC<LanguagePickerProps> = ({
             <button
               key={src.id}
               type="button"
-              role="radio"
-              aria-checked={on}
+              aria-pressed={on}
               disabled={jpOnly}
-              onClick={() => onTranslation(src.id)}
+              // (the checked one does nothing: picking it would make the part's fallback stick, App's selectTranslation)
+              onClick={() => !on && onTranslation(src.id)}
               className={`flex min-h-11 items-center gap-2.5 rounded-lg px-2 text-left text-xs transition disabled:opacity-40 disabled:hover:bg-transparent ${FOCUS} ${
                 on ? t.rowOn : t.row
               }`}
