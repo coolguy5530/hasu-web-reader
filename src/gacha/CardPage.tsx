@@ -339,12 +339,14 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       .map((m) => ({ m, list: all.filter(([, c]) => c.m.includes(m)).map(([s]) => Number(s)) }))
       .filter((row) => row.list.length > 1);
   }, [cards, card]);
-  // the lock screen's player, for a voice line or a movie: the card's name, its member and its picture as shown
+  const memberName = (m: number) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""));
+  const title = !card ? "" : lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name;
+  // the lock screen's player, for a voice line or a movie: the card's name, its members and its picture as shown
   useNowPlaying(
     card
       ? {
-          title: lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name,
-          artist: lang === "en" ? NAMES_EN[card.m[0]] : cards.members[card.m[0]],
+          title,
+          artist: card.m.map(memberName).join(lang === "en" ? " & " : "・"),
           artwork: after && card.art.length > 1 ? thumbTrained(series) : thumb(series),
         }
       : null
@@ -357,7 +359,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const stage = stages[stageIdx < 0 ? stages.length - 1 : stageIdx];
   const lv = stage ? (level && level >= stage.lv[0] && level <= stage.lv[1] ? level : stage.lv[1]) : 0;
   // (an LR's first stage counts from level 0, GetLevelBoundaries; a card's lowest level is 1)
-  const memberName = (m: number) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""));
   const keys = stage ? (mode === "sis" ? stage.sis : stage.rg) : [];
   const shownSkills = keys.map((k) => (k ? detail?.skills[k] : undefined));
   const maxSkillLv = Math.max(1, ...shownSkills.map((s) => (s ? skillLevels(s) : 1)));
@@ -366,7 +367,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const titles = new Map(index?.banners.map((b) => [b.id, b]) ?? []);
   const fb = card.fb ?? [];
   const pool = (card.pool ?? []).filter((g) => !fb.includes(g));
-  const title = lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name;
   const subTitle = lang === "en" && title !== card.name ? card.name : null;
   // the play bar is up: on its own row from 640 px, else in the picture's bottom row, the version switch giving way
   const barUp = !!pageVoice && barShown;

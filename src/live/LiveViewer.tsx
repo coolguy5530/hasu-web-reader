@@ -946,7 +946,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return liveId && name ? [{ key: liveId, title: liveTitle(name), thumb: archiveEntry?.thumb }] : null;
     // (liveTitle reads the UI language: uiLangNow stands for it)
   }, [liveId, archiveEntry, indexTitle, uiLangNow]);
-  // the lock screen's player: the live's name and its archive picture, once the archive entry is in
+  // the lock screen's player: the live's name, and its archive picture once the archive entry is in
   const nowPlaying = liveDownload?.[0];
   useNowPlaying(nowPlaying ? { title: nowPlaying.title, artwork: nowPlaying.thumb && `/assets/${nowPlaying.thumb}` } : null);
   // Download tapped before the archive entry is in: fetched then, for its picture

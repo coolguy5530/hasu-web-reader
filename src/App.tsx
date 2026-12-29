@@ -1416,12 +1416,10 @@ export default function App() {
     settings.subtitleLayout,
     settings.showFurigana,
   ]);
-  // the lock screen's player: the part's name and picture (its Download's: episodeDownloadItem)
+  // the lock screen's player: the part's name and its Download's picture
   const playingEp = scenario?.episode;
   useNowPlaying(
-    playingEp
-      ? { title: playingEp.partTitleEn, artist: playingEp.seriesTitleEn, artwork: `/assets/story/activity_record/parts/${playingEp.scriptId}.webp` }
-      : null
+    playingEp ? { title: playingEp.partTitleEn, artist: playingEp.seriesTitleEn, artwork: `/assets/${episodeDownloadItem(playingEp).thumb}` } : null
   );
 
   if (!scenario || !currentTurn) {
