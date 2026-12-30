@@ -246,22 +246,26 @@ The Unity walk's `CampusNavMesh`: a navmesh over the campus that the members wal
 recast-navigation-js (npm `recast-navigation`, MIT; releases 2025-09-24 and 2026-10-30) is Recast and Detour compiled to
 WebAssembly, the library family Unity's NavMesh is built on, so it was chosen over a grid A* of our own (the user, 2026-12-30).
 
-- **Built from the campus's own floor**: `Ground`'s triangles (the same solid surfaces she walks on) within the minimap's
-  square and 5 m round it (`BOUNDS`: the far layer outside is low detail), with the Unity walk's agent: radius 0.30 m,
+- **Built from the campus's own floor**: `Ground`'s triangles (the same solid surfaces she walks on) whose extent overlaps
+  the minimap's square and 5 m round it (the stage passes its `MAP`; recast's heightfield is that box: the far layer
+  outside is low detail), with the Unity walk's agent: radius 0.30 m,
   height 1.5 m, climb 0.30 m, slope 45°, voxel 0.25 m (recast's cell 0.25 m wide and 0.125 m high: Unity's voxel height
   is half its size), tiles of 64. A mirrored node's triangles have their winding put back when `Ground` copies them
   (recast reads up from the winding; Ground's own rays see both sides). The collision `.bin` files the Unity walk builds
   from aren't needed.
 - **In a worker** (`navmeshWorker.ts`, Vite's module worker: `worker.format "es"` in `vite.config.ts`, recast kept out of
-  the pre-bundling as the library asks), sent back serialized and imported for the queries. Until it's in (or if it
-  fails) a path is a straight line, as the Unity walk's without its NavMesh. 70,948 triangles in 0.6 s on this Mac
-  (2026-12-30, Chrome, dev server and production build alike). The wasm is a 729 kB chunk (218 kB gzipped) only the
-  campus page loads.
+  the pre-bundling as the library asks), sent back serialized and imported for the queries. Both threads load recast's
+  separate-file build (`recast.ts`, `@recast-navigation/wasm/wasm`: one cached 340 kB `.wasm`, 132 kB gzipped), not its
+  default one with the `.wasm` inlined as base64 (729 kB, and once per thread); an alias in `vite.config.ts` points
+  recast's own fallback import at it, so the inlined one isn't built at all. Until it's in (or if it
+  fails) a path is a straight line, as the Unity walk's without its NavMesh. 70,964 triangles in 0.6 s on this Mac
+  (2026-12-30, Chrome, dev server and production build alike); only the campus page loads it.
 - **Queries**: `sampleFloor(p, maxDist)` (NavMesh.SamplePosition: the nearest walkable point within it), and
-  `findPath(from, to)` (TryFindPath: both ends put on the navmesh within 6 and 8 m, Detour's straight path, corners closer
-  than 5 cm merged).
+  `findPath(from, to)` (TryFindPath: both ends put on the navmesh within 6 and 8 m, Detour's straight path through a
+  corridor of up to 4,096 polygons (its default 256 can stop a trip across the campus short), corners closer than 5 cm
+  merged).
 - **Checked against the Unity walk** (2026-12-30, headless Chrome): every member's trip between two slots' spots
-  (`schedule.ts`, 32 trips) finds a path; the longest is 201 m, where the Unity walk measured 196 m on stage 38 before it
+  (`schedule.ts`, 32 trips) finds a path; the longest is 207 m, where the Unity walk measured 196 m on stage 38 before it
   laid the story's courtyard on the campus (`CampusSchedule.LongestTripMetres`); four end 1–2.3 m short of a spot that
   stands nearer a wall than the agent's radius. `paths.test.mjs` builds a navmesh with these settings round a wall.
 

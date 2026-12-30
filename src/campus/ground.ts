@@ -94,19 +94,23 @@ export class Ground {
   }
 
   /**
-   * Its triangles (world space, as its meshes face) with any corner inside the level box `within` (x and z), for the
+   * Its triangles (world space, as its meshes face) whose level extent overlaps the box `within` (x and z), for the
    * paths' navmesh: copies, the vertices those triangles use renumbered.
    */
   triangles(within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
     const pos = this.geometry.getAttribute("position") as THREE.BufferAttribute;
     const idx = this.geometry.getIndex()!;
     const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
-    const inside = (i: number) => p[i * 3] >= within.minX && p[i * 3] <= within.maxX && p[i * 3 + 2] >= within.minZ && p[i * 3 + 2] <= within.maxZ;
+    const overlaps = (a: number, b: number, c: number) => {
+      const [ax, bx, cx, az, bz, cz] = [p[a * 3], p[b * 3], p[c * 3], p[a * 3 + 2], p[b * 3 + 2], p[c * 3 + 2]];
+      return Math.max(ax, bx, cx) >= within.minX && Math.min(ax, bx, cx) <= within.maxX
+        && Math.max(az, bz, cz) >= within.minZ && Math.min(az, bz, cz) <= within.maxZ;
+    };
     const remap = new Int32Array(pos.count).fill(-1);
     const keep: number[] = [];
     let vertices = 0;
     for (let t = 0; t < ix.length; t += 3) {
-      if (!inside(ix[t]) && !inside(ix[t + 1]) && !inside(ix[t + 2])) continue;
+      if (!overlaps(ix[t], ix[t + 1], ix[t + 2])) continue;
       for (let k = 0; k < 3; k++) {
         const i = ix[t + k];
         if (remap[i] < 0) remap[i] = vertices++;

@@ -1,10 +1,10 @@
-// The members' navmesh settings (paths.ts, the Unity walk's CampusNavMesh), on a made-up floor:
+// The members' navmesh settings (navmeshConfig.ts, paths.ts: the Unity walk's CampusNavMesh), on a made-up floor:
 //   node --experimental-strip-types --test src/campus/paths.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { NavMeshQuery, init } from "recast-navigation";
 import { generateTiledNavMesh } from "recast-navigation/generators";
-import { AGENT, recastConfig } from "./paths.ts";
+import { AGENT, recastConfig } from "./navmeshConfig.ts";
 
 /** A 40 m floor at y 0, a 1.2 m high wall across x = 0 from z −20 to 15 (a gap at its north end). */
 function floor() {

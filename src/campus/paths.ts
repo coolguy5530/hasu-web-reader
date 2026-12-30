@@ -1,5 +1,7 @@
-import { NavMeshQuery, importNavMesh, init, type NavMesh, type RecastConfig } from "recast-navigation";
+import { NavMeshQuery, importNavMesh, type NavMesh } from "recast-navigation";
 import type { Ground } from "./ground";
+import { initRecast } from "./recast";
+import { recastConfig } from "./navmeshConfig";
 
 /**
  * The members' paths round the campus (the Unity walk's CampusNavMesh, the port's item 5): a navmesh built in the page
@@ -9,27 +11,17 @@ import type { Ground } from "./ground";
  * (navmeshWorker.ts), so the page keeps drawing; until it's in, a path is a straight line (CampusLiving's fallback).
  */
 
-/** The Unity walk's NavMesh agent and build (CampusNavMesh): radius, height, climb (m), slope (degrees), voxel (m), tile (voxels). */
-export const AGENT = { radius: 0.3, height: 1.5, climb: 0.3, slope: 45, voxel: 0.25, tile: 64 };
-/**
- * What the navmesh covers (m, the stage's space): the minimap's square (the walkable campus, from the track to the 2nd
- * music hall and the gate to the outdoor stage), 5 m wider each way. The far layer beyond it is low detail, nothing to
- * walk to.
- */
-export const BOUNDS = { minX: -215, maxX: 215, minZ: -175, maxZ: 255 };
+/** What the navmesh covers: the walkable campus (the stage gives the minimap's square) and this much round it (m). */
+const MARGIN = 5;
+/** The most polygons a path's corridor may cross (Detour's default 256 can stop a trip across the campus short). */
+const MAX_PATH_POLYS = 4096;
 
-/** recast's settings for the Unity walk's agent: a cell the voxel wide and half that high (Unity's voxel height). */
-export function recastConfig(): Partial<RecastConfig> {
-  const cs = AGENT.voxel, ch = AGENT.voxel / 2;
-  return {
-    cs,
-    ch,
-    tileSize: AGENT.tile,
-    walkableSlopeAngle: AGENT.slope,
-    walkableHeight: Math.ceil(AGENT.height / ch),
-    walkableClimb: Math.floor(AGENT.climb / ch),
-    walkableRadius: Math.ceil(AGENT.radius / cs),
-  };
+/** A level box in the stage's space (m). */
+export interface Area {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
 }
 
 export interface Point {
@@ -48,37 +40,45 @@ export class CampusPaths {
   /** How long the build took (s; 0 until it's in). */
   buildSeconds = 0;
 
-  /** Start building from the campus's floor; `ready` resolves whether it built. */
+  /** The build's reply, while it's under way (dispose answers it: a terminated worker never does). */
+  private reply: ((r: { data?: Uint8Array; error?: string }) => void) | null = null;
+
+  /** Start building from the campus's floor within `area` (and MARGIN round it); `ready` resolves whether it built. */
   readonly ready: Promise<boolean>;
 
-  constructor(ground: Ground) {
-    this.ready = this.build(ground);
+  constructor(ground: Ground, area: Area) {
+    this.ready = this.build(ground, area);
   }
 
   get isReady(): boolean {
     return this.query !== null;
   }
 
-  private async build(ground: Ground): Promise<boolean> {
+  private async build(ground: Ground, area: Area): Promise<boolean> {
     const t0 = performance.now();
     try {
-      const { positions, indices } = ground.triangles(BOUNDS);
+      const box = { minX: area.minX - MARGIN, maxX: area.maxX + MARGIN, minZ: area.minZ - MARGIN, maxZ: area.maxZ + MARGIN };
+      const { positions, indices } = ground.triangles(box);
       const triangles = indices.length / 3; // (the arrays go to the worker)
+      // (the heightfield's box: the crop, from the floor's lowest to its highest within it)
+      let minY = Infinity, maxY = -Infinity;
+      for (let i = 1; i < positions.length; i += 3) [minY, maxY] = [Math.min(minY, positions[i]), Math.max(maxY, positions[i])];
+      const config = { ...recastConfig(), bounds: [[box.minX, minY, box.minZ], [box.maxX, maxY, box.maxZ]] as [[number, number, number], [number, number, number]] };
       const worker = new Worker(new URL("./navmeshWorker.ts", import.meta.url), { type: "module" });
       this.worker = worker;
-      const [, reply] = await Promise.all([
-        init(),
-        new Promise<{ data?: Uint8Array; error?: string }>((resolve) => {
-          worker.onmessage = (e) => resolve(e.data);
-          worker.onerror = (e) => resolve({ error: e.message || "the worker failed" });
-          worker.postMessage({ positions, indices, config: recastConfig() }, [positions.buffer, indices.buffer]);
-        }),
-      ]);
-      worker.terminate();
-      this.worker = null;
+      const reply = new Promise<{ data?: Uint8Array; error?: string }>((resolve) => {
+        this.reply = resolve;
+        worker.onmessage = (e) => resolve(e.data);
+        worker.onerror = (e) => resolve({ error: e.message || "the worker failed" });
+        worker.postMessage({ positions, indices, config }, [positions.buffer, indices.buffer]);
+      });
+      const [, r] = await Promise.all([initRecast(), reply]).finally(() => {
+        worker.terminate();
+        this.worker = this.reply = null;
+      });
       if (this.disposed) return false;
-      if (!reply.data) throw new Error(reply.error ?? "no navmesh");
-      const { navMesh } = importNavMesh(reply.data);
+      if (!r.data) throw new Error(r.error ?? "no navmesh");
+      const { navMesh } = importNavMesh(r.data);
       this.navMesh = navMesh;
       this.query = new NavMeshQuery(navMesh);
       this.buildSeconds = (performance.now() - t0) / 1000;
@@ -108,7 +108,7 @@ export class CampusPaths {
     if (!this.query) return null;
     const start = this.sampleFloor(from, 6), end = this.sampleFloor(to, 8);
     if (!start || !end) return null;
-    const { success, path } = this.query.computePath(start, end);
+    const { success, path } = this.query.computePath(start, end, { maxPathPolys: MAX_PATH_POLYS });
     if (!success || !path?.length) return null;
     const corners: Point[] = [];
     for (const p of path) if (!corners.length || dist2(p, corners[corners.length - 1]) > 0.0025) corners.push({ x: p.x, y: p.y, z: p.z });
@@ -118,6 +118,7 @@ export class CampusPaths {
   dispose() {
     this.disposed = true;
     this.worker?.terminate();
+    this.reply?.({ error: "gone" }); // (`ready` answers false)
     this.query?.destroy();
     this.navMesh?.destroy();
     this.query = this.navMesh = null;

@@ -337,8 +337,10 @@ export class CampusStage {
         const t0 = performance.now();
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
         console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
-        // the members' paths (paths.ts): built in a worker from the same floor; straight lines until it's in
-        this.paths = new CampusPaths(this.walkable);
+        // the members' paths (paths.ts): built in a worker from the same floor over the minimap's square; straight
+        // lines until it's in (none for a stage already gone)
+        const half = MAP.size / 2;
+        if (!this.disposed) this.paths = new CampusPaths(this.walkable, { minX: MAP.x - half, maxX: MAP.x + half, minZ: MAP.z - half, maxZ: MAP.z + half });
       },
       // (the outfield's renderers each take a colour of their own by day)
       keepApart: keepApartByDay,
