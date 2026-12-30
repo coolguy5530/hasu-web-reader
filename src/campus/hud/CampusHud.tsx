@@ -146,7 +146,7 @@ export function CampusHud(p: Props) {
         </div>
       )}
 
-      <div className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex items-center gap-2">
+      <div className="absolute right-[max(0.75rem,env(safe-area-inset-right))] top-[max(0.75rem,env(safe-area-inset-top))] flex max-w-[calc(100vw-164px)] flex-wrap items-center justify-end gap-2 sm:max-w-none sm:flex-nowrap">
         {ready && p.crowd && !overlay && (
           <button
             className={`flex min-h-11 items-center gap-2 rounded-full px-4 text-sm shadow ${p.crowd.on ? "bg-game-grad text-white" : "bg-white text-ink"}`}

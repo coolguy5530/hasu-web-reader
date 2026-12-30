@@ -159,10 +159,11 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
 
   return (
     <div
-      className="fixed inset-0 z-20 bg-ink [container-type:size]"
+      className={`fixed inset-0 z-20 bg-ink [container-type:size] ${last ? "" : "cursor-pointer"}`}
       role="dialog"
       aria-label={placeLabel || part.partTitleJp || part.partTitleEn}
       onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => next()}
     >
       {showBg && (
         <img
@@ -174,7 +175,7 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
       )}
 
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent px-[max(0.75rem,env(safe-area-inset-left))] py-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))]">
-        <div className="min-w-0 rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/90 backdrop-blur-sm">
+        <div className="min-w-0 truncate rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/90 backdrop-blur-sm">
           <span className="font-jp" lang="ja">
             {part.partTitleJp || part.partTitleEn}
             {placeLabel ? `  ·  ${placeLabel}` : ""}
@@ -182,7 +183,8 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
         </div>
         <button
           type="button"
-          onClick={() => {
+          onClick={(e) => {
+            e.stopPropagation();
             AudioMixer.stopVoice();
             onClose();
           }}
@@ -194,13 +196,12 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
 
       <div className="game-subtitle-overlay">
         <div
-          className="pointer-events-auto absolute inset-x-0 bottom-0 flex cursor-pointer flex-col items-center text-center"
+          className="pointer-events-auto absolute inset-x-0 bottom-0 flex flex-col items-center text-center"
           style={{
             padding: `${u(WINDOW.top)} ${u(WINDOW.side)} calc(${u(WINDOW.bottom)} + env(safe-area-inset-bottom))`,
             gap: u(WINDOW.gap),
             background: "linear-gradient(to top, rgba(0,0,0,0.65), rgba(0,0,0,0))",
           }}
-          onClick={() => next()}
         >
           {turn.speakerJp && (
             <p className="game-subtitle-stroke" style={{ ...textBox, fontSize: u(WINDOW.name), lineHeight: 1.448 }} lang="ja">

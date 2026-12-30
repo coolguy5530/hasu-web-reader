@@ -55,6 +55,15 @@ export function useQuest(chapter: QuestChapterDescriptor = CHAPTER_1_QUESTS): Us
 
   const cache = useRef<Map<string, CachedPart>>(new Map());
   const fetchSeq = useRef(0);
+  const alive = useRef(true);
+
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      fetchSeq.current++;
+    };
+  }, []);
 
   const updateProgress = useCallback((updater: (prev: QuestProgress) => QuestProgress) => {
     setProgress((prev) => {
@@ -66,29 +75,39 @@ export function useQuest(chapter: QuestChapterDescriptor = CHAPTER_1_QUESTS): Us
 
   // Load verbatim chapter/part titles from story_index.json once (non-fatal if offline/missing).
   useEffect(() => {
-    let alive = true;
+    let mounted = true;
     void fetch(dataUrl("story_index.json"))
       .then((res) => (res.ok ? (res.json() as Promise<StoryIndex>) : null))
       .then((idx) => {
-        if (!alive || !idx) return;
+        if (!mounted || !idx) return;
         setChapterIndex(readChapterMetadataFromIndex(idx, chapter.seriesId));
       })
       .catch(() => {});
     return () => {
-      alive = false;
+      mounted = false;
     };
   }, [chapter.seriesId]);
 
   const loadPartBySlug = useCallback(
-    async (slug: string): Promise<CachedPart | null> => {
+    async (slug: string, req: number): Promise<CachedPart | null> => {
       const hit = cache.current.get(slug);
-      if (hit) return hit;
+      if (hit) {
+        if (alive.current && fetchSeq.current === req) {
+          setLoading(false);
+          setError(null);
+        }
+        return hit;
+      }
       const desc = chapter.parts.find((p) => p.slug === slug);
-      if (!desc) return null;
+      if (!desc) {
+        if (alive.current && fetchSeq.current === req) setLoading(false);
+        return null;
+      }
 
-      const seq = ++fetchSeq.current;
-      setLoading(true);
-      setError(null);
+      if (alive.current && fetchSeq.current === req) {
+        setLoading(true);
+        setError(null);
+      }
       try {
         const res = await fetch(dataUrl(desc.scenarioPath));
         if (!res.ok) throw new Error(`${desc.scenarioPath}: HTTP ${res.status}`);
@@ -96,12 +115,13 @@ export function useQuest(chapter: QuestChapterDescriptor = CHAPTER_1_QUESTS): Us
         const part = buildQuestPart(scenario, { playerCid: chapter.playerCid });
         const entry: CachedPart = { scenario, part };
         cache.current.set(slug, entry);
+        if (!alive.current) return null;
         setLoadedParts((prev) => (prev[slug] === part ? prev : { ...prev, [slug]: part }));
-        if (fetchSeq.current === seq) setLoading(false);
+        if (fetchSeq.current === req) setLoading(false);
         return entry;
       } catch (e) {
         console.warn("[campus] quest load", slug, e);
-        if (fetchSeq.current === seq) {
+        if (alive.current && fetchSeq.current === req) {
           setLoading(false);
           setError("Couldn't load that story part.");
         }
@@ -115,8 +135,9 @@ export function useQuest(chapter: QuestChapterDescriptor = CHAPTER_1_QUESTS): Us
   useEffect(() => {
     const slug = progress.activePartSlug;
     if (!slug || cache.current.has(slug)) return;
-    void loadPartBySlug(slug).then((entry) => {
-      if (!entry) return;
+    const req = ++fetchSeq.current;
+    void loadPartBySlug(slug, req).then((entry) => {
+      if (!alive.current || fetchSeq.current !== req || !entry) return;
       // Clamp restored step index against the loaded part's step count.
       if (entry.part.steps.length > 0 && progress.currentStepIndex >= entry.part.steps.length) {
         updateProgress((prev) =>
@@ -128,8 +149,9 @@ export function useQuest(chapter: QuestChapterDescriptor = CHAPTER_1_QUESTS): Us
 
   const startQuest = useCallback(
     async (slug: string, stepIndex = 0) => {
-      const entry = await loadPartBySlug(slug);
-      if (!entry || entry.part.steps.length === 0) return;
+      const req = ++fetchSeq.current;
+      const entry = await loadPartBySlug(slug, req);
+      if (!alive.current || fetchSeq.current !== req || !entry || entry.part.steps.length === 0) return;
       updateProgress((prev) => startPart(prev, slug, entry.part.steps.length, stepIndex));
     },
     [loadPartBySlug, updateProgress],
@@ -157,11 +179,15 @@ export function useQuest(chapter: QuestChapterDescriptor = CHAPTER_1_QUESTS): Us
   );
 
   const abandon = useCallback(() => {
+    fetchSeq.current++;
+    setLoading(false);
     setError(null);
     updateProgress((prev) => abandonQuest(prev));
   }, [updateProgress]);
 
   const reset = useCallback(() => {
+    fetchSeq.current++;
+    setLoading(false);
     setError(null);
     updateProgress(() => resetProgress());
   }, [updateProgress]);

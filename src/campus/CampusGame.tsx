@@ -358,6 +358,7 @@ export default function CampusGame() {
                 <>
                   <button
                     type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={() => {
                       setQuestListView("parts");
                       setList("quests");
@@ -367,7 +368,7 @@ export default function CampusGame() {
                   >
                     {touch ? <BookOpen size={18} aria-hidden /> : <><KeyCap k="J" height={22} />Quests</>}
                   </button>
-                  <button type="button" onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
+                  <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
                     {/* (an icon alone on touch screens, as Characters is: the row beside the minimap is full at 390 px) */}
                     {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}
                   </button>
