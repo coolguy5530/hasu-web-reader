@@ -45,15 +45,27 @@ is dark where the crowd stood; since 2026-12-30 B (or the HUD's pill) stands the
   the plaza before the stage, down the steps to the courtyard (y −4.5 to −6.7), the cafeteria and gym fronts (−7.2,
   −10.3), the outdoor stage (−9.9), the parking lot and 2nd music hall (1.0) and the track (−16.6). The hedge down the
   gate road (`seimon_bush`, low cross planes) is a wall.
-- **Gaits**: 5.1.0 has no looping 3D walk (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`).
-  The walk is one 1.40 s stride of `mot_00_40004@a` (前に歩き出る長尺) at 6.77–8.17 s, of a steady 2–9 s; the run one
-  0.70 s stride of `mot_00_40002@a` (前に走り出る) at 1.20–1.90 s. Each was picked where the pose at its end matches its
-  start best (legs', arms', spine's and hips' rotations and the hips' height; error 0.05 for the walk, 0.21 for the run;
-  `walk_period.py` in `~/.cache/hasu-web-reader/campus-walk/tools`). The clip's travel becomes her speed, measured on her
-  body (about 0.70 and 1.6 m/s on Kaho); the hips go back over the motion's frame 0, less the travel along the stride,
-  so the loop stays in place (before that fix she slid 4.5 m forward as the walk blended in, and back). Standing, walking
-  and running blend by speed, the two gaits kept at the same share of their strides. Keys run (Shift walks); the
-  joystick walks up to 60% of its push and runs beyond.
+- **Gaits** (since 2026-12-30, the port's item 2: the Unity walk's `CampusMember`): 5.1.0 has no looping 3D walk of its
+  own (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`), so the walk and run are story motions'
+  own loops, which walk and run in place and close without a seam: `mot_00_40420@l` (歩く, Kaho's in 105-ep12-part13,
+  2.73 s) and `mot_00_01280@l` (走る, 1.53 s). Each is sampled once on her body as it loads (120 times a second, her
+  own mixer: `gait.ts` `measureStride`): the hips' sway round her (less their straight line from its start to its end),
+  her speed (the hips' travel forward and the planted foot's median slide back: 0.57 and 2.87 m/s on Kaho, the Unity
+  walk's 0.58 and 2.87) and its gait cycles (the left foot passing the right: two in each). The two keep in step on one
+  count of cycles at the rate of each by its share; standing, walking and running blend linearly over 0.4 s from one to
+  another (an exponential blend moved 43% in the first frame), and each frame her costume is set back on her stand by
+  where the blended pose put her hips, less standing's and the strides' sway (`keepOverFeet`), so she stays over her feet.
+  Checked 2026-12-30 in headless Chrome on Kaho: her planted foot moves 0.02 m/s over the ground walking (median, at
+  0.57 m/s) and 0.12 m/s running (at 2.87). Until then the walk was one 1.40 s stride of `mot_00_40004@a` (前に歩き出る長尺)
+  at 6.77–8.17 s and the run one 0.70 s stride of `mot_00_40002@a` (前に走り出る) at 1.20–1.90 s, picked where their ends
+  matched best, with a small jump at each seam (the Unity walk's run jumped by 9 times a normal step, 2026-12-23). Keys
+  run (Shift walks); the joystick walks up to 60% of its push and runs beyond. The members you meet only walk (the Unity
+  walk gives them no run).
+- **Members far off** (the Unity walk's `CampusLiving.UpdateLod`, `CampusMember.SetLod`): within 18 m of you (12 on
+  phones) a member's cloth and rig run every frame; to 35 m her cloth stops and her helper bones and live face draw every
+  2nd frame, beyond every 4th (frames counted from her character id, so they don't all draw on one), with a band of
+  1.5 m round each threshold so walking along one doesn't flip her cloth on and off; it starts over from her pose when
+  it comes back. The face rig's copy of her body and a talk's story face run every frame. You're never thinned out.
 - **Members**: built as the character viewer builds them (`CostumeKit`, unshaded preset, helper bones, face bones, face
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
@@ -476,5 +488,5 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
 ## Not done yet
 
 The crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving (hasu-campus #3–#8); the members' own
-chats on the walk (hasu-campus #127), blush and tears in talks (#128); the Unity walk's looping gaits (`40420@l`,
-`01280@l`, hasu-campus's roadmap M12) and story-mode blink outside talks (the walk keeps the old schedule).
+chats on the walk (hasu-campus #127), blush and tears in talks (#128); story-mode blink outside talks (the walk keeps the
+old schedule). The three.js port (hasu-campus's `docs/three-js-port.md`) brings most of these over from the Unity walk.

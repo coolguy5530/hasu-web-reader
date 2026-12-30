@@ -17,7 +17,8 @@ import { retargetMotionClips } from "../engine/UberToonMaterial";
 import { BREATHING, contactShadow, loadMotion } from "../live/costumePreview";
 import { characterOf } from "../live/wardrobe";
 import { lightPreset, shadeMaterials, DEFAULT_LIGHT } from "../characters/lightPresets";
-import { RUN, WALK, makeGait, type Gait } from "./gait";
+import type { AvatarJson } from "../live/humanoid";
+import { RUN, WALK, measureStride, perCycle, strideAt, swayAt, type GaitSpec, type Point, type Stride } from "./gait";
 
 // The choreo viewer's former blink schedule (src/live/face.ts until #460, which moved live costumes away from a stream
 // to story mode's blink): the campus walk keeps it for now (docs/data-not-from-the-dump.md).
@@ -39,10 +40,27 @@ function blinkAt(seed: number, t: number): number {
 }
 
 const REST_MOUTH: Mouth = [0, 0, 0, 0, 0, 1];
-/** How fast she blends between standing, walking and running (s to go most of the way). */
-const BLEND_S = 0.18;
+/**
+ * From one gait to another (s), linearly (CampusMember.BlendTime: an exponential blend moved 43% in the first frame).
+ * Two pure gaits are √2 apart in weights, so each such change takes this long.
+ */
+const BLEND_S = 0.4;
 /** How fast she turns to face where she's going (rad/s). */
 const TURN_RATE = 10;
+/** A stride is sampled this many times a second (CampusMember.Sample), and at least 32 times. */
+const SAMPLE_HZ = 120;
+
+/**
+ * A member's level of detail by how far she is from you (CampusLiving.UpdateLod; never the player): 0 within 18 m (12 on
+ * phones), 1 to 35 m, 2 beyond, with a band of 1.5 m round each threshold so someone walking along one doesn't flip her
+ * cloth on and off (each time the cloth comes back its simulation starts over).
+ */
+export function lodLevel(was: number, distance: number, phone: boolean): number {
+  const near = phone ? 12 : 18, mid = 35, band = 1.5;
+  const toMid = near + (was === 0 ? band : -band);
+  const toFar = mid + (was === 2 ? -band : band);
+  return distance <= toMid ? 0 : distance <= toFar ? 1 : 2;
+}
 /** Tecotec SECONDS_TO_END_LIP_SYNC: how long a flap takes to close after its last pulse. */
 const LIP_END_S = 0.2;
 
@@ -126,11 +144,27 @@ export class CampusMember {
   private cloth: CostumeCloth | null;
   private idle: THREE.AnimationAction | null = null;
   private breathing: THREE.AnimationAction | null = null;
-  private walk: { action: THREE.AnimationAction; gait: Gait } | null = null;
-  private run: { action: THREE.AnimationAction; gait: Gait } | null = null;
+  private walk: { action: THREE.AnimationAction; stride: Stride } | null = null;
+  private run: { action: THREE.AnimationAction; stride: Stride } | null = null;
   private weights = { idle: 1, walk: 0, run: 0 };
+  /** Gait cycles gone by (the walk's and the run's clips are set from it each frame) and each stride's share at it. */
+  private cycle = 0;
+  private walkAt = 0;
+  private runAt = 0;
+  /** Where standing has her hips across and forward (its first frame), in her body's space. */
+  private idleHips: [number, number] = [0, 0];
+  /** Where her costume sits on her stand at rest (KeepOverFeet sets it back from there). */
+  private modelRest: THREE.Vector3;
   private hips: THREE.Object3D | null = null;
+  private feet: [THREE.Object3D, THREE.Object3D] | null = null;
   private bones: THREE.Object3D[] = [];
+  /**
+   * Her level of detail (lodLevel; always 0 on the player): 0 cloth and every frame; 1 no cloth, the helper bones and
+   * the live face every 2nd frame; 2 every 4th. Frames are counted from her character id (CampusMember.lodPhase), so
+   * those far away don't all draw on the same one.
+   */
+  private lod = 0;
+  private frame = 0;
   /** A talk's story motion (storyMotion.ts plays it on her mixer), or null: her gaits. */
   private acting: MotionHost | null = null;
   /** The talk's motions, retargeted to her (the same clips each time a motion plays, as playStoryMotion asks). */
@@ -144,6 +178,7 @@ export class CampusMember {
   private constructor(
     readonly key: string,
     readonly model: THREE.Object3D,
+    av: AvatarJson,
     built: { face: FaceJson | null; copyFaceBones: (() => void) | null; cloth: CostumeCloth | null },
     private free: () => void,
   ) {
@@ -159,6 +194,15 @@ export class CampusMember {
       if (!this.hips && o.name.endsWith("_Hips")) this.hips = o;
       if ((o as THREE.Bone).isBone) this.bones.push(o);
     });
+    // her humanoid feet (the avatar's map), for her strides' steps
+    const node = (human: string) => {
+      const i = av.bones[human];
+      return i === undefined ? null : model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(av.nodes[i].name)) ?? null;
+    };
+    const [lf, rf] = [node("LeftFoot"), node("RightFoot")];
+    this.feet = lf && rf ? [lf, rf] : null;
+    this.modelRest = model.position.clone();
+    this.frame = this.cid % 4;
     this.model.visible = false; // until her standing motion is on
     this.stand.add(model);
   }
@@ -171,7 +215,7 @@ export class CampusMember {
     kit.applyLook(built.looks, false);
     const faces = new Set<THREE.Material>(built.slots.filter((x) => x.category === 0).flatMap((x) => x.materials));
     shadeMaterials(built.model, lightPreset(DEFAULT_LIGHT).shading, faces);
-    return new CampusMember(key, built.model, built, () => {
+    return new CampusMember(key, built.model, av, built, () => {
       built.cloth?.dispose();
       kit.freeParts([built.model], built.looks);
     });
@@ -201,6 +245,13 @@ export class CampusMember {
       this.breathing.play();
       this.breathing.setEffectiveWeight(BREATHING);
     }
+    // where standing has her hips (its first frame, alone: KeepOverFeet's zero)
+    this.idle.time = 0;
+    this.sample(this.idle, () => {
+      const h = this.inBody(this.hips);
+      if (h) this.idleHips = [h[0], h[2]];
+    });
+    this.idle.time = 0;
     this.applyWeights();
     this.mixer.update(0);
     this.model.visible = true;
@@ -208,25 +259,72 @@ export class CampusMember {
     return true;
   }
 
-  /** Load her walk and run (gait.ts). */
-  async loadGaits(): Promise<void> {
-    const make = async (spec: typeof WALK) => {
+  /**
+   * Load her gaits (gait.ts), each stride sampled on her body: the walk, and the run unless `run` is false (members you
+   * meet only walk: CampusBootstrap gives them no run).
+   */
+  async loadGaits(run = true): Promise<void> {
+    const make = async (spec: GaitSpec) => {
       const clips = await this.clips(spec.motion, true);
-      const gait = clips ? makeGait(clips, spec) : null;
-      if (!gait) return null;
-      const action = this.mixer.clipAction(gait.clip);
+      const clip = clips?.find((c) => c.name === spec.clip);
+      if (!clip || !this.hips || !this.feet) return null;
+      const action = this.mixer.clipAction(clip);
       action.play();
+      action.timeScale = 0; // (its time is set each frame from the gait cycles: setStrides)
+      const stride = this.measure(action);
       action.setEffectiveWeight(0);
-      return { action, gait };
+      return stride.speed > 0 ? { action, stride } : (action.stop(), null);
     };
-    [this.walk, this.run] = await Promise.all([make(WALK), make(RUN)]);
+    // (one after the other: each is sampled on her one mixer)
+    this.walk = await make(WALK);
+    this.run = run ? await make(RUN) : null;
+    if (this.walk) this.setStrides();
+    this.applyWeights();
+    this.mixer.update(0);
+  }
+
+  /** The pose of one action alone (weight 1, no breathing), as `read` sees it; her weights back after. */
+  private sample(action: THREE.AnimationAction, read: () => void) {
+    const all = [this.idle, this.breathing, this.walk?.action, this.run?.action];
+    for (const a of all) a?.setEffectiveWeight(a === action ? 1 : 0);
+    if (!all.includes(action)) action.setEffectiveWeight(1);
+    this.mixer.update(0);
+    this.model.position.copy(this.modelRest); // (her costume where it rests on her stand, not set back by KeepOverFeet)
+    read();
+  }
+
+  /** A bone's position in her body's space (her stand's: x across, z the way she faces), or null. */
+  private inBody(bone: THREE.Object3D | null): Point | null {
+    if (!bone) return null;
+    bone.updateWorldMatrix(true, false);
+    const p = this.stand.worldToLocal(bone.getWorldPosition(new THREE.Vector3()));
+    return [p.x, p.y, p.z];
+  }
+
+  /** A stride sampled on her body (CampusMember.Sample): its clip alone, SAMPLE_HZ times a second along it. */
+  private measure(action: THREE.AnimationAction): Stride {
+    const length = action.getClip().duration;
+    const n = Math.max(32, Math.round(length * SAMPLE_HZ));
+    const hips: Point[] = [], left: Point[] = [], right: Point[] = [];
+    for (let k = 0; k <= n; k++) {
+      action.time = (length * k) / n;
+      this.sample(action, () => {
+        hips.push(this.inBody(this.hips)!);
+        left.push(this.inBody(this.feet![0])!);
+        right.push(this.inBody(this.feet![1])!);
+      });
+    }
+    const s = measureStride(hips, left, right, length);
+    console.info(`[campus] ${this.key} ${action.getClip().name}: ${length.toFixed(2)} s, ${s.speed.toFixed(2)} m/s, ` +
+      `${s.cycles} cycles from ${s.first.toFixed(2)}`);
+    return s;
   }
 
   get walkSpeed() {
-    return this.walk?.gait.speed ?? 0;
+    return this.walk?.stride.speed ?? 0;
   }
   get runSpeed() {
-    return this.run?.gait.speed ?? 0;
+    return this.run?.stride.speed ?? 0;
   }
 
   /** Where she is on the ground. */
@@ -348,9 +446,10 @@ export class CampusMember {
   }
 
   /**
-   * A frame: turn towards wantYaw, blend her gaits to wantSpeed and play them at the pace that keeps her feet on the
-   * ground (each gait's own speed: between walk and run both play, their times matched as a share of each stride).
-   * Returns how far she moves this frame along her facing (m), for the caller to check against walls.
+   * A frame (CampusMember.Update): turn towards wantYaw, blend her gaits towards wantSpeed (linearly, BLEND_S from one
+   * gait to another), and keep the walk and the run in step on one count of gait cycles, at the rate of each gait's
+   * cycles by its share of the two. Returns how far her feet carry her this frame along her facing (m: each stride's
+   * distance per cycle at that rate, by its weight), for the caller to check against walls.
    */
   step(dt: number): number {
     this.clock += dt;
@@ -360,40 +459,101 @@ export class CampusMember {
     this.stand.rotation.y = this.yaw;
     const walk = this.walkSpeed, run = this.runSpeed;
     const v = this.wantSpeed;
-    // target weights: idle → walk up to the walk's speed, walk → run up to the run's
+    // target weights: idle → walk up to the walk's speed, walk → run up to the run's (standing in a talk's motion)
     let target = { idle: 1, walk: 0, run: 0 };
-    if (v > 0.01 && walk > 0) {
-      if (v <= walk || !this.run) target = { idle: Math.max(0, 1 - v / walk), walk: Math.min(1, v / walk), run: 0 };
+    if (v > 0.01 && walk > 0 && !this.acting) {
+      if (v <= walk || !this.run || run <= walk) target = { idle: Math.max(0, 1 - v / walk), walk: Math.min(1, v / walk), run: 0 };
       else {
         const f = Math.min(1, (v - walk) / (run - walk));
         target = { idle: 0, walk: 1 - f, run: f };
       }
     }
-    const k = 1 - Math.exp(-dt / BLEND_S * 3);
-    for (const g of ["idle", "walk", "run"] as const) this.weights[g] += (target[g] - this.weights[g]) * k;
+    // (towards the target along a straight line in weights, at √2 per BLEND_S)
+    const w = this.weights;
+    const gap = Math.hypot(target.idle - w.idle, target.walk - w.walk, target.run - w.run);
+    const k = gap > 0 ? Math.min(1, (Math.SQRT2 * dt) / BLEND_S / gap) : 1;
+    for (const g of ["idle", "walk", "run"] as const) w[g] += (target[g] - w[g]) * k;
     this.applyWeights();
-    // stride pace: the blend of the two gaits' cycle rates, so walk and run stay in step
-    if (this.walk && this.run) {
-      const share = this.weights.walk + this.weights.run;
-      const fw = share > 0 ? this.weights.walk / share : 1;
-      const rate = fw / this.walk.gait.clip.duration + (1 - fw) / this.run.gait.clip.duration;
-      const phase = ((this.walk.action.time / this.walk.gait.clip.duration) + rate * dt) % 1;
-      this.walk.action.time = phase * this.walk.gait.clip.duration;
-      this.run.action.time = phase * this.run.gait.clip.duration;
-      this.walk.action.timeScale = this.run.action.timeScale = 0; // their times are set here
+    let speed = 0;
+    if (this.walk) {
+      const share = w.walk + w.run;
+      const fw = this.run && share > 1e-4 ? w.walk / share : 1;
+      const ws = this.walk.stride, rs = this.run?.stride;
+      const rate = (fw * ws.cycles) / ws.length + (rs ? ((1 - fw) * rs.cycles) / rs.length : 0);
+      this.cycle += rate * dt;
+      this.setStrides();
+      speed = rate * (w.walk * perCycle(ws) + (rs ? w.run * perCycle(rs) : 0));
     }
     this.fade?.restore();
     if (this.acting) updateStoryMotion(this.acting, dt);
     else this.mixer.update(dt);
+    this.keepOverFeet();
     if (this.fade && !this.fade.apply(dt)) this.fade = null;
-    // the speed her feet carry her at, from the gaits' own speeds and their weights (none in a story motion)
-    return this.acting ? 0 : (this.weights.walk * walk + this.weights.run * run) * dt;
+    // (none in a story motion: its travel, if any, is in its pose as the story has it)
+    return this.acting ? 0 : speed * dt;
   }
 
-  /** After the bones are posed and she's been moved: helper bones, face, cloth, shadow. */
+  /** Each stride's clip at the count of gait cycles (CampusMember.SetStrides). */
+  private setStrides() {
+    if (!this.walk) return;
+    this.walkAt = strideAt(this.walk.stride, this.cycle);
+    this.walk.action.time = this.walkAt * this.walk.stride.length;
+    if (!this.run) return;
+    this.runAt = strideAt(this.run.stride, this.cycle);
+    this.run.action.time = this.runAt * this.run.stride.length;
+  }
+
+  /**
+   * Her hips over her as the poses sway them (CampusMember.KeepOverFeet): her costume set back on her stand by where the
+   * blended pose put her hips, less standing's hips and the strides' sway at their times, by their weights. The loops
+   * walk and run in place but stand out from her; standing alone, or a talk's motion, is left as it is.
+   */
+  private keepOverFeet() {
+    this.model.position.copy(this.modelRest);
+    const w = this.weights;
+    if (this.acting || !this.walk || w.idle >= 0.999) return;
+    const h = this.inBody(this.hips);
+    if (!h) return;
+    let x = h[0] - w.idle * this.idleHips[0], z = h[2] - w.idle * this.idleHips[1];
+    const sway: [number, number] = [0, 0];
+    if (w.walk > 0) {
+      swayAt(this.walk.stride, this.walkAt, sway);
+      x -= w.walk * sway[0];
+      z -= w.walk * sway[1];
+    }
+    if (this.run && w.run > 0) {
+      swayAt(this.run.stride, this.runAt, sway);
+      x -= w.run * sway[0];
+      z -= w.run * sway[1];
+    }
+    // (her costume is a child of her stand: its position is in her body's space)
+    this.model.position.set(this.modelRest.x - x, this.modelRest.y, this.modelRest.z - z);
+  }
+
+  /** Her level of detail (lodLevel; the members you meet, never the player): her cloth off past the first, her rig thinned out. */
+  setLod(level: number) {
+    if (level === this.lod) return;
+    // (cloth coming back starts over from her pose: it was left where it was when it stopped)
+    if (level === 0) this.cloth?.reset();
+    this.lod = level;
+  }
+
+  get lodLevel() {
+    return this.lod;
+  }
+
+  /**
+   * After the bones are posed and she's been moved: helper bones, face, cloth, shadow. The face rig's copy of her body
+   * every frame (or her face stays behind as she walks), the story's face too (its own clock); far off (setLod) the helper
+   * bones and the live face only every 2nd or 4th frame, and no cloth (CampusMember.LateUpdate).
+   */
   finish(dt: number) {
-    this.subBones?.();
+    this.frame++;
+    const stride = this.lod === 0 ? 1 : this.lod === 1 ? 2 : 4;
+    const rigNow = stride === 1 || this.frame % stride === 0;
+    if (rigNow) this.subBones?.();
     this.copyFaceBones?.();
+    let faceNow = rigNow;
     if (this.story) {
       // (the voice's flap, voiceActive, came before this: StageCanvas's order)
       this.story.face.update(dt);
@@ -401,11 +561,12 @@ export class CampusMember {
         // (shapes the live rig doesn't draw go back to where the talk found them)
         for (const [m, w] of this.story.before) m.morphTargetInfluences?.splice(0, w.length, ...w);
         [this.story, this.storyLeft] = [null, -1];
+        faceNow = true; // (the live face back at once)
       }
     }
-    if (!this.story) this.drawLiveFace(blinkAt(this.cid, this.clock));
+    if (faceNow && !this.story) this.drawLiveFace(blinkAt(this.cid, this.clock));
     this.stand.updateMatrixWorld(true);
-    this.cloth?.update(dt);
+    if (this.lod === 0) this.cloth?.update(dt);
     if (this.hips) {
       const p = this.hips.getWorldPosition(new THREE.Vector3());
       this.shadow.position.set(p.x, this.stand.position.y + 0.02, p.z);

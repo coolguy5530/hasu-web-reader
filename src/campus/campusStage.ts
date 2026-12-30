@@ -16,7 +16,7 @@ import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
 import { Ground } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
-import { CampusMember } from "./member";
+import { CampusMember, lodLevel } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { loadStandingRule } from "./standing";
@@ -894,6 +894,8 @@ export class CampusStage {
       m.wantYaw = n === this.talking && p
         ? Math.atan2(p.position.x - m.position.x, p.position.z - m.position.z)
         : THREE.MathUtils.degToRad(n.data.yaw);
+      // her cloth and rig thinned out with distance (member.ts lodLevel)
+      if (p) m.setLod(lodLevel(m.lodLevel, m.position.distanceTo(p.position), this.lowMemory));
     }
     for (const m of this.members) this.moveMember(m, dt);
     this.staging.update(dt);
