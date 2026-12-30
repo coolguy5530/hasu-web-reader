@@ -153,14 +153,18 @@ from `CampusBootstrap.cs` (`State`, `Busy`, `Here`/`Interact`, `CantGo`, `StartA
 keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the other parts of the port plug into it:
 
 - **States**: `loading`, `ready`, `failed`, and busy while loading or while something holds it (`walk.hold("moving" |
-  "switching" | "performing")` returns the function that lets go). Busy or failed shows the chip ("Loading…", or
-  "Couldn't load the campus. Reload the page to try again.", the Unity web player's words).
+  "switching" | "performing")` returns the function that lets go). Loading, moving, switching or failed shows the chip
+  ("Loading…", or "Couldn't load the campus. Reload the page to try again.", the Unity web player's words); a show
+  has its own bar instead.
 - **E** (and the prompt's button) does the first act that's here, in `CampusBootstrap.Here`'s order: `talk`, `perform`,
   `curtain`, `door`, `exit`, `wardrobe`. Each part sets its own with `walk.setAct(act, { prompt, run })`; the button
   shows the first one's words. Nothing happens while the walk is busy, not ready, or under a layer.
 - **Who has the keys**, first to last: `show`, `menu`, `map`, `minigame`, `talk`, `walk`. `walk.openLayer(layer, keys?)`
   opens one (its keys, or none to take them for its own listeners, as the talk's `Dialogue.tsx` does) and returns the
-  close. Opening one over the walk lets go of the keys and joystick she was walking with.
+  close; a key a layer uses doesn't do the page's default. Opening one over the walk lets go of the keys and joystick
+  she was walking with. `Dialogue.tsx`'s own listener still hears keys under a layer opened over the talk; nothing opens
+  over a talk yet (the Unity walk doesn't let it), and moving its keys into its layer is for the message window's item
+  (8).
 - **A link to a place**: `campus.html?place=<id>` (Unity's `-campus-start <id>`) goes there once the walk is first free.
   The campus is the only place until the reference's places come (item 19); any other id is refused in the console
   ("no such place"), and she starts by the gate.

@@ -52,8 +52,6 @@ export class WalkState {
    * the entry itself tells one opening from the next).
    */
   private open = new Map<Layer, { keys: KeyHandler | null }>();
-  /** The walk has been up once (a later load sets the status back to loading; only the first failure is the start's). */
-  private started = false;
   /** Called when the status, a hold or a layer changes. */
   onChange?: () => void;
   /** Called when a layer above the walk opens: what it was holding (keys, a push) let go, so she doesn't walk on. */
@@ -63,15 +61,9 @@ export class WalkState {
     return this._status;
   }
 
-  /** Whether the walk has ever been ready (a failure after that isn't the start's). */
-  get hasStarted(): boolean {
-    return this.started;
-  }
-
   setStatus(s: CampusStatus) {
     if (s === this._status) return;
     this._status = s;
-    if (s === "ready") this.started = true;
     this.onChange?.();
   }
 
@@ -82,6 +74,14 @@ export class WalkState {
 
   isHeld(reason: BusyReason): boolean {
     return this.holds.has(reason);
+  }
+
+  /**
+   * Whether the loading chip shows (`CampusHud`): loading, moving or switching; a show has its own bar instead, so
+   * "performing" doesn't count.
+   */
+  get loading(): boolean {
+    return this._status === "loading" || this.holds.has("moving") || this.holds.has("switching");
   }
 
   /** Hold the walk busy for `reason` until the returned function is called (once; a second call does nothing). */

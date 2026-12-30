@@ -276,18 +276,13 @@ export class CampusStage {
       console.warn(`[campus] can't go straight to ${id}: ${why}`);
       return false;
     }
-    void this.goTo(id);
+    this.goTo(id);
     return true;
   }
 
-  /** Go to a place, the walk busy meanwhile (port plan item 20 loads the others; the campus is the only one so far). */
-  private async goTo(id: string) {
-    const release = this.walk.hold("moving");
-    try {
-      this.place = id;
-    } finally {
-      release();
-    }
+  /** Go to a place (port plan item 20 loads the others, held "moving" meanwhile; the campus is the only one so far). */
+  private goTo(id: string) {
+    this.place = id;
   }
 
   /** Build the members near her (one at a time) and free those far behind. */
@@ -477,7 +472,7 @@ export class CampusStage {
 
   private keyDown = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    this.walk.key(e);
+    if (this.walk.key(e)) e.preventDefault();
   };
 
   /** The walk's keys (when nothing's open over it): moving, and E. */

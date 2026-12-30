@@ -34,7 +34,7 @@ export default function CampusGame() {
   const full = playsFullCampus();
   const walk = stage.current?.walk;
   const status = walk?.status ?? "loading";
-  const busy = walk?.busy ?? true;
+  const loading = walk?.loading ?? true;
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
   const [fallbackNote, setFallbackNote] = useState(!full);
@@ -97,8 +97,9 @@ export default function CampusGame() {
     if (!s) return;
     s.walk.setAct("talk", {
       prompt: () => {
+        // (only someone with something to say: otherwise E goes on to the next act here)
         const n = s.nearestNpc();
-        return n ? `Talk to ${n.data.name}` : null;
+        return n?.data.talks.length ? `Talk to ${n.data.name}` : null;
       },
       run: () => {
         const n = s.nearestNpc();
@@ -111,9 +112,9 @@ export default function CampusGame() {
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
-      {(busy || status === "failed" || fallbackNote) && (
+      {(loading || status === "failed" || fallbackNote) && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
-          {(busy || status === "failed") && (
+          {(loading || status === "failed") && (
             <p className="rounded-full bg-black/50 px-4 py-2 text-sm">
               {status === "failed" ? "Couldn't load the campus. Reload the page to try again." : "Loading…"}
             </p>

@@ -20,13 +20,17 @@ test("busy while loading or held, and holds let go once", () => {
   assert.ok(!w.busy && !w.isHeld("moving"));
 });
 
-test("only the first ready counts as the start", () => {
+test("the loading chip: loading, moving or switching, not a show", () => {
   const w = new WalkState();
-  assert.ok(!w.hasStarted);
+  assert.ok(w.loading);
   w.setStatus("ready");
-  w.setStatus("loading");
-  w.setStatus("failed");
-  assert.ok(w.hasStarted);
+  const show = w.hold("performing");
+  assert.ok(w.busy && !w.loading);
+  show();
+  const move = w.hold("moving");
+  assert.ok(w.loading);
+  move();
+  assert.ok(!w.loading);
 });
 
 test("E does the first act that's here, in CampusBootstrap.Here's order", () => {
