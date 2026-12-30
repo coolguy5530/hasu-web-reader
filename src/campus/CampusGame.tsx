@@ -13,6 +13,8 @@ import { isTouch } from "../live/touch";
 import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
 import MinigameOverlay from "./minigames/MinigameOverlay";
+import { CampusShows, type ShowPickerState } from "./shows";
+import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
 const DEFAULT_PLAYER = "3d_costume_1006103101";
@@ -29,6 +31,9 @@ const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
 export default function CampusGame() {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<CampusStage | null>(null);
+  /** The shows watched where they stand (shows.ts): the performance session and its picker. */
+  const shows = useRef<CampusShows | null>(null);
+  const [picker, setPicker] = useState<ShowPickerState | null>(null);
   // (the walk's state lives in the stage, walkState.ts: drawn again when it changes)
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [data, setData] = useState<CampusData | null>(null);
@@ -43,6 +48,9 @@ export default function CampusGame() {
   const loading = walk?.loading ?? true;
   // a minigame's place (minigames/frame.ts): its own HUD instead of the walk's
   const game = stage.current?.minigames.game ?? null;
+  // a show playing (shows.ts): its concert bar instead of the walk's HUD and map; the joystick while she walks in its crowd
+  const session = shows.current?.session ?? null;
+  const performing = !!session?.active;
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
   const [fallbackNote, setFallbackNote] = useState(!full);
@@ -55,6 +63,10 @@ export default function CampusGame() {
   useEffect(() => {
     const s = new CampusStage(host.current!);
     stage.current = s;
+    const sh = new CampusShows(s);
+    shows.current = sh;
+    sh.onPicker = setPicker;
+    const stopShows = sh.session.subscribe(redraw);
     let mapped = false;
     s.walk.onChange = () => {
       if (s.walk.status === "ready" && !mapped) {
@@ -81,6 +93,9 @@ export default function CampusGame() {
       s.walk.setStatus("failed");
     });
     return () => {
+      stopShows();
+      sh.dispose();
+      shows.current = null;
       s.dispose();
       stage.current = null;
     };
@@ -180,8 +195,8 @@ export default function CampusGame() {
           <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
         </div>
       )}
-      {!game && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
-      {touch && status === "ready" && walk?.top === "walk" && (
+      {!game && !performing && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
+      {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
         }} />
@@ -189,7 +204,9 @@ export default function CampusGame() {
       {game && stage.current && (
         <MinigameOverlay game={game} place={stage.current.minigames} onBack={() => stage.current?.leaveMinigame()} />
       )}
-      {walk && !game && (
+      {session && <ConcertBar session={session} touch={touch} />}
+      {picker && <ShowPicker title={picker.title} items={picker.items} close={() => shows.current?.cancelPicker()} />}
+      {walk && !game && !performing && (
         <CampusHud
           status={status}
           walk={walk}

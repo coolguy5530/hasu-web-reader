@@ -50,6 +50,8 @@ const CAMPUS_PARTS: VenueParts = {
 };
 /** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
 const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
+/** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
+const PINCH_STEP = 40;
 /** How far a drag across the whole canvas turns the camera (rad). */
 const DRAG_TURN = Math.PI * 1.4;
 /** A joystick pushed this far (0-1) walks at full walking speed; beyond, she runs. */
@@ -78,6 +80,16 @@ const isPlace = (id: string) => id === CAMPUS_PLACE || isMinigame(id);
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 /** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
 const MINIGAME_KEYS = new Set(["Space", "Enter", "Escape", "KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+
+/** The walk as a show found it (CampusStage.saveWalk), to put back when it's left. */
+export interface WalkSnapshot {
+  at: THREE.Vector3 | null;
+  yaw: number;
+  camYaw: number;
+  camPitch: number;
+  camDistance: number;
+  camera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number };
+}
 
 /** A member to meet: her data, where she stands (found at load), and her model once it's built. */
 export interface Npc {
@@ -143,10 +155,25 @@ export class CampusStage {
   private drag: { id: number; x: number; y: number } | null = null;
   private pinch: Map<number, { x: number; y: number }> = new Map();
   private pinchFrom: number | null = null;
+  /** The fingers' distance at the last move of a pinch on a show's camera (px). */
+  private pinchLast: number | null = null;
   /** Movement asked for: the joystick's push (x right, y forward, length 0-1), and the keys held. */
   stick = { x: 0, y: 0 };
   private keys = new Set<string>();
   onTick?: () => void;
+  /**
+   * A show's hold on the walk (shows.ts, the performance session's host): whether the follow camera has the view, whether
+   * she's held in place (no steps, even while a show lets her walk in its crowd), and whose walking copies are hidden.
+   */
+  followEnabled = true;
+  held = false;
+  private hiddenCids = new Set<number>();
+  /** Each frame after the walk has moved, before the venue and the drawing (a show: shows.ts). */
+  onFrame?: (dt: number) => void;
+  /** A drag (degrees: yaw, pitch) or the wheel (notches) while the follow camera doesn't have the view (a show's camera). */
+  onViewInput?: (yaw: number, pitch: number, zoom: number) => void;
+  /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
+  private metWith: CampusData | null = null;
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -363,6 +390,7 @@ export class CampusStage {
    * the new talks; someone no longer met (whom she now walks as) is freed.
    */
   private meet(data: CampusData) {
+    this.metWith = data;
     const cid = this.player?.cid;
     const had = new Map(this.npcs.map((n) => [n.data.cid, n]));
     const next: Npc[] = [];
@@ -459,6 +487,7 @@ export class CampusStage {
         return;
       }
       m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
+      m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
       this.ground.add(m.stand, m.shadow);
       void loadEmotionData(n.data.cid); // (her story face in talks)
       n.member = m;
@@ -560,6 +589,64 @@ export class CampusStage {
     }
   }
 
+  // ------------------------------------------------------------------ a show's hold (shows.ts)
+
+  /** Her costume now (a worn key), or null before she's in. */
+  get playerKey(): string | null {
+    return this.player?.key ?? null;
+  }
+
+  /** Back in a costume after a show (the session puts her clothes back as they were). */
+  wear(key: string): Promise<boolean> {
+    return this.metWith && key !== this.playerKey ? this.walkAs(key, this.metWith) : Promise.resolve(false);
+  }
+
+  /** No stride left over from walking (she's held). */
+  standStill() {
+    this.keys.clear();
+    this.stick = { x: 0, y: 0 };
+    if (this.player) this.player.wantSpeed = 0;
+  }
+
+  /** Her model hidden while she watches from a show's camera that hides her, and shown again. */
+  setPlayerHidden(hidden: boolean) {
+    if (this.player) this.player.stand.visible = this.player.shadow.visible = !hidden;
+  }
+
+  /** These members' walking copies hidden (none: all shown again), also any built while they're hidden. */
+  hideMembers(cids: readonly number[]) {
+    this.hiddenCids = new Set(cids);
+    for (const n of this.npcs) {
+      if (n.member) n.member.stand.visible = n.member.shadow.visible = !this.hiddenCids.has(n.data.cid);
+    }
+  }
+
+  /** The venue's crowd on for a show, or off again (the walk's own crowd: port plan item 14). */
+  setShowCrowd(on: boolean) {
+    void this.venue?.enableParts({ crowd: on });
+  }
+
+  /** The walk as it is: her place and facing, the follow camera's angle and distance, the camera's pose and lens. */
+  saveWalk(): WalkSnapshot {
+    const p = this.player;
+    return {
+      at: p ? p.position.clone() : null, yaw: p?.yaw ?? 0,
+      camYaw: this.camYaw, camPitch: this.camPitch, camDistance: this.camDistance,
+      camera: { position: this.camera.position.clone(), quaternion: this.camera.quaternion.clone(), fov: this.camera.fov },
+    };
+  }
+
+  /** The walk put back as saved: the camera always, her place and the follow camera's angle where `place` says. */
+  restoreWalk(s: WalkSnapshot, opts: { place: boolean }) {
+    this.camera.position.copy(s.camera.position);
+    this.camera.quaternion.copy(s.camera.quaternion);
+    this.camera.fov = s.camera.fov;
+    this.camera.updateProjectionMatrix();
+    if (!opts.place) return;
+    if (s.at && this.player) this.player.placeAt(s.at, s.yaw);
+    [this.camYaw, this.camPitch, this.camDistance] = [s.camYaw, s.camPitch, s.camDistance];
+  }
+
   /** Where she stands (for the door names), or null before she's in. */
   get playerPosition(): THREE.Vector3 | null {
     return this.player?.position ?? null;
@@ -591,11 +678,26 @@ export class CampusStage {
     if (this.pinch.size === 2 && this.pinchFrom) {
       const [a, b] = [...this.pinch.values()];
       const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      if (!this.followEnabled) {
+        // a show's camera: spreading the fingers zooms its view in, a step every PINCH_STEP px
+        const last = this.pinchLast ?? d;
+        this.onViewInput?.(0, 0, (last - d) / PINCH_STEP);
+        this.pinchLast = d;
+        return;
+      }
       this.camDistance = THREE.MathUtils.clamp(this.pinchFrom / d, FOLLOW.minDistance, FOLLOW.distance * 2);
       return;
     }
     if (!this.drag || e.pointerId !== this.drag.id) return;
     const w = this.renderer.domElement.clientWidth || 1;
+    if (!this.followEnabled) {
+      // a show's camera: its view turned (right turns right, down looks down), within its own limits
+      const deg = THREE.MathUtils.radToDeg(DRAG_TURN);
+      this.onViewInput?.(((e.clientX - this.drag.x) / w) * deg, ((e.clientY - this.drag.y) / w) * deg, 0);
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+      return;
+    }
     this.camYaw -= ((e.clientX - this.drag.x) / w) * DRAG_TURN;
     this.camPitch = THREE.MathUtils.clamp(this.camPitch + ((e.clientY - this.drag.y) / w) * DRAG_TURN, FOLLOW.minPitch, FOLLOW.maxPitch);
     this.drag.x = e.clientX;
@@ -604,13 +706,16 @@ export class CampusStage {
 
   private up = (e: PointerEvent) => {
     this.pinch.delete(e.pointerId);
-    if (this.pinch.size < 2) this.pinchFrom = null;
+    if (this.pinch.size < 2) this.pinchFrom = this.pinchLast = null;
     if (this.drag?.id === e.pointerId) this.drag = null;
   };
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
     if (this.minigames.active) return;
+    // (a show's camera: a wheel notch, 100 px or 3 lines, a step of its zoom, down zooming out; a trackpad's small deltas
+    // a share of one)
+    if (!this.followEnabled) return this.onViewInput?.(0, 0, e.deltaMode === 1 ? e.deltaY / 3 : e.deltaY / 100);
     this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
   };
 
@@ -621,13 +726,16 @@ export class CampusStage {
 
   /** The walk's keys (when nothing's open over it): moving, and E. */
   private walkKey = (e: KeyLike): boolean => {
-    if (MOVE_KEYS.has(e.code)) {
-      this.keys.add(e.code);
-      return true;
-    }
+    if (this.moveKey(e)) return true;
     if (e.code === "KeyE" && !e.repeat) return this.walk.interact();
     return this.hudKeys?.(e) ?? false;
   };
+  /** A movement key held (the walk's, and a show's while she walks in its crowd). */
+  moveKey(e: KeyLike): boolean {
+    if (!MOVE_KEYS.has(e.code)) return false;
+    this.keys.add(e.code);
+    return true;
+  }
   private keyUp = (e: KeyboardEvent) => {
     this.keys.delete(e.code);
     this.minigames.keys.release(e.code);
@@ -694,7 +802,9 @@ export class CampusStage {
     if (p) {
       const push = this.push();
       const l = Math.min(1, Math.hypot(push.x, push.y));
-      if (l > 0.05 && this.walk.top === "walk" && !this.walk.busy) {
+      // (a show that lets her walk in its crowd holds the walk busy, but not her)
+      const free = this.walk.isHeld("performing") || (this.walk.top === "walk" && !this.walk.busy);
+      if (l > 0.05 && free && !this.held) {
         // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
         // when looking along +z)
         p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
@@ -727,10 +837,14 @@ export class CampusStage {
     for (const m of this.everyone()) m.finish(dt);
     this.staging.afterMembers(dt);
     setToonTime(now / 1000);
-    this.placeCamera(dt);
+    if (this.followEnabled) this.placeCamera(dt);
+    this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
     this.staging.draw(this.camera);
-    if (this.venue) this.venue.update(CAMPUS_LIGHT.at, { playing: true, rate: 1, dt, camera: this.camera });
+    if (this.venue) {
+      this.venue.update(CAMPUS_LIGHT.at, { playing: true, rate: 1, dt, camera: this.camera });
+      this.venue.updateCrowd(CAMPUS_LIGHT.at, this.camera); // (a show's crowd, once one's on: setShowCrowd)
+    }
     this.setting.render(this.camera, true, this.venue);
     this.onTick?.();
   };
