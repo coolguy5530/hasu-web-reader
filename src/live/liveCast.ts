@@ -266,8 +266,8 @@ export class LiveCast {
   time = 0;
   /** Draw members in one flat colour each instead of their costume textures. */
   plain = false;
-  private lips: LipStore;
-  private subs: SubBoneStore;
+  readonly lips: LipStore;
+  readonly subs: SubBoneStore;
   /** Apply the packet's helper-bone transforms (toggle to compare). */
   subBones = true;
   cloth = true;

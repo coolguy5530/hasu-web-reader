@@ -261,6 +261,14 @@ export class LiveStage {
   private lastPreset: CameraPreset = "front";
   /** The user orbited since the last preset (a room loading late then leaves the view alone). */
   private cameraTouched = false;
+  /** The lip and helper-bone chunks (the cast's), which the capture tools read from the page with the motion's `store`
+   *  (headless_live.mjs, render_costume_thumbs.mjs). */
+  get lips() {
+    return this.cast.lips;
+  }
+  get subs() {
+    return this.cast.subs;
+  }
   /** Load costumes only as needed and free idle ones (phones/tablets; liveCast.ts RIG_IDLE_MS). */
   get lowMemory() {
     return this.cast.lowMemory;
@@ -285,7 +293,7 @@ export class LiveStage {
 
   constructor(
     private container: HTMLElement,
-    store: ChunkStore,
+    readonly store: ChunkStore,
     private index: LiveIndex,
     assetBase: string,
     liveBase: string,
