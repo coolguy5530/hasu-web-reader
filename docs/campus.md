@@ -1,0 +1,245 @@
+# The campus walk (`campus-full.html` on computers, `campus.html` on phones; `src/campus/`)
+
+Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
+version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
+is the browser versions'. Since 2026-12-27 (the user: "campus-full.html will replace the campus walk") the beta's campus
+on a computer is the Unity version's WebGL build, the full campus (below); this three.js walk stays as the phones' and
+touch screens' fallback, which the WebGL build doesn't run on.
+
+A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
+hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
+them say there. In the beta lane only (`docs/beta.md`): only the beta build makes `campus.html`; a dev server serves
+it either way.
+
+Decided with the user on 2026-12-22:
+- **The campus is stage 38** (学校前2512, The Buds' venue), the only connected campus in the dump. The story's own
+  places are separate sets; stage 38 holds the school building with its bell tower (`kousya`, `kousya_bell`), the main
+  gate (`seimon_gate`, `seimon_road`), the courtyard (`Ground_main_nakaniwa`), the cafeteria (`05_syokudo`), the gym
+  (`04_taikukan`), the outdoor stage (`02_yagaistage`), the 2nd music hall (`07_dainiongakudou`), the club building's
+  ground, the parking lot and the sports track, in three layers (near `Sc_bg038_Gakuen_all_00`, middle `tyuukei`, far
+  `enkei`). The campus site's files were not used: no license, and its terrain, trees and baked lighting are its
+  author's own work.
+- **It's the night of The Buds** (picked over relighting it by day): the scene's lightmaps are baked for the show.
+- **What members say is the story's own**, text only, with a link into the reader at that line.
+- **You play a member, from behind**; the browser rather than a Unity build (Unity can't be a shared link). The Unity
+  version's WebGL build joined the beta on 2026-12-27 as the full campus, for computers ("The full campus" below).
+
+## The campus and its light
+
+`CampusStage.loadCampus` builds a `LiveVenue` from The Buds' own index (`fes-20251228`) with only its lighting tracks
+and venue particles (snow, sky) on (`CAMPUS_PARTS`: no moving lights, screens, effects, crowd or props), held at 0 s of
+its first timeline, `kyakuden_2512` (客電, the house lights, −364 to 645 s, before the show). LiveSetting's bloom draws
+it. Why the show's lighting: the venue's materials alone (the character viewer's still concert stage) leave black
+whatever only the show's lamps light (`RS_LightBake_Add`'s light channels `_A_Lightmap_R/G/B/A` are all 0 in the scene,
+`_AlphaClip` 0, opaque), and the house lights are the only light the game gives the campus outside a song. Checked
+against the archive video (`compare_archive.py fes-20251228 --times 120,400,640`, 2026-12-22): at 640 s the broadcast
+shows the campus as the walk does, lit blue under stars; 120 and 400 s are the "まもなく開演" card. The road in from the gate
+stays dark where the crowd stood (left out: crowds are off on phones, and walking through it is a follow-up).
+
+## Walking (`ground.ts`, `gait.ts`, `member.ts`)
+
+- **Floor and walls**: one three-mesh-bvh tree over the venue's solid surfaces in world space, copied as the venue
+  loads (before it batches), leaving out lights, beams, effects, sky, additive and see-through surfaces and the far base
+  plane (y −23). She climbs 0.45 m and steps down 0.9 m; rays at knee and chest height (and 0.2 m either side) stop her
+  0.25 m from a wall. A 1 m flood fill from the gate with those rules reached 66,304 m² in 424 ms (2026-12-22): the gate,
+  the plaza before the stage, down the steps to the courtyard (y −4.5 to −6.7), the cafeteria and gym fronts (−7.2,
+  −10.3), the outdoor stage (−9.9), the parking lot and 2nd music hall (1.0) and the track (−16.6). The hedge down the
+  gate road (`seimon_bush`, low cross planes) is a wall.
+- **Gaits**: 5.1.0 has no looping 3D walk (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`).
+  The walk is one 1.40 s stride of `mot_00_40004@a` (前に歩き出る長尺) at 6.77–8.17 s, of a steady 2–9 s; the run one
+  0.70 s stride of `mot_00_40002@a` (前に走り出る) at 1.20–1.90 s. Each was picked where the pose at its end matches its
+  start best (legs', arms', spine's and hips' rotations and the hips' height; error 0.05 for the walk, 0.21 for the run;
+  `walk_period.py` in `~/.cache/hasu-web-reader/campus-walk/tools`). The clip's travel becomes her speed, measured on her
+  body (about 0.70 and 1.6 m/s on Kaho); the hips go back over the motion's frame 0, less the travel along the stride,
+  so the loop stays in place (before that fix she slid 4.5 m forward as the walk blended in, and back). Standing, walking
+  and running blend by speed, the two gaits kept at the same share of their strides. Keys run (Shift walks); the
+  joystick walks up to 60% of its push and runs beyond.
+- **Members**: built as the character viewer builds them (`CostumeKit`, unshaded preset, helper bones, face bones, face
+  rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
+  and Sayaka hairstyle 02, the only ones with loafers).
+
+## Members you meet (hasu-campus's `tools/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`, copied here with `--site`)
+
+The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
+also goes to is a zone, with the story places whose background notes or 3D sets name it:
+
+| Zone | Stage 38 part | Story places |
+| --- | --- | --- |
+| 正門前 | `seimon_road`, `seimon_gate` | `story_bg_image_200` 学校_正門前_夜, `002`, `160`; `ppadv164`–`167` (schoolgate, `167` = 105期12月's event) |
+| 校舎前 | `Ground_main` | `story_bg_image_522` 学校_校舎前の道 |
+| 中庭 | `Ground_main_nakaniwa` | `story_bg_image_104`, `103`, `107`, `502`; `ppadv139`, `153`, `154`, `157` |
+| 第二音楽堂前 | `07_dainiongakudou` | `story_bg_image_264` 第二音楽堂(八重咲ステージ)外観 |
+| 体育館前 | `04_taikukan` | `story_bg_image_005` 学校_体育館_昼(校庭) |
+
+A member stands in the zone where she has the most lines alone, two at most to a zone (2026-12-22: Kaho and Ginko at
+the gate, Sayaka and Rurino in the courtyard, Kosuzu and Ceras in front of the school, Hime at the 2nd music hall, Izumi
+at the gym), in her most common standing motion there. What she says depends on who you play (`?as=`):
+
+- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 177–199 kB each, gzip 38–42 kB on 2026-12-30, since 2026-12-28): each talk is a real exchange between you and
+  her in one part at the same place — your line immediately followed by her reply (both speaking alone, `characterId`
+  set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere else at school (school scenes only: the user, 2026-12-22),
+  105th term first, at least 12 characters (less dots and marks), 20 kept per pair (up to 140 talks per player character;
+  1,109 talks across all 8 files, all in school scenes (checked against each talk's first line), 269 at her spot; 16 to 20 per pair). Each line carries its speaker's
+  `characterId`, so the message window shows `[花帆]` for yours and hers for her reply.
+- **Anyone else** (fallback `npcs.json`): up to three of her own lines in a row in one part at her zone's places, no
+  one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
+  (123 talks, 96 kB).
+
+Since 2026-12-28 (hasu-campus #50 and #124) the files also carry: a talk's `at`, the outdoor campus place its lines are
+at in the story where it's one of `gate`, `front`, `courtyard`, `hall2`, `gym` or `cafeteria` (a place, not a zone: no
+one stands at the cafeteria, and the Unity walk plays its exchanges outside it), and each member's `meet`, up to two of
+the pair's exchanges at each such place (typed in `npcs.ts` since 2026-12-30, `CampusNpc.meet`, for the members' own
+chats, the port's item 6: the Unity walk's `CampusTalks.LoadPairExchange`); a 5th element on a line,
+each member's staging on it by `characterId` (`CampusCue` in `npcs.ts`: `m` motion, `s` 1 where it starts on the line,
+else `t` how long it has run; `e` expression; `ev` her timed commands during the line, since hasu-campus #130 with the
+story's lip flap commands `[t, "l", sec, interval]`; the full list is in the tool's `line_cues`); and (#130) a 6th, the
+line's voice: the clip's id, or `[id, start, end]` in seconds for the part of a recording shared by several lines (end
+null: to the clip's end), with `{}` as the 5th on a voiced line without cues. Every line is voiced: across the nine
+files, 2,775 talk lines with 1,994 clips (3,447 lines and 2,117 clips counting the `meet` exchanges). About half of each
+per-player file is these. Since 2026-12-29 (hasu-campus #128, #155) a cue can carry `bl` (blush, `[level, fade]`) and
+`tr` (tears, `[store, flow, expressions]`), and its `ev` `[t, "bl", level, fade]` and `[t, "tr", store, flow]`: on
+2026-12-30, 15 cues have a blush and 22 tears across the nine files, and no `ev` has either. The walk doesn't play them
+yet (the port's item 9, `storyTears.ts`, `faceFlush.ts`): those lines show their expressions without the blush or tears.
+A line also has a 7th, its story camera (`CampusShot`, in the story's space; not read yet: the port's talk cameras),
+with the voice `null` where a shot follows a line without one.
+
+The files were last copied on 2026-12-30 from hasu-campus 3ba4411 (its committed `data/campus/`, byte for byte), by a
+copy of the generator run outside hasu-campus with `HASU_WEB_READER` at this repo's worktree and `--site`, so that
+repo's checkout wasn't written to. `src/campus/npcs.test.mjs` checks them against `npcs.ts`'s types.
+
+### Talks as the story plays them (hasu-campus #129, 2026-12-28)
+
+A talk plays each line as the Unity walk's `TalkStaging.cs` does (hasu-campus's roadmap, M5 and M5b), with the reader's
+own code (`src/campus/talkStaging.ts`):
+
+- **Motions** (`storyMotion.ts` on each member's mixer, `CampusMember.act`): her and, in an exchange, you. A motion that
+  starts on the line plays as its command does (playType's state, its breathing weight, a 即時再生 cut to its normalized
+  time); one under way since an earlier line comes in where the game's skip seeks it (`t`), or at its `@l` where that
+  isn't known. A line's timed commands run at their times from when it's shown; tapping on before they've run leaves them
+  to the next line, whose snapshot has them done. A motion still loading starts when it's in (each is fetched as the talk
+  starts, `3d/motions/<id>.glb`, retargeted to her). Motion sounds (`motionSe.ts`) aren't played, as in the Unity walk.
+- **Faces** (`StoryEmotion`, `CampusMember.startStoryFace`): the story's for the talk only, from the face the live rig drew,
+  for those with cues in it and whoever speaks a voiced line; each line's expression over its transition, the story's
+  blink. No line has an `ec` (another EmotionData), so it's not read.
+- **Voices** (`AudioMixer`, as the reader plays them): the line's clip (`story/voice/<id>.webm`), or its part of a shared
+  recording, started from the tap or key that shows the line (a phone starts sound only then) and stopped at the next
+  line or Bye. While it's audible (the reader's gate: AudioMixer's level over 0.08) the speaker's story face flaps its
+  mouth (`voiceActive`, the game's `PlayABLip`). A line's [キャラ口パク開始] flaps without a voice and closes where the line
+  is left before its end. The talk's voices are fetched as it starts.
+- **Composed, approved 2026-12-28 for the browser too** (rows in `docs/data-not-from-the-dump.md`): after the talk both
+  fade back to standing (or walking off) over the story's 0.5 s switch blend, from the pose on screen; the story face goes
+  to NORMAL_TUUJO over its transition before the live rig draws again; a speaker the story keeps off screen (26 voiced
+  lines) flaps with the lip data of the emotion her face is at (`StoryEmotion.takeLipOfTarget`).
+
+Checked in headless Chrome (2026-12-28) on Kaho's first talk with Ginko: both in their lines' motions and story faces,
+Kaho's and then Ginko's mouth flapping on their voices, Ginko's 2.0 s command starting `mot_00_00270`, and after Bye both
+back on their gaits with the live face.
+
+Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
+her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones),
+freeing her past 70 (48). The minimap is the campus drawn once from straight above, the members as the story's little
+face icons (`charamini_icon_face_sd_<id>_01`).
+
+Phones: not run on an iPhone. The choreo viewer already draws stage 38 with all eight members on phones (The Buds);
+the walk draws the same venue with less of the show (no crowd, moving lights or screens) and at most the members within
+32 m (two or three), so it asks less of the GPU than that page. Checked at 390 × 844 with touch in the VS Code browser
+(2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
+One, 44 px buttons) all on screen.
+
+## Driving (scoped 2026-12-22, not started: hasu-campus#8)
+
+Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
+windows (`ppadv028_buswindow` and its dusk/snow versions, `ppadv366_shinkansenwindow`), the one vehicle model is
+stage 02's shinkansen (金沢駅東広場, on its rails, `3d_stage_02_timed`), and the story has a raft (`ppadv328_raft`).
+Stage 38 has roads round the campus and a parking lot (`Ground_outfield_road*`, `…_tyusyajo`) but the far layer
+(`enkei`) is low detail and ends about 395 m out. So a car or a bike would come from outside the game, the strongest
+departure on the site (the user's call). The rest is library work: a ray-cast vehicle (Rapier's
+`DynamicRayCastVehicleController` or cannon-es's `RaycastVehicle`) on the same floor mesh, a chase camera, the driver in
+one of the story's seated motions (着座), and on phones the joystick to steer with pedal buttons.
+
+## The full campus (`campus-full.html`, `src/campus/full/main.ts`, since 2026-12-27)
+
+hasu-campus's Unity version, built for WebGL (its milestone M12w, Unity 2022.3.62f2), played in the beta from the bucket's
+`campus-web/` (docs/asset-server.md, "The campus walk's web build", which also says how it's versioned, purged and
+withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `campus.html`; a link Home at the top.
+
+- **The beta's campus on a computer, the three.js walk on phones** (2026-12-27). One test decides
+  (`src/campus/device.ts`, `playsFullCampus`): a computer is anything that isn't a touch screen (`pointer: coarse`), an
+  iPhone or iPad (`isIOS`: an iPad's Safari says it's a Mac, told by its touch points even with a keyboard's trackpad) or
+  an Android user agent. `campus.html` sends a computer to
+  `campus-full.html` (`campus.html?walk=three` keeps the three.js walk there, for its own checks; it then links the full
+  campus), and `campus-full.html` sends the others to `campus.html`, which says while it loads that the full campus needs
+  a computer. The full campus's card also links the three.js walk ("Or the lighter walk", `campus.html?walk=three`): a
+  much smaller download, and the way in where the WebGL build doesn't run (it's tested only in Chrome on Apple silicon;
+  other browsers and GPUs on a computer get it first). Phones are out of the WebGL build's scope (memory, and its textures are ASTC); tested in desktop Chrome on
+  Apple silicon. The phones' fallback is the recommended default; the user hasn't been asked about phones yet.
+- **On cellular data or a slow connection** (2026-12-27, the user's ask) it asks first: when `navigator.connection` says
+  `type` is `cellular`, `effectiveType` is `slow-2g`, `2g` or `3g`, or `saveData` is on, the page shows "a large download
+  … Wi-Fi is recommended" with **Load anyway** and a link Home, and fetches nothing (not even the
+  signatures) until Load anyway is pressed or the connection's `change` event says it no longer applies. The Network
+  Information API is Chrome's only: Safari and Firefox have none, so there the page starts as before, with its size
+  note on screen. Desktop Chrome doesn't give `type` either, so on a computer it's `effectiveType` (a phone's hotspot on
+  a good signal reads as `4g` and isn't caught) or Data Saver that brings it up. Checked 2026-12-28 in headless Chrome
+  with `Network.emulateNetworkConditions`: `cellular3g` at 400 ms RTT reads as `effectiveType` `3g` (and no `type`, on a
+  Mac): the warning, and no `campus-web/` or signer request in 15 s, until Load anyway; `wifi` unthrottled (`4g`) starts
+  at once ([picture](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-cellular-warning.jpg)).
+- **Loading.** The page asks the signer for its prefix signatures (`GET /sign-prefixes`, the browser keeps the answer an
+  hour) and the pointer (below) for the build, sets `window.hasuAssetQuery` to `v=<build id>&<the campus-web/ signature>`,
+  and loads Unity's loader,
+  data, framework and wasm (14 MB) from `<cdn>/<folder>Build/` with that query; the player appends it to every
+  StreamingAssets URL (hasu-campus's `HasuPaths.Url`), so each file is one CDN request. Then the player fetches
+  `files.json` and its start-up files (209 MB in the first build, 99 MB since 2026-12-28, gzipped on the wire) and the bundles of the place it starts in, and logs
+  `[campus] loading N% of M MB` every 5% (players from 2026-12-28 on), then its progress through the walk's start,
+  `[campus] starting N% · <step>` (0–99, only up; hasu-campus #145; its steps "Downloading the campus" (stage 38's 226
+  bundles), "Opening the campus", "Dressing the stages", "Loading the walk's motions", "Loading <who you play>" and
+  "Laying out the members' paths"), then `[campus] ready, walking as …`. The page watches
+  the console for those (and for a crash: out of memory, `RuntimeError`, `Aborted(`, or the player's own
+  `[campus] web files: N failed`, which say "Couldn't load the campus. Reload the page to try again."). Its bar has three
+  stages, sized roughly by how long each takes (`STAGES` in `src/campus/full/main.ts`): the player's 14 MB 0–10%, the
+  start-up files 10–40% ("Downloading the start-up files… 53% of 99 MB"), the walk's start 40–100% (the step, and the whole
+  bar's percent so a step never seems to restart: "Loading Kaho… 88%"; it fills from wherever the bar was at its first
+  line). It only moves forward, and no stage fills while work remains: on 2026-12-27 and 28 testers
+  took a full bar for stuck (the old bar sat full at "Loading the campus…", then at "Starting the walk…" for about a
+  minute). Between the files and the first start line it says "Opening the campus…"; a player that sends no start line in
+  15 s (one from before #145) gets "Starting the walk (up to a minute)…" and the bar creeping through that stage, never to
+  its end. When no line has come for 10 s it says "Still working… 23 s" and the bar pulses;
+  after 3 minutes, "This is taking longer than usual. If nothing changes, reload to try again." (a player from before
+  #145 is silent through the whole start, so on a slow line this can come up while it's still downloading). The overlay stays until ready. Without a signature for `campus-web/` (prefix signing off, the
+  signer's rollback) it loads every file through the signer, a round trip each.
+- **One folder per build** (since 2026-12-28, hasu-campus #151): each build is uploaded to its own
+  `campus-web/<build id>/`, never written again once it's up. The signature is still the signer's one for `campus-web/`
+  (it covers every subfolder; looking one up by the build's folder finds none and would send all ~12.8k files through
+  the signer). A new build is then never mixed with the one the beta plays, which crashed the beta once (2026-12-28, an
+  in-place upload).
+- **The pointer** (since 2026-12-29, hasu-campus #165): `campus-web/current.json`
+  (`{ "folder": "campus-web/2516986dd42f/", "build": "2516986dd42f", "at": … }`) names the build the beta plays.
+  hasu-campus's `web_sync.mjs --upload` rewrites it only after a new folder passes its check through the CDN, and `--point
+  <build id>` rolls back, so a campus release needs nothing from hasu-web-reader: no constant, no version regenerated,
+  no deploy. The page fetches it through the signer (`cache: "no-store"`), not the CDN, whose `FORCE_CACHE_ALL` would keep
+  it a week: unversioned, the signer redirects to the bucket itself, where the object's `Cache-Control: no-store` holds.
+  `build` must be 12 hex digits and `folder` `campus-web/<build>/`; if the pointer can't be read (or the signer can't be
+  reached) the page says "Couldn't load the campus. Reload the page to try again." and logs why. No fallback folder: one
+  would need keeping in step again. The build's id is every file's version (`v=<build>`), since its folder never changes.
+  `const POINTER = "campus-web/current.json";` in `src/campus/full/main.ts` stays one declaration: `web_sync.mjs` reads
+  it on `beta` as the sign that the page follows the pointer, reads the pointer for the folder the beta plays, and never
+  uploads into that one. Checked 2026-12-29 in headless Chrome from a `VITE_BETA=1` dev server: ready in about 20 s, the
+  pointer 200 from the signer, 223 of the build's files 200 straight from the CDN under `campus-web/2516986dd42f/`.
+- **The concerts** (since 2026-12-28, hasu-campus #142): the player streams the twenty Fes×LIVE concerts from the live
+  viewer's own `live/` files (each concert's `index.json`, recordings, `audio.m4a`, `live/screen/<clip>.mp4`), asking the
+  page for each URL through `window.hasuAssetUrl(path)`. The page answers with a direct CDN link on the `live/` prefix
+  signature and the directory's version from `src/assetVersions.ts` (the signer's link when there's no signature or no
+  version; `""` for anything outside `live/`). The `index.json` fetches (all twenty on each visit) go direct too, unlike
+  the site's `assetUrl`, which keeps them on the signer to count live-viewer opens (docs/monitoring.md): the walk's
+  visits aren't opens. Without `hasuAssetUrl` the player offers no concerts.
+- **Checked** 2026-12-27 in headless Chrome (this Mac, ANGLE on Metal, 1280 × 720) against the real CDN, the page from a
+  `VITE_BETA=1` dev server on localhost, with hasu-campus's `tools/web_walk_shots.mjs`'s steps: ready 87 s after opening
+  with the CDN cold, 45 s once it had the files (a new browser profile both times); all 230 of the build's requests went
+  straight to the CDN with `v` and the prefix signature, none through the signer; no console errors. The start
+  ([picture](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-start.jpg)) and 5 s with W held
+  ([video](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-full-walk.mp4)).
+
+## Not done yet
+
+The crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving (hasu-campus #3–#8); the members' own
+chats on the walk (hasu-campus #127), blush and tears in talks (#128); the Unity walk's looping gaits (`40420@l`,
+`01280@l`, hasu-campus's roadmap M12) and story-mode blink outside talks (the walk keeps the old schedule).
