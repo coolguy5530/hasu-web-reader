@@ -133,6 +133,10 @@ SPRITES = {
     "ui_profile_btn_detail": "the cost help button (?)",
     "ui_common_icon_attention": "the limit message's icon",
     "ui_sukusute_icon_onpu_white": "the cost help's 解放Pt.購入数 band icon (a white note)",
+    # limit breaks (TrainingCardDetailPanel's LimitBreakGauge, TrainingCardListCell's LimitBreakCount sort view)
+    "ui_sukusute_icon_onpu": "a limit break done (a coloured note)",
+    "ui_sukusute_icon_onpu_gray": "a limit break to come (a grey note)",
+    "ui_sukusute_icon_limitbreak": "the collection cell's limit-break mark (sort by 解放Lv.)",
 }
 WITH_GRAY = {
     "ui_gacha_main_card_sphere_base", "ui_gacha_main_money_card_base", "ui_gacha_main_money_card_icon",
