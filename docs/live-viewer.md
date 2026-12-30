@@ -2720,10 +2720,11 @@ work, and the traps:
   `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
   sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
   bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
-  known to differ from a re-render but not uploaded yet only warn. PRs to `beta` skip it (since 2026-12-30): the record
-  is of main's code, and once beta's slices changed the live stage (campus port track C: `LiveStage.ts`, a new
-  `liveCast.ts`), every PR to `beta` failed it (61 of 70 failed CI runs on 12-28 to 12-30), whatever it changed. It runs
-  when the feature's PR to `main` comes. When it fails:
+  known to differ from a re-render but not uploaded yet only warn. On PRs to `beta` (since 2026-12-30) the code and
+  asset inputs are compared with the PR's base instead of the record (`--against <base checkout>`; the bucket check is
+  the same): the record is of main's code, and beta's slices change the live stage (campus port track C: `LiveStage.ts`,
+  a new `liveCast.ts`, #772; its 474 re-renders matched the bucket's but weren't recorded, #774), so every PR to `beta`
+  failed it whatever it changed (61 of the 70 failed CI runs from 12-28 to 12-30 failed at this step). When it fails:
   1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
      a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
      for a code change, `--ids` for costumes re-exported).
