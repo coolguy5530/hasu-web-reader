@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { GLTFLoader, GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { assetUrl } from "../remoteAssets";
 import type { InteriorManifest } from "./suiteLayout";
-import { eyeOf, facing } from "./doors";
+
 
 /**
  * The reference's rooms (port plan item 20, docs/campus.md "Places"): hoo-knows' campus archive's room GLBs and their
@@ -52,7 +52,6 @@ const LIGHTING: Record<RoomMeta["lighting"], [string, string, string, number, nu
   night: ["#0d1730", "#8fa6dc", "#2b3048", 1.2, 0.9],
 };
 
-export { eyeOf, facing as facingOf };
 
 export interface LoadedRoom {
   group: THREE.Group;

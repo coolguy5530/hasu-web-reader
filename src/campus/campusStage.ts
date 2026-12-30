@@ -14,7 +14,7 @@ import { LiveVenue, type VenueParts } from "../live/liveVenue";
 import type { CastHost, LiveCast } from "../live/liveCast";
 import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
-import { Ground } from "./ground";
+import { Ground, STEP_UP } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
@@ -32,8 +32,8 @@ import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS, placeOf, sceneOf, type Place } from "./places";
-import { campusDoors, doorAt, doorPrompt, roomDoorsIn, type Door } from "./doors";
-import { disposeReferenceRoom, eyeOf, facingOf, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
+import { EYE, campusDoors, doorAt, doorPrompt, facing, roomDoorsIn, type Door } from "./doors";
+import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { moodOf } from "./daylightLook";
 
@@ -105,6 +105,8 @@ const CAMPUS_BACKGROUND = "#10131b";
 export interface Arrival {
   at: THREE.Vector3;
   yaw: number;
+  /** Out of a reference door onto the campus: at the reference's height, its floor found under it (campusFloor). */
+  door?: boolean;
 }
 /** The keys that move her (walkState.ts: only while the walk has the keys). */
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
@@ -176,6 +178,8 @@ export class CampusStage {
   private indoor: LoadedRoom | null = null;
   /** The doors where she is (doors.ts): on the campus its outdoor doors, in a room its portals. */
   private doors: Door[] = [];
+  /** Counts the places freed, so a door search for one that's gone is dropped (findDoors). */
+  private placeLoads = 0;
   /** Where she left the campus, to come back to there by Places or a link (`CampusBootstrap.returnAt`). */
   private returnAt: Arrival | null = null;
   /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
@@ -477,7 +481,7 @@ export class CampusStage {
     const place = placeOf(d.to);
     if (!place || this.walk.busy) return false;
     const { x, y, z, yaw } = d.arrive;
-    void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw });
+    void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw, door: true });
     return true;
   }
 
@@ -488,9 +492,10 @@ export class CampusStage {
   private async findDoors() {
     this.doors = [];
     this.signs.splice(0);
-    const at = this.place, scene = this.roomScene;
+    const at = this.place, scene = this.roomScene, load = this.placeLoads;
     const m = await roomManifest().catch(() => null);
-    if (!m || this.disposed || this.place !== at || this.roomScene !== scene) return;
+    // (the place it's for may have gone meanwhile)
+    if (!m || this.disposed || this.placeLoads !== load) return;
     // (the campus's doors on its own floor: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its
     // doors; one with no floor under it, the dorm's, keeps its height and can't be walked to)
     this.doors = at === CAMPUS_PLACE
@@ -499,13 +504,9 @@ export class CampusStage {
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
   }
 
-  /** The campus's floor under (x, z) from height y down to CAMPUS_FLOOR_DROP below it: the first one, or null. */
+  /** The campus's ground under (x, z), from a step over height y down to CAMPUS_FLOOR_DROP below it (not a canopy), or null. */
   private campusFloor(x: number, z: number, y: number): number | null {
-    for (let dy = 0; dy <= CAMPUS_FLOOR_DROP; dy += 0.5) {
-      const f = this.walkable?.floorAt(x, z, y - dy);
-      if (f != null) return f;
-    }
-    return null;
+    return this.walkable?.groundUnder(x, z, y + STEP_UP, CAMPUS_FLOOR_DROP + STEP_UP) ?? null;
   }
 
   /** Whether going to `id` would load what's loaded now (a reference room: the same scene of it). */
@@ -611,6 +612,7 @@ export class CampusStage {
 
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
   private unloadPlace() {
+    this.placeLoads++;
     // (the day goes with the campus: the toon shaders' light is the page's again)
     this.daylight?.dispose();
     this.daylight = null;
@@ -647,12 +649,20 @@ export class CampusStage {
     if (!to && this.indoor) {
       const { meta } = this.indoor;
       const [x, eye, z] = meta.spawn.pos;
-      to = { at: new THREE.Vector3(x, eye - eyeOf(meta), z), yaw: facingOf(meta.spawn.yaw) };
+      to = { at: new THREE.Vector3(x, eye - EYE, z), yaw: facing(meta.spawn.yaw) };
     }
     if (!to) return;
     const g = this.walkable;
-    // (out onto the campus at a reference door's height: its own floor under it, campusFloor)
-    const y = this.place === CAMPUS_PLACE ? this.campusFloor(to.at.x, to.at.z, to.at.y) : g?.floorAt(to.at.x, to.at.z, to.at.y);
+    let y: number | null | undefined;
+    if (to.door && this.place === CAMPUS_PLACE) {
+      // out of a reference door: the campus's own ground under it; none (the dorm's door, the roof's): where she last
+      // left the campus
+      y = this.campusFloor(to.at.x, to.at.z, to.at.y);
+      if (y == null && this.returnAt) {
+        to = this.returnAt;
+        y = g?.floorAt(to.at.x, to.at.z, to.at.y);
+      }
+    } else y = g?.floorAt(to.at.x, to.at.z, to.at.y);
     const spot = y != null ? new THREE.Vector3(to.at.x, y, to.at.z) : g?.openSpotNear(to.at.x, to.at.z, to.at.y) ?? to.at;
     p.placeAt(spot, to.yaw);
     this.camYaw = to.yaw;

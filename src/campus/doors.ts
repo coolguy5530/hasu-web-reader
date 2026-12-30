@@ -1,5 +1,6 @@
 import { CAMPUS, placeOf } from "./places.ts";
 import { OUTDOOR_PORTALS, makeOutdoorPortalTransform } from "./suiteLayout.ts";
+import type { RoomManifest } from "./referenceRoom";
 
 /**
  * The walk's doors (port plan item 21, docs/campus.md "Doors"): teleport doors, the reference's own default (D3). On the
@@ -30,16 +31,8 @@ export interface Door {
   sign: string;
 }
 
-/** The parts of the reference's rooms manifest the doors read. */
-export interface DoorManifest {
-  entrances: { id: string; label: string; pos: [number, number, number]; radius: number }[];
-  scenes: {
-    id: string;
-    floorY: number;
-    spawn: { pos: [number, number, number] };
-    portals: { id: string; label: string; pos: [number, number, number]; radius: number; target?: string; arrive?: { pos: [number, number, number]; yaw: number } }[];
-  }[];
-}
+/** The parts of the reference's rooms manifest the doors read (referenceRoom.ts's). */
+export type DoorManifest = Pick<RoomManifest, "entrances"> & { scenes: Pick<RoomManifest["scenes"][number], "id" | "portals">[] };
 
 /** From the door plane: where a door puts you inside, and outside (outdoor-portals.js ARRIVE_IN, ARRIVE_OUT). */
 const ARRIVE_IN = 0.7;
@@ -47,15 +40,15 @@ const ARRIVE_OUT = 1.2;
 /** A door is in reach within its radius on the flat and this much above or below (main.js nearestWithin). */
 const LEVELS = 1.5;
 
-/** The English of a manifest label ("部室 Clubroom": Clubroom). */
-const english = (label: string) => label.slice(label.search(/[A-Za-z]/)).trim() || label;
+/** The English of a manifest label, "<Japanese> <English>" ("部室棟1Fロビー Club Building 1F Lobby": Club Building 1F Lobby). */
+export const english = (label: string) => {
+  const gap = label.indexOf(" ");
+  return gap > 0 ? label.slice(gap + 1).trim() : label;
+};
 /** The reference's camera yaw (a three.js camera at 0 looks −z) as the walk's facing (0 faces +z). */
 export const facing = (cameraYaw: number) => cameraYaw + Math.PI;
-/** How high the eye is over a room's floor in its poses (suite-manager.js eyeOf). */
-export const eyeOf = (s: { floorY: number; spawn: { pos: [number, number, number] } }) => {
-  const h = s.spawn.pos[1] - s.floorY;
-  return h > 0.8 && h < 2.2 ? h : 1.55;
-};
+/** The eye's height over the feet in the reference's poses (main.js EYE: feet = a pose's eye less this, then settled). */
+export const EYE = 1.62;
 
 /** The campus's doors: each outdoor door, into the room behind it, arriving just inside facing in (enterPose). */
 export function campusDoors(m: DoorManifest): Door[] {
@@ -81,10 +74,8 @@ export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
   return room.portals.flatMap((q): Door[] => {
     const at = { x: q.pos[0], y: q.pos[1], z: q.pos[2] };
     if (q.target && q.arrive) {
-      const there = m.scenes.find((s) => s.id === q.target);
-      const eye = there ? eyeOf(there) : 1.55;
       const [x, y, z] = q.arrive.pos;
-      return [{ id: q.id, at, radius: q.radius, to: q.target, name: placeOf(q.target)?.en ?? english(q.label), sign: english(q.label), arrive: { x, y: y - eye, z, yaw: facing(q.arrive.yaw) } }];
+      return [{ id: q.id, at, radius: q.radius, to: q.target, name: placeOf(q.target)?.en ?? english(q.label), sign: english(q.label), arrive: { x, y: y - EYE, z, yaw: facing(q.arrive.yaw) } }];
     }
     const p = OUTDOOR_PORTALS.find((o) => o.id === q.id);
     if (!p) return [];

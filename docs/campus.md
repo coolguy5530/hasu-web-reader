@@ -348,7 +348,7 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
   Lambert elsewhere, additive glows, glass in the file's order. Each room is lit as its manifest's `lighting` says
   (`main.js` LIGHTING: a background colour, a hemisphere and an ambient light, for the few materials that aren't baked).
 - **Arriving**: at a door's spot (item 21), else on the campus where she left it, else at the room's own spawn (its
-  manifest's `spawn`, the eye less the room's eye height, `suite-manager.js` eyeOf). The manifest's poses are three.js
+  manifest's `spawn`, the eye less 1.62 m, `main.js` EYE, then settled on the floor). The manifest's poses are three.js
   camera yaws (0 looks −z), so the walk's facing is the yaw + π; the doors' headings (`out`, `inYaw`) already face the
   walk's way.
 - **The camera indoors** is stopped only by what faces her (`Ground.sightline`'s `frontOnly`; `Ground` keeps each mesh's
@@ -370,16 +370,18 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
 - **On the campus**, the reference's seven outdoor doors (`OUTDOOR_PORTALS`), each in reach within its manifest
   entrance's radius on the flat and 1.5 m up or down (`main.js` nearestWithin). She arrives just inside, 0.7 m from the
   door plane, facing in (`outdoor-portals.js` enterPose, ARRIVE_IN). Prompt: "Enter School Foyer".
-- **In a room**, its manifest's portals: to the room behind each, at the portal's own `arrive` pose (the eye less that
-  room's eye height), or out onto the campus 1.2 m outside the door, facing out (exitPose, ARRIVE_OUT). Prompt: "Back to
+- **In a room**, its manifest's portals: to the room behind each, at the portal's own `arrive` pose (the eye less 1.62 m,
+  `main.js` EYE, then settled on the floor), or out onto the campus 1.2 m outside the door, facing out (exitPose,
+  ARRIVE_OUT). Prompt: "Back to
   the campus" (the Unity walk's words) or "Enter 2F hallway". Every room door arrives inside its room's bounds
   (`doors.test.mjs`, against the backup's manifest).
 - **Door names** over them are the manifest's labels in English (the HUD's names, 10 m on the campus, 8 m in a room).
 - **On stage 38's floor**: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its doors (measured
   2026-12-30: O1 1.88, O2a 2.11, O3_5 1.54, O7 2.64, O8 1.48 m), so a campus door and her arrival outside it go down onto
-  stage 38's floor under them (the first within 4 m), keeping the reference's x, z and heading. The dorm's door (O6) has
-  no floor under it on stage 38, and the rooftop's (O8) is on the school's roof: neither can be walked to until the
-  reference's outdoor buildings come (port plan D2); Places reaches them (item 24).
+  stage 38's ground under them (`Ground.groundUnder` within 4 m: the ground, not a canopy), keeping the reference's x, z
+  and heading. The dorm's door (O6) has no floor under it on stage 38, and the rooftop's (O8) is on the school's roof:
+  neither can be walked to until the reference's outdoor buildings come (port plan D2); Places reaches them (item 24),
+  and going out by them she comes out where she last left the campus.
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 

@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { campusDoors, doorAt, doorPrompt, roomDoorsIn } from "./doors.ts";
+import { campusDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
 import { CAMPUS, isPlace } from "./places.ts";
 
 const MANIFEST = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors/manifest.json`;
@@ -52,4 +52,32 @@ test("the door she's at: the nearest within its radius, and within 1.5 m up or d
   assert.equal(doorAt(doors, 1.4, 0, 4.4).id, "O1b");
   assert.equal(doorAt(doors, 0, 0, 0), null);
   assert.equal(doorAt(doors, -1.4, 2, 4.4), null);
+});
+
+// (these run anywhere: a manifest of two made-up entries in the reference's shape)
+test("a label's English: after its first space", () => {
+  assert.equal(english("部室棟1Fロビー Club Building 1F Lobby"), "Club Building 1F Lobby");
+  assert.equal(english("校舎2階廊下 2F hallway"), "2F hallway");
+  assert.equal(english("第2音楽堂 2nd Music Hall"), "2nd Music Hall");
+  assert.equal(english("昇降口"), "昇降口");
+});
+
+test("doors from a manifest: room to room at its arrive pose, out at its outdoor door", () => {
+  const fixture = {
+    entrances: [{ id: "O1a", label: "昇降口 School Foyer", pos: [-1.46, 0.61, -16.98], radius: 2.8 }],
+    scenes: [{
+      id: "school_foyer",
+      portals: [
+        { id: "M1", label: "校舎1階ホール School Hall 1F", pos: [0, 0, -5], radius: 1.3, target: "school_lobby", arrive: { pos: [0, 1.62, -28.6], yaw: 0 } },
+        { id: "O1a", label: "屋外 Outdoor", pos: [-1.525, 0, 5], radius: 1.3 },
+      ],
+    }],
+  };
+  assert.deepEqual(campusDoors(fixture).map((d) => [d.id, d.to, d.sign]), [["O1a", "school_foyer", "School Foyer"]]);
+  const [m1, o1a] = roomDoorsIn(fixture, "school_foyer");
+  assert.deepEqual([m1.to, m1.sign, m1.arrive.y, m1.arrive.z], ["school_lobby", "School Hall 1F", 0, -28.6]);
+  assert.equal(Math.cos(m1.arrive.yaw), -1); // (camera yaw 0 looks −z: she faces −z)
+  assert.deepEqual([o1a.to, o1a.sign, doorPrompt(o1a)], [CAMPUS, "Outdoor", "Back to the campus"]);
+  assert.equal(doorAt([m1, o1a], -1.4, 0, 4.4), o1a);
+  assert.equal(doorAt([m1, o1a], 0, 0, 0), null);
 });
