@@ -26,10 +26,18 @@ export class Ground {
   private geometry: THREE.BufferGeometry;
   private mesh: THREE.Mesh;
   private caster = new THREE.Raycaster();
+  /**
+   * Per vertex: its mesh is drawn from both sides (a double-sided material), for sightline's frontOnly (per vertex, as the
+   * tree reorders the triangles but not the vertices).
+   */
+  private twoSided: Uint8Array;
   readonly box = new THREE.Box3();
 
-  /** From the venue's scene as loaded (its world matrices up to date). */
-  constructor(scene: THREE.Object3D) {
+  /**
+   * From the venue's scene as loaded (its world matrices up to date). `skip`: meshes left out by their path's names
+   * (SKIP, the venue's lights and effects; null for a room, whose names are its own).
+   */
+  constructor(scene: THREE.Object3D, skip: RegExp | null = SKIP) {
     scene.updateMatrixWorld(true);
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
     const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
@@ -40,7 +48,7 @@ export class Ground {
       if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || !shown(mesh)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
-      if (SKIP.test(path(mesh))) return;
+      if (skip?.test(path(mesh))) return;
       const pos = mesh.geometry.getAttribute("position");
       if (!pos) return;
       meshes.push(mesh);
@@ -50,6 +58,7 @@ export class Ground {
     // counted first, filled into typed arrays (one copy, in world space)
     const positions = new Float32Array(vertices * 3);
     const indices = new Uint32Array(corners);
+    this.twoSided = new Uint8Array(vertices);
     const v = new THREE.Vector3();
     let base = 0, at = 0;
     for (const mesh of meshes) {
@@ -58,9 +67,18 @@ export class Ground {
         v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
         positions.set([v.x, v.y, v.z], (base + i) * 3);
       }
+      // (a mirrored mesh's triangles turned back round, so each faces the way it's drawn: sightline's frontOnly)
       const index = mesh.geometry.getIndex();
-      if (index) for (let i = 0; i < index.count; i++) indices[at++] = base + index.getX(i);
-      else for (let i = 0; i < pos.count; i++) indices[at++] = base + i;
+      const flip = mesh.matrixWorld.determinant() < 0;
+      const corner = (i: number) => (index ? index.getX(i) : i);
+      const n = index ? index.count : pos.count;
+      const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
+      this.twoSided.fill(both, base, base + pos.count);
+      for (let i = 0; i + 2 < n; i += 3) {
+        indices[at++] = base + corner(i);
+        indices[at++] = base + corner(flip ? i + 2 : i + 1);
+        indices[at++] = base + corner(flip ? i + 1 : i + 2);
+      }
       base += pos.count;
     }
     this.geometry = new THREE.BufferGeometry();
@@ -148,14 +166,21 @@ export class Ground {
     return null;
   }
 
-  /** The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it). */
-  sightline(target: THREE.Vector3, eye: THREE.Vector3): number | null {
+  /**
+   * The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it).
+   * `frontOnly`: only a surface whose drawn side faces `target` (a room seen from inside: what's behind a one-sided
+   * shell or a room's open side doesn't stop it).
+   */
+  sightline(target: THREE.Vector3, eye: THREE.Vector3, frontOnly = false): number | null {
     const dir = eye.clone().sub(target);
     const far = dir.length();
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
-    const hit = this.caster.intersectObject(this.mesh, false)[0];
-    return hit ? hit.distance : null;
+    for (const hit of this.caster.intersectObject(this.mesh, false)) {
+      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0 && !this.twoSided[hit.face.a]) continue;
+      return hit.distance;
+    }
+    return null;
   }
 
   dispose() {

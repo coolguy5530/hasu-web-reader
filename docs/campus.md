@@ -259,9 +259,9 @@ keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the ot
   do the page's default. Opening one over the walk lets go of the keys and joystick she was walking with. The talk's
   layer has the message window's keys (`CampusStage.talkKeys`, set by `Dialogue.tsx`, since item 8).
 - **A link to a place**: `campus.html?place=<id>` (Unity's `-campus-start <id>`) goes there once the walk is first free.
-  The ids are `places.ts`'s (the game's stages by number, as the Unity walk's). The campus and the minigames registered
-  so far (tea) are the places she can go to until the others load (item 20); any other id is refused in the console
-  ("no such place"), and she starts by the gate.
+  The ids are `places.ts`'s (the game's stages by number, as the Unity walk's). The campus, the reference's rooms (item
+  20) and the minigames registered so far (tea) are the places she can go to until the game's places load (item 22); any
+  other id is refused in the console ("no such place"), and she starts by the gate.
 
 Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foyer`): ready with "Talk to Ginko" on the
 button beside her; E opened the talk, and W then moved her 0 m; Esc gave the walk its keys back (W walked 1.3 m); a
@@ -305,6 +305,34 @@ Versions: the reference's rooms load their default light for now (the clock and 
 walk's). `hallStage` is the Unity walk's `CampusSeason.Resolve` for the halls' concert stages by month, for the hall
 concerts (item 23). Tests: `node --experimental-strip-types --test src/campus/places.test.mjs` (every suite closes with
 the backup's manifest, every room the table's, by the manifest's names).
+
+### Loading places (`CampusStage.changePlace`, `referenceRoom.ts`; the port's item 20, 2026-12-30)
+
+One place is loaded at a time, as in the Unity walk (`CampusBootstrap.Go`): going to another one holds the walk
+`moving` (the chip), ends a talk, frees the members (they go with the campus, built again near her when she's back),
+frees the place she's in (the campus's venue and its bloom's targets, or the room) and loads the next, with its own
+floor (`Ground`). A place that doesn't load takes her back to the campus; a campus that doesn't load fails the walk.
+
+- **The reference's rooms** come from `live/campus-mirror/interiors/` (the bucket, the beta's version list; its
+  `manifest.json`, 33 GLBs and the 73 textures several rooms share in `shared/`, 52 MB; uploaded with the user's OK, D2),
+  loaded with three's GLTFLoader and drawn as its `glb-loader.js` draws them: baked light from each material's
+  `extras.lightmap` (on its own UV set, tiled and offset, at full strength or blended towards white), unlit where baked,
+  Lambert elsewhere, additive glows, glass in the file's order. Each room is lit as its manifest's `lighting` says
+  (`main.js` LIGHTING: a background colour, a hemisphere and an ambient light, for the few materials that aren't baked).
+- **Arriving**: at a door's spot (item 21), else on the campus where she left it, else at the room's own spawn (its
+  manifest's `spawn`, the eye less the room's eye height, `suite-manager.js` eyeOf). The manifest's poses are three.js
+  camera yaws (0 looks −z), so the walk's facing is the yaw + π; the doors' headings (`out`, `inYaw`) already face the
+  walk's way.
+- **The camera indoors** is stopped only by what faces her (`Ground.sightline`'s `frontOnly`; `Ground` keeps each mesh's
+  winding, a mirrored mesh's turned back): walls from inside pull it in, a shell seen from behind doesn't.
+- **Members in the reference's rooms** are drawn in the site's default light for rooms (`unshaded`, the character
+  viewer's); the campus's tracks set the campus's again when she's back. The minimap and the crowd's pill show on the
+  campus only (`CampusHud.OnCampus`).
+- `campus.html?place=<room>` starts in a room (a room's id, or one of its light versions': `?place=lounge_night`),
+  loading only the room: the campus comes when she first goes out, coming out by the gate road (a shared link on a phone
+  loads what it shows). Members met indoors get their campus spots then.
+- **The camera indoors** counts a double-sided surface from both sides (`Ground` keeps the flag per vertex: the tree
+  reorders triangles, not vertices). `Ground`'s skip list (lights, effects) is the campus venue's; rooms skip nothing.
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
