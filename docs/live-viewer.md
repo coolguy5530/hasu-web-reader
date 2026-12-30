@@ -2786,6 +2786,15 @@ Hair, ribbons and skirts move with each costume's own secondary physics (in the 
 for 264 (`live/cloth/<costume>_cloth.json`, docs/asset-server.md). The MagicaCloth side is our own solver, written to
 MagicaCloth's structure and parameter meanings (read from the MagicaCloth2 2.18.5 package in BundleProbe; none of its code
 is copied: it's a paid asset and this repo is public) and checked against Unity running the game's own cloth.
+Since 2026-12-29 it runs as WebAssembly: kekeer717's Rust port of this solver (`rust/cloth-wasm`, from their
+Hasu-Web-Reader-Rust, the cloth part only), about 2.5× faster (`docs/choreo-viewer-performance.md`, "The cloth on
+WASM"). `fetchCostumeClothJson` fetches it (113 KB gzipped) with a MagicaCloth costume's JSON and `createCostumeCloth`
+builds the cloth on it once it's there (`src/engine/clothWasm.ts`); without WebAssembly, if the fetch fails, or with
+`?cloth=ts` it builds the TS solver in `cloth.ts`, which stays the reference. A change to the solver goes into both:
+the TS, then the Rust, checked with `scripts/cloth_ab.mjs frames` and `scripts/cloth_ab_compare.py` (the two solvers'
+frames differ by a few edge pixels on hair and hems, 2026-12-29). This Mac can't run cargo (Santa blocks rustup): CI's
+"Cloth WASM" job builds `src/engine/clothWasm.wasm` from the source, uploads it as an artifact
+(`gh run download <run> -n clothWasm.wasm -D src/engine`) and fails while the committed file isn't that build.
 - **Structure** (`PbdParticleSystem.frame` / `step`): per frame, the share of the body's motion the cloth shouldn't feel is
   taken out (1 − world inertia, more past the move / rotation speed limits; `movementInertiaSmoothing`, 0.5 on every
   costume, means only the body's smoothed velocity is felt, which delays and softens the first swing). Then fixed 50 Hz

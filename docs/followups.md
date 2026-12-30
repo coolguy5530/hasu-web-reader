@@ -33,6 +33,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
+  `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measure its share of a
+  phone-class frame on a UTJ live first (`scripts/cloth_ab.mjs`).
 - **On air: the switcher's LookAt camera** (#726) (2026-12-28, from the four Fes×LIVEs' new `camera.json`): `broadcastCamera.ts`
   holds the last pose while a LookAt camera (CameraType 11) is on air, so after a seek On air shows the default wide
   view where the broadcast has a close-up. 撫子祭 has 71 LookAt cuts, A Day in Summer Light 78, 竜胆祭 59, The Buds 13,
