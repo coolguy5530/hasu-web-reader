@@ -34,7 +34,7 @@ import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS, placeOf, sceneOf, type Place } from "./places";
-import { EYE, campusDoors, doorAt, doorPrompt, facing, roomDoorsIn, type Door } from "./doors";
+import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround } from "./storyGround";
@@ -97,7 +97,7 @@ export const TALK_DISTANCE = 2.4;
 export const CAMPUS_PLACE = CAMPUS;
 /**
  * Whether she can go to place `id` (places.ts has every place): the campus, the reference's rooms (by a room's id or one
- * of its light versions') and the minigames registered so far; the game's places come with the port's item 22.
+ * of its light versions'), the game's stage scenes and story sets, and the minigames registered so far.
  */
 const canGo = (id: string) => {
   const kind = placeOf(id)?.kind;
@@ -496,8 +496,9 @@ export class CampusStage {
    */
   async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData, startAt: string | null = null) {
     this.walk.setStatus("loading");
-    const first = startAt ? placeOf(startAt) : null;
-    const room = first?.kind === "room" ? first : null;
+    // (a place to load in the campus's stead: a room, a stage, a story set; a minigame's starts from the campus)
+    const first = startAt && canGo(startAt) ? placeOf(startAt) : null;
+    const room = first && first.kind !== "campus" && first.kind !== "minigame" ? first : null;
     this.startAt = room ? null : startAt;
     if (room) this.returnAt = { at: new THREE.Vector3(at.x, at.y, at.z), yaw: at.yaw };
     const campus = placeOf(CAMPUS_PLACE)!;
@@ -719,6 +720,7 @@ export class CampusStage {
       group.userData.venue = venue;
       venue.show(true);
       if (!(await venue.whenSettled) || !ground) {
+        (ground as Ground | null)?.dispose();
         venue.release();
         throw new Error(`3d_stage_${place.stage} didn't load`);
       }
@@ -748,19 +750,16 @@ export class CampusStage {
 
   /**
    * Where she arrives in a game place without a door (`CampusBootstrap.Go`): a member's room just inside its door (as its
-   * corridor door puts her there), a venue at its spot, a story set where its characters stand (loadStorySet puts them
-   * at the origin facing as they mostly do, 180 in Unity's frame, −z here), another stage at its origin facing +z (where
-   * the game's members stand, facing the stream's camera).
+   * corridor door puts her there), a venue at its spot, a story set where its characters stand (loadStorySet puts her
+   * there, facing +z: the set taken into her frame), another stage at its origin facing +z (where the game's members
+   * stand, facing the stream's camera).
    */
   private async gameSpawnOf(place: Place): Promise<Arrival> {
     const v = (x: number, y: number, z: number, yaw: number): Arrival => ({ at: new THREE.Vector3(x, y, z), yaw });
     if (place.spawn) return v(place.spawn.x, place.spawn.y, place.spawn.z, place.spawn.yaw);
-    if (place.owner) {
-      const m = await roomManifest().catch(() => null);
-      const d = m && roomDoorsIn(m, "dorm_corridor_day").find((x) => x.to === place.id);
-      if (d) return v(d.arrive.x, d.arrive.y, d.arrive.z, d.arrive.yaw);
-    }
-    return v(0, 0, 0, place.kind === "storySet" ? Math.PI : 0);
+    const m = await roomManifest().catch(() => null);
+    const d = m && gameRoomDoors(m, "dorm_corridor_day").find((x) => x.to === place.id);
+    return d ? v(d.arrive.x, d.arrive.y, d.arrive.z, d.arrive.yaw) : v(0, 0, 0, 0);
   }
 
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
@@ -787,6 +786,7 @@ export class CampusStage {
     if (this.gameRoom) {
       this.gameRoom.removeFromParent();
       disposeRoom(this.gameRoom); // (a stage's venue with it)
+      if (this.still) this.setting.releaseBloom(); // (its bloom's targets, if it had a bloom volume)
       this.gameRoom = null;
       this.still = null;
       this.gameSpawn = null;
@@ -1130,7 +1130,7 @@ export class CampusStage {
     }
   }
 
-  /** Whether she can go to a place now (`jump` takes her there): the campus and the minigames until item 20 loads rooms. */
+  /** Whether she can go to a place now (`jump` takes her there): canGo, every place but a minigame not registered yet. */
   canGoTo(id: string): boolean {
     return canGo(id);
   }

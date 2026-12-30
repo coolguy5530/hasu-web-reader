@@ -453,7 +453,7 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   (−3.77, 0.475; the Unity walk's `RoomDoor`, x mirrored, is 4 cm off), so their doors copy the reference's: in from the
   corridor as its door 21 or 7 puts her in its room, out as that room puts her back.
 - **On the Places list only**: the hall and the bath (story sets, as the character viewer shows them: `loadStorySet`,
-  arriving where their characters stand), the studio (24) and the 2nd hall's With×MEETS version (31) at the stage's
+  arriving where their characters stand, facing as they do: +z, the set taken into her frame), the studio (24) and the 2nd hall's With×MEETS version (31) at the stage's
   origin facing +z (where the game's members stand, facing the stream's camera), and the six off-campus venues at the
   Unity walk's spots behind the audience (`places.ts` spawn; picked on each stage's floor, approved 2026-12-27).
 - A stage is drawn still as the character viewer draws a room (`LiveSetting.makeVenue` without a live, its venue

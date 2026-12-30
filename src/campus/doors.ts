@@ -94,18 +94,21 @@ export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
  * as the reference has them). Each door's z: the corridor's Door mesh has all 33 of its doors 3.31 m apart, these at
  * 2.65 and 3.18 (measured 2026-12-30), the reference's neighbours less that spacing.
  */
-export const GAME_ROOM_DOORS: { door: number; place: string; z: number }[] = [
-  { door: 24, place: "11", z: DORM_DOORS[23][1] - 3.31 },
-  { door: 10, place: "12", z: DORM_DOORS[11][1] - 3.31 },
+export const GAME_ROOM_DOORS: { door: number; place: string; next: number }[] = [
+  { door: 24, place: "11", next: 23 },
+  { door: 10, place: "12", next: 11 },
 ];
+/** The corridor's doors' spacing along it (m). */
+const DOOR_SPACING = 3.31;
 
 /**
  * The game rooms' doors as the reference's own dorm rooms have theirs (same shell, the door where the With×MEETS rooms
  * have it): in the corridor, a door on its wall (doors 18+ on the −x side, suite-layout.js TA) leading in as the
  * corridor's other doors do (their `arrive`); in the room, its door (`DORM_ROOM_DOOR`) leading back out as the
- * reference's rooms on that side do. From the manifest's own doors, so the two follow it.
+ * reference's rooms on that side do. From the manifest's own doors (their neighbour's z less the spacing too), so the two
+ * follow it.
  */
-function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
+export function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
   const corridor = SCENE_VARIANTS.get("dorm_corridor_day")!;
   const like = (right: boolean) => {
     // (a reference door on the same wall: door 21 on the −x side, 7 on the +x side)
@@ -114,9 +117,12 @@ function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
     const inn = m.scenes.find((s) => s.id === "dorm_corridor_day")?.portals.find((q) => q.id === `door${n}`);
     return out?.arrive && inn?.arrive ? { out, inn } : null;
   };
-  return GAME_ROOM_DOORS.flatMap(({ door, place, z }): Door[] => {
+  const corridorDoors = m.scenes.find((s) => s.id === "dorm_corridor_day")?.portals ?? [];
+  return GAME_ROOM_DOORS.flatMap(({ door, place, next }): Door[] => {
     const right = door > 17, ref = like(right);
-    if (!ref) return [];
+    const beside = corridorDoors.find((q) => q.id === `door${next}`);
+    if (!ref || !beside) return [];
+    const z = beside.pos[2] - DOOR_SPACING;
     const name = placeOf(place)?.en ?? place;
     if (corridor.includes(scene)) {
       const [x, y, rz] = ref.inn.arrive!.pos;

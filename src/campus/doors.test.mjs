@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { campusDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
+import { GAME_ROOM_DOORS, campusDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
 import { CAMPUS, isPlace } from "./places.ts";
 
 const MANIFEST = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors/manifest.json`;
@@ -32,7 +32,7 @@ test("every room's doors lead to places, arriving inside them", { skip }, () => 
     for (const d of roomDoorsIn(m, s.id)) {
       assert.ok(d.to === CAMPUS || isPlace(d.to), `${s.id} ${d.id} → ${d.to}`);
       // (a game room, Kozue's or Megumi's, isn't in the manifest: its doors are tested below)
-      if (d.to !== CAMPUS && m.scenes.some((x) => x.id === d.to)) assert.ok(inside(d.to, d.arrive), `${s.id} ${d.id} arrives inside ${d.to}`);
+      if (d.to !== CAMPUS && !GAME_ROOM_DOORS.some((g) => g.place === d.to)) assert.ok(inside(d.to, d.arrive), `${s.id} ${d.id} arrives inside ${d.to}`);
     }
   }
   const foyer = roomDoorsIn(m, "school_foyer");
