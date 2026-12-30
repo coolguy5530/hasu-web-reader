@@ -528,11 +528,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   `pjsk/ui/`). Options: CDN links for unversioned requests with `v` = the object's generation, version those paths in
   the client, a per-IP rate limit in the signer. December's estimated spend and how it was measured: `docs/monitoring.md`,
   "Not covered yet".
-- **Serve the assets from Cloudflare R2** (#753) (2026-12-29) **(ask)**: public behind `assets.hasu-archive.com` (the
-  user's pick), ~$18–22 a month against $550–650. The bucket, its domain and rules, the mirror (`hasu-r2-sync`) and the
-  signer's `r2` mode are in (`docs/asset-server.md`, "Cloudflare R2"). Left: playback in real Chrome and iPhone Safari
-  from R2, the switch (`SIGNING_MODE=r2`, the user's OK) with the two WAF rules made disabled (a non-browser block and a per-IP rate limit), Cloudflare's numbers in the admin site,
-  and after two quiet weeks retiring the Cloud CDN. Settles #752 at the switch.
+- **Serve the assets from Cloudflare R2** (#753) (2026-12-29) **(ask)**: switched 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`;
+  `docs/asset-server.md`, "Cloudflare R2"). Left: Cloudflare's numbers in the admin site, an iPhone Safari playback check,
+  and about two quiet weeks on (around 2027-01-13) retiring the Cloud CDN load balancer and its signing key, with #755.
 - **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror
   (`hasu-r2-sync`, #754) is for the switch only, so GCS can stay the source of truth and `SIGNING_MODE=cdn` stays a
   rollback. About two quiet weeks after the switch: the scripts and services that write the served folders (about 28

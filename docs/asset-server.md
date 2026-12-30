@@ -11,8 +11,8 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL for `<path>` in the bucket: on the Cloud CDN for versioned requests (since 2026-12-18), a GCS V4 URL otherwise (up to 7 days for versioned links, 1 hour otherwise). |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
-| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
-| Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | A public mirror of the served folders (53 GB) on Cloudflare, which charges nothing for downloads (#753, since 2026-12-29). Filled from the bucket by the Cloud Run job `hasu-r2-sync` (`services/r2-sync/`). With `SIGNING_MODE=r2` the signer sends every request there; until the switch it serves nothing to the site. See "Cloudflare R2" below. |
+| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. From 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) to the switch to R2 on 2026-12-30 08:40 UTC the signer sent versioned requests here; it's now the rollback (`SIGNING_MODE=cdn`), kept about two weeks. See "Cloud CDN" below. |
+| Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | A public mirror of the served folders (53 GB) on Cloudflare, which charges nothing for downloads (#753, since 2026-12-29). Filled from the bucket by the Cloud Run job `hasu-r2-sync` (`services/r2-sync/`). Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, signer `00024-8xw`) the signer sends every request there, and pages build their links to it. See "Cloudflare R2" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
 | `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
@@ -1290,7 +1290,13 @@ WebP, a campus bundle; `.inspect-tmp/gcp-cost/r2-test/check.sh`): byte-identical
 CORS preflight for `range`, and, in Chrome from the site's origin, Brotli/gzip decoding and Resource Timing sizes.
 `<audio>`/`<video>` playback needs real Chrome and iPhone Safari (the VS Code browser plays neither AAC nor WebM).
 
-**Switching** (needs the user's OK):
+**Switched 2026-12-30 08:40 UTC** with the user's OK (signer `00024-8xw`), after: the full copy (159,681 files,
+53.2 GB, 0 errors, 73 min), a `--check-headers` run (160,165 of 160,165 match), the hourly trigger, both WAF rules
+enabled (curl → 403, a browser and Twitterbot on `gacha/og/` → 200), and Chrome on a story part and a live, first
+through a local r2-mode signer, then on the deployed site: every asset from `assets.hasu-archive.com`, none failed, the
+live's `audio.m4a` playing. iPhone Safari wasn't checked before the switch (the user's call; the rollback is one setting).
+
+The steps, for a rollback and the record:
 1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
 2. Enable the two WAF rules (their ids: `GET /zones/<zone>/rulesets/phases/http_request_firewall_custom/entrypoint` and
    `…/http_ratelimit/entrypoint`; `PATCH …/rulesets/<ruleset>/rules/<rule>` with `{"enabled": true}`, or the dashboard).
