@@ -1,0 +1,119 @@
+import type { PointerEvent } from "react";
+import { KeyCap } from "../hud/KeyCap";
+import type { QuestPart, QuestStep } from "./model";
+import { readerStepLink, stepActionState, stepObjectiveText, stepPlaceSubLabel } from "./questUi";
+
+interface Props {
+  part: QuestPart | null;
+  step: QuestStep | null;
+  loading: boolean;
+  error: string | null;
+  touch: boolean;
+  onPlay2D: () => void;
+  onAdvance: () => void;
+  onOpenList: () => void;
+}
+
+/**
+ * Compact HUD tracker card for the active M8 story quest (matches `CampusHud.tsx`'s dark pill/card look).
+ * Positioned below the clock chip on the left so it stays clear of the minimap, top-right pills, touch joystick,
+ * and bottom-right E prompt on both desktop and 390 px phones.
+ */
+export function QuestTracker({
+  part,
+  step,
+  loading,
+  error,
+  touch,
+  onPlay2D,
+  onAdvance,
+  onOpenList,
+}: Props) {
+  if (!part && !loading && !error) return null;
+
+  const stop = (e: PointerEvent) => e.stopPropagation();
+  const action = step ? stepActionState(step) : null;
+  const subPlace = step ? stepPlaceSubLabel(step) : null;
+  const isLastStep = !!(part && step && step.index >= part.steps.length - 1);
+
+  return (
+    <aside
+      aria-label="Active quest"
+      onPointerDown={stop}
+      className="pointer-events-auto absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+194px)] flex w-[min(288px,calc(100vw-1.5rem))] flex-col gap-1.5 rounded-2xl border border-white/25 bg-[#0d1424]/80 px-3.5 py-2.5 text-white shadow backdrop-blur-sm"
+    >
+      {loading && !step ? (
+        <p className="text-sm text-white/80">Loading quest…</p>
+      ) : error && !step ? (
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-xs text-rose-200">{error}</p>
+          <button
+            type="button"
+            onClick={onOpenList}
+            className="flex min-h-9 shrink-0 items-center rounded-full bg-white/15 px-3 text-xs text-white"
+          >
+            Quests
+          </button>
+        </div>
+      ) : part && step && action ? (
+        <>
+          <div className="flex items-center justify-between gap-2 text-xs text-white/75">
+            <span className="min-w-0 truncate font-jp" lang="ja">
+              {part.partTitleJp || part.partTitleEn}
+            </span>
+            <span className="shrink-0 tabular-nums">
+              Step {step.index + 1} / {part.steps.length}
+            </span>
+          </div>
+
+          <div className="min-w-0">
+            <p className="truncate font-jp text-sm font-medium text-white" lang="ja">
+              {stepObjectiveText(step)}
+            </p>
+            {subPlace && <p className="truncate text-xs text-white/70">{subPlace}</p>}
+          </div>
+
+          <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+            {action.kind === "play2d" ? (
+              <button
+                type="button"
+                onClick={onPlay2D}
+                className="flex min-h-10 items-center rounded-full bg-game-grad px-3.5 text-xs font-medium text-white shadow"
+              >
+                {action.buttonLabel}
+              </button>
+            ) : (
+              <>
+                <a
+                  href={readerStepLink(part.slug, step.startTurn, { startLine: step.startLine })}
+                  target="_blank"
+                  rel="noopener"
+                  className="flex min-h-10 items-center rounded-full bg-game-grad px-3.5 text-xs font-medium text-white shadow"
+                >
+                  Read scene
+                </a>
+                <button
+                  type="button"
+                  onClick={onAdvance}
+                  className="flex min-h-10 items-center rounded-full bg-white/15 px-3 text-xs text-white hover:bg-white/25"
+                >
+                  {isLastStep ? "Complete" : "Next step"}
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={onOpenList}
+              aria-label="Open quests"
+              className="ml-auto flex min-h-10 items-center gap-1.5 rounded-full bg-white/10 px-3 text-xs text-white/90 hover:bg-white/20"
+            >
+              {!touch && <KeyCap k="J" height={20} />}
+              <span>Steps</span>
+            </button>
+          </div>
+        </>
+      ) : null}
+    </aside>
+  );
+}

@@ -372,11 +372,130 @@ function primaryBackgroundOf(run: StepRun): string | undefined {
   return bestBg ?? run.blankBg;
 }
 
+export interface FoldCutawaysOptions {
+  /** Maximum turn count of each intermediate cutaway step to fold back into its surrounding step (default: 3). */
+  maxCutawayTurns?: number;
+  /** Fold a 1-turn non-3D-set trailing cutaway at the end of a part after a >= 4-turn scene (default: true). */
+  foldTrailingCutaway?: boolean;
+}
+
+export interface ParseQuestStepsOptions extends FoldCutawaysOptions {
+  /** Whether to fold short 1–3 turn cutaways back into their surrounding step (default: true). */
+  foldCutaways?: boolean;
+}
+
+function stepPlaceKey(step: QuestStep): string {
+  return step.placeId !== null
+    ? `3d:${step.placeId}:${step.campusSpot ?? ""}`
+    : `2d:${step.propSet ?? step.background ?? ""}`;
+}
+
+function mergeFoldedSteps(host: QuestStep, slice: readonly QuestStep[]): QuestStep {
+  const cast = new Set<number>(host.cast);
+  const costumeIds = new Set<string>(host.costumeIds);
+  const byChar = new Map<number, Set<string>>();
+
+  const addByChar = (map: Record<number, string[]>) => {
+    for (const [k, list] of Object.entries(map)) {
+      const cid = Number(k);
+      let set = byChar.get(cid);
+      if (!set) {
+        set = new Set<string>();
+        byChar.set(cid, set);
+      }
+      for (const cos of list) set.add(cos);
+    }
+  };
+
+  addByChar(host.costumesByCharacter);
+  for (const s of slice) {
+    for (const c of s.cast) cast.add(c);
+    for (const cos of s.costumeIds) costumeIds.add(cos);
+    addByChar(s.costumesByCharacter);
+  }
+
+  const last = slice[slice.length - 1];
+  const costumesByCharacter: Record<number, string[]> = {};
+  for (const cid of [...byChar.keys()].sort((a, b) => a - b)) {
+    costumesByCharacter[cid] = [...byChar.get(cid)!].sort();
+  }
+
+  return {
+    ...host,
+    endTurn: last.endTurn,
+    turnCount: last.endTurn - host.startTurn + 1,
+    endLine: last.endLine,
+    cast: [...cast].sort((a, b) => a - b),
+    costumeIds: [...costumeIds].sort(),
+    costumesByCharacter,
+  };
+}
+
+/**
+ * Deterministic cutaway-folding pass (approved 2026-12-30):
+ * 1. Folds `A -> [one or more consecutive <= maxCutawayTurns cutaways] -> A` back into `A`, merging turn range,
+ *    `cast`, `costumeIds` and `costumesByCharacter` while keeping `A`'s place, mode, and `bgNote`. When overlapping
+ *    sandwiches compete, prefers a same-3D-set match and the larger surrounding scene. Never swallows a `"3d"` stop
+ *    into a tiny (< 4-turn) `"2d"` wrapper (preserves e.g. Part 1's Main Gate arrival between 1-turn forest stills).
+ * 2. Optionally folds a 1-turn non-3D-set trailing cutaway after a >= 4-turn scene (e.g. Part 4 T121 starry-sky
+ *    pan-up at the end of Kaho's room monologue).
+ */
+export function foldShortCutaways(
+  steps: readonly QuestStep[],
+  options: FoldCutawaysOptions = {},
+): QuestStep[] {
+  if (steps.length <= 1) return steps.map((s, idx) => ({ ...s, index: idx }));
+  const maxCutawayTurns = options.maxCutawayTurns ?? 3;
+  const foldTrailingCutaway = options.foldTrailingCutaway ?? true;
+
+  const out: QuestStep[] = steps.map((s) => ({ ...s }));
+
+  while (true) {
+    let best: { i: number; j: number; score: number } | null = null;
+    for (let i = 0; i < out.length; i++) {
+      const left = out[i];
+      const leftKey = stepPlaceKey(left);
+      let has3dBetween = false;
+      for (let j = i + 1; j < out.length; j++) {
+        const cur = out[j];
+        if (j > i + 1 && stepPlaceKey(cur) === leftKey) {
+          const tiny2dWrapper = left.mode === "2d" && has3dBetween && Math.max(left.turnCount, cur.turnCount) < 4;
+          if (!tiny2dWrapper) {
+            const sameSet = Boolean(left.propSet && left.propSet === cur.propSet);
+            const score = (sameSet ? 1_000_000 : 0) + (left.turnCount + cur.turnCount) * 1000 + cur.turnCount;
+            if (!best || score > best.score) best = { i, j, score };
+          }
+          break;
+        }
+        if (cur.turnCount > maxCutawayTurns) break;
+        if (cur.mode === "3d") has3dBetween = true;
+      }
+    }
+    if (!best) break;
+    out[best.i] = mergeFoldedSteps(out[best.i], out.slice(best.i, best.j + 1));
+    out.splice(best.i + 1, best.j - best.i);
+  }
+
+  if (foldTrailingCutaway && out.length >= 2) {
+    const prev = out[out.length - 2];
+    const last = out[out.length - 1];
+    if (prev.propSet && last.turnCount === 1 && !last.propSet && prev.turnCount >= 4) {
+      out[out.length - 2] = mergeFoldedSteps(prev, [prev, last]);
+      out.pop();
+    }
+  }
+
+  return out.map((s, idx) => ({ ...s, index: idx }));
+}
+
 /**
  * Parse a compiled `ScenarioData` into contiguous `QuestStep`s covering every turn `0..turns.length - 1`
- * with zero gaps and zero overlaps.
+ * with zero gaps and zero overlaps. Short 1–3 turn cutaways are folded by default (`foldCutaways: true`).
  */
-export function parseScenarioToQuestSteps(scenario: Pick<ScenarioData, "turns">): QuestStep[] {
+export function parseScenarioToQuestSteps(
+  scenario: Pick<ScenarioData, "turns">,
+  options: ParseQuestStepsOptions = {},
+): QuestStep[] {
   const turns = scenario.turns ?? [];
   if (turns.length === 0) return [];
 
@@ -435,7 +554,7 @@ export function parseScenarioToQuestSteps(scenario: Pick<ScenarioData, "turns">)
     }
   }
 
-  return runs.map((run, index) => {
+  const rawSteps = runs.map((run, index) => {
     const background = primaryBackgroundOf(run);
     const bgNote = !run.propSet && background && background !== BLANK_BG_ID ? bgNotes.get(background) : undefined;
     const firstTurn = turns[run.startTurn];
@@ -466,16 +585,21 @@ export function parseScenarioToQuestSteps(scenario: Pick<ScenarioData, "turns">)
     };
     return step;
   });
+
+  return options.foldCutaways === false ? rawSteps : foldShortCutaways(rawSteps, options);
 }
+
+/** Alias for `parseScenarioToQuestSteps`. */
+export const extractQuestSteps = parseScenarioToQuestSteps;
 
 /** Build a full `QuestPart` from a compiled `ScenarioData`, reading metadata verbatim from `scenario.episode`. */
 export function buildQuestPart(
   scenario: ScenarioData,
-  options: { playerCid?: number } = {},
+  options: { playerCid?: number } & ParseQuestStepsOptions = {},
 ): QuestPart {
   const ep = scenario.episode;
   const slug = scenario.slug ?? ep.slug ?? scenario.scriptId;
-  const steps = parseScenarioToQuestSteps(scenario);
+  const steps = parseScenarioToQuestSteps(scenario, options);
   return {
     slug,
     scriptId: scenario.scriptId || ep.scriptId,
