@@ -25,6 +25,8 @@ import { crowdShown } from "./performance";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
+import { CampusCalendar } from "./season";
+import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS } from "./places";
 
@@ -151,6 +153,10 @@ export class CampusStage {
   private startAt: string | null = null;
   /** Closes the talk's layer over the walk's keys. */
   private closeTalk: (() => void) | null = null;
+  /** The month and the Bloom Garden Party switch (season.ts): the places and the day listen to it. */
+  readonly calendar = new CampusCalendar();
+  /** The school day's clock for the time-of-day list (port plan item 4 sets it; null: no clock, no list). */
+  clock: ClockModel | null = null;
   /** The minigames' place (minigames/frame.ts): while one runs it's stepped and drawn instead of the walk. */
   readonly minigames: MinigamePlace;
   /** Closes the minigame's layer over the walk's keys; where she was before it. */

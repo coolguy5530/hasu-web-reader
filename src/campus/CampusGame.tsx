@@ -13,6 +13,12 @@ import { isTouch } from "../live/touch";
 import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
 import MinigameOverlay from "./minigames/MinigameOverlay";
+import { CampusList, type ListItem } from "./lists/CampusList";
+import { KeyCap } from "./hud/KeyCap";
+import { wardrobeItems } from "./lists/wardrobe";
+import { clockItems, seasonItems } from "./lists/pickers";
+import { loadCostumeCatalog, outfitOf, type CostumeCatalog } from "../live/wardrobe";
+import { Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
 import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
 
@@ -41,6 +47,9 @@ export default function CampusGame() {
   const [prompt, setPrompt] = useState<string | null>(null);
   const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk; offer: TalkOffer | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** The side list open (lists/CampusList.tsx), and the costume catalog the wardrobe is drawn from. */
+  const [list, setList] = useState<"wardrobe" | "seasons" | "clock" | null>(null);
+  const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
   const touch = isTouch();
   const full = playsFullCampus();
   const walk = stage.current?.walk;
@@ -76,6 +85,7 @@ export default function CampusGame() {
       redraw();
     };
     redraw();
+    s.calendar.onChange(redraw);
     let last = 0;
     s.onTick = () => {
       const now = performance.now();
@@ -149,6 +159,34 @@ export default function CampusGame() {
     const t = setTimeout(() => setNote(null), 4000);
     return () => clearTimeout(t);
   }, [note]);
+
+  /** Her wardrobe (F, or the button): the costume catalog first, once; opened only if the walk's still free by then. */
+  const showWardrobe = useCallback(() => {
+    if (stage.current?.walk.taken) return;
+    void loadCostumeCatalog().then((c) => {
+      setCatalog(c);
+      if (!stage.current?.walk.taken) setList((l) => l ?? "wardrobe");
+    }, (e) => {
+      console.warn("[campus] costume catalog", e);
+      setNote("Couldn't load the wardrobe.");
+    });
+  }, []);
+  /** Put an outfit of hers on her where she stands (CampusBootstrap.Wear): her talks stay hers; the link says what she wears. */
+  const wear = useCallback(async (id: string) => {
+    const s = stage.current;
+    // (her outfit, whatever head she has on: the one ticked)
+    if (!s || s.walk.busy || !s.playerKey || id === outfitOf(s.playerKey)) return;
+    const ok = await s.wear(id);
+    if (stage.current !== s) return;
+    if (!ok) {
+      setNote("Couldn't put that on.");
+      return;
+    }
+    redraw();
+    const url = new URL(location.href);
+    url.searchParams.set("as", id);
+    history.replaceState(history.state, "", url);
+  }, []);
   // who she is: the talks' player, or the link's (npcs.json, for anyone outside The Buds, names none)
   const playing = data?.as ?? characterOf(new URLSearchParams(location.search).get("as") ?? DEFAULT_PLAYER);
   const hudPrompt = useMemo<HudPrompt | null>(
@@ -169,12 +207,39 @@ export default function CampusGame() {
     s.setCrowd(!s.crowdOn);
     redraw();
   }, []);
+  // the HUD's keys, then the lists': F her wardrobe (only while the walk has the keys)
   const setWalkKeys = useCallback((keys: KeyHandler | null) => {
-    if (stage.current) stage.current.hudKeys = keys;
-  }, []);
+    if (!stage.current) return;
+    stage.current.hudKeys = (e) => {
+      if (keys?.(e)) return true;
+      if (e.code === "KeyF" && !e.repeat && !stage.current?.walk.taken) {
+        showWardrobe();
+        return true;
+      }
+      // T the month (the season / date list)
+      if (e.code === "KeyT" && !e.repeat && !stage.current?.walk.taken) {
+        setList("seasons");
+        return true;
+      }
+      return false;
+    };
+  }, [showWardrobe]);
   const setTalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.talkKeys = keys;
   }, []);
+
+  // the side list open (lists/): its heading and items, as the walk has them now
+  const sideList = ((): { heading: string; items: ListItem[] } | null => {
+    const s = stage.current;
+    if (!s || !list) return null;
+    if (list === "wardrobe") {
+      if (!catalog || !s.playerKey) return null;
+      const items = wardrobeItems(catalog, characterOf(s.playerKey), s.playerKey, (id) => void wear(id));
+      return { heading: `Wardrobe  ·  ${items.length}`, items };
+    }
+    if (list === "seasons") return { heading: "Season / Date", items: seasonItems(s.calendar, () => s.walk.busy) };
+    return s.clock ? clockItems(s.clock, () => setList(null)) : null;
+  })();
 
   // E's first act: talking to the member near her (walkState.ts ACTS)
   useEffect(() => {
@@ -221,9 +286,10 @@ export default function CampusGame() {
           loading={loading}
           touch={touch}
           note={note}
-          talking={walk.top !== "walk" && walk.top !== "menu"}
+          // (a side list open counts: the HUD's own menu, on the same layer, closes and can't open over it)
+          talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null}
           prompt={hudPrompt}
-          clock={null}
+          clock={stage.current?.clock ? { text: `${stage.current.clock.label}  ${stage.current.clock.displayTime}`, open: () => setList("clock") } : null}
           crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
           overheard={null}
           signs={signs}
@@ -233,6 +299,12 @@ export default function CampusGame() {
           setWalkKeys={setWalkKeys}
           corner={
             <>
+              {status === "ready" && !walk.taken && (
+                <button type="button" onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
+                  {/* (an icon alone on touch screens, as Characters is: the row beside the minimap is full at 390 px) */}
+                  {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}
+                </button>
+              )}
               {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
               {full && (
                 <a href="./campus-full.html" className="flex min-h-11 items-center rounded-full bg-black/60 px-3 text-sm text-white shadow">
@@ -246,6 +318,7 @@ export default function CampusGame() {
           }
         />
       )}
+      {sideList && walk && <CampusList id={list!} heading={sideList.heading} items={sideList.items} walk={walk} onClose={() => setList(null)} />}
       {talk && data && (
         <Dialogue
           data={data}
