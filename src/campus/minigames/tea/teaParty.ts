@@ -38,6 +38,8 @@ const TURN = 4;
 const KAHO = "花帆", KOZUE = "梢", GINKO = "吟子";
 const POUR = "mot_00_06190", FINISH = "mot_00_06191", HOLD = "mot_00_06200", SERVE = "mot_00_06201";
 const SIT = "mot_00_20011", DRINK = "mot_00_22850";
+/** Her standing between orders: the walk's own standing motion (CampusStage gives her it), as Unity's EndAct went back to. */
+const STAND = "mot_00_00010";
 const POUR_SOUND = "se_adv_pour_tea_0001", CUP_SOUND = "se_adv_teacup_put_0001";
 /** The pour's sound as the scene plays it (se_play volume 0.7, fade 0.7 s; se_stop fade 1 s). */
 const POUR_VOLUME = 0.7, POUR_FADE_IN = 0.7, POUR_FADE_OUT = 1;
@@ -160,9 +162,10 @@ export class TeaParty extends CampusMinigame {
       if (copy) placeAsStory(copy, p);
       return copy;
     }));
+    // (her motions loaded and retargeted once, kept for the round: talkMotion holds them until the game's over)
     const [, , , , , clips] = await Promise.all([
       ...Object.values(this.items).map((i) => this.props.load(i)),
-      Promise.all([FINISH, SERVE].map((m) => host.player.talkMotion(m))),
+      Promise.all([FINISH, SERVE, POUR, HOLD, STAND].map((m) => host.player.talkMotion(m))),
     ]) as [unknown, unknown, unknown, unknown, unknown, (THREE.AnimationClip[] | null)[]];
     for (const p of placed.slice(0, -1)) if (p) this.scene.add(p);
     this.tableCup = placed[placed.length - 1];
@@ -200,7 +203,8 @@ export class TeaParty extends CampusMinigame {
       console.warn("[campus] no one to sit at the table");
       return false;
     }
-    const drink = await this.guests[0].talkMotion(DRINK);
+    // each guest's drink and her seat to go back to, loaded once
+    const [drink] = await Promise.all(this.guests.flatMap((g) => [g.talkMotion(DRINK), g.talkMotion(SIT)]));
     this.drinkTime = length(drink, DRINK, 4.3);
     return true;
   }
@@ -214,9 +218,8 @@ export class TeaParty extends CampusMinigame {
     const [w, h] = b.size ?? [19.4, 11];
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
     plane.name = b.bgId ?? "background";
+    // (unturned, as the reader draws it: the plane faces the page's +z, where the story's cameras look from)
     storyPosition(b.position, plane.position);
-    // (the story's sprite faces the camera down Unity's +z: the page's -z, so turned to face +z here)
-    plane.rotation.y = Math.PI;
     plane.renderOrder = -1;
     this.scene.add(plane);
     this.bg = { texture, material };
@@ -292,16 +295,17 @@ export class TeaParty extends CampusMinigame {
     }
     this.face(dt);
     if (r.phase !== "Result") {
-      const serving = r.phase === "Serving" || r.phase === "Handing";
       const cid = this.seatCids[r.order.seat];
       const guest = this.nameOf(cid);
+      // (rounded to what the HUD can show, so it's drawn again only when that changes)
       this.view.set({
         cid, nameJa: guest.ja, nameEn: guest.en, tier: r.order.tier, numbers: showsNumbers(r.orderIndex),
-        patience: r.patience / r.patienceMax, volume: r.volume, target: target(r.order.tier), fade: fadesPastHalf(r.orderIndex),
+        patience: Math.round((r.patience / r.patienceMax) * 200) / 200, volume: Math.round(r.volume * 2) / 2,
+        target: target(r.order.tier), fade: fadesPastHalf(r.orderIndex),
       });
       if (r.phase === "Order") this.hud.hint(words("Hold"), key("Space"), words("Pour"));
       else if (r.phase === "Pouring") this.hud.hint(words("Let go to stop"));
-      else if (r.phase === "Serving") this.hud.hint(key("A"), key("D"), words("Guest"), GAP, key("Space"), words(`Serve ${this.nameOf(this.seatCids[serving ? r.chosen : r.order.seat]).en}`));
+      else if (r.phase === "Serving") this.hud.hint(key("A"), key("D"), words("Guest"), GAP, key("Space"), words(`Serve ${this.nameOf(this.seatCids[r.chosen]).en}`));
       else this.hud.hint();
     }
     this.hud.score(r.score, r.streak);
@@ -334,7 +338,7 @@ export class TeaParty extends CampusMinigame {
     else if (r.orderIndex === 2) this.hud.tip(TIP_NUMBERS, "No ml readout from here");
     else if (r.orderIndex === 4) this.hud.tip(TIP_FADE, "The tea hides past half now");
     const p = this.host.player;
-    this.endAct(p);
+    this.rest(p);
     this.dropHeld();
     void this.hand(this.items.teapot);
     if (this.tableCup) this.tableCup.visible = true;
@@ -398,14 +402,14 @@ export class TeaParty extends CampusMinigame {
     for (const [g, d] of this.drinking) {
       if ((d.left -= dt) > 0) continue;
       for (const p of d.props) p.removeFromParent();
-      this.endAct(g);
+      this.rest(g);
       this.drinking.delete(g);
     }
   }
 
   private onResult() {
     const r = this.round!;
-    this.endAct(this.host.player);
+    this.rest(this.host.player);
     this.dropHeld();
     if (this.tableCup) this.tableCup.visible = false;
     this.stopPour();
@@ -430,7 +434,21 @@ export class TeaParty extends CampusMinigame {
     });
   }
 
-  /** Back to her standing (or seated) motion over the switch blend. */
+  /**
+   * Back to standing (her) or sitting (a guest), as Unity's EndAct went back to her idle: played as a story motion's loop,
+   * so the round's motions stay loaded (CampusMember.endAct lets them go).
+   */
+  private rest(m: CampusMember) {
+    if (!m.inAct) return;
+    const id = m === this.host.player ? STAND : SIT;
+    const ask = (this.acts.get(m) ?? 0) + 1;
+    this.acts.set(m, ask);
+    void m.talkMotion(id).then((clips) => {
+      if (clips && this.acts.get(m) === ask && this.running) m.act(clips, id, { state: "loop", blend: true });
+    });
+  }
+
+  /** Out of the story's motions altogether, back to her own (the game's over). */
   private endAct(m: CampusMember) {
     this.acts.set(m, (this.acts.get(m) ?? 0) + 1);
     if (m.inAct) m.endAct();

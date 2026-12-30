@@ -75,6 +75,8 @@ export const CAMPUS_PLACE = "campus";
 const isPlace = (id: string) => id === CAMPUS_PLACE || isMinigame(id);
 /** The keys that move her (walkState.ts: only while the walk has the keys). */
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
+/** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
+const MINIGAME_KEYS = new Set(["Space", "Enter", "Escape", "KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 /** A member to meet: her data, where she stands (found at load), and her model once it's built. */
 export interface Npc {
@@ -333,7 +335,12 @@ export class CampusStage {
     if (this.disposed) return;
     this.placeBefore = this.place;
     this.place = id;
+    this.drag = null;
+    this.pinch.clear();
+    this.pinchFrom = null;
     this.closeMinigame = this.walk.openLayer("minigame", (e) => {
+      const k = e as KeyLike & { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
+      if (!MINIGAME_KEYS.has(e.code) || k.ctrlKey || k.metaKey || k.altKey) return false;
       if (!e.repeat) this.minigames.keys.press(e.code);
       return true;
     });
@@ -564,6 +571,8 @@ export class CampusStage {
   // ------------------------------------------------------------------ input
 
   private down = (e: PointerEvent) => {
+    // (a minigame's place has its own camera: drags and pinches don't turn the walk's under it)
+    if (this.minigames.active) return;
     this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pinch.size === 2) {
       const [a, b] = [...this.pinch.values()];
@@ -598,6 +607,7 @@ export class CampusStage {
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (this.minigames.active) return;
     this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
   };
 
