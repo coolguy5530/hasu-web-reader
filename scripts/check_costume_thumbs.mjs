@@ -7,6 +7,9 @@
 //   node scripts/check_costume_thumbs.mjs            CI: fails when a change touches the inputs of a checked picture
 //   node scripts/check_costume_thumbs.mjs --record <report.json>   after re-rendering and comparing
 //                                                     (scripts/diff_costume_thumbs.py), and after uploading
+//   node scripts/check_costume_thumbs.mjs --against <dir>   CI on PRs to beta: fails when the change touches an input
+//                                                     that differs from <dir>'s (a checkout of the PR's base), not the
+//                                                     record's: the record is of main's code, and beta's slices change it
 //   node scripts/check_costume_thumbs.mjs --files    the code files it hashes
 // It also fails when the recorded MD5s aren't the bucket's pictures (live/costume-thumb's version in
 // src/assetVersions.ts is a hash of their names and MD5s, scripts/update_asset_versions.py): re-record after an
@@ -52,14 +55,14 @@ const ASSETS = ["live/fes-20251031", "live/fes-20251031/motion", "live/fes-20251
 const sha = (buf) => createHash("sha256").update(buf).digest("hex").slice(0, 12);
 const md5 = (buf) => createHash("md5").update(buf).digest("base64");
 
-function versions() {
+function versions(root = ROOT) {
   const out = {};
-  for (const m of readFileSync(join(ROOT, "src/assetVersions.ts"), "utf8").matchAll(/^\s*"([^"]+)": "([^"]+)",$/gm)) out[m[1]] = m[2];
+  for (const m of readFileSync(join(root, "src/assetVersions.ts"), "utf8").matchAll(/^\s*"([^"]+)": "([^"]+)",$/gm)) out[m[1]] = m[2];
   return out;
 }
 
 /** The code files a thumbnail goes through, and each one's hash. */
-function codeFiles() {
+function codeFiles(root = ROOT) {
   const seen = new Map();
   const todo = [...ENTRIES];
   // value imports only: `import type` and `export type` are erased
@@ -67,7 +70,7 @@ function codeFiles() {
   while (todo.length) {
     const f = todo.pop();
     if (seen.has(f) || f in SKIP) continue;
-    const src = readFileSync(join(ROOT, f));
+    const src = readFileSync(join(root, f));
     seen.set(f, sha(src));
     for (const m of src.toString("utf8").matchAll(imports)) {
       const spec = m[1] ?? m[2];
@@ -75,19 +78,19 @@ function codeFiles() {
       const base = normalize(join(dirname(f), spec.replace(/\?.*$/, "")));
       // as Vite resolves them, `./x.js` naming x.ts included
       const hit = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}.mjs`, join(base, "index.ts"), base.replace(/\.js$/, ".ts"), base.replace(/\.js$/, ".tsx")]
-        .find((p) => existsSync(join(ROOT, p)) && statSync(join(ROOT, p)).isFile());
+        .find((p) => existsSync(join(root, p)) && statSync(join(root, p)).isFile());
       if (!hit) throw new Error(`${f}: can't resolve ${spec}`);
       todo.push(hit);
     }
   }
   // three.js renders them: its version, as package-lock.json pins it
-  const lock = JSON.parse(readFileSync(join(ROOT, "package-lock.json"), "utf8"));
+  const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
   seen.set("three", lock.packages["node_modules/three"].version);
   return Object.fromEntries([...seen].sort(([a], [b]) => a.localeCompare(b)));
 }
 
-function inputs(v) {
-  return { code: codeFiles(), assets: Object.fromEntries(ASSETS.map((a) => [a, v[a] ?? null])) };
+function inputs(v, root = ROOT) {
+  return { code: codeFiles(root), assets: Object.fromEntries(ASSETS.map((a) => [a, v[a] ?? null])) };
 }
 
 /** live/costume-thumb's version as update_asset_versions.py computes it from the bucket. */
@@ -151,7 +154,8 @@ function record(reportPath) {
   }
 }
 
-function check() {
+/** `against`: a checkout whose inputs stand in for the recorded ones (the PR's base), or null for the record's. */
+function check(against) {
   const gh = !!process.env.GITHUB_ACTIONS;
   const errors = [];
   const warnings = [];
@@ -165,12 +169,16 @@ function check() {
         + `${folderVersion(m.thumbs)}): after uploading thumbnails, record them (--record with the comparison's report)`);
     }
     const checked = Object.entries(m.thumbs).filter(([, t]) => t.checked);
-    const changed = [...diffKeys(m.inputs?.code, now.code), ...diffKeys(m.inputs?.assets, now.assets)];
+    const baseV = against && versions(against);
+    const was = against ? inputs(baseV, against) : m.inputs;
+    const changed = [...diffKeys(was?.code, now.code), ...diffKeys(was?.assets, now.assets)];
     if (changed.length && checked.length) {
-      errors.push(`${checked.length} thumbnails were checked with other inputs than these: ${changed.join(", ")}. `
+      errors.push((against ? `this changes what ${checked.length} checked thumbnails are drawn from: ${changed.join(", ")}. `
+        : `${checked.length} thumbnails were checked with other inputs than these: ${changed.join(", ")}. `)
         + "Re-render them, compare with the bucket's and record the result (docs/live-viewer.md, \"Keeping thumbnails current\")");
     } else {
-      const moved = checked.filter(([id, t]) => t.costume !== (v[`3d/costume/${id}`] ?? null)).map(([id]) => id);
+      const costumeWas = (id, t) => (against ? baseV[`3d/costume/${id}`] ?? null : t.costume);
+      const moved = checked.filter(([id, t]) => costumeWas(id, t) !== (v[`3d/costume/${id}`] ?? null)).map(([id]) => id);
       if (moved.length) {
         errors.push(`${moved.length} costume(s) changed since their thumbnails were checked (3d/costume/<id>): ${moved.join(", ")}. `
           + "Re-render them (--ids), compare and record");
@@ -199,5 +207,8 @@ if (arg === "--files") console.log(Object.keys(codeFiles()).join("\n"));
 else if (arg === "--record") {
   if (!process.argv[3]) throw new Error("--record <report.json from scripts/diff_costume_thumbs.py>");
   record(process.argv[3]);
+} else if (arg === "--against") {
+  if (!process.argv[3]) throw new Error("--against <a checkout of the PR's base>");
+  check(process.argv[3]);
 } else if (arg) throw new Error(`unknown argument ${arg}`);
-else check();
+else check(null);
