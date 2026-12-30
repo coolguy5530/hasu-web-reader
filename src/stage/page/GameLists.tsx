@@ -9,6 +9,8 @@ import { FOCUS } from "../../components/readerFocus";
 import type { StageGroup, StageRef } from "../library";
 import { menuPicture } from "./ModeMenu";
 import { logoUrl } from "./GrandPrixPanel";
+import { Sheet } from "./parts";
+import { en } from "../english";
 
 const pad4 = (n: number) => String(n).padStart(4, "0");
 /** a Quest Live area's season, its pictures' set: StandardQuestAreas.ImageType, the same as its id's season digits for all 60 (2026-12-28) */
@@ -119,6 +121,91 @@ const POP: React.CSSProperties = { fontFamily: "'Mochiy Pop P One', sans-serif",
 const DIGIT = 28;
 /** a Quest Live stage's QuestLevel (StandardQuestStages; the library keeps a Grand Prix stage's as `level`, a standard one's not yet) */
 const levelOf = (s: StageRef) => (s.level === undefined ? "" : String(s.level));
+
+type Dream = { w: number; series: { id: number; h: number; members: Record<string, [x: number, y: number, w: number, h: number]> }[] };
+let dream: Promise<Dream> | null = null;
+const loadDream = () => {
+  dream ??= fetch(assetUrl("/assets/live/idol-stage/dream/dream.json")).then((r) => {
+    if (!r.ok) throw new Error(`no Dream Live pages: ${r.status}`);
+    return r.json() as Promise<Dream>;
+  });
+  dream.catch(() => (dream = null));
+  return dream;
+};
+export const dreamPicture = (name: string) => assetUrl(`/assets/live/idol-stage/dream/${name}.webp`);
+/** a member's card as the series page shows it, by the stages cleared in this browser: not got before the first clear, then got with a
+ *  limit break for each clear after it (DreamLiveStageSelectMemberCell.Initialize 0x4B8640C: image_card_get_<series>_<LimitBreakTimes>,
+ *  else image_card_noget_<series>; DreamLiveStageSelectMemberData's ctor 0x4B871F4: the card is ready at the first clear, and a limit break
+ *  at each clear after it) */
+export const dreamCard = (g: StageGroup, best: (id: number) => bigint) => {
+  const cleared = g.stages.filter((s) => best(s.id) >= BigInt(s.scores[0])).length;
+  return dreamPicture(cleared ? `card_get_${g.id}_${Math.min(cleared - 1, 4)}` : `card_noget_${g.id}`);
+};
+
+/**
+ * Dream Live as the game showed it: a series' page (its picture, the panel's title and background: scripts/export_stage_dream.py) with each
+ * member's card where the page puts it, and the series button (RightTitlePanels' DreamLiveSeriesPanel: its tab and button) that opens the
+ * series' banners (TPopupDreamLiveSeasonList). It opens on the chosen member's series, else the last (DreamLiveStageSelectPanel.Setup).
+ * `fallback` shows if the pages can't be had.
+ */
+export function DreamSeries({ groups, group, best, onGroup, fallback }: {
+  groups: StageGroup[]; group: StageGroup | null; best: (id: number) => bigint; onGroup: (id: number) => void; fallback: React.ReactNode;
+}) {
+  const [data, setData] = useState<Dream | "failed" | null>(null);
+  useEffect(() => void loadDream().then(setData, () => setData("failed")), []);
+  const [picked, setPicked] = useState<number | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  if (data === "failed") return <>{fallback}</>;
+  if (!data) return <div className="mx-auto aspect-[1080/1920] w-full max-w-[540px] rounded-lg bg-surface" />;
+  const byId = new Map(groups.map((g) => [String(g.id), g]));
+  const series = data.series.find((s) => s.id === picked) ?? (group && data.series.find((s) => String(group.id) in s.members)) ?? data.series[data.series.length - 1];
+  const u = (v: number) => `${(v / data.w) * 100}cqw`;
+  return (
+    <>
+      <div className="relative mx-auto w-full max-w-[540px] overflow-hidden rounded-lg [container-type:inline-size]" style={{ aspectRatio: `${data.w} / ${series.h}` }}>
+        <img src={dreamPicture(`page_${series.id}`)} alt="" className="absolute inset-0 h-full w-full" draggable={false} />
+        {Object.entries(series.members).map(([id, [x, y, w, h]]) => {
+          const g = byId.get(id);
+          if (!g) return null;
+          return (
+            <button key={id} type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} aria-label={en(g.stages[0]?.name ?? g.name)}
+              className={`absolute select-none transition-transform active:scale-95 ${FOCUS}`} style={{ left: u(x), top: u(y), width: u(w), height: u(h) }}>
+              <img src={dreamCard(g, best)} alt="" className="h-full w-full" draggable={false} loading="lazy" />
+            </button>
+          );
+        })}
+        {/* the series button on its tab, top right (the tab 312 × 156, sliced 90 / 10; the button 234 × 58 with its right edge 282 in) */}
+        {data.series.length > 1 && (
+          <div className="absolute right-0 top-0" style={{ width: u(312), height: u(156), borderStyle: "solid", borderColor: "transparent", borderWidth: 0,
+            borderImage: `url(${dreamPicture("ui_sukusute_obi_title_re")}) 0 10 0 90 fill / 0 ${u(10)} 0 ${u(90)} stretch` }}>
+            <button type="button" onClick={() => setChoosing(true)} className={`absolute flex items-center justify-center whitespace-nowrap leading-none text-white ${FOCUS}`}
+              style={{ left: u(282 - 234), top: `calc(50% - ${u(29)})`, width: u(234), height: u(58), fontSize: u(30), ...SERIES_TEXT,
+                borderStyle: "solid", borderColor: "transparent", borderWidth: 0,
+                borderImage: `url(${dreamPicture("ui_sukusute_btn_01_on")}) 0 30 0 30 fill / 0 ${u(30)} 0 ${u(30)} stretch` }}>Series</button>
+          </div>
+        )}
+      </div>
+      {choosing && (
+        <Sheet title="Series" onClose={() => setChoosing(false)}>
+          <div className="mx-auto max-w-md space-y-3 px-4 py-4">
+            {data.series.map((s) => (
+              <button key={s.id} type="button" onClick={() => (setPicked(s.id), setChoosing(false))} aria-current={s.id === series.id || undefined}
+                className={`block aspect-[740/200] w-full select-none rounded-lg transition-transform active:scale-[0.98] ${s.id === series.id ? "outline outline-2 outline-offset-2 outline-action" : ""} ${FOCUS}`}>
+                <img src={dreamPicture(`banner_${s.id}`)} alt={seriesName(s, byId)} className="h-full w-full" draggable={false} />
+              </button>
+            ))}
+          </div>
+        </Sheet>
+      )}
+    </>
+  );
+}
+/** a series' name, as its stages' names start ("[Prism Echo]乙宗 梢") */
+const seriesName = (s: Dream["series"][number], byId: Map<string, StageGroup>) =>
+  Object.keys(s.members).map((id) => byId.get(id)?.stages[0]?.name.match(/^\[(.+?)\]/)?.[1]).find(Boolean) ?? "";
+/** the series button's text: FOT-RODINPRO-EB SDF (Noto Sans JP 800 stands in), white with a gold outline (_OutlineColor 0.761 0.584 0,
+ *  width 0.3) */
+const SERIES_TEXT: React.CSSProperties = { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, paintOrder: "stroke fill", WebkitTextStroke: "0.2em #c29500" };
 
 /** Daily Live's cell for a quest (image_daily_quest_area_select_<id>_1): its name and rewards are in the picture */
 export function DailyCard({ group, chosen, onClick }: { group: StageGroup; chosen: boolean; onClick: () => void }) {

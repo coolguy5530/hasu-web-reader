@@ -16,7 +16,7 @@ import { en, matches } from "../english";
 import { runClosed, runFailed, runOpened } from "../telemetry";
 import { type RunAsk, GpError, finishRun, noAnswer, rehearse, startRun } from "../gp/api";
 import { GrandPrixBanner, StartConfirm, logoUrl } from "./GrandPrixPanel";
-import { AreaMap, AreaTicket, DailyCard, GradeTicket, GrandPrixCalendar, areaStars } from "./GameLists";
+import { AreaMap, AreaTicket, DailyCard, DreamSeries, GradeTicket, GrandPrixCalendar, areaStars, dreamCard } from "./GameLists";
 import { GameLock, GameStars, ModeBanner, ModeMenu, bannerOf, modeColour } from "./ModeMenu";
 import { isLive, keepRun, playsLeft, refresh, startSignIn, useGrandPrix } from "./grandPrix";
 
@@ -185,7 +185,9 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
                 className={`h-11 w-full rounded-md border border-line bg-surface pl-9 pr-3 font-jp text-sm placeholder:text-muted ${FOCUS}`} />
             </label>
           )}
-          {mode === "grandprix" ? (
+          {mode === "dream" ? (
+            <DreamSeries groups={list} group={group} best={bestLove} onGroup={onGroup} fallback={<GroupRows groups={list} group={group} songs={songs} gp={gp} onGroup={onGroup} />} />
+          ) : mode === "grandprix" ? (
             <GrandPrixCalendar groups={list} group={group} terms={terms} onGroup={onGroup}
               badge={(g) => (gp.season?.id === g.id ? (gp.status === "open" ? "Live now" : gp.status === "results" ? "Results" : "Up next") : null)} />
           ) : sections.map(([title, gs]) => gs.length > 0 && (
@@ -213,26 +215,7 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
                 </ul>
               ) : mode === "grade" ? (
                 <GradeSeasons groups={gs} group={group} colour={colour} onGroup={onGroup} />
-              ) : (
-              <ul>
-                {gs.map((g) => {
-                  const song = g.song ? songs.get(g.song) : undefined;
-                  return (
-                    <li key={g.id}>
-                      <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
-                        {g.grandPrix ? <img src={logoUrl(g.id)} alt="" width={96} height={39} loading="lazy" className="h-[39px] w-24 shrink-0 object-contain" />
-                          : song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
-                        <span className="min-w-0 flex-1">
-                          <Words ja={g.name} className="block truncate text-sm" />
-                          <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
-                            : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages${gp.season?.id === g.id ? (gp.status === "open" ? " · Live now" : " · Up next") : ""}` : `${g.stages.length} stages`}</span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-              )}
+              ) : <GroupRows groups={gs} group={group} songs={songs} gp={gp} onGroup={onGroup} />}
             </section>
           ))}
           {!list.length && <p className="py-6 text-sm text-muted">No song matches.</p>}
@@ -243,14 +226,41 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
               {mode === "standard" ? <AreaMap group={group} title={<Words ja={group.name} />} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} /> : (
                 <>
                   <h2 className="flex items-center gap-2 pb-1 text-base font-medium"><span aria-hidden className="h-4 w-1 rounded-full" style={{ background: colour }} /><Words ja={group.name} /></h2>
+                  {mode === "dream" && <img src={dreamCard(group, bestLove)} alt="" className="my-2 block aspect-[510/331] w-full max-w-[22rem] select-none" draggable={false} />}
                   {stageRows}
                 </>
               )}
             </>
-          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : "a set"} to see its stages.</p>}
+          ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : mode === "dream" ? "a card" : "a set"} to see its stages.</p>}
         </div>
       </div>
     </>
+  );
+}
+
+/** The plain list of groups: Grand Prix logos or songs' jackets, with what they are */
+function GroupRows({ groups, group, songs, gp, onGroup }: {
+  groups: StageGroup[]; group: StageGroup | null; songs: Map<number, Song>; gp: ReturnType<typeof useGrandPrix>; onGroup: (id: number) => void;
+}) {
+  return (
+    <ul>
+      {groups.map((g) => {
+        const song = g.song ? songs.get(g.song) : undefined;
+        return (
+          <li key={g.id}>
+            <button type="button" onClick={() => onGroup(g.id)} aria-current={group?.id === g.id || undefined} className={`${line} ${group?.id === g.id ? "text-action" : ""}`}>
+              {g.grandPrix ? <img src={logoUrl(g.id)} alt="" width={96} height={39} loading="lazy" className="h-[39px] w-24 shrink-0 object-contain" />
+                : song && <img src={jacketUrl(song)} alt="" width={44} height={44} loading="lazy" className="h-11 w-11 shrink-0 rounded object-cover" />}
+              <span className="min-w-0 flex-1">
+                <Words ja={g.name} className="block truncate text-sm" />
+                <span className="block text-xs text-muted">{song ? `${CAST_NAMES_EN[song.center] ?? ""} center, ${terms[song.term] ?? "special"} deck`
+                  : g.grandPrix ? `${gpDays(g.grandPrix.times)}, ${g.stages.length} stages${gp.season?.id === g.id ? (gp.status === "open" ? " · Live now" : " · Up next") : ""}` : `${g.stages.length} stages`}</span>
+              </span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
