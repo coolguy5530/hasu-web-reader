@@ -391,8 +391,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
   its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data).
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
-  three.js port's items 10–14: #763, #772, #773, #776, #778); left: With×MEETS streams in their rooms; other recordings
-  on campus spots **(ask)** per case.
+  three.js port's items 10–14: #763, #772, #773, #776, #778), and the 1st music hall's four concerts (item 23, #819);
+  left: the 2nd hall's eight and the off-campus venues' seven (item 23, track F), With×MEETS streams in their rooms;
+  other recordings on campus spots **(ask)** per case.
+- **The stages' own audience figures have no bodies** (#818) (2026-12-30, from the port's item 23, PR #819): the stage
+  GLBs keep the figures' nodes (`audience_001_Lod3_OneAnimator`, `Mob001`: the 1st hall's start area comes from them) but
+  only their penlight meshes, so the 436 the Unity walk leaves standing round her in the 1st hall (hasu-campus D10) don't
+  show, nor the off-campus venues'. A re-export with their bodies and a bucket write **(ask)**.
 - **The follow camera in small rooms** (#798) (2026-12-30, from the port's item 20, PR #789): in a reference room's
   tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
   walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.
