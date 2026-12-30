@@ -241,16 +241,16 @@ Ginko.", still Sayaka), E's talk hiding the prompt, a failed load's chip, nothin
 up to nothing), 80 units over it and 34 under, 48 at the sides, 6 between; `[name]` 40, the line 52 with the game's −26
 line spacing (`line-height` 1.188), the reader's English 28 in Poppins, at most 1500 wide; a foot 78 tall with
 "2 / 5 · tap" (24) or, on the last line, the pills (66 tall, 26). The name stays over the line, as the Unity walk has
-it (the game's window puts it under: hasu-campus's row, approved 2026-12-22). No minimum size for the text, as the
+it (the game's window puts it under: approved 2026-12-22, a row in `docs/data-not-from-the-dump.md`). No minimum size for the text, as the
 reader's game look (the user, 2026-12-29: 10.6 px on a 390 × 844 phone); the English, which the game hasn't (28
 units would be 5.7 px there), and the hint are 12 px at least, and the pills keep the site's 44 px touch size.
 
 - **Keys** come through the talk's layer (`walkState.ts`): Space, Enter or a tap for the next line; Esc ends it.
 - **A host's offer** (`TalkOffer`; `CampusHud.Offer`, M10e): on her last line her Start pill (its words hers, e.g.
   "Raft across the lake") and **Not now**, in place of Read this scene and Bye. Enter or E take it, Esc or Not now
-  don't; Space only reads on, so it never starts anything, and the E that opened the talk isn't its Start (a key event
-  from before the window came up is ignored, as Unity's `shownFrame`). Start ends the talk, then does what she
-  offered. `CampusStage.offerFor` says what a member offers; nobody does until the hosts come (the port's item 31).
+  don't; Space only reads on (held, it reads through), so it never starts anything, not even on a focused pill. The E
+  that opened the talk can't be its Start (Unity's `shownFrame` guard): its keydown is handled before the window is up
+  to take keys. Start ends the talk, then does what she offered. `CampusStage.offerFor` says what a member offers; nobody does until the hosts come (the port's item 31).
 
 Checked 2026-12-30 in headless Chrome at 1280 × 720 and with touch at 390 × 844: a story talk with Ginko read through
 with Space to Read this scene and Bye, Esc giving the walk its keys back; an offer put on her for the check, Space to

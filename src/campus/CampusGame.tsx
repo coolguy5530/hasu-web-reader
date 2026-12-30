@@ -2,13 +2,13 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { CampusStage, type Npc } from "./campusStage";
 import { startPlaceOf } from "./walkState";
 import { Joystick } from "./Joystick";
-import { Dialogue, type TalkOffer } from "./Dialogue";
+import { Dialogue } from "./Dialogue";
 import { Minimap } from "./Minimap";
 import { CampusHud, type HudPrompt } from "./hud/CampusHud";
 import { SIGN_REACH } from "./hud/doorNames";
 import type { SignSource } from "./hud/SignNames";
 import type { KeyHandler } from "./walkState";
-import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk } from "./npcs";
+import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk, type TalkOffer } from "./npcs";
 import { isTouch } from "../live/touch";
 import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
@@ -83,6 +83,10 @@ export default function CampusGame() {
     };
   }, []);
 
+  const endTalk = useCallback(() => {
+    stage.current?.setTalking(null);
+    setTalk(null);
+  }, []);
   const startTalk = useCallback((n: Npc): boolean => {
     const t = nextTalk(n.data, data?.as);
     if (!t || !stage.current) return false;
@@ -90,15 +94,11 @@ export default function CampusGame() {
     s.setTalking(n, t);
     // (her Start ends the talk, then does what she offered)
     const o = s.offerFor?.(n) ?? null;
-    const offer = o && { label: o.label, accept: () => (s.setTalking(null), setTalk(null), o.accept()) };
+    const offer = o && { label: o.label, accept: () => (endTalk(), o.accept()) };
     setTalk({ npc: n, talk: t, offer });
     setPrompt(null);
     return true;
-  }, [data?.as]);
-  const endTalk = useCallback(() => {
-    stage.current?.setTalking(null);
-    setTalk(null);
-  }, []);
+  }, [data?.as, endTalk]);
 
   /** Walk as her (Characters): her talks, then her model where you stood; the link says who you are now. */
   const walkAs = useCallback(async (cid: number) => {

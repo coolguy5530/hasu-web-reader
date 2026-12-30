@@ -1,14 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { loadStoryFont } from "../characters/storyLine";
-import type { CampusData, CampusNpc, CampusTalk } from "./npcs";
+import type { CampusData, CampusNpc, CampusTalk, TalkOffer } from "./npcs";
 import { readerLink } from "./npcs";
 import type { KeyHandler, KeyLike } from "./walkState";
-
-/** What a minigame's host offers on her last line (CampusHud.Offer, M10e): the Start pill's words and what it does. */
-export interface TalkOffer {
-  label: string;
-  accept: () => void;
-}
 
 /** A length in the game's canvas units (1920 × 1080, Expand: `.game-subtitle-overlay`'s --game-u). */
 const u = (n: number) => `calc(var(--game-u) * ${n})`;
@@ -19,15 +13,14 @@ const u = (n: number) => `calc(var(--game-u) * ${n})`;
  * size everywhere (as the reader's game look, the user's call on 2026-12-29); the English, which the game hasn't, and
  * the hint stay readable on a phone (12 px at least: 28 units are 5.7 px on an upright one).
  */
-const WINDOW = { top: 80, bottom: 34, side: 48, gap: 6, name: 40, message: 52, english: 28, width: 1500, foot: 78, footTop: 12 };
+const WINDOW = { top: 80, bottom: 34, side: 48, gap: 6, name: 40, message: 52, english: 28, width: 1500, foot: 78, footTop: 12, hint: 24 };
 const PILL = { height: 66, words: 26, gap: 18, side: 36 };
 /** The pills keep the site's touch size where the game's would be smaller (an upright phone: 66 units are 13 px). */
-const pill = (gradient: boolean): CSSProperties => ({
+const PILL_SIZE: CSSProperties = {
   minHeight: `max(${u(PILL.height)}, 44px)`,
   padding: `0 max(${u(PILL.side)}, 16px)`,
   fontSize: `max(${u(PILL.words)}, 14px)`,
-  ...(gradient ? {} : { color: "#10131b" }),
-});
+};
 
 /**
  * A talk with a member, in the story's message window on the game's units (`.game-subtitle-*`, as the reader's game
@@ -36,8 +29,9 @@ const pill = (gradient: boolean): CSSProperties => ({
  * Unity walk has it (the game puts it under: docs/data-not-from-the-dump.md). A tap, Space or Enter shows the next line
  * (onLine: the stage plays it, its voice too, so it's called from the tap or key itself). After the last: the scene in
  * the reader and Bye; or, a host's (`offer`), her Start pill (Enter or E) and Not now (Esc). Space only reads on, so it
- * never starts anything, and the E that opened the talk isn't its Start. The keys come through the talk's layer
- * (walkState.ts): `setKeys` hands them over while it's up.
+ * never starts anything, not even on a focused pill. The keys come through the talk's layer (walkState.ts): `setKeys`
+ * hands them over while it's up. (The E that opened the talk can't be its Start, as Unity's `shownFrame` keeps it from
+ * being: its keydown has been handled before the window is up to take keys.)
  */
 export function Dialogue({ data, npc, talk, offer, touch, onLine, onClose, setKeys }: {
   data: CampusData;
@@ -53,15 +47,10 @@ export function Dialogue({ data, npc, talk, offer, touch, onLine, onClose, setKe
   // (the line shown, for a key repeat that comes before React has drawn the last one: each line plays once)
   const shown = useRef(0);
   shown.current = i;
-  // (when the talk came up: a key event from before it, the E that opened it, isn't its Start)
-  const opened = useRef(performance.now());
   useEffect(() => {
     void loadStoryFont();
   }, []);
-  useEffect(() => {
-    setI(0);
-    opened.current = performance.now();
-  }, [talk]);
+  useEffect(() => setI(0), [talk]);
   const n = talk.lines.length;
   const next = () => {
     const at = shown.current;
@@ -75,21 +64,30 @@ export function Dialogue({ data, npc, talk, offer, touch, onLine, onClose, setKe
   nextNow.current = next;
   useEffect(() => {
     setKeys((e: KeyLike) => {
+      const target = (e as Partial<KeyboardEvent>).target;
+      // (on a focused button or link, Enter is that control's)
+      const onControl = target instanceof HTMLElement && !!target.closest("a,button");
+      const enter = e.code === "Enter" || e.code === "NumpadEnter";
+      // Space reads on, held too, and never presses a focused pill
+      if (e.code === "Space") {
+        nextNow.current();
+        return true;
+      }
+      if (enter && onControl) return false;
+      if (enter && e.repeat) {
+        nextNow.current();
+        return true;
+      }
       if (e.repeat) return false;
-      const ev = e as Partial<KeyboardEvent>;
-      // (on a focused button or link, Enter and Space are that control's)
-      const onControl = ev.target instanceof HTMLElement && !!ev.target.closest("a,button");
-      const offering = !!offer && shown.current === n - 1;
-      const fresh = (ev.timeStamp ?? Infinity) > opened.current;
       if (e.code === "Escape") {
         onClose();
         return true;
       }
-      if (offering && fresh && (e.code === "Enter" || e.code === "NumpadEnter" || e.code === "KeyE") && !onControl) {
+      if (offer && shown.current === n - 1 && (enter || e.code === "KeyE")) {
         offer.accept();
         return true;
       }
-      if ((e.code === "Space" || e.code === "Enter" || e.code === "NumpadEnter") && !onControl) {
+      if (enter) {
         nextNow.current();
         return true;
       }
@@ -130,7 +128,11 @@ export function Dialogue({ data, npc, talk, offer, touch, onLine, onClose, setKe
             {line[0]}
           </p>
           {line[1] && (
-            <p className="game-subtitle-stroke font-sans font-normal text-white/85" style={{ ...textBox, fontSize: `max(${u(WINDOW.english)}, 12px)`, lineHeight: 1.3 }}>
+            // (its colour inline: .game-subtitle-stroke's white comes after Tailwind's utilities)
+            <p
+              className="game-subtitle-stroke font-sans font-normal"
+              style={{ ...textBox, fontSize: `max(${u(WINDOW.english)}, 12px)`, lineHeight: 1.3, color: "rgba(255,255,255,0.85)" }}
+            >
               {line[1]}
             </p>
           )}
@@ -139,15 +141,15 @@ export function Dialogue({ data, npc, talk, offer, touch, onLine, onClose, setKe
             style={{ minHeight: u(WINDOW.foot), paddingTop: u(WINDOW.footTop), gap: u(PILL.gap) }}
           >
             {!last ? (
-              <span className="font-normal text-white/60" style={{ fontSize: `max(${u(24)}, 12px)` }}>
+              <span className="font-normal text-white/60" style={{ fontSize: `max(${u(WINDOW.hint)}, 12px)` }}>
                 {i + 1} / {n} · {touch ? "tap" : "click"}
               </span>
             ) : offer ? (
               <>
-                <button className="flex items-center rounded-full bg-game-grad text-white shadow" style={pill(true)} onClick={(e) => (e.stopPropagation(), offer.accept())}>
+                <button className="flex items-center rounded-full bg-game-grad text-white shadow" style={PILL_SIZE} onClick={(e) => (e.stopPropagation(), offer.accept())}>
                   {offer.label}
                 </button>
-                <button className="flex items-center rounded-full bg-white shadow" style={pill(false)} onClick={(e) => (e.stopPropagation(), onClose())}>
+                <button className="flex items-center rounded-full bg-white text-ink shadow" style={PILL_SIZE} onClick={(e) => (e.stopPropagation(), onClose())}>
                   Not now
                 </button>
               </>
@@ -158,13 +160,13 @@ export function Dialogue({ data, npc, talk, offer, touch, onLine, onClose, setKe
                   target="_blank"
                   rel="noopener"
                   className="flex items-center rounded-full bg-game-grad text-white shadow"
-                  style={pill(true)}
+                  style={PILL_SIZE}
                   onClick={(e) => e.stopPropagation()}
                   title={part?.[1]}
                 >
                   Read this scene
                 </a>
-                <button className="flex items-center rounded-full bg-white shadow" style={pill(false)} onClick={(e) => (e.stopPropagation(), onClose())}>
+                <button className="flex items-center rounded-full bg-white text-ink shadow" style={PILL_SIZE} onClick={(e) => (e.stopPropagation(), onClose())}>
                   Bye
                 </button>
               </>

@@ -16,11 +16,10 @@ import { warmUp } from "../engine/gpuWarmup";
 import { Ground } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember } from "./member";
-import { campusCostume, type CampusData, type CampusNpc, type CampusTalk } from "./npcs";
+import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
-import type { TalkOffer } from "./Dialogue";
 
 export type { CampusStatus };
 

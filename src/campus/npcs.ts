@@ -92,6 +92,11 @@ export interface CampusTalk {
 }
 /** The outdoor campus places a talk can be at in the story (make_campus_npcs.py PLACES). */
 export type CampusPlace = "gate" | "front" | "courtyard" | "hall2" | "gym" | "cafeteria";
+/** What a minigame's host offers on her talk's last line (CampusHud.Offer, M10e): the Start pill's words and what it does. */
+export interface TalkOffer {
+  label: string;
+  accept: () => void;
+}
 export interface CampusNpc {
   cid: number;
   /** Her name in English (The Buds' index) and as the story's message window writes it (花帆). */
