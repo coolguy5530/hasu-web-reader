@@ -150,7 +150,8 @@ export class TalkStaging {
           breathing: breathing ?? DEFAULT_BREATHING_WEIGHT,
         });
       } else if (ev[1] === "e") this.express(m, ev[2], ev[3]);
-      else {
+      else if (ev[1] === "l") {
+        // (blush and tears, "bl" and "tr", aren't played yet: hasu-campus #128)
         m.storyFace?.playABLip(ev[2], ev[3]);
         this.forced.set(m, at + ev[2]);
       }
