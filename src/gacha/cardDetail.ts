@@ -68,8 +68,8 @@ export interface CardDetail {
   /** English card title and skill templates ({n} = the game's n-th number at the chosen level) for both game modes.
    * `src` lists the translation sources used on this card's skills: "s" the site's own (School Idol Stage, scripts/translate_stage_text.py),
    * "k" kachagain, "l" linkura-master-translation, "e" site fill. A skill whose higher levels add a clause has a template per run of
-   * levels: [from level, template][]. */
-  en?: { name: string; skills: Record<string, { n: string; t: string | [number, string][] }>; src?: string[] };
+   * levels: [from level, template][]. `a` marks English written with AI ("s" and "e"), which the page labels. */
+  en?: { name: string; skills: Record<string, { n: string; t: string | [number, string][]; a?: 1 }>; src?: string[] };
 }
 
 const cache = new Map<number, Promise<CardDetail>>();
@@ -117,8 +117,11 @@ export function englishAt(detail: CardDetail, key: string, level: number): { nam
   const en = detail.en?.skills[key];
   const skill = detail.skills[key];
   if (!en || !skill) return null;
-  // full-width digits made ASCII, as scripts/translate_stage_text.py reads them
-  const nums = (textAt(skill, level).normalize("NFKC").match(/\$[^$]*\$/g) ?? []).map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1));
+  // full-width digits made ASCII, as scripts/translate_stage_text.py reads them; five digits or more get thousands
+  // separators, as its grouped() gives the numbers in the template
+  const nums = (textAt(skill, level).normalize("NFKC").match(/\$[^$]*\$/g) ?? [])
+    .map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1))
+    .map((n) => n.replace(/(?<![.\d])\d{5,}/, (d) => Number(d).toLocaleString("en-US")));
   let t = typeof en.t === "string" ? en.t : en.t[0][1];
   if (typeof en.t !== "string") for (const [from, run] of en.t) if (level >= from) t = run;
   const parts: { text: string; num: boolean }[] = [];

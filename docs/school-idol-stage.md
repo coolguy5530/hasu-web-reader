@@ -274,7 +274,15 @@ Japanese font.
   cut at its commas into conditions (〜とき, 〜たび, 〜場合: "when…", "if…"), scopes (このステージ中 "for the duration of the live",
   このセクション中, N回の間 "for the next N uses") and items, and each is matched against `clauses.json` (471 patterns). An item
   "<term>を<value>" whose term is in `glossary.json` needs no pattern of its own. Items in a row share their verb ("increase LOVE
-  earned by 40% and heart limit by 60"), a condition after items starts a new sentence and a scope after them follows a semicolon.
+  earned by 40% and heart limit by 60"), but not after "worth …" ("gain Skill Hearts worth 1020 Beat Hearts and gain 1020
+  Voltage Pt."); a condition after items starts a new sentence, a scope after them follows a semicolon, and a "the higher …,
+  the …" item is a sentence of its own.
+- **Lists of members and cards** (2026-12-30): a pattern says how its list reads. `{who|either}` is a skill of one of them,
+  "Kozue's, Tsuzuri's or Megumi's skill" ("Kozue, Tsuzuri and Megumi's skill" read as one skill they share);
+  `{who|cards}` / `{who|skills}` keep kinds of card apart from members, "Kaho and Ginko's cards and Dress Cards";
+  `{who|pl}` puts kinds of card in the plural ("used by Cerise Bouquet and Dress Cards"), and `{who|uses}` agrees with the
+  list ("the next Love Attract DOLLCHESTRA members use"). Numbers of five digits or more get thousands separators,
+  102,000 (the game writes 102000); the card pages group the numbers they fill in the same way.
 - **The checks** (any of them fails the run): a segment no pattern matches, listed with how often it comes up; an English text
   that doesn't use every number of its Japanese exactly once (it stops at the first); two texts with the same key; and, when
   the store has the exported screens, a screen word with no English (without them it says so and skips that check). On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),

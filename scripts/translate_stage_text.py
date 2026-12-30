@@ -58,6 +58,9 @@ class Text:
     shaped: str
     values: dict[str, str] = field(default_factory=dict)
     kinds: dict[str, str] = field(default_factory=dict)
+    # an owner hole's names one by one, each with what it is (who_as()): "one" a member or unit, "group" a unit's
+    # members, "card" a kind of card ("Dress Card", said "Dress Cards" for them all), "named" one card
+    who: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
 
     def hole(self, kind: str, en: str) -> str:
         t = f"⟨{len(self.values)}⟩" if kind == "v" else f"⟦{len(self.values)}⟧"
@@ -80,6 +83,30 @@ def owners() -> list[tuple[str, str]]:
 
 OWNERS = owners()
 OWNER = "|".join(re.escape(k) for k, _ in OWNERS)
+CARD_KINDS = {k for k in GLOSSARY["cards"] if k != "_"} | {k for k in GLOSSARY["terms"] if k.endswith("カード") and k != "カード"}
+
+
+def who_as(people: list[tuple[str, str]], form: str) -> str:
+    """An owner list as a pattern's {who|form} says it: "pl" kinds of card in the plural (used by Kaho and Dress Cards);
+    "cards" / "skills" the members' cards or skills and the kinds of card (Kaho and Ginko's cards and Dress Cards);
+    "either" each one's, with "or" (Kozue's or Ginko's skill, a DOLLCHESTRA member's skill: a skill of one of them, not
+    one they share)."""
+    def pl(n: str, k: str) -> str:
+        return n + "s" if k == "card" else n
+
+    if form == "pl":
+        return join([pl(n, k) for n, k in people])
+    if form in ("cards", "skills"):
+        own = [n for n, k in people if k in ("one", "group")]
+        rest = [pl(n, k) for n, k in people if k not in ("one", "group")]
+        return join(([f"{join(own)}'s {form}"] if own else []) + rest)
+    if form == "either":
+        return join([f"a {n.removesuffix(' members')} member's" if k == "group" else f"{n}'s" for n, k in people], "or")
+    raise ValueError(form)
+
+
+def plural(people: list[tuple[str, str]] | None) -> bool:
+    return people is not None and (len(people) > 1 or people[0][1] in ("group", "card"))
 MOODS = {k: GLOSSARY["terms"][k] for k in ("ハッピー", "ニュートラル", "メロウ")}
 
 
@@ -102,21 +129,43 @@ def shape(text: str) -> Text:
         return t.hole("title", f"《{en}》") if en else m.group(0)
 
     full = "|".join(re.escape(k) for k in GLOSSARY["fullNames"] if k != "_")
-    s = re.sub(rf"ペアカード\[([^\]]*)\]({full})",
-               lambda m: t.hole("who", f"Pair Card [{TITLES.get(m.group(1), m.group(1))}] {GLOSSARY['fullNames'][m.group(2)]}"), s)
+
+    def pair_card(m: re.Match) -> str:
+        en = f"Pair Card [{TITLES.get(m.group(1), m.group(1))}] {GLOSSARY['fullNames'][m.group(2)]}"
+        tok = t.hole("who", en)
+        t.who[tok] = [(en, "named")]
+        return tok
+
+    s = re.sub(rf"ペアカード\[([^\]]*)\]({full})", pair_card, s)
     s = re.sub(r"《([^》]*)》", title, s)
     s = re.sub(r"\[([^\]]*)\]", lambda m: t.hole("title", f"[{TITLES.get(m.group(1), m.group(1))}]"), s)
     en = dict(OWNERS)
 
     def owner_list(m: re.Match) -> str:
         parts = re.findall(rf"(?:{OWNER})(?:のメンバー)?", m.group(0))
-        names = [en[p.removesuffix("のメンバー")] + (" members" if p.endswith("のメンバー") else "") for p in parts]
-        return t.hole("who", "/".join(names) if "/" in m.group(0) else join(names))
+        people = [owner(p) for p in parts]
+        if "/" in m.group(0):  # all of A/B/C: said as the game writes it
+            return t.hole("who", "/".join(n for n, _ in people))
+        tok = t.hole("who", join([n for n, _ in people]))
+        t.who[tok] = people
+        return tok
+
+    def owner(p: str) -> tuple[str, str]:
+        base = p.removesuffix("のメンバー")
+        if p != base:
+            return f"{en[base]} members", "group"
+        if base in CARD_KINDS:
+            return en[base], "card" if en[base].endswith(" Card") else "named"
+        return en[base], "one"
 
     s = re.sub(rf"(?:{OWNER})(?:のメンバー)?(?:[、/](?:{OWNER})(?:のメンバー)?)*", owner_list, s)
     # a pair card in a list of other owners: one list
     while (m := re.search(r"(⟦\d+⟧)、(⟦\d+⟧)", s)) and t.kinds[m.group(1)] == t.kinds[m.group(2)] == "who":
-        s = s[:m.start()] + t.hole("who", join([t.values[m.group(1)], t.values[m.group(2)]])) + s[m.end():]
+        a, b = m.group(1), m.group(2)
+        tok = t.hole("who", join([t.values[a], t.values[b]]))
+        if a in t.who and b in t.who:
+            t.who[tok] = t.who[a] + t.who[b]
+        s = s[:m.start()] + tok + s[m.end():]
     mood = "|".join(MOODS)
     s = re.sub(rf"((?:{mood})(?:、(?:{mood}))+)(?:いずれか)?",
                lambda m: t.hole("mood", join([MOODS[x] for x in m.group(1).split("、")], "or")), s)
@@ -171,7 +220,8 @@ PATTERNS["items"] = table("missions") + PATTERNS["items"]
 
 def fill(en: str, m: re.Match, t: Text) -> str:
     """The English template with its slots filled: {v} as written, {v|abs} without its sign, {v|inc} increase/decrease by
-    the sign, {term} from the glossary; names and titles stay holes until the end."""
+    the sign, {term} from the glossary, {who|uses} the verb that agrees with the list; names and titles stay holes until
+    the end ({who|pl}, {who|cards}, {who|skills}, {who|either}: who_as())."""
 
     def one(x: re.Match) -> str:
         name, flt = x.group(1), x.group(2)
@@ -180,6 +230,10 @@ def fill(en: str, m: re.Match, t: Text) -> str:
             return TERMS[val]
         if name.startswith("effect"):
             return EFFECTS[val]
+        if name.startswith("who") and flt:
+            if flt == "uses":  # the verb after the list: Kaho uses, Kaho and Sayaka use
+                return "use" if plural(t.who.get(val)) else "uses"
+            return val + "\x01" + flt
         if flt == "abs":
             return val + "\x01abs"
         if flt == "s":
@@ -243,16 +297,39 @@ def plain_segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
     return None
 
 
-# verbs a list of items says once: "increase A by 1 and B by 2"
+# verbs a list of items says once: "increase A by 1 and B by 2"; not after "worth …" ("gain Skill Hearts worth 5 Beat
+# Hearts and 10 Voltage Pt." reads as Skill Hearts worth both)
 SHARED = ("increase ", "decrease ", "gain ", "lose ", "recover ")
+# "the higher X, the more Y": a sentence of its own, as an "and" after it would read as part of the Y
+COMPARATIVE = re.compile(r"the (?:more|less|higher|lower|further|stronger|weaker|shorter|longer)\b")
+# A 1種類(合計2枚)、B 1種類(合計1枚)を山札に追加: the kinds before the last are said inside its "add … to the draw pile"
+KINDS = re.compile(r"⟨\d+⟩ kinds? of .*\)")
+TO_PILE = " to the draw pile"
 
 
 def items_list(items: list[str]) -> str:
-    out = [items[0]]
-    for prev, x in zip(items, items[1:]):
+    kinds: list[str] = []
+    merged: list[str] = []
+    for x in items:
+        if KINDS.fullmatch(x):
+            kinds.append(x)
+            continue
+        if kinds and x.startswith("add ") and TO_PILE in x:
+            at = x.index(TO_PILE)
+            x = "add " + join(kinds + [x[4:at]]) + x[at:]
+            kinds = []
+        merged += kinds + [x]
+        kinds = []
+    merged += kinds
+    groups: list[list[str]] = []
+    for prev, x in zip([None, *merged], merged):
+        if prev is None or COMPARATIVE.match(x) or COMPARATIVE.match(prev):
+            groups.append([x])
+            continue
         verb = next((v for v in SHARED if x.startswith(v)), None)
-        out.append(x.removeprefix(verb) if verb and prev.startswith(verb) else x)
-    return join(out)
+        groups[-1].append(x.removeprefix(verb) if verb and prev.startswith(verb) and " worth " not in prev else x)
+    out = [join(g) for g in groups]
+    return ". ".join([out[0], *(g[:1].upper() + g[1:] for g in out[1:])])
 
 
 def sentence(parts: list[tuple[str, str]]) -> str:
@@ -343,20 +420,22 @@ def translate(text: str) -> Result:
             lead = m.group(1) if m and "⟨" not in m.group(1) else ""  # a number is said once
             noun = re.fullmatch(rf"(?:(⟦\d+⟧)の?使用による)?({NOUN})", seg)
             if noun:
-                en = {**TERMS, **EFFECTS}[noun.group(2)]
-                nouns.append(f"{en} from {noun.group(1)}" if noun.group(1) else en)
+                nouns.append(({**TERMS, **EFFECTS}[noun.group(2)], noun.group(1)))
                 continue
             got = segment(seg, t)
             if got is None:
                 missing.append(seg)
                 continue
-            head = re.match(rf"(?:⟦\d+⟧の?使用による)?({NOUN})", seg)
+            head = re.match(rf"(?:(⟦\d+⟧)の?使用による)?({NOUN})", seg)
             if nouns and head and got[0][0] == "items":
-                last = {**TERMS, **EFFECTS}[head.group(1)]
-                got[0] = ("items", got[0][1].replace(last, join(nouns + [last]), 1))
+                last = {**TERMS, **EFFECTS}[head.group(2)]
+                # all from the item's own owner: "A, B and C from Dress Cards", not "from Dress Cards" after each
+                same = head.group(1) and all(w == head.group(1) for _, w in nouns)
+                words = [n if same or not w else f"{n} from {w}\x01pl" for n, w in nouns]
+                got[0] = ("items", got[0][1].replace(last, join(words + [last]), 1))
                 nouns = []
             if nouns:
-                missing.append("、".join(nouns))
+                missing.append("、".join(n for n, _ in nouns))
                 nouns = []
             parts += got
         sentences.append(sentence(parts))
@@ -370,8 +449,13 @@ def translate(text: str) -> Result:
         raise ValueError(f"numbers used {[count[k] for k in wrong]} times in {en!r} for {text!r}")
 
     def value(m: re.Match) -> str:
-        v = t.values[m.group(1)]
-        return v.lstrip("+-") if m.group(2) == "abs" else v + (m.group(2) or "")
+        tok, form = m.group(1), m.group(2)
+        v = t.values[tok]
+        if t.kinds[tok] == "who" and form:
+            return who_as(t.who[tok], form) if tok in t.who else v + {"cards": "'s cards", "skills": "'s skills", "either": "'s"}.get(form, "")
+        if t.kinds[tok] == "v":
+            v = grouped(v)
+        return v.lstrip("+-") if form == "abs" else v + (form or "")
 
     en = re.sub(r"(⟨\d+⟩|⟦\d+⟧)(?:\x01(\w+))?", value, en)
     en = re.sub(r"(s)'s\b", r"\1'", en)  # Cerise Bouquet members' skill
@@ -385,14 +469,20 @@ def readable(seg: str, t: Text) -> str:
 
 # --- the card pages: one template for every level -----------------------------------------------------------------
 
-DIGITS = re.compile(r"\d+(?:\.\d+)?")
+DIGITS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+
+
+def grouped(v: str) -> str:
+    """Thousands separators in a number of five digits or more, 102,000 (src/gacha/cardDetail.ts englishAt does the same
+    for the numbers it fills in); the game writes 102000."""
+    return re.sub(r"(?<![.\d])\d{5,}", lambda m: f"{int(m.group(0)):,}", v)
 
 
 def card_template(levels: list[str]) -> str | None:
     """A skill's text at every level as one template for the card pages (src/gacha/cardDetail.ts englishAt): each level's
     English, with the numbers that change with the level as {k}, the k-th $…$ number of that level's Japanese (its digits
     only: signs and % stay in the words). Every level is checked: the template filled with its numbers has to give its own
-    English, or there's no template (None)."""
+    English, or there's no template (None). Numbers are compared without their thousands separators (grouped())."""
     ens = []
     for ja in levels:
         r = translate(ja)
@@ -405,7 +495,7 @@ def card_template(levels: list[str]) -> str | None:
         return None
     def same(a: str, b: str) -> bool:
         try:
-            return float(a) == float(b)
+            return float(a.replace(",", "")) == float(b.replace(",", ""))
         except ValueError:  # a $…$ value with no number in it
             return a == b
 
@@ -427,7 +517,7 @@ def card_template(levels: list[str]) -> str | None:
     tpl = "".join(out)
 
     def fill(v: list[str]) -> str:
-        return re.sub(r"\{(\d+)\}|\{\{|\}\}", lambda m: v[int(m.group(1))] if m.group(1) else m.group(0)[0], tpl)
+        return re.sub(r"\{(\d+)\}|\{\{|\}\}", lambda m: grouped(v[int(m.group(1))]) if m.group(1) else m.group(0)[0], tpl)
 
     return tpl if all(fill(v) == en for v, en in zip(values, ens)) else None
 

@@ -75,6 +75,10 @@ Idol Story; the rhythm game's skills: linkura) credited and linked under the ski
   with the level as `{k}`, the k-th `$…$` number of that level's text, checked at every level), or, for the 29 whose higher
   levels add a clause, a template per run of levels (`[[from level, template], …]`, `englishAt` takes the last reached).
   No credit: kachagain's skill text is no longer used (its card titles still are).
+- **AI label** (2026-12-30, the user's ask): the site's own skill English (School Idol Stage, and the `e` fills below) was
+  written with AI, so those skills carry `"a": 1` in `cards/<series>.json`, show a small "AI" pill next to their name, and
+  the credit line under the skills says "Skills marked AI were translated with AI and may have mistakes." linkura's text
+  isn't marked.
 - **Rhythm Game skills & select tickets**: all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
   from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
   extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
