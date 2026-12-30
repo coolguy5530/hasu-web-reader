@@ -167,6 +167,12 @@ export class CampusMember {
   private frame = 0;
   /** A talk's story motion (storyMotion.ts plays it on her mixer), or null: her gaits. */
   private acting: MotionHost | null = null;
+  /**
+   * A talk's first motion asked for while she's still in a stride: it starts once she's come to a stand (her gaits
+   * blend to standing meanwhile), as CampusMember.UpdateAct holds it at its start: a story motion and a stride never
+   * show together (the loops stand out from her, which only keepOverFeet takes back, in the gaits alone).
+   */
+  private pending: { clips: THREE.AnimationClip[]; id: string; start: StoryMotionStart } | null = null;
   /** The talk's motions, retargeted to her (the same clips each time a motion plays, as playStoryMotion asks). */
   private talkClips = new Map<string, Promise<THREE.AnimationClip[] | null>>();
   private fade: PoseFade | null = null;
@@ -222,10 +228,10 @@ export class CampusMember {
   }
 
   /** Her clips of a story motion, retargeted to her body. */
-  private async clips(id: string, all = false): Promise<THREE.AnimationClip[] | null> {
+  private async clips(id: string): Promise<THREE.AnimationClip[] | null> {
     const m = await loadMotion(id);
     if (!m) return null;
-    return retargetMotionClips(m.scene, all ? m.clips : storyMotionClipList(m.clips, id), this.model);
+    return retargetMotionClips(m.scene, storyMotionClipList(m.clips, id), this.model);
   }
 
   /** Stand in a story motion's @l (with the breathing layer); shown once it's on. */
@@ -264,8 +270,7 @@ export class CampusMember {
    * meet only walk: CampusBootstrap gives them no run).
    */
   async loadGaits(run = true): Promise<void> {
-    const make = async (spec: GaitSpec) => {
-      const clips = await this.clips(spec.motion, true);
+    const make = (spec: GaitSpec, clips: THREE.AnimationClip[] | null) => {
       const clip = clips?.find((c) => c.name === spec.clip);
       if (!clip || !this.hips || !this.feet) return null;
       const action = this.mixer.clipAction(clip);
@@ -275,9 +280,10 @@ export class CampusMember {
       action.setEffectiveWeight(0);
       return stride.speed > 0 ? { action, stride } : (action.stop(), null);
     };
-    // (one after the other: each is sampled on her one mixer)
-    this.walk = await make(WALK);
-    this.run = run ? await make(RUN) : null;
+    // (fetched together, then sampled one after the other on her one mixer)
+    const [walk, running] = await Promise.all([this.clips(WALK.motion), run ? this.clips(RUN.motion) : null]);
+    this.walk = make(WALK, walk);
+    this.run = run ? make(RUN, running) : null;
     if (this.walk) this.setStrides();
     this.applyWeights();
     this.mixer.update(0);
@@ -291,6 +297,7 @@ export class CampusMember {
     this.mixer.update(0);
     this.model.position.copy(this.modelRest); // (her costume where it rests on her stand, not set back by KeepOverFeet)
     read();
+    this.applyWeights();
   }
 
   /** A bone's position in her body's space (her stand's: x across, z the way she faces), or null. */
@@ -357,9 +364,9 @@ export class CampusMember {
     return p;
   }
 
-  /** Whether she's in a talk's story motion. */
+  /** Whether she's in a talk's story motion (or one waits for her to come to a stand). */
   get inAct(): boolean {
-    return this.acting !== null;
+    return this.acting !== null || this.pending !== null;
   }
 
   /**
@@ -367,6 +374,11 @@ export class CampusMember {
    * stride) over the story's switch blend (unless it cuts in: 即時再生), the rest blend as storyMotion.ts blends them.
    */
   act(clips: THREE.AnimationClip[], id: string, start: StoryMotionStart) {
+    if (!this.acting && this.weights.idle < 0.999) {
+      this.pending = { clips, id, start };
+      return;
+    }
+    this.pending = null;
     if (!this.acting) {
       if (start.blend) this.freeze();
       this.acting = { mixer: this.mixer };
@@ -377,6 +389,7 @@ export class CampusMember {
 
   /** The talk's over: back to her gaits (standing, or walking off) over the switch blend; its motions go. */
   endAct() {
+    this.pending = null;
     const host = this.acting;
     if (host) {
       this.freeze();
@@ -459,9 +472,10 @@ export class CampusMember {
     this.stand.rotation.y = this.yaw;
     const walk = this.walkSpeed, run = this.runSpeed;
     const v = this.wantSpeed;
-    // target weights: idle → walk up to the walk's speed, walk → run up to the run's (standing in a talk's motion)
+    // target weights: idle → walk up to the walk's speed, walk → run up to the run's; standing while a talk's motion is
+    // on, waits to come on, or fades out (she walks on after it: CampusMember's StoryPose)
     let target = { idle: 1, walk: 0, run: 0 };
-    if (v > 0.01 && walk > 0 && !this.acting) {
+    if (v > 0.01 && walk > 0 && !this.acting && !this.pending && !this.fade) {
       if (v <= walk || !this.run || run <= walk) target = { idle: Math.max(0, 1 - v / walk), walk: Math.min(1, v / walk), run: 0 };
       else {
         const f = Math.min(1, (v - walk) / (run - walk));
@@ -488,6 +502,11 @@ export class CampusMember {
     if (this.acting) updateStoryMotion(this.acting, dt);
     else this.mixer.update(dt);
     this.keepOverFeet();
+    // (the motion waiting for her to stand starts from the standing pose this frame drew, her costume back at rest)
+    if (this.pending && w.idle >= 0.999) {
+      const { clips, id, start } = this.pending;
+      this.act(clips, id, start);
+    }
     if (this.fade && !this.fade.apply(dt)) this.fade = null;
     // (none in a story motion: its travel, if any, is in its pose as the story has it)
     return this.acting ? 0 : speed * dt;
