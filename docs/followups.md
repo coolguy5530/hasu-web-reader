@@ -379,6 +379,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   With×MEETS rooms, 102nd–105th rosters, day/evening/night/snow set versions. Door table **(ask)**.
 - **A living campus** (#408) (2026-12-22, phase 3): members walking between spots on a navmesh on a day's schedule, two
   who meet playing a story exchange. Schedule **(ask)**.
+  In the three.js port (hasu-campus `docs/three-js-port.md`, 2026-12-30) that's track A's item 6; the chats' staging is
+  track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
+  motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
+  near). Part 1 (tears, blush, seated motions left out: #770) is in; part 2 waits for item 6's chats to drive it.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38, With×MEETS streams in
   their rooms; other recordings on campus spots **(ask)** per case.
 - **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
