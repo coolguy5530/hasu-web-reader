@@ -19,6 +19,8 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
+import { CampusSchedule } from "./schedule";
+import { cafeteriaFront } from "./scheduleAnchors";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
@@ -155,7 +157,9 @@ export class CampusStage {
   private closeTalk: (() => void) | null = null;
   /** The month and the Bloom Garden Party switch (season.ts): the places and the day listen to it. */
   readonly calendar = new CampusCalendar();
-  /** The school day's clock for the time-of-day list (port plan item 4 sets it; null: no clock, no list). */
+  /** The school day's clock and who goes where in it (schedule.ts): it runs on the walk, in talks and under the map. */
+  readonly schedule = new CampusSchedule();
+  /** The school day's clock for the time-of-day list (the schedule, once the walk is ready; null: no clock, no list). */
   clock: ClockModel | null = null;
   /** The minigames' place (minigames/frame.ts): while one runs it's stepped and drawn instead of the walk. */
   readonly minigames: MinigamePlace;
@@ -187,6 +191,8 @@ export class CampusStage {
   stick = { x: 0, y: 0 };
   private keys = new Set<string>();
   onTick?: () => void;
+  /** Who goes where changed (the time-of-day picker ran the day again or held a slot): the living campus plans again. */
+  onScheduleChange?: () => void;
   /**
    * A show's hold on the walk (shows.ts, the performance session's host): whether the follow camera has the view, whether
    * she's held in place (no steps, even while a show lets her walk in its crowd), and whose walking copies are hidden.
@@ -306,6 +312,10 @@ export class CampusStage {
       bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
       loaded: (scene) => {
         this.walkable = new Ground(scene);
+        // the schedule's Lunch anchor on this campus (the cafeteria's front; Night's is the dorm door's step as it is)
+        const t0 = performance.now();
+        this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
+        console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
       },
     }, index, assetUrl("/assets/live"), base, CAMPUS_PARTS);
     venue.show(true);
@@ -349,6 +359,9 @@ export class CampusStage {
       this.player.placeAt(start, at.yaw);
       this.camYaw = at.yaw;
       this.meet(data);
+      // the time-of-day list holds the schedule; a slot held or the day run again plans the living campus again
+      this.schedule.onReplan = () => this.onScheduleChange?.();
+      this.clock = this.schedule;
       this.walk.setStatus("ready");
       void loadStandingRule(); // (before the first talk: which motions she can play standing)
     } catch (e) {
@@ -900,6 +913,10 @@ export class CampusStage {
       } else p.wantSpeed = 0;
       this.moveMember(p, dt);
     }
+    // the school day's clock: on the walk, in talks and under the map (CampusBootstrap: the living campus ticks there), not
+    // under a list or in a minigame
+    const top = this.walk.top;
+    if (this.walk.status === "ready" && (top === "walk" || top === "talk" || top === "map")) this.schedule.advance(dt);
     // the link's place, once the walk is free (`CampusBootstrap.GoToStartAt`: tried once)
     if (this.startAt && this.walk.status === "ready" && !this.walk.busy) {
       const id = this.startAt;
