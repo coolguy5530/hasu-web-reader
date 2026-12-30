@@ -155,7 +155,8 @@ export function CampusHud(p: Props) {
             onClick={p.crowd.toggle}
           >
             {cap("B")}
-            {p.crowd.on ? "Crowd: On" : "Crowd: Off"}
+            {/* (a phone's row beside the minimap: the word alone, on or off by its colour) */}
+            {p.touch ? "Crowd" : p.crowd.on ? "Crowd: On" : "Crowd: Off"}
           </button>
         )}
         {canMenu && (
@@ -167,7 +168,8 @@ export function CampusHud(p: Props) {
           >
             {cap("C")}
             <Users size={18} aria-hidden className={p.touch ? "" : "hidden"} />
-            <span className={p.touch ? "hidden xs:inline" : ""}>Characters</span>
+            {/* (touch screens: the icon alone, so the row fits beside the minimap at 390 px with the crowd's pill) */}
+            <span className={p.touch ? "hidden" : ""}>Characters</span>
           </button>
         )}
         {p.corner}

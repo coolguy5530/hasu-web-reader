@@ -355,6 +355,15 @@ The site's concerts watched where they stand on the walk, ported from the Unity 
   (the song's own cameras, exported for this 2026-12-30: docs/live-viewer.md, "Timeline cameras"), then Arena and Stand
   (`stageCameras.json` 38: a drag within `rotateAngleLimit`, the wheel or a pinch within `fovRange`, kept where left).
   She stays one of the crowd as herself, even in a song her recorded self sings (the user, 2026-12-25).
+- **The crowd on the road in from the gate** (item 14; the Unity walk's `CampusCrowd`): stage 38's own crowd
+  (`3d_stage_38_audience.json`, audience.ts, the venue's `crowd` part), off by default; B or the HUD's pill (just
+  "Crowd" on touch screens, its colour saying on or off, the Characters button an icon there, so the row fits beside the
+  minimap at 390 px) shows it while walking. A show that has the crowd shows it too, on a computer only: on a phone it
+  shows during a show only if the toggle has it on (`Visible = UserEnabled || (PerformanceActive && !IsMobile)`, the
+  user's rule, 2026-12-24). She walks through it. It loads the first time it shows, and then stays loaded (hidden) for
+  the visit. Outside a show it plays The Buds' pre-show tracks (the walk's time, 0 s of `kyakuden_2512`). Checked
+  2026-12-30 in headless Chrome on a computer and at 390 × 844: off at the start, on with B (or the pill), off again; a
+  show on a phone with the toggle off left it hidden.
 - **Her light during a show**: the songs' lighting reaches only the cast. Its avatar tracks write the materials of the
   members a track names (the cast's rigs, `applyAvatarTrack`), and nothing in it writes the toon shaders' shared light
   (`toonGlobals`), so she keeps the walk's (ChLight, the "unshaded" preset). Checked 2026-12-30 at 26 s into Vital Sign:
