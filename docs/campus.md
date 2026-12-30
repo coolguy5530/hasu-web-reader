@@ -146,6 +146,33 @@ the walk draws the same venue with less of the show (no crowd, moving lights or 
 (2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
 One, 44 px buttons) all on screen.
 
+## States, E and the keys (`walkState.ts`, since 2026-12-30)
+
+The first piece of the move from the Unity build to this walk (hasu-campus's `docs/three-js-port.md`, item 18), ported
+from `CampusBootstrap.cs` (`State`, `Busy`, `Here`/`Interact`, `CantGo`, `StartAt`, the order its `Update` hands out the
+keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the other parts of the port plug into it:
+
+- **States**: `loading`, `ready`, `failed`, and busy while loading or while something holds it (`walk.hold("moving" |
+  "switching" | "performing")` returns the function that lets go). Loading, moving, switching or failed shows the chip
+  ("Loading…", or "Couldn't load the campus. Reload the page to try again.", the Unity web player's words); a show
+  has its own bar instead.
+- **E** (and the prompt's button) does the first act that's here, in `CampusBootstrap.Here`'s order: `talk`, `perform`,
+  `curtain`, `door`, `exit`, `wardrobe`. Each part sets its own with `walk.setAct(act, { prompt, run })`; the button
+  shows the first one's words. Nothing happens while the walk is busy, not ready, or under a layer.
+- **Who has the keys**, first to last: `show`, `menu`, `map`, `minigame`, `talk`, `walk`. `walk.openLayer(layer, keys?)`
+  opens one (its keys, or none to take them for its own listeners, as the talk's `Dialogue.tsx` does) and returns the
+  close; a key a layer uses doesn't do the page's default. Opening one over the walk lets go of the keys and joystick
+  she was walking with. `Dialogue.tsx`'s own listener still hears keys under a layer opened over the talk; nothing opens
+  over a talk yet (the Unity walk doesn't let it), and moving its keys into its layer is for the message window's item
+  (8).
+- **A link to a place**: `campus.html?place=<id>` (Unity's `-campus-start <id>`) goes there once the walk is first free.
+  The campus is the only place until the reference's places come (item 19); any other id is refused in the console
+  ("no such place"), and she starts by the gate.
+
+Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foyer`): ready with "Talk to Ginko" on the
+button beside her; E opened the talk, and W then moved her 0 m; Esc gave the walk its keys back (W walked 1.3 m); a
+`moving` hold showed the chip and emptied the button; the link's place was refused as no such place.
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
