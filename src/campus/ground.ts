@@ -90,6 +90,20 @@ export class Ground {
   }
 
   /**
+   * Every level surface (|normal y| over `level`, as floorAt: the export's winding doesn't say which side is up) a ray
+   * straight down from (x, top, z) meets within `far` (m), as heights, lowest first: the ground under roofs and canopies
+   * (the cherry trees' roots, blossom.ts).
+   */
+  levelsUnder(x: number, z: number, top: number, far: number, level = 0.7): number[] {
+    this.caster.set(new THREE.Vector3(x, top, z), DOWN);
+    this.caster.far = far;
+    return this.caster.intersectObject(this.mesh, false)
+      .filter((h) => h.face && Math.abs(h.face.normal.y) > level)
+      .map((h) => h.point.y)
+      .sort((a, b) => a - b);
+  }
+
+  /**
    * How far she can go from `from` (feet) along the level direction `dir` (unit) before a wall, up to `far` (m), her
    * radius kept clear: rays at knee and chest height, and one each side of her, meet no steep surface sooner.
    */

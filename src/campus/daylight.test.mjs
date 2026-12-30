@@ -113,3 +113,34 @@ test("the lightbake shader still has the lines daylight.ts adds to", () => {
     assert.ok(src.includes(line), line);
   }
 });
+
+test("spring's crowns: seven sprays, one standing, one hanging, five leaning 80° out round it (CampusDaylight.Plant)", async () => {
+  const { CHERRY_TREES, crown, petalSystem, seeded } = await import("./blossomLook.ts");
+  const THREE = await import("three");
+  assert.equal(CHERRY_TREES.length, 29);
+  const c = crown(seeded(38));
+  assert.deepEqual(c.map((s) => s.spray), [0, 1, 0, 1, 0, 1, 0]);
+  assert.deepEqual(c.map((s) => s.scale), [1.7, 1.7, 1.9, 1.9, 1.9, 1.9, 1.9]);
+  const up = (q) => new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+  near(up(c[0].rotation).y, 1);
+  near(up(c[1].rotation).y, -1);
+  for (const s of c.slice(2)) near(up(s.rotation).y, Math.cos((80 * Math.PI) / 180));
+  // the same turns every visit
+  assert.deepEqual(crown(seeded(38)).map((s) => s.rotation.toArray()), c.map((s) => s.rotation.toArray()));
+
+  const stage04 = {
+    path: "pt_sakura_hanabira/Particle hanabira", life: { s: 3, k: 7, kmin: 12 }, size: { s: 3, k: 0.125, kmin: 0.07 },
+    uv: { tilesX: 2, tilesY: 2 }, force: {}, velocity: {}, limit: {}, sim: 0, max: 200,
+    shape: { type: 5, angle: 25, radius: 1, thickness: 1, arc: 360, length: 5, pos: [0, 0, 0], rot: [0, 0, 0], scale: [16.4, 20.9, 1] },
+  };
+  const p = petalSystem(stage04, [7, 3, 6], 2);
+  assert.equal(p.path, "campus petals/2");
+  assert.deepEqual(p.pos, [7, 3, 6]);
+  assert.equal(p.shape.type, 0);
+  assert.equal(p.shape.radius, 2.2);
+  assert.equal(p.max, 60);
+  assert.equal(p.sim, 1);
+  assert.deepEqual(p.life, stage04.life); // (stage 04's own)
+  assert.deepEqual(p.uv, stage04.uv);
+  assert.ok(!("force" in p) && !("velocity" in p) && !("limit" in p));
+});

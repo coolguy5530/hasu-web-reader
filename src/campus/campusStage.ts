@@ -336,6 +336,7 @@ export class CampusStage {
       await warmUp(r, venue.object!, this.camera, this.scene);
       // (the day's sky comes in after: the walk doesn't wait for it)
       void this.daylight?.loadSky(this.loader, assetUrl("/assets/live/campus-day/sky.glb")).catch((e) => console.warn("[campus] the day's sky:", e));
+      if (this.walkable) void this.daylight?.loadBlossom(this.loader, this.walkable, assetUrl("/assets/live"), () => {}).catch((e) => console.warn("[campus] the blossom:", e));
     }
     return venue;
   }
@@ -970,6 +971,7 @@ export class CampusStage {
     if (this.followEnabled) this.placeCamera(dt);
     this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
+    this.daylight?.frame(now / 1000, this.camera);
     this.staging.draw(this.camera);
     if (this.venue) {
       // (the hour's light, or the game's night once a show holds the walk, before the venue's lighting reads it)

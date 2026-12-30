@@ -3,6 +3,8 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { setToonLighting, toonGlobals } from "../engine/gameToonMaterial";
 import { LIGHT_GLOBALS } from "../live/memberToon";
 import type { LiveVenue } from "../live/liveVenue";
+import { CampusBlossom } from "./blossom";
+import type { Ground } from "./ground";
 import {
   DAY_GLSL, DAY_INTENSITY, LIGHTS, RECOLOR, dayColour, percentile90, recolorOf, relit, shade, sunLight,
   type Dressing, type Mood,
@@ -115,6 +117,8 @@ export class CampusDaylight {
   /** The day's sky (`loadSky`), and where the night's dome is (its bounds, measured once). */
   private dome: THREE.Mesh | null = null;
   private nightDome: THREE.Box3 | null = null;
+  /** Spring's cherry trees and petals (`loadBlossom`), once planted. */
+  private blossom: CampusBlossom | null = null;
 
   /**
    * Sort the venue's renderers (the model is in) and give the relit ones' materials the day's shader code (warm the venue
@@ -167,6 +171,26 @@ export class CampusDaylight {
     this.venue.object.add(src); // (freed with the venue)
     this.dome = src;
     this.showSky();
+  }
+
+  /** Spring's cherry trees and their petals (blossom.ts), planted on the walk's ground, under the venue. */
+  async loadBlossom(loader: GLTFLoader, ground: Ground, assetBase: string, invalidate: () => void) {
+    const blossom = new CampusBlossom();
+    try {
+      await blossom.load(loader, ground, assetBase, invalidate);
+    } catch (e) {
+      blossom.dispose();
+      throw e;
+    }
+    if (!this.venue.object) return blossom.dispose();
+    this.venue.object.add(blossom.group);
+    this.blossom = blossom;
+    blossom.shown = this.look.dressing === "Spring";
+  }
+
+  /** Each frame once the camera has moved: the petals (while the blossom shows). `t`: the walk's time (s). */
+  frame(t: number, camera: THREE.Camera) {
+    this.blossom?.frame(t, camera);
   }
 
   /** The dome by day, in the hour's colour: 蓮を散歩's middle band of the sky against noon's (`CampusDaylight.Tint`). */
@@ -223,6 +247,7 @@ export class CampusDaylight {
     if (day || dressing !== "Winter") for (const mesh of s.relit) this.relight(mesh, mood, dressing);
     if (day) this.sun(mood);
     this.showSky();
+    if (this.blossom) this.blossom.shown = dressing === "Spring";
   }
 
   /** The look the walk wants (the clock's and the month's, or the game's own during a show), applied if it changed. */
@@ -301,6 +326,7 @@ export class CampusDaylight {
     this.venue.lightingPaused = false;
     this.look = { mood: "Night", dressing: "Winter" };
     if (this.dome) this.dome.visible = false;
+    if (this.blossom) this.blossom.shown = false;
   }
 
   /**
@@ -341,6 +367,8 @@ export class CampusDaylight {
 
   dispose() {
     this.restore();
+    this.blossom?.dispose();
+    this.blossom = null;
   }
 }
 
