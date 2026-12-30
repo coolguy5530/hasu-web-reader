@@ -458,7 +458,14 @@ export function createUrlSigner(
   const mode = env.SIGNING_MODE || "gcs";
   if (mode !== "gcs" && mode !== "cdn" && mode !== "r2") throw new Error(`SIGNING_MODE must be gcs, cdn or r2, not ${mode}`);
   if (mode === "gcs") return gcs;
-  if (mode === "r2") return createR2Linker({ baseUrl: env.R2_BASE_URL });
+  if (mode === "r2") {
+    // dev-key prefixes keep their signed GCS links: the mirror doesn't copy them, and on R2 they'd be public
+    const r2 = createR2Linker({ baseUrl: env.R2_BASE_URL });
+    const keyed = parseCsv(env.PROTECTED_PREFIXES, DEFAULT_PROTECTED_PREFIXES);
+    const signUrl = (request) => (keyed.some((p) => request.objectKey.startsWith(p)) ? gcs : r2)(request);
+    signUrl.prefixes = r2.prefixes;
+    return signUrl;
+  }
   const cdn = createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
   const signUrl = (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
   signUrl.prefixes = cdn.prefixes;

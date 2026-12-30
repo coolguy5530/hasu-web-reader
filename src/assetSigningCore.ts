@@ -44,8 +44,8 @@ export function parseSignatures(raw: unknown): Signatures | null {
   return Object.keys(prefixes).length ? { base: r.base, expires: r.expires, prefixes } : null;
 }
 
-/** What a refused set is remembered by (assetSigning.ts): a signature, or a public origin's own name. */
-export const refusalKey = (s: Signatures, query: string): string => query || s.base;
+/** Whether `s` is a public origin's (the signer's r2 mode): nothing signed, so nothing a refusal could revoke. */
+export const isPublic = (s: Signatures): boolean => Object.values(s.prefixes).every((q) => q === "");
 
 /** Whether links may still be built on `s` at `now` (ms). */
 export const usable = (s: Signatures | null, now: number): s is Signatures => !!s && s.expires * 1000 - now > MIN_LEFT_MS;

@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/assetSigning.test.mjs (CI): the client side of the CDN's prefix signatures
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MIN_LEFT_MS, encodeAssetPath, parseSignatures, refusalKey, toCanonical, toDirect, usable } from "./assetSigningCore.ts";
+import { MIN_LEFT_MS, encodeAssetPath, isPublic, parseSignatures, toCanonical, toDirect, usable } from "./assetSigningCore.ts";
 
 const CDN = "https://cdn.example.com";
 const SIGNER = "https://signer.example.run.app";
@@ -71,9 +71,9 @@ test("a public origin (the signer's r2 mode, #753): empty queries, links with no
   assert.equal(toDirect(`${SIGNER}/live/fes-1/index.json?v=1`, SIGNER, pub), `${SIGNER}/live/fes-1/index.json?v=1`);
   assert.equal(toDirect(`${SIGNER}/3d/a.glb`, SIGNER, pub), `${SIGNER}/3d/a.glb`);
   assert.equal(toCanonical(`${R2}/3d/a%40b.glb?v=ab12`, SIGNER, [R2]), `${SIGNER}/3d/a%40b.glb?v=ab12`);
-  // a refused public set is remembered by its origin, a signed one by its signature
-  assert.equal(refusalKey(pub, ""), R2);
-  assert.equal(refusalKey(parseSignatures(answer), q3d), q3d);
+  // nothing signed: a refusal leaves it alone (assetSigning.ts directLinkRefused)
+  assert.equal(isPublic(pub), true);
+  assert.equal(isPublic(parseSignatures(answer)), false);
   // still a string or nothing: other types are dropped
   assert.equal(parseSignatures({ v: 1, base: R2, expires: 1797292800, prefixes: { "3d/": null } }), null);
 });

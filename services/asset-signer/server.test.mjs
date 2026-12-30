@@ -418,6 +418,10 @@ const r2Linker = createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://ass
 assert.equal(await r2Linker({ objectKey: "story/voice/vo_1@kaho.webm", extraQuery: [["v", "ab12cd34"]] }), "https://assets.example.com/story/voice/vo_1%40kaho.webm?v=ab12cd34");
 assert.equal(await r2Linker({ objectKey: "3d/a.glb", method: "GET" }), "https://assets.example.com/3d/a.glb");
 assert.equal(r2Linker.prefixes.base, "https://assets.example.com");
+// dev-key prefixes keep signed GCS links (not mirrored; public on R2)
+const r2Keyed = createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com", PROTECTED_PREFIXES: "pjsk/" }, { gcs: fakeGcs });
+assert.match(await r2Keyed({ objectKey: "pjsk/x.glb", extraQuery: [["v", "1"]] }), /^https:\/\/storage\.googleapis\.com\//);
+assert.equal(await r2Keyed({ objectKey: "3d/x.glb", extraQuery: [["v", "1"]] }), "https://assets.example.com/3d/x.glb?v=1");
 const r2Handler = createSignerHandler({ signUrl: r2Linker, clock: () => w.start + 3 * day });
 const r2Answer = JSON.parse((await invoke(r2Handler, { url: "/sign-prefixes", headers: { origin: "https://coolguy5530.github.io" } })).body);
 assert.equal(r2Answer.base, "https://assets.example.com");

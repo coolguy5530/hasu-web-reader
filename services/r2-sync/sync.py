@@ -10,7 +10,9 @@ GCS stays where everything is uploaded; this copies what changed to R2, byte for
 MD5 as Content-MD5, so R2 refuses a copy that doesn't match. A file is changed when its GCS MD5 isn't its R2 ETag
 (R2's ETag is the MD5 of a single-part upload, and every upload here is single-part: the largest served file is
 137 MiB, a PUT takes up to 5 GiB); objects GCS has no MD5 for (composites) are compared by the crc32c this script
-stores in their R2 metadata. Files gone from GCS are deleted from R2, unless that's more than --max-deletes.
+stores in their R2 metadata. Files gone from GCS are deleted from R2, unless a copy failed (a pointer that wasn't
+replaced may still name them) or a full run finds more than --max-deletes. R2 is listed before GCS, so a file another
+run copies in meanwhile is never taken for one GCS deleted.
 
 Runs as the Cloud Run job hasu-r2-sync (services/r2-sync/deploy.sh): every hour over everything, and from
 scripts/update_asset_versions.py over the folders whose versions changed, before the new versions are written, so a
@@ -112,9 +114,28 @@ def plan(gcs: dict[str, Obj], r2: dict[str, tuple[int, str]]) -> tuple[list[Obj]
     return copy, check, delete
 
 
-def ordered(objs: list[Obj]) -> list[Obj]:
-    """Pointers (LAST) after everything else."""
-    return sorted(objs, key=lambda o: o.key.rsplit("/", 1)[-1] in LAST)
+def split_pointers(objs: list[Obj]) -> tuple[list[Obj], list[Obj]]:
+    """(everything else, the pointers in LAST): the pointers are copied after the rest, and only if all of it worked."""
+    is_pointer = lambda o: o.key.rsplit("/", 1)[-1] in LAST  # noqa: E731
+    return [o for o in objs if not is_pointer(o)], [o for o in objs if is_pointer(o)]
+
+
+def stored_headers(o: Obj) -> dict:
+    """The headers a copy of `o` gets on R2 (and is compared by): GCS's, with the type S3 gives an object without one."""
+    return {**o.headers, "ContentType": o.headers["ContentType"] or "application/octet-stream"}
+
+
+def gcs_client(project: str, workers: int):
+    """A storage client whose connection pool holds a connection per worker (requests' default keeps 10)."""
+    import google.auth
+    import requests.adapters
+    from google.auth.transport.requests import AuthorizedSession
+    from google.cloud import storage
+
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/devstorage.read_only"])
+    session = AuthorizedSession(creds)
+    session.mount("https://", requests.adapters.HTTPAdapter(pool_connections=4, pool_maxsize=workers))
+    return storage.Client(project=project, credentials=creds, _http=session)
 
 
 def r2_client():
@@ -140,12 +161,11 @@ def main() -> int:
     ap.add_argument("--dirs", default="", help="comma-separated folders: only the files directly in them")
     ap.add_argument("--prefixes", default=",".join(PREFIXES), help="comma-separated top-level prefixes (without --dirs)")
     ap.add_argument("--check-headers", action="store_true", help="HEAD every R2 object and re-copy those whose headers differ")
-    ap.add_argument("--max-deletes", type=int, default=2000, help="refuse to delete more than this many objects in a run")
+    ap.add_argument("--max-deletes", type=int, default=2000,
+                    help="a full run refuses to delete more than this many objects (a --dirs run deletes what its folders lost)")
     ap.add_argument("--workers", type=int, default=32)
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
-
-    from google.cloud import storage
 
     t0 = time.time()
     dirs = [d.strip().strip("/") for d in args.dirs.split(",") if d.strip()]
@@ -154,10 +174,12 @@ def main() -> int:
     if bad:
         sys.exit(f"not a served prefix (PREFIXES): {', '.join(bad)}")
 
-    gcs_client = storage.Client(project=os.environ.get("GCP_PROJECT", "hasu-archive"))
+    gcs_api = gcs_client(os.environ.get("GCP_PROJECT", "hasu-archive"), args.workers)
     s3 = r2_client()
-    gcs = gcs_objects(gcs_client, prefixes, dirs)
+    # R2 first: a file that reaches both while GCS is being listed is then in the GCS list too, never taken for one GCS
+    # deleted (a --dirs run from update_asset_versions.py copies files in while the hourly run lists)
     r2 = r2_objects(s3, prefixes, dirs)
+    gcs = gcs_objects(gcs_api, prefixes, dirs)
     copy, check, delete = plan(gcs, r2)
     summary = {"event": "r2-sync", "scope": dirs or prefixes, "gcs": len(gcs), "r2": len(r2), "dryRun": args.dry_run}
     errors: list[str] = []
@@ -179,8 +201,9 @@ def main() -> int:
                 except Exception as e:  # noqa: BLE001 (any failure is reported, the rest go on)
                     errors.append(f"head {o.key}: {e}")
                     continue
+                want = stored_headers(o)
                 stale = (not o.md5 and h.get("Metadata", {}).get("gcs-crc32c") != o.crc32c) or any(
-                    (h.get(k) or "") != o.headers[k] for k in HEADERS
+                    (h.get(k) or "") != want[k] for k in HEADERS
                 )
                 if stale:
                     copy.append(o)
@@ -194,11 +217,10 @@ def main() -> int:
         if sem:
             sem.acquire()
         try:
-            data = gcs_client.bucket(GCS_BUCKET).blob(o.key).download_as_bytes(raw_download=True)
+            data = gcs_api.bucket(GCS_BUCKET).blob(o.key).download_as_bytes(raw_download=True)
             if len(data) != o.size:
                 raise RuntimeError(f"read {len(data)} bytes, GCS lists {o.size} (changed mid-run?)")
-            kw = {k: v for k, v in o.headers.items() if v}
-            kw.setdefault("ContentType", "application/octet-stream")
+            kw = {k: v for k, v in stored_headers(o).items() if v}
             if o.md5:
                 kw["ContentMD5"] = base64.b64encode(bytes.fromhex(o.md5)).decode()
             s3.put_object(Bucket=R2_BUCKET, Key=o.key, Body=data, Metadata={"gcs-crc32c": o.crc32c}, **kw)
@@ -209,11 +231,8 @@ def main() -> int:
             if sem:
                 sem.release()
 
-    copy = ordered(list({o.key: o for o in copy}.values()))
     if not args.dry_run and copy:
-        head_part = [o for o in copy if o.key.rsplit("/", 1)[-1] not in LAST]
-        tail_part = [o for o in copy if o.key.rsplit("/", 1)[-1] in LAST]
-        for part in (head_part, tail_part):
+        for part in split_pointers(copy):
             with ThreadPoolExecutor(args.workers) as pool:
                 futures = {pool.submit(put, o): o for o in part}
                 for f in as_completed(futures):
@@ -228,13 +247,19 @@ def main() -> int:
     summary["copiedBytes"] = copied["bytes"]
 
     summary["toDelete"] = len(delete)
-    if len(delete) > args.max_deletes:
+    deleted = 0
+    if errors:  # a pointer that wasn't replaced may still name files this run would delete: leave them for a run that works
+        summary["deletesSkipped"] = True
+    elif not dirs and len(delete) > args.max_deletes:
         errors.append(f"{len(delete)} objects to delete is over --max-deletes {args.max_deletes}: none deleted")
     elif delete and not args.dry_run:
         for i in range(0, len(delete), 1000):
-            r = s3.delete_objects(Bucket=R2_BUCKET, Delete={"Objects": [{"Key": k} for k in delete[i : i + 1000]], "Quiet": True})
-            errors += [f"delete {e['Key']}: {e.get('Message')}" for e in r.get("Errors", [])]
-    summary["deleted"] = 0 if args.dry_run or len(delete) > args.max_deletes else len(delete)
+            batch = delete[i : i + 1000]
+            r = s3.delete_objects(Bucket=R2_BUCKET, Delete={"Objects": [{"Key": k} for k in batch], "Quiet": True})
+            failed = r.get("Errors", [])
+            errors += [f"delete {e['Key']}: {e.get('Message')}" for e in failed]
+            deleted += len(batch) - len(failed)
+    summary["deleted"] = deleted
 
     summary["errors"] = len(errors)
     summary["firstErrors"] = errors[:20]

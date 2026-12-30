@@ -26,7 +26,7 @@
  * GLB's textures) come back through assetUrl to be signed.
  */
 
-import { parseSignatures, refusalKey, toCanonical, toDirect, usable, type Signatures } from "./assetSigningCore";
+import { isPublic, parseSignatures, toCanonical, toDirect, usable, type Signatures } from "./assetSigningCore";
 
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
 const STORE_KEY = "hasu-asset-sigs-v1";
@@ -40,13 +40,10 @@ const STORE_KEY = "hasu-asset-sigs-v1";
 let pageSigs: Signatures | null = null;
 /** the CDN origin of the last signatures seen, even expired ones (canonicalUrl maps links built on them back) */
 let cdnOrigin: string | null = null;
-/**
- * signatures the CDN refused (a revoked key), by their query (a public origin's by its name: refusalKey), kept until
- * they'd have expired: never used or stored again
- */
+/** signatures the CDN refused (a revoked key), by their query, kept until they'd have expired: never used or stored again */
 const REFUSED_KEY = "hasu-asset-sigs-refused-v1";
 let refusedSignatures: Record<string, number> = {};
-const isRefused = (s: Signatures) => Object.values(s.prefixes).some((q) => refusalKey(s, q) in refusedSignatures);
+const isRefused = (s: Signatures) => Object.values(s.prefixes).some((q) => q in refusedSignatures);
 try {
   const now = Date.now();
   refusedSignatures = Object.fromEntries(
@@ -72,11 +69,12 @@ function forgetStored(): void {
 /**
  * The CDN refused a direct link (a revoked key, a clock far off): the page's new links and fetches go through the
  * signer, and the set is never used or stored again. Links already in <img>/<audio> stay as they are until reloaded.
+ * A public origin's set (r2 mode) has nothing to revoke, and the signer would only send the page back to it: ignored.
  */
 export function directLinkRefused(): void {
-  if (refused) return;
+  if (refused || (pageSigs && isPublic(pageSigs))) return;
   refused = true;
-  for (const q of Object.values(pageSigs?.prefixes ?? {})) refusedSignatures[refusalKey(pageSigs!, q)] = pageSigs!.expires;
+  for (const q of Object.values(pageSigs?.prefixes ?? {})) refusedSignatures[q] = pageSigs!.expires;
   forgetStored();
   try {
     localStorage.setItem(REFUSED_KEY, JSON.stringify(refusedSignatures));

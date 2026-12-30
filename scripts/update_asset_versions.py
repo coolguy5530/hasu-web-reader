@@ -144,7 +144,8 @@ def sync_r2(changed: list[str]) -> None:
     if r.returncode:
         sys.exit(f"the R2 sync failed, so the tables weren't written (its log: gcloud logging read "
                  f"'resource.type=\"cloud_run_job\" resource.labels.job_name=\"{job}\"' --project={project} --limit=5). "
-                 "Fix it and re-run, or HASU_R2_SYNC=off to write them anyway.")
+                 "Fix it and re-run. HASU_R2_SYNC=off writes them without syncing: then run the job over these folders "
+                 "yourself before the deploy, or R2 serves the old files under the new versions.")
 
 
 def main() -> None:

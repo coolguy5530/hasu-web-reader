@@ -974,8 +974,9 @@ Per request:
    With `SIGNING_MODE=cdn` it signs a Cloud CDN link instead, with the same dates and expiry (see "Cloud CDN"
    below); `CDN_BASE_URL`, `CDN_KEY_NAME` (`env.yaml`) and `CDN_SIGNING_KEY` (secret) must all be valid or the
    revision fails to start. With `SIGNING_MODE=r2` (#753) every request, versioned or not, gets a plain link to
-   `R2_BASE_URL` (`<R2_BASE_URL>/<path>[?v=…]`, nothing signed; an invalid one fails the start too), and
-   `/sign-prefixes` names that domain with an empty string per prefix ("Cloudflare R2" below).
+   `R2_BASE_URL` (`<R2_BASE_URL>/<path>[?v=…]`, nothing signed; an invalid one fails the start too), except under
+   `PROTECTED_PREFIXES`, which keep their signed GCS links; `/sign-prefixes` names that domain with an empty string
+   per prefix ("Cloudflare R2" below).
 6. 302 (its CORS headers include `Timing-Allow-Origin: *`, for the load reports' Resource Timing) with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
    link expires), `max-age=900` otherwise. It never checks that the object exists: a
    missing file shows up as a 404 after the redirect: from the CDN host for versioned requests (cached for 60 s,
@@ -1247,8 +1248,9 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
 decompress gzip-encoded objects for a client that doesn't ask for gzip) with Content-Type, Content-Encoding,
 Cache-Control, Content-Disposition and Content-Language, and sends the GCS MD5 as Content-MD5, so R2 refuses a copy that
 doesn't match. A file has changed when its GCS MD5 isn't its R2 ETag (R2's ETag is the MD5 of a single-part upload; every
-copy is one, as the largest served file is 137 MiB). It deletes what GCS no longer has, up to `--max-deletes` (2000) a run,
-and copies `current.json` pointers last. One JSON line per run (`"event": "r2-sync"`) in the job's log.
+copy is one, as the largest served file is 137 MiB). It deletes what GCS no longer has (a full run at most `--max-deletes`, 2000;
+none in a run where a copy failed), lists R2 before GCS (so a file another run copies in meanwhile isn't taken for a
+deleted one), and copies `current.json` pointers last, only once everything else went in. One JSON line per run (`"event": "r2-sync"`) in the job's log.
 - `scripts/update_asset_versions.py` runs it over the folders whose versions changed and waits, before writing the
   tables: a page given a new `v` before R2 has the file would get the old one under the new URL, kept for 7 days.
 - An hourly Cloud Scheduler trigger (`hasu-r2-sync-hourly`, :17) runs it over everything: direct `gcloud storage cp`
