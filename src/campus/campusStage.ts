@@ -27,10 +27,12 @@ import { crowdShown } from "./performance";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
-import { CampusCalendar } from "./season";
+import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS } from "./places";
+import { CampusDaylight, keepApartByDay } from "./daylight";
+import { moodOf } from "./daylightLook";
 
 export type { CampusStatus };
 
@@ -214,6 +216,8 @@ export class CampusStage {
   private crowdForShow = false;
   /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
   private metWith: CampusData | null = null;
+  /** Stage 38 lit and dressed for the hour and month (daylight.ts), once it's in. */
+  private daylight: CampusDaylight | null = null;
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -317,13 +321,37 @@ export class CampusStage {
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
         console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
       },
+      // (the outfield's renderers each take a colour of their own by day)
+      keepApart: keepApartByDay,
     }, index, assetUrl("/assets/live"), base, CAMPUS_PARTS);
     venue.show(true);
     if (!(await venue.whenSettled)) {
       venue.release();
       throw new Error(`3d_stage_${CAMPUS_STAGE} didn't load`);
     }
+    // the hour's light and the month's dressing from the first frame, their programs compiled while it loads
+    if (!this.disposed) {
+      try {
+        this.daylight = new CampusDaylight(r, venue);
+        this.applyDaylight();
+      } catch (e) {
+        // (the day is the walk's extra: without it the campus is the game's night, as before)
+        console.warn("[campus] daylight:", e);
+        this.daylight?.dispose();
+        this.daylight = null;
+      }
+      await warmUp(r, venue.object!, this.camera, this.scene);
+      // (the day's sky comes in after: the walk doesn't wait for it)
+      void this.daylight?.loadSky(this.loader, assetUrl("/assets/live/campus-day/sky.glb")).catch((e) => console.warn("[campus] the day's sky:", e));
+      if (this.walkable) void this.daylight?.loadBlossom(this.loader, this.walkable, assetUrl("/assets/live"), () => {}).catch((e) => console.warn("[campus] the blossom:", e));
+    }
     return venue;
+  }
+
+  /** The look the campus wants: the game's own night during a show, else the clock's hour and the month's dressing. */
+  private applyDaylight() {
+    const show = this.walk.isHeld("performing");
+    this.daylight?.update(show ? "Night" : moodOf(this.schedule.slot), show ? "Winter" : dressingOf(this.calendar.season));
   }
 
   /**
@@ -338,6 +366,9 @@ export class CampusStage {
     try {
       const venue = await this.loadCampus();
       if (this.disposed) {
+        // (the toon shaders' light is the page's: given back)
+        this.daylight?.dispose();
+        this.daylight = null;
         venue.release();
         return;
       }
@@ -947,9 +978,13 @@ export class CampusStage {
     if (this.followEnabled) this.placeCamera(dt);
     this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
+    this.daylight?.frame(now / 1000, this.camera);
     this.staging.draw(this.camera);
     if (this.venue) {
-      // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights)
+      // (the hour's light, or the game's night once a show holds the walk, before the venue's lighting reads it)
+      this.applyDaylight();
+      // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
+      // held by day)
       const t = this.showTime ?? CAMPUS_LIGHT.at;
       this.venue.update(t, { playing: true, rate: 1, dt, camera: this.camera });
       // the crowd, once it's on: a show's on its clock; on the walk, the house lights' stretch before the show looped
@@ -1014,6 +1049,8 @@ export class CampusStage {
     for (const m of this.everyone()) m.dispose();
     this.members = [];
     this.player = null;
+    this.daylight?.dispose(); // (the members' light as the page found it)
+    this.daylight = null;
     this.venue?.release();
     if (this.room) disposeRoom(this.room);
     this.walkable?.dispose();

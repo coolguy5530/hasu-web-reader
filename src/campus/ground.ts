@@ -90,6 +90,22 @@ export class Ground {
   }
 
   /**
+   * The lowest upward-facing surface (normal y over 0.7) a ray straight down from (x, top, z) meets within `far` (m): the
+   * ground, not a roof or a canopy over it, as Unity's RaycastAll on the collision meshes finds it (its raycasts don't hit
+   * back faces, so the undersides of slabs and steps don't count; the export's winding is the game's). The cherry trees'
+   * roots (blossom.ts); null where there's none.
+   */
+  groundUnder(x: number, z: number, top: number, far: number): number | null {
+    this.caster.set(new THREE.Vector3(x, top, z), DOWN);
+    this.caster.far = far;
+    let low: number | null = null;
+    for (const h of this.caster.intersectObject(this.mesh, false)) {
+      if (h.face && h.face.normal.y > 0.7 && (low === null || h.point.y < low)) low = h.point.y;
+    }
+    return low;
+  }
+
+  /**
    * How far she can go from `from` (feet) along the level direction `dir` (unit) before a wall, up to `far` (m), her
    * radius kept clear: rays at knee and chest height, and one each side of her, meet no steep surface sooner.
    */

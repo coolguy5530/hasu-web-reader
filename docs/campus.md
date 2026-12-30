@@ -20,6 +20,8 @@ Decided with the user on 2026-12-22:
   `enkei`). The campus site's files were not used: no license, and its terrain, trees and baked lighting are its
   author's own work.
 - **It's the night of The Buds** (picked over relighting it by day): the scene's lightmaps are baked for the show.
+  Reversed on 2026-12-30 (hasu-campus's three.js port plan, D4: "the day comes to the site's campus"): the school day's
+  clock lights it by day as the Unity walk does ("By day and through the year", below); Night is still this.
 - **What members say is the story's own**, text only, with a link into the reader at that line.
 - **You play a member, from behind**; the browser rather than a Unity build (Unity can't be a shared link). The Unity
   version's WebGL build joined the beta on 2026-12-27 as the full campus, for computers ("The full campus" below).
@@ -35,6 +37,55 @@ whatever only the show's lamps light (`RS_LightBake_Add`'s light channels `_A_Li
 against the archive video (`compare_archive.py fes-20251228 --times 120,400,640`, 2026-12-22): at 640 s the broadcast
 shows the campus as the walk does, lit blue under stars; 120 and 400 s are the "まもなく開演" card. The road in from the gate
 is dark where the crowd stood; since 2026-12-30 B (or the HUD's pill) stands the crowd there ("Shows", below).
+
+## By day and through the year (`daylight.ts`, `daylightLook.ts`, `blossom.ts`; the port's item 29, since 2026-12-30)
+
+The Unity walk's `CampusDaylight` ported (its rows in `docs/data-not-from-the-dump.md`: "The campus by day" and "The
+months on the campus"). The game has no campus by day: stage 38 is its December night and the only 3D campus outdoors.
+
+- **The hour** is the school day's clock (`CampusStage.schedule`, item 4: four 960 s slots, Morning at the start; the chip
+  and K's time-of-day list set it). Morning, Lunch and After school are 蓮を散歩's morning, day and dusk (its viewer's
+  three presets, as the Unity walk wrote them into its C#: `LIGHTS`); Night is the game's own, untouched.
+- **The month** dresses it (`dressingOf`): December and February keep the game's snow (by day the trees green under
+  their snow); the other months hide the snow (`snow_kousya`, `snow_seimon`, `Ground_main_Snow` and the snowfall, every
+  venue particle system with a snow material) and green the trees and lawns.
+- **How**: `CampusDaylight` sorts stage 38's renderers as the Unity walk's `Find` does, by name and material (static-batched
+  ones by their export's `extras.renderer`, the others by node names, compared after GLTFLoader's sanitizing, which
+  drops dots: `snow_kousya.001` is `snow_kousya001`). By day the venue's lighting tracks are held
+  (`LiveVenue.lightingPaused`): The Buds' house lights set `_BaseColor` and `_BaseColor_intensity` on many of the same
+  renderers, and the Unity walk never plays them (its night is the materials as stored). Each relit renderer's own copy
+  of its material then gets its colour × the hour's tint, its intensity × the hour's exposure (× 1.35 where it has a baked
+  map), and the day's shader code (`DAY_GLSL`, added to the lightbake shader by `patchLightbake` and to the far hills'
+  basic material by `onBeforeCompile`): the baked map evened out (grey, 0.62 + 0.38 × (lum / its 90th percentile)^0.7;
+  the percentile read once per map from the GPU at its own size, 512 or 1024 px, and kept) and the texture recoloured
+  (the trees' atlas, the lawns' painted snow, the far hills' and the outfield's atlases). Nothing is copied: the Unity walk
+  made a recoloured copy of each texture, which on phones would be a readback and an extra texture per look. The
+  outfield's renderers are kept out of the venue's batches (`VenueHost.keepApart`): each takes a colour by its name.
+  Hidden by day: the lamps' glow (`light_emission*`, `ground_light_plane`), the moon and its starry dome (`Sky_Moon`), and
+  the drifting clouds and pale-light motes (venue particles, `LiveVenue.hideVenueFx`). The members' light (ChLight, which
+  reaches only their layer 21, so the stage's `RS_LightBake_Ref` surfaces never see it) takes the sun's direction and
+  colour.
+- **Left out**: the Unity walk's ambient and fog colours (it never switches the scene from Skybox ambient at intensity 0,
+  which ignores them; the site draws no fog). December's illumination strings (`Densyoku_2512`) need nothing: the walk
+  draws no moving lights, so they show only during a show.
+- **Shows** play on the game's own night: the look is the night's while the walk is held "performing", applied in the
+  frame before the venue's update, so a show's timelines bind to the materials as the game has them.
+- **The day's sky** (`CampusDaylight.loadSky`): the story's school yard set's dome (ppadv159, as Hana Sakeba's day has
+  it), where stage 38's night dome is and as large (its bounds: the centre across, the bottom), its texture × the hour's
+  colour (蓮を散歩's middle band of the sky against noon's), by day only.
+- **Spring's blossom** (`blossom.ts`, `blossomLook.ts`): in April and March, at any hour, a cherry tree at each of
+  蓮を散歩's 29 (planted on the walk's ground: the lowest upward-facing surface under each, `Ground.groundUnder`; all 29 stand on
+  stage 38), each a crown of seven of stage 33's dense sprays rooted together 3.6 m up (one standing and one hanging at
+  1.7×, five leaning 80° out at 1.9×, each turned at random: a seeded mulberry32, as the Unity walk's System.Random(38)
+  doesn't replay here), drawn as one `BatchedMesh` (203 sprays, 1.44 M vertices) with the sprays' own lightbake material
+  (stage 33's bake, not relit, as the Unity walk draws it). Stage 04's own petal system (`live/stage-fx/3d_stage_04.json`,
+  `pt_sakura_hanabira/Particle hanabira`: the brief said it wasn't in `3d_stage_04.glb`, and it isn't: it's a venue particle
+  system) drifts down from each crown through `VenueEffects`: its sheet, sizes, lifetimes, spins and colour, from the Unity
+  walk's emitters (a 2.2 m sphere, 2.5 a second, a slow fall, a little noise), its force, orbit and limit modules left out.
+- **The two pieces** come from small files copied out of our exports (`scripts/make_campus_day.py` → `live/campus-day/`:
+  `sky.glb`, 0.06 MB, and `sakura.glb`, 2.1 MB, instead of the 13 MB set and the 21 MB stage; the user, 2026-12-30).
+- **Left for item 27**: where a story set is laid on the campus, its own sky by day and no cherry trees under its own
+  (the spring gate's); the Unity walk's `CampusDaylight` reads `CampusStoryGround` for both.
 
 ## Walking (`ground.ts`, `gait.ts`, `member.ts`)
 
@@ -489,11 +540,11 @@ white. The cards are the character viewer's own (`characters/OutfitCard.tsx`, sh
 - **The month** (T; `season.ts`, Unity's `CampusSeason` and `CampusDaylight.DressingOf`; `lists/pickers.ts`): April,
   June, October, Halloween, December (the start), February, March, each with what it shows, and the Bloom Garden Party
   switch under them (on at the start); not changed while the walk is busy. `CampusStage.calendar` holds it, for the places'
-  versions (items 19–22: `resolve`) and the day's dressing (item 29: `dressingOf`) to listen to; nothing on the page
-  changes with it yet but the list. Touch screens reach it from the Places map (item 24).
+  versions (items 19–22: `resolve`) and the day's dressing (item 29: `dressingOf`, read each frame since 2026-12-30: "By
+  day and through the year"). Touch screens reach it from the Places map (item 24).
 - **The time of day** (K, or the HUD's clock chip; `clockItems`, Unity's `ShowClock`): auto cycle, a slot pinned
-  (Morning, Lunch, After school, Night), pause or resume; each pick closes it. It reads a `ClockModel` that the school
-  day's schedule (item 4) puts on `CampusStage.clock`; until then there's no clock, so no chip and no list.
+  (Morning, Lunch, After school, Night), pause or resume; each pick closes it. It reads the `ClockModel` on `CampusStage.clock`: the school
+  day's schedule (item 4, `schedule.ts`).
 
 Tests: `node --experimental-strip-types --test src/campus/season.test.mjs` (the versions by month, the notes, the
 dressing, both lists' items and picks).
