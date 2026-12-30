@@ -698,6 +698,47 @@ views, walkable): the prompt, the picker, the bar walking in the crowd, the show
 question, and the walk given back with the camera and lens as they were (to 1 mm and the same 45°), on a computer and
 at 390 × 844 on a touch screen.
 
+### Hall concerts (`halls.ts`, `hallConcerts.ts`; the port's item 23, since 2026-12-30)
+
+The Unity walk's `HallConcerts` and `CampusBootstrap`'s `StartInHallVersion` / `BeginInVersion` / `VersionBack`. The halls
+she walks into are the reference's rooms (D1), but their concerts were held on the game's concert stages, one version of
+the hall each (the index's `stage`). So a song picked loads the concert's own stage in the room's stead
+(`CampusStage.enterConcertStage`: the room freed, a `LiveVenue` made on the concert's index), the session begins there,
+and when the song's over (its end, Leave, a failure) the room comes back once the walk is free (`leaveConcertStage`),
+she where she stands. The Unity walk reloads its hall in a concert's version the same way when the concert was held in
+another one (D7, the user's decision of 2026-12-25 on hasu-campus #85); here it happens for every concert, since the
+walk's hall is none of the game's versions. While it loads the walk is held `moving` (the loading chip); the song's audio
+is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone plays it once the stage is in.
+
+- **One space**: the reference's halls are the game's own geometry (measured 2026-12-30; the 1st hall's in `halls.test.mjs`).
+  `music_hall_2` is stage 26's space exactly (the organ's bounds match to the centimetre), `music_hall_2_bgp` stage 39's
+  (the neon logo's). `music_hall` (and its autumn and lights versions) is the story's hall set `Sc_bg002_Hall01`, stage 01's
+  hall 0.900 m further along z (its curtain at −7.7652 to 1.6094 against −8.6654 to 0.7094), so she moves 0.9 m back
+  onto a 1st-hall concert's stage and forward again after (`Hall.shift`).
+- **Its venue** registers with the place (`HallConcerts.keep`, each frame: its concerts' indexes fetched once a page, a
+  hall whose concerts don't load tried again 30 s on), its concerts in date order, each only on a stage its hall has. The
+  picker's title is the hall's name; each concert's line its title, then its date and the version it was held in
+  (`STAGE_NAMES`, the Unity walk's `CampusPlaces` names from livelocations).
+- **A concert's stage** (`concertParts`): its own particles (`venueFx`) and time-driven objects (`timed`); its song
+  lighting only where its timelines are in the bundles (`Hall.lit`; with a song the moving lights, screens, effects and
+  timeline props come on, `LiveShow`); the crowd as the walk shows it. A concert without them (`lit: false`) keeps the
+  stage's own materials, offers no song cameras, and its songs carry the chip "No song lighting or crowd tracks in the
+  data"; a song over a recording's gap shows "No recording here" meanwhile (the Unity walk's `NoteAt`).
+- **The 1st music hall** (M17d): 103期10月度Fes×LIVE 第1部 (fes-20231030) on 19, 第2部 (fes-20231030-2) on 18, 103期12月度
+  (fes-20231228) on 22, 103期2月度 (fes-20240229) on 25; none has song lighting or crowd tracks. **Start performance** is
+  on the hall's floor where its stages' own audience figures (`audience_001_Lod3_OneAnimator`) stand, from the stage's
+  edge to the Stand camera (`HallConcerts.FiguresReach`: the 205 of 436 in front of z 15.823, 0.5 m round, at their
+  mean height): x −9.161 to 10.334, z 4.823 to 16.298 at y −1.484 in the stages' space, the same in 01, 18, 19, 22 and 25,
+  fixed in `halls.ts` (the reference's room has no figures; the test measures it again from the local store), and 0.9 m
+  on in the room. The stage GLBs keep the figures' nodes but only their penlights, not their bodies, so the figures the
+  Unity walk leaves standing round her (D10) don't show here (#818).
+
+Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store, with the reference's backup as
+`live/campus-mirror/`, which the bucket doesn't have yet): in the 1st hall at (0, 12) "Start performance", the picker's
+four concerts with their versions, Runway (fes-20231030) on stage 19 a second after the pick, walking in the crowd and on
+the Arena and Stand cameras (the Arena view as the choreo viewer draws it at 76.3 s), and on Leave the room back with
+her at (0, 12), the venue in reach again.
+
 ## Side lists: the wardrobe, the month, the time of day (`lists/`; the port's item 25, 2026-12-30)
 
 The Unity walk's `CampusMenu` as one component, `lists/CampusList.tsx`: a panel on the right leaving her in view (on a

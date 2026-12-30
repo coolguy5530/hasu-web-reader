@@ -1,0 +1,124 @@
+// The hall concerts' table and reaches (port plan item 23, halls.ts), measured again from the local store's stages
+// and the reference's rooms where they're here:
+//   node --experimental-strip-types --test src/campus/halls.test.mjs
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { brotliDecompressSync } from "node:zlib";
+import { FIRST_HALL_FIGURE, HALLS, STAGE_NAMES, UNLIT, concertParts, figuresReach, hallIn, shifted } from "./halls.ts";
+import { placeOf } from "./places.ts";
+
+const STORE = `${homedir()}/github/hasu-web-reader/public/assets/live`;
+const INTERIORS = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors`;
+const STAGE_CAMERAS = JSON.parse(readFileSync(new URL("../live/stageCameras.json", import.meta.url), "utf8"));
+const near = (a, b, eps = 1e-3) => assert.ok(Math.abs(a - b) <= eps, `${a} vs ${b}`);
+
+/** A GLB's JSON (the store's stages may be Brotli-encoded). */
+function gltfJson(path) {
+  let b = readFileSync(path);
+  if (b.toString("latin1", 0, 4) !== "glTF") b = brotliDecompressSync(b);
+  return JSON.parse(b.toString("utf8", 20, 20 + b.readUInt32LE(12)));
+}
+
+/** Each node's world matrix (column-major 4×4, glTF's). */
+function worldMatrices(j) {
+  const mul = (a, b) => {
+    const o = new Array(16).fill(0);
+    for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c * 4 + r] += a[k * 4 + r] * b[c * 4 + k];
+    return o;
+  };
+  const local = (n) => {
+    if (n.matrix) return n.matrix;
+    const [x, y, z, w] = n.rotation ?? [0, 0, 0, 1], [sx, sy, sz] = n.scale ?? [1, 1, 1], [tx, ty, tz] = n.translation ?? [0, 0, 0];
+    return [
+      (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+      2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+      2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+      tx, ty, tz, 1,
+    ];
+  };
+  const world = new Map();
+  const walk = (i, parent) => {
+    const m = mul(parent, local(j.nodes[i]));
+    world.set(i, m);
+    for (const c of j.nodes[i].children ?? []) walk(c, m);
+  };
+  for (const s of j.scenes[j.scene ?? 0].nodes) walk(s, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+  return world;
+}
+
+/** Where every node whose name starts with `prefix` is (its world position), as the walk reads a stage's figures. */
+function figures(j, prefix) {
+  const world = worldMatrices(j);
+  return j.nodes.flatMap((n, i) => (n.name?.startsWith(prefix) && world.has(i) ? [{ x: world.get(i)[12], y: world.get(i)[13], z: world.get(i)[14] }] : []));
+}
+
+/** A mesh node's world bounds along z (its accessors' min and max through its world matrix; no rotation in these). */
+function zBounds(j, name) {
+  const world = worldMatrices(j);
+  const i = j.nodes.findIndex((n) => n.name === name && n.mesh !== undefined);
+  const m = world.get(i);
+  const zs = j.meshes[j.nodes[i].mesh].primitives.flatMap((p) => {
+    const a = j.accessors[p.attributes.POSITION];
+    return [a.min, a.max].map(([x, y, z]) => m[2] * x + m[6] * y + m[10] * z + m[14]);
+  });
+  return [Math.min(...zs), Math.max(...zs)];
+}
+
+test("the 1st music hall: its four concerts in the reference's hall, unlit, no crowd", () => {
+  const h = hallIn("music_hall");
+  assert.equal(h.id, "hall1");
+  assert.deepEqual(h.lives, ["fes-20231030", "fes-20231030-2", "fes-20231228", "fes-20240229"]);
+  assert.deepEqual([h.lit.length, h.note, h.crowd], [0, UNLIT, false]);
+  assert.equal(placeOf(h.place)?.kind, "room");
+  for (const s of h.stages) assert.ok(STAGE_NAMES[s], `stage ${s} named`);
+  assert.equal(hallIn("campus"), null);
+  // every hall in a place of the table, once
+  assert.equal(new Set(HALLS.map((x) => x.place)).size, HALLS.length);
+  for (const x of HALLS) assert.ok(placeOf(x.place), x.place);
+});
+
+test("figuresReach: the figures in front of the Stand camera, 0.5 m round, at their mean height", () => {
+  const r = figuresReach([{ x: -1, y: -1, z: 5 }, { x: 2, y: -2, z: 10 }, { x: 9, y: 4, z: 20 }], 15);
+  assert.deepEqual(r, { x0: -1.5, x1: 2.5, z0: 4.5, z1: 10.5, y: -1.5 });
+  assert.equal(figuresReach([{ x: 0, y: 0, z: 20 }], 15), null);
+  assert.deepEqual(shifted(r, 0.9), { ...r, z0: 5.4, z1: 11.4 });
+});
+
+test("concert stages: their own particles and clocks; song lighting only where the timelines are in the bundles", () => {
+  assert.deepEqual([concertParts(false).lighting, concertParts(false).venueFx, concertParts(false).timed], [false, true, true]);
+  assert.equal(concertParts(true).lighting, true);
+  // (a song switches on the rest: LiveShow; the crowd follows the walk's toggle and the show)
+  for (const k of ["dmx", "screens", "effects", "timelineProps", "crowd", "props"]) assert.equal(concertParts(true)[k], false, k);
+});
+
+const stage01 = `${STORE}/stage/3d_stage_01.glb`;
+const stagesHere = hallIn("music_hall").stages.every((s) => existsSync(`${STORE}/stage/3d_stage_${s}.glb`));
+test("the 1st hall's reach, measured again from its five stages' figures", { skip: !stagesHere && "no local store here" }, () => {
+  const h = hallIn("music_hall");
+  for (const s of h.stages) {
+    const standZ = STAGE_CAMERAS[s].stand.position[2];
+    near(standZ, 15.823);
+    const r = figuresReach(figures(gltfJson(`${STORE}/stage/3d_stage_${s}.glb`), FIRST_HALL_FIGURE), standZ);
+    for (const k of ["x0", "x1", "z0", "z1", "y"]) near(r[k], h.reach[k], 1e-3);
+  }
+});
+
+const indexesHere = HALLS.every((h) => h.lives.every((id) => existsSync(`${STORE}/${id}/index.json`)));
+test("each concert's index puts it on a version of its hall", { skip: !indexesHere && "no local store here" }, () => {
+  for (const h of HALLS) {
+    for (const id of h.lives) {
+      const index = JSON.parse(readFileSync(`${STORE}/${id}/index.json`, "utf8"));
+      assert.ok(h.stages.includes(index.stage.replace("3d_stage_", "")), `${id} on ${index.stage}`);
+    }
+  }
+});
+
+const hall = `${INTERIORS}/music_hall.glb`;
+test("the reference's 1st hall is stage 01's hall 0.9 m on along z", { skip: !(existsSync(hall) && existsSync(stage01)) && "no reference backup or store here" }, () => {
+  const [a0, a1] = zBounds(gltfJson(hall), "Sc_bg002_Hall01_cloth_R");
+  const [b0, b1] = zBounds(gltfJson(stage01), "curtain_back");
+  near(a0 - b0, hallIn("music_hall").shift, 1e-3);
+  near(a1 - b1, hallIn("music_hall").shift, 1e-3);
+});

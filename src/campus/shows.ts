@@ -1,6 +1,7 @@
 import { PerformanceSession, type PerformanceHost, type PickerItem } from "./performance";
 import { CAMPUS_PLACE, type CampusStage, type WalkSnapshot } from "./campusStage";
 import { BUDS, budsShow } from "./liveShow";
+import { HallConcerts } from "./hallConcerts";
 
 /** A venue that couldn't be set up (its index or layout didn't load) is tried again after this long. */
 const REGISTER_RETRY_MS = 30_000;
@@ -18,7 +19,8 @@ export interface ShowPickerState {
  * walk busy ("performing": no talks, doors or Walk as meanwhile) and has the keys as the walk's `show` layer, which
  * passes the movement keys on to the walk while she walks in the crowd; the session runs each frame after the walk has
  * moved (CampusStage.onFrame), and a drag or the wheel turn and pull the show's view instead of the follow camera's.
- * Venues register on `session.venues` (The Buds' stage: item 13).
+ * Venues register on `session.venues` (The Buds' stage: item 13; the halls' concerts in their places: item 23,
+ * hallConcerts.ts).
  */
 export class CampusShows {
   readonly session: PerformanceSession<WalkSnapshot>;
@@ -30,6 +32,7 @@ export class CampusShows {
   private letGo: (() => void) | null = null;
   private stopListening: () => void;
   private registered = false;
+  private halls: HallConcerts;
   /** A registration that failed (a fetch) is tried again from then (performance.now()). */
   private retryAt = 0;
   private disposed = false;
@@ -71,6 +74,9 @@ export class CampusShows {
       hidePicker: () => this.openPicker(null),
     };
     this.session = new PerformanceSession(host);
+    this.halls = new HallConcerts(stage, this.session);
+    // (a hall concert's song over: its place back in the stage's stead)
+    this.session.onLeft = () => this.halls.back();
     // a show playing: the walk held busy and the keys the show's (the session asks it to leave or stay, its songs, its
     // views; walking in the crowd, the walk's movement keys)
     this.stopListening = this.session.subscribe(() => this.follow());
@@ -80,11 +86,12 @@ export class CampusShows {
       run: () => this.session.interact(),
     });
     stage.onFrame = () => {
-      // the campus's venues once the walk is in (The Buds' stage; the halls' concerts come with the places)
+      // the campus's venues once the walk is in (The Buds' stage), and the hall of the place she's in
       if (!this.registered && stage.walk.status === "ready" && performance.now() >= this.retryAt) {
         this.registered = true;
         void this.registerCampus();
       }
+      this.halls.keep();
       this.session.frame();
     };
     (window as unknown as { __campusShows?: CampusShows }).__campusShows = this; // for debugging in devtools
@@ -140,6 +147,7 @@ export class CampusShows {
 
   dispose() {
     this.disposed = true;
+    this.halls.dispose();
     const w = window as unknown as { __campusShows?: CampusShows };
     if (w.__campusShows === this) delete w.__campusShows;
     this.session.leave();
