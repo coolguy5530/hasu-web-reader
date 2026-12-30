@@ -317,6 +317,35 @@ Both composed, approved for the Unity walk and the browser alike (rows in `docs/
 come in item 9: the members' own chats staged the same way, their voices from the speaker (needs the living campus,
 item 6).
 
+## Shows (`performance.ts`, `shows.ts`, `hud/ConcertBar.tsx`; the port's items 10–14, since 2026-12-30)
+
+The site's concerts watched where they stand on the walk, ported from the Unity walk's `PerformanceSession`,
+`PerformanceShow` and `PerformanceVenues` (item 12) and its HUD's concert bar. `performance.ts` has no three.js or DOM
+(`performance.test.mjs` ports hasu-campus's `CampusPerformanceSessionTest` against a fake show and walk);
+`CampusShows` (`shows.ts`) runs it on the stage.
+
+- **Venues** register on `CampusShows.session.venues`: a place, a reach (where she must stand) and its shows. E (the
+  walk's `perform` act, after `talk`) starts a venue's show, or a picker first where it has several shows or the show
+  several songs (each song's subtitle, length and note chip). The Buds' stage is the first venue (item 13).
+- **The walk locked and given back**: the session saves the walk (her place and facing, the follow camera's angle and
+  distance, the camera's pose and lens) and holds it busy (`performing`: no talks or Walk as meanwhile); the show's
+  performers' walking copies are hidden (`CampusStage.hideMembers`), and the venue's crowd shown where the show asks
+  (`setShowCrowd`, `LiveVenue.enableParts`, item 10). Leaving (the song's end, Leave, a failure) puts it back: the camera
+  and lens always, her place only if she walked in the crowd. A failure's words show for 4 s.
+- **Walking in the crowd**: a walkable show starts with her walking among the crowd (the follow camera and her steps,
+  the joystick on touch screens); G (or the bar's button) goes to the show's camera and back. The show's own views
+  cycle with V; there a drag turns the view and the wheel zooms, within the show's limits (`onViewInput`).
+- **Keys**: a show has the walk's `show` layer: Esc asks "Leave the performance?" (Enter or Leave go; Esc, Stay or a
+  tap round it play on), R Replay, N Next song, V, G; while she walks in the crowd the movement keys go on to the walk.
+- **The bar** (`ConcertBar`): the song's title, subtitle, clock and progress and its note chip at the top left, the
+  buttons on the right (each with its key cap, none on touch screens); "Getting ready…" (or the show's own words) in the
+  middle while it prepares. The walk's HUD and minimap are hidden meanwhile.
+
+Checked in headless Chrome (2026-12-30) with a test show injected from devtools (two songs, Arena and Stand views,
+walkable): the prompt, the picker, the bar walking in the crowd, the show's camera after G, Stand after V, Leave's
+question, and the walk given back with the camera and lens as they were (to 1 mm and the same 45°), on a computer and
+at 390 × 844 on a touch screen.
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
