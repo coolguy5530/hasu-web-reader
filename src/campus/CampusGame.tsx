@@ -1,0 +1,217 @@
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { CampusStage, type Npc } from "./campusStage";
+import { startPlaceOf } from "./walkState";
+import { Joystick } from "./Joystick";
+import { Dialogue } from "./Dialogue";
+import { Minimap } from "./Minimap";
+import { CampusHud, type HudPrompt } from "./hud/CampusHud";
+import { SIGN_REACH } from "./hud/doorNames";
+import type { SignSource } from "./hud/SignNames";
+import type { KeyHandler } from "./walkState";
+import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk } from "./npcs";
+import { isTouch } from "../live/touch";
+import { playsFullCampus } from "./device";
+import { characterOf } from "../live/wardrobe";
+
+/** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
+const DEFAULT_PLAYER = "3d_costume_1006103101";
+/** Where you start: on the road in from the main gate, beside its hedge (its floor at y −1.22), facing the school (−z). */
+const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
+
+/**
+ * The campus walk (docs/campus.md): the game's campus on the night of The Buds, to walk round as a member, from behind,
+ * meeting the members who performed it and hearing what the story has them say there, as the story plays it. A joystick on touch
+ * screens (WASD or the arrow keys elsewhere, Shift to walk), a drag turns the view, a pinch or the wheel zooms; the
+ * prompt's button (or E) does what can be done where she is (walkState.ts: talk when someone's near); Characters (or C)
+ * walks as someone else (hud/CampusHud.tsx). `?place=<id>` starts at a place.
+ */
+export default function CampusGame() {
+  const host = useRef<HTMLDivElement>(null);
+  const stage = useRef<CampusStage | null>(null);
+  // (the walk's state lives in the stage, walkState.ts: drawn again when it changes)
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
+  const [data, setData] = useState<CampusData | null>(null);
+  const [map, setMap] = useState<ReturnType<CampusStage["renderMap"]>>(null);
+  const [prompt, setPrompt] = useState<string | null>(null);
+  const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const touch = isTouch();
+  const full = playsFullCampus();
+  const walk = stage.current?.walk;
+  const status = walk?.status ?? "loading";
+  const loading = walk?.loading ?? true;
+  // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
+  // the load (it's quick, so the note would otherwise flash by)
+  const [fallbackNote, setFallbackNote] = useState(!full);
+  useEffect(() => {
+    if (status !== "ready" || !fallbackNote) return;
+    const t = setTimeout(() => setFallbackNote(false), 6000);
+    return () => clearTimeout(t);
+  }, [status, fallbackNote]);
+
+  useEffect(() => {
+    const s = new CampusStage(host.current!);
+    stage.current = s;
+    let mapped = false;
+    s.walk.onChange = () => {
+      if (s.walk.status === "ready" && !mapped) {
+        mapped = true;
+        setMap(s.renderMap());
+      }
+      redraw();
+    };
+    redraw();
+    let last = 0;
+    s.onTick = () => {
+      const now = performance.now();
+      if (now - last < 150) return;
+      last = now;
+      setPrompt(s.walk.here()?.prompt ?? null);
+    };
+    const params = new URLSearchParams(location.search);
+    const playerKey = params.get("as") ?? DEFAULT_PLAYER;
+    void loadCampusData(characterOf(playerKey)).then((d) => {
+      setData(d);
+      return s.start(playerKey, START, d, startPlaceOf(location.search));
+    }, (e) => {
+      console.warn("[campus]", e);
+      s.walk.setStatus("failed");
+    });
+    return () => {
+      s.dispose();
+      stage.current = null;
+    };
+  }, []);
+
+  const startTalk = useCallback((n: Npc): boolean => {
+    const t = nextTalk(n.data, data?.as);
+    if (!t || !stage.current) return false;
+    stage.current.setTalking(n, t);
+    setTalk({ npc: n, talk: t });
+    setPrompt(null);
+    return true;
+  }, [data?.as]);
+  const endTalk = useCallback(() => {
+    stage.current?.setTalking(null);
+    setTalk(null);
+  }, []);
+
+  /** Walk as her (Characters): her talks, then her model where you stood; the link says who you are now. */
+  const walkAs = useCallback(async (cid: number) => {
+    const s = stage.current;
+    if (!s || s.walk.busy) return;
+    endTalk();
+    const failed = `Couldn't load ${data?.npcs.find((n) => n.cid === cid)?.name ?? "that member"}.`;
+    try {
+      const key = campusCostume(cid);
+      const d = await loadCampusData(cid);
+      const ok = await s.walkAs(key, d);
+      if (stage.current !== s) return;
+      // (whom she stood by may be who she is now: asked again on the next tick)
+      setPrompt(null);
+      if (!ok) {
+        setNote(failed);
+        return;
+      }
+      setData(d);
+      const url = new URL(location.href);
+      url.searchParams.set("as", key);
+      history.replaceState(history.state, "", url);
+    } catch (e) {
+      console.warn("[campus] walk as", cid, e);
+      if (stage.current === s) setNote(failed);
+    }
+  }, [endTalk, data]);
+  useEffect(() => {
+    if (!note) return;
+    const t = setTimeout(() => setNote(null), 4000);
+    return () => clearTimeout(t);
+  }, [note]);
+  // who she is: the talks' player, or the link's (npcs.json, for anyone outside The Buds, names none)
+  const playing = data?.as ?? characterOf(new URLSearchParams(location.search).get("as") ?? DEFAULT_PLAYER);
+  const hudPrompt = useMemo<HudPrompt | null>(
+    () => (prompt && !talk ? { label: prompt, press: () => void stage.current?.walk.interact() } : null),
+    [prompt, talk],
+  );
+  // (door names: the places to come fill stage.signs; the campus has none yet)
+  const signs = useMemo<SignSource | null>(() => {
+    const s = stage.current;
+    return s && status === "ready"
+      ? { camera: s.camera, from: () => s.playerPosition, signs: () => s.signs, reach: () => SIGN_REACH.campus }
+      : null;
+  }, [status]);
+  const setWalkKeys = useCallback((keys: KeyHandler | null) => {
+    if (stage.current) stage.current.hudKeys = keys;
+  }, []);
+
+  // E's first act: talking to the member near her (walkState.ts ACTS)
+  useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    s.walk.setAct("talk", {
+      prompt: () => {
+        // (only someone with something to say: otherwise E goes on to the next act here)
+        const n = s.nearestNpc();
+        return n?.data.talks.length ? `Talk to ${n.data.name}` : null;
+      },
+      run: () => {
+        const n = s.nearestNpc();
+        return n ? startTalk(n) : false;
+      },
+    });
+    return () => s.walk.setAct("talk", null);
+  }, [startTalk]);
+
+  return (
+    <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
+      <div ref={host} className="absolute inset-0" />
+      {fallbackNote && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-1/3 flex justify-center p-6 text-center">
+          <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
+        </div>
+      )}
+      {status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
+      {touch && status === "ready" && walk?.top === "walk" && (
+        <Joystick onChange={(x, y) => {
+          if (stage.current) stage.current.stick = { x, y };
+        }} />
+      )}
+      {walk && (
+        <CampusHud
+          status={status}
+          walk={walk}
+          busy={walk.busy}
+          loading={loading}
+          touch={touch}
+          note={note}
+          talking={walk.top !== "walk" && walk.top !== "menu"}
+          prompt={hudPrompt}
+          clock={null}
+          crowd={null}
+          overheard={null}
+          signs={signs}
+          members={data?.npcs ?? []}
+          playing={playing}
+          walkAs={(cid) => void walkAs(cid)}
+          setWalkKeys={setWalkKeys}
+          corner={
+            <>
+              {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
+              {full && (
+                <a href="./campus-full.html" className="flex min-h-11 items-center rounded-full bg-black/60 px-3 text-sm text-white shadow">
+                  Open the full campus (desktop, about 300 MB)
+                </a>
+              )}
+              <a href="./" aria-label="Home" className="flex min-h-11 items-center rounded-full bg-white px-3 text-sm text-ink shadow">
+                Home
+              </a>
+            </>
+          }
+        />
+      )}
+      {talk && data && (
+        <Dialogue data={data} npc={talk.npc.data} talk={talk.talk} onLine={(i) => stage.current?.talkLine(i)} onClose={endTalk} />
+      )}
+    </div>
+  );
+}
