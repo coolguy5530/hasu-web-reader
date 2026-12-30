@@ -157,7 +157,10 @@ def fetch_voice(name: str, dest: Path) -> bool:
     base = signer()
     if not base:
         return False
-    req = urllib.request.Request(f"{base}/story/voice/{urllib.request.quote(name)}", headers={"Origin": "http://localhost:5173"})
+    # a Mozilla/ user agent: R2's domain blocks clients without one (docs/asset-server.md, "Cloudflare R2"), and the
+    # signer's redirect goes there in r2 mode
+    req = urllib.request.Request(f"{base}/story/voice/{urllib.request.quote(name)}",
+                                 headers={"Origin": "http://localhost:5173", "User-Agent": "Mozilla/5.0 (compatible; hasu-web-reader tools)"})
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             data = r.read()
