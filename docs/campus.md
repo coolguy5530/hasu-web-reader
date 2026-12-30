@@ -206,6 +206,36 @@ story's.
   kept is a best of 0, as Unity's). The story's coordinates go onto the page as the reader puts them
   (`storyPosition`, `storyYaw`: a member's yaw is π − ry, `placeAsStory`, `storyShot`).
 
+## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
+
+hasu-campus's `docs/three-js-port.md` moves the Unity walk onto this page; item 7 is `CampusHud.cs`'s parts outside a
+show, in `hud/CampusHud.tsx`. Every key is also a button, with the key first as a key cap (`hud/KeyCap.tsx`: School
+Idol Stage's glossy button `ui_sukusute_btn_02_blue`, already served in `gacha/ui/` and nine-sliced 28/28/40/28 as 5.1.0
+has it, the key in Noto Sans JP 800 standing in for Rodin EB; no caps on touch screens, which have no keys).
+
+- **E, the prompt** (bottom right): what E does where she is, in its words (`walk.here()`, above; for now only "Talk to
+  <name>"). The HUD's other keys come after the walk's moving and E (`CampusStage.hudKeys`), so only while nothing's
+  open over the walk.
+- **C, Characters** (top right, an icon alone under 375 px on touch screens): **Walk as**, The Buds' eight from the
+  talks' data, her own tile ringed in her colour. A pick loads that member's talks (`npcs-<cid>.json`), builds her and
+  puts her where you stood, facing your way (`CampusStage.walkAs`, as `CampusBootstrap.SwitchTo`); whoever you were is
+  met on the campus again, and the link's `?as=` follows; the walk is held `switching` meanwhile. If she doesn't build
+  you stay who you were, and the HUD says "Couldn't load <name>." for a few seconds. Open, it's the `menu` layer (C or
+  Esc close it), so the walk under it stops.
+- **K the clock, B the crowd, Q the overheard chat, door names**: drawn when given something to show (the schedule,
+  the roaming crowd, the living campus's chats and the places' doors come with other items); none are yet. Door names
+  are `CampusHud.LateUpdate`'s: the nearest door, stair sign or host in view on each half of the screen within 10 m on
+  the campus (8 m in a room; Unity compares 100 and 64 to the squared distance), 2.03 m over its floor, kept out of the
+  screen's margins (`hud/doorNames.ts`, its tests `node --experimental-strip-types --test src/campus/hud/doorNames.test.mjs`).
+  A place fills `CampusStage.signs`.
+- **Loading and failure** in the middle of the screen: "Loading…" (`walk.loading`), and "Couldn't load the campus."
+  with **Reload**.
+
+Checked 2026-12-30 in headless Chrome at 1280 × 720 and with touch at 390 × 844 and 320 × 640: the prompt and E, two
+door names put in for the check, C and its grid (W doesn't move her under it), Walk as Sayaka (Kaho met again, the link
+`?as=3d_costume_1006103202`), E ignored while a slowed switch loads, a switch whose costume was refused ("Couldn't load
+Ginko.", still Sayaka), E's talk hiding the prompt, a failed load's chip, nothing past a 320 px screen's edge.
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
