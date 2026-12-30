@@ -12,7 +12,7 @@ import { qrot, toGltfT, type Vec3 } from "./humanoid";
 import { ChunkStore, type LiveIndex } from "./motion";
 import { InspixBloom } from "./bloom";
 import { LiveVenue } from "./liveVenue";
-import { HEAD_TOP, LiveCast, PREROLL_SLICE_MS } from "./liveCast";
+import { HEAD_TOP, LiveCast, PREROLL_SLICE_MS, type Member, type Rig } from "./liveCast";
 import { LIGHT_GLOBALS, useLiveLighting } from "./memberToon";
 import { setToonTime, toonGlobals } from "../engine/gameToonMaterial";
 import type { CameraPose } from "./broadcastCamera";
@@ -1127,6 +1127,20 @@ export class LiveStage {
    */
   timedReady(t: number): boolean {
     return this.cast.timedReady(t);
+  }
+
+  /**
+   * The cast's, for the tools that call them from the page: costume_thumbs_driver.js frees each costume it drew,
+   * headless_live.mjs waits for the full-size textures (topMipsOnStage), recon_render_page.js draws a view.
+   */
+  private unloadRig(m: Member, costume: string, rig: Rig) {
+    this.cast.unloadRig(m, costume, rig);
+  }
+  private topMipsOnStage(): boolean {
+    return this.cast.topMipsOnStage();
+  }
+  private prepareView(cam: THREE.PerspectiveCamera) {
+    this.cast.prepareView(cam);
   }
 
   /** Whether update(t) would draw a different frame from the last one (see `dirty`). */

@@ -1471,7 +1471,7 @@ export class LiveCast {
    * on it are detached first (their holders are reused by the next costume), and the stage's shared
    * toon gradient is kept. loadRig fetches it again (from the browser cache) if it's needed later.
    */
-  private unloadRig(m: Member, costume: string, rig: Rig) {
+  unloadRig(m: Member, costume: string, rig: Rig) {
     const model = rig.model;
     if (!model) return;
     // its top mip levels, and its grafted head's, if still queued or downloading, are dropped
@@ -1754,7 +1754,7 @@ export class LiveCast {
   }
 
   /** Whether a costume worn on stage still waits for its textures' top mip level (deferredMip0.ts). */
-  private topMipsOnStage(): boolean {
+  topMipsOnStage(): boolean {
     return this.kit.topMipsPendingFor(this.wornScenes());
   }
 
