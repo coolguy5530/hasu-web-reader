@@ -98,6 +98,14 @@ export function dateName(day: Day): string {
   const [y, m, d] = ymd(day);
   return `${d} ${MONTHS[m - 1]} ${y}`;
 }
+/** "18 – 24 Dec 2025", "28 Feb – 6 Mar 2025", "29 Dec 2025 – 4 Jan 2026" */
+export function daysName(a: Day, b: Day): string {
+  const [ya, ma, da] = ymd(a);
+  const [yb, mb, db] = ymd(b);
+  const mon = (m: number) => MONTHS[m - 1].slice(0, 3);
+  if (ya !== yb) return `${da} ${mon(ma)} ${ya} – ${db} ${mon(mb)} ${yb}`;
+  return ma === mb ? `${da} – ${db} ${mon(mb)} ${yb}` : `${da} ${mon(ma)} – ${db} ${mon(mb)} ${yb}`;
+}
 /** "10 Dec 12:00", Japan time. */
 export function shortTime(iso: string): string {
   const [, m, d] = ymd(jstDay(iso));
@@ -109,6 +117,9 @@ export function shortTime(iso: string): string {
 export function bannerSpan(b: Pick<CalendarBanner, "start" | "end">, serviceEnd: string): [Day, Day] {
   return [jstDay(b.start), jstDay(b.end ?? serviceEnd)];
 }
+
+/** A birthday banner's member: the one featured (`fm`) on a banner of the birthday type. */
+export const birthdayOf = (b: Pick<CalendarBanner, "limited" | "fm">) => (b.limited.includes("birthday") && b.fm.length === 1 ? b.fm[0] : null);
 
 /** Standard banners and the ones that never closed (Welcome, the UR card-pack tickets, PARTY! for You, the last
  * three DREAM INTERLUDE): on for months at a time, so the grid leaves them to an "Always on" line (the user,
@@ -136,9 +147,10 @@ export interface Placed<T> {
  * Lanes for the month's banners, so a banner keeps its row from week to week: by the day it shows from in the month
  * (its start, or the 1st), longer first, each in the lowest lane free by then.
  */
-export function packLanes<T>(items: { item: T; a: Day; b: Day }[], mo: Month): Placed<T>[] {
-  const lo = monthFirst(mo);
-  const hi = monthLast(mo);
+export const packLanes = <T>(items: { item: T; a: Day; b: Day }[], mo: Month): Placed<T>[] => packDays(items, monthFirst(mo), monthLast(mo));
+
+/** The same for any run of days (the front page's week strip, WeekStrip.tsx). */
+export function packDays<T>(items: { item: T; a: Day; b: Day }[], lo: Day, hi: Day): Placed<T>[] {
   const shown = items
     .filter((x) => x.a <= hi && x.b >= lo)
     .map((x, i) => ({ ...x, i, from: Math.max(x.a, lo), to: Math.min(x.b, hi) }))
@@ -150,6 +162,31 @@ export function packLanes<T>(items: { item: T; a: Day; b: Day }[], mo: Month): P
     ends[lane] = x.to;
     return { item: x.item, a: x.a, b: x.b, lane };
   });
+}
+
+/**
+ * Where the week strip's two-day live tiles go (WeekStrip.tsx): each day in `days` (those with lives, lo ≤ day ≤ hi)
+ * gets a tile from it on ([day, day + 1]) or up to it ([day − 1, day]), whichever way gives the fewest rows (the most
+ * tiles over one day), then the most tiles from their day on; rows as packDays' lanes. Every way is tried: a week has
+ * at most seven.
+ */
+export function placeTiles(days: Day[], lo: Day, hi: Day): { day: Day; a: Day; lane: number }[] {
+  const ways = days.map((d) => [d, d - 1].filter((a) => a >= lo && a + 1 <= hi));
+  let best: Day[] = [];
+  let key = Infinity;
+  const pick = (i: number, chosen: Day[]) => {
+    if (i === days.length) {
+      const load = new Map<Day, number>();
+      for (const a of chosen) for (const d of [a, a + 1]) load.set(d, (load.get(d) ?? 0) + 1);
+      const k = Math.max(0, ...load.values()) * 100 + chosen.filter((a, j) => a !== days[j]).length;
+      if (k < key) [key, best] = [k, [...chosen]];
+      return;
+    }
+    for (const a of ways[i]) pick(i + 1, [...chosen, a]);
+  };
+  pick(0, []);
+  const placed = packDays(best.map((a, j) => ({ item: days[j], a, b: a + 1 })), lo, hi);
+  return placed.map((p) => ({ day: p.item, a: p.a, lane: p.lane }));
 }
 
 export interface Segment<T> {
@@ -236,6 +273,12 @@ export function formatD(month: Month, day: Day | null): string {
   }
   const [y, m] = monthYm(month);
   return `${y}-${pad(m)}`;
+}
+
+/** The days the calendar covers: the first banner or live to the end of service. */
+export function daysCovered(cal: GachaCalendar, liveStarts: string[]): { first: Day; last: Day } {
+  const lives = liveStarts.map(jstDay);
+  return { first: Math.min(...cal.banners.map((b) => jstDay(b.start)), ...lives), last: Math.max(jstDay(cal.serviceEnd), ...lives) };
 }
 
 /** "Today" on a calendar of past years: this month and day in the latest year the calendar has it (29 February
