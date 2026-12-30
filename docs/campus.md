@@ -280,6 +280,29 @@ with Space to Read this scene and Bye, Esc giving the walk its keys back; an off
 her last line not taking it and E taking it once; a one-line host's talk not taken by the E that opened it, then
 taken by the next E; the phone's pills 44 px tall.
 
+## Talk extras: tears, blush, standing (`talkTears.ts`, `standing.ts`; the port's item 9, 2026-12-30)
+
+The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #128 and #127):
+
+- **Tears** (`StoryTears`, the reader's port of the game's TearsHandler): whoever in the talk cries (a cue's `tr` with a
+  store level, or a `tr` command) gets her `3d_tears_<cid>` prefab as the talk starts, on her body (its Spine_03, Neck
+  and Head following hers), told her expressions and blinks by her story face. The talk's first line puts its levels on
+  at once (restarted, as the reader's jump); later lines and their commands change them as the game's would. When the
+  talk ends her tears stop (`stopCry`: the holds fade over 0.5 s, the flows run out) and the prefab goes 10 s later
+  (the Unity walk's `TearsLinger`, the most it waits for them to run out). The members' chats won't cry (part two).
+- **Blush** (`FaceFlush`, the game's FlushingController): each line's `bl` and `[顔紅潮操作]` commands animate
+  `_SecondaryColor.a` on the face, which the game's own shaders don't draw, so nothing shows, as in the game; back to
+  the material's own when the talk ends.
+- **Seated, walking, running and lying motions aren't played** (`standing.ts`): a cued motion the game's motion list
+  (`3d/metadata/motions.json`, fetched as the walk comes up, 49 kB compressed) describes with 着座, 歩, 走, 座る or 寝.
+  On the walk everyone stands, and a seated motion sat her on air. She stays in the motion she's in, or standing; her
+  expression, voice, blush and tears go on. In the site's talk files that's 1,140 of the 6,012 cued motions, in 319 of
+  1,232 talks. Until the list is in, every motion plays (as the Unity walk without its file).
+
+Both composed, approved for the Unity walk and the browser alike (rows in `docs/data-not-from-the-dump.md`). Still to
+come in item 9: the members' own chats staged the same way, their voices from the speaker (needs the living campus,
+item 6).
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their

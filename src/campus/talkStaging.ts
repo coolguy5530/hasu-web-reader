@@ -2,8 +2,11 @@ import { AudioMixer } from "../AudioMixerSingleton";
 import { DEFAULT_BREATHING_WEIGHT, playTypeToState, type StoryMotionStart } from "../engine/storyMotion";
 import { loadEmotionData } from "../live/storyBlink";
 import { assetUrl } from "../remoteAssets";
+import * as THREE from "three";
 import type { CampusMember } from "./member";
 import type { CampusEvent, CampusTalk } from "./npcs";
+import { loadStandingRule, standing } from "./standing";
+import { TalkTears } from "./talkTears";
 
 /** The reader's loudness gate for the flap: AudioMixer's level ((dB + 48) / 30) over this (StageCanvas VOICE_AUDIBLE_LEVEL). */
 const VOICE_AUDIBLE_LEVEL = 0.08;
@@ -29,9 +32,19 @@ const voiceUrl = (id: string) => assetUrl(`/assets/story/voice/${id}.webm`);
  * Voices: each line's (AudioMixer, as the reader plays them: the part of a recording the line has, stopped at the next
  * line or the end); while it's audible (the reader's gate) the speaker's story face flaps (voiceActive, the game's
  * PlayABLip). A line's [キャラ口パク開始] flaps a mouth without a voice, closed where the line is left before its end.
+ *
+ * Blush and tears (#128, talkTears.ts): each line's on whoever it shows, and its commands during the line.
+ *
+ * A motion the game describes as seated, walking, running or lying isn't played (standing.ts): on the walk everyone
+ * stands. She stays in the motion she's in (or standing); her expression, voice, blush and tears go on (composed: a row
+ * in docs/data-not-from-the-dump.md).
  */
 export class TalkStaging {
+  /** The talk's blush and tears; its particles go in the stage's scene (`tears.fx`). */
+  readonly tears = new TalkTears();
   private talk: CampusTalk | null = null;
+  /** Whether the next line shown is the talk's first (a jump: its blush and tears at once). */
+  private firstLine = true;
   /** Bumped by each talk and its end: what loads after is let go. */
   private token = 0;
   private herCid = 0;
@@ -60,6 +73,8 @@ export class TalkStaging {
     const token = ++this.token;
     this.talk = talk;
     this.herCid = herCid;
+    this.firstLine = true;
+    void loadStandingRule(); // (in already, unless it failed as the walk came up)
     if (her) this.cast.set(herCid, her);
     if (you) this.cast.set(you.cid, you);
     const cued = new Set<number>();
@@ -68,7 +83,7 @@ export class TalkStaging {
         const m = this.cast.get(Number(k));
         if (!m) continue;
         cued.add(Number(k));
-        for (const id of [cue.m, ...(cue.ev ?? []).map((e) => (e[1] === "m" ? e[2] : undefined))]) if (id) void m.talkMotion(id);
+        for (const id of [cue.m, ...(cue.ev ?? []).map((e) => (e[1] === "m" ? e[2] : undefined))]) if (id && standing(id)) void m.talkMotion(id);
       }
     }
     // (and whoever speaks a voiced line, cued or not: an off-screen voice in the story)
@@ -82,8 +97,10 @@ export class TalkStaging {
         // (the line's expression, asked for while the face loaded)
         const e = this.emotionOf.get(m);
         if (face && e) face.play(e.e, true, e.sec);
+        this.tears.link(m);
       });
     }
+    this.tears.begin(this.cast, talk.lines.map((l) => l[4]));
     // the voices, so the lines after the first start as they're shown (decoded where AudioMixer plays decoded clips)
     const urls = new Set(talk.lines.flatMap((l) => (l[5] ? [voiceUrl(typeof l[5] === "string" ? l[5] : l[5][0])] : [])));
     for (const url of urls) {
@@ -110,11 +127,13 @@ export class TalkStaging {
       const [id, from, to] = typeof voice === "string" ? [voice, 0, null] : voice;
       AudioMixer.playVoice(voiceUrl(id), { startSec: from, endSec: to });
     } else AudioMixer.stopVoice();
+    const jump = this.firstLine;
+    this.firstLine = false;
     for (const [k, cue] of Object.entries(line[4] ?? {})) {
       const cid = Number(k);
       const m = this.cast.get(cid);
       if (!m) continue;
-      if (cue.m) {
+      if (cue.m && standing(cue.m)) {
         const state = playTypeToState(cue.p ?? 2);
         const breathing = cue.b ?? DEFAULT_BREATHING_WEIGHT;
         if (cue.s) this.play(m, cue.m, { state, blend: cue.n === undefined, normalizedTime: cue.n, breathing });
@@ -123,6 +142,8 @@ export class TalkStaging {
           this.play(m, cue.m, cue.t !== undefined ? { state, blend: true, elapsedSec: cue.t, breathing } : { state: "loop", blend: true, breathing });
       }
       if (cue.e) this.express(m, cue.e, cue.et ?? -1);
+      // (only for one the line shows: a hidden one's cue has only her commands, and her blush and tears stay)
+      if (cue.m || cue.e || cue.bl || cue.tr) this.tears.line(m, cue, jump);
       for (const ev of cue.ev ?? []) this.timed.push({ at: ev[0], cid, ev });
     }
     this.timed.sort((a, b) => a.at - b.at);
@@ -143,6 +164,7 @@ export class TalkStaging {
       if (!m) continue;
       if (ev[1] === "m") {
         const [, , id, playType, immediate, nt, breathing] = ev;
+        if (!standing(id)) continue;
         this.play(m, id, {
           state: playTypeToState(playType),
           blend: !immediate,
@@ -151,10 +173,10 @@ export class TalkStaging {
         });
       } else if (ev[1] === "e") this.express(m, ev[2], ev[3]);
       else if (ev[1] === "l") {
-        // (blush and tears, "bl" and "tr", aren't played yet: hasu-campus #128)
         m.storyFace?.playABLip(ev[2], ev[3]);
         this.forced.set(m, at + ev[2]);
-      }
+      } else if (ev[1] === "bl") this.tears.blush(m, ev[2], ev[3]);
+      else if (ev[1] === "tr") this.tears.command(m, ev[2], ev[3]);
     }
   }
 
@@ -164,6 +186,7 @@ export class TalkStaging {
     this.token++;
     AudioMixer.stopVoice();
     this.closeForced();
+    this.tears.end();
     for (const m of this.cast.values()) {
       m.endAct();
       m.endStoryFace();
@@ -177,6 +200,15 @@ export class TalkStaging {
     this.timed = [];
   }
 
+  /** A frame after the members are posed and before the picture: the tears follow her face, their particles for `camera`. */
+  afterMembers(dt: number) {
+    this.tears.update(dt);
+  }
+
+  draw(camera: THREE.Camera) {
+    this.tears.draw(camera);
+  }
+
   private closeForced() {
     for (const [m, until] of this.forced) if (this.lineClock < until) m.storyFace?.closeABLip();
     this.forced.clear();
@@ -185,6 +217,7 @@ export class TalkStaging {
   private express(m: CampusMember, emotion: string, sec: number) {
     if (this.emotionOf.get(m)?.e === emotion) return;
     this.emotionOf.set(m, { e: emotion, sec });
+    this.tears.expressed(m, emotion);
     m.storyFace?.play(emotion, true, sec);
   }
 
