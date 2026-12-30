@@ -75,7 +75,7 @@ A member stands in the zone where she has the most lines alone, two at most to a
 the gate, Sayaka and Rurino in the courtyard, Kosuzu and Ceras in front of the school, Hime at the 2nd music hall, Izumi
 at the gym), in her most common standing motion there. What she says depends on who you play (`?as=`):
 
-- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 126–143 kB each, gzip 31–35 kB, since 2026-12-28): each talk is a real exchange between you and
+- **Playing one of The Buds' eight** (`npcs-<cid>.json`, 177–199 kB each, gzip 38–42 kB on 2026-12-30, since 2026-12-28): each talk is a real exchange between you and
   her in one part at the same place — your line immediately followed by her reply (both speaking alone, `characterId`
   set), continuing up to 3 lines each way while they alternate — at her zone's places first, then anywhere else at school (school scenes only: the user, 2026-12-22),
   105th term first, at least 12 characters (less dots and marks), 20 kept per pair (up to 140 talks per player character;
@@ -83,19 +83,26 @@ at the gym), in her most common standing motion there. What she says depends on 
   `characterId`, so the message window shows `[花帆]` for yours and hers for her reply.
 - **Anyone else** (fallback `npcs.json`): up to three of her own lines in a row in one part at her zone's places, no
   one else speaking between, at least 12 characters, lines of dots alone skipped; 105th term first, 20 kept each
-  (123 talks, 72 kB).
+  (123 talks, 96 kB).
 
 Since 2026-12-28 (hasu-campus #50 and #124) the files also carry: a talk's `at`, the outdoor campus place its lines are
 at in the story where it's one of `gate`, `front`, `courtyard`, `hall2`, `gym` or `cafeteria` (a place, not a zone: no
 one stands at the cafeteria, and the Unity walk plays its exchanges outside it), and each member's `meet`, up to two of
-the pair's exchanges at each such place (both the Unity walk's; the browser doesn't read them); a 5th element on a line,
+the pair's exchanges at each such place (typed in `npcs.ts` since 2026-12-30, `CampusNpc.meet`, for the members' own
+chats, the port's item 6: the Unity walk's `CampusTalks.LoadPairExchange`); a 5th element on a line,
 each member's staging on it by `characterId` (`CampusCue` in `npcs.ts`: `m` motion, `s` 1 where it starts on the line,
 else `t` how long it has run; `e` expression; `ev` her timed commands during the line, since hasu-campus #130 with the
 story's lip flap commands `[t, "l", sec, interval]`; the full list is in the tool's `line_cues`); and (#130) a 6th, the
 line's voice: the clip's id, or `[id, start, end]` in seconds for the part of a recording shared by several lines (end
 null: to the clip's end), with `{}` as the 5th on a voiced line without cues. Every line is voiced: across the nine
 files, 2,775 talk lines with 1,994 clips (3,447 lines and 2,117 clips counting the `meet` exchanges). About half of each
-per-player file is these.
+per-player file is these. Since 2026-12-29 (hasu-campus #128, #155) a cue can carry `bl` (blush) and `tr` (tears), its
+`ev` `[t, "bl", level, fade]` and `[t, "tr", store, flow]` (none does on 2026-12-30; not played yet), and a line a 7th, its
+story camera (`CampusShot`, in the story's space; not read yet), with the voice `null` where a shot follows a line without one.
+
+The files were last copied on 2026-12-30 from hasu-campus 3ba4411 (its committed `data/campus/`, byte for byte), by a
+copy of the generator run outside hasu-campus with `HASU_WEB_READER` at this repo's worktree and `--site`, so that
+repo's checkout wasn't written to. `src/campus/npcs.test.mjs` checks them against `npcs.ts`'s types.
 
 ### Talks as the story plays them (hasu-campus #129, 2026-12-28)
 

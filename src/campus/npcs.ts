@@ -8,19 +8,23 @@ import { assetUrl } from "../remoteAssets";
  */
 /**
  * A member's timed command during a line, at t s from its start: a motion [t, "m", motion, playType, immediate (0/1),
- * normalizedTime, breathing or null], an expression [t, "e", expression, transition s or -1], or the mouth flapping
- * without a voice [t, "l", s, interval s] ([キャラ口パク開始]).
+ * normalizedTime, breathing or null], an expression [t, "e", expression, transition s or -1], the mouth flapping
+ * without a voice [t, "l", s, interval s] ([キャラ口パク開始]), a blush [t, "bl", level, fade s] ([顔紅潮操作]) or tears
+ * [t, "tr", store, flow] ([涙再生], [全涙停止], [流涙停止]: TearsHandler's levels).
  */
 export type CampusEvent =
   | [number, "m", string, number, number, number | null, number | null]
   | [number, "e", string, number]
-  | [number, "l", number, number];
+  | [number, "l", number, number]
+  | [number, "bl", number, number]
+  | [number, "tr", number, number];
 /**
  * What the story has a member doing on a line (hasu-campus's make_campus_npcs.py line_cues), from its snapshot as the
  * message appears: her motion `m` (playType `p` where it isn't 2; `s` 1 where it starts on this line, `n` its normalized
  * time where that was 即時再生, else `t` how long it has run, where known; `b` the breathing weight where given), her
- * expression `e` (transition `et` where given; `ec` an EmotionData that isn't her usual, which no line has), and `ev`
- * her commands during the line. Only for members shown at the line's start.
+ * expression `e` (transition `et` where given; `ec` an EmotionData that isn't her usual, which no line has), her blush
+ * `bl` [level, fade s] and tears `tr` [store, flow, her latest expressions] where she has them (#128), and `ev` her
+ * commands during the line. Only for members shown at the line's start (a hidden one's cue has only `ev`).
  */
 export interface CampusCue {
   m?: string;
@@ -32,12 +36,27 @@ export interface CampusCue {
   e?: string;
   et?: number;
   ec?: string;
+  bl?: [number, number];
+  tr?: [number, number, string[]];
   ev?: CampusEvent[];
 }
 /**
+ * A line's story camera (make_campus_npcs.py line_shot), in the story's own space (Unity's, as the scripts give it, not
+ * the stage's): `c` the camera as the message appears [x, y, z, Euler x, y, z (degrees), vertical fov], `p` where each
+ * walk character shown stands and faces by cid [x, y, z, yaw degrees], `d` the depth of field [focus m, focal length mm,
+ * aperture] or 0 (off), `ev` its camera and turn commands during the line (the generator's line_shot lists them).
+ */
+export interface CampusShot {
+  c: [number, number, number, number, number, number, number];
+  p?: Record<string, [number, number, number, number]>;
+  d: [number, number, number] | 0;
+  ev?: (string | number | number[] | null)[][];
+}
+/**
  * A line: Japanese, English (the reader's, or null), the story motion on it (or null), the speaker's cid (absent in
- * older files), each member's staging on it by cid, and its voice: the clip's id, or [id, start, end] in seconds for
- * the part of a shared recording (end null: to the clip's end). talkStaging.ts plays the last two.
+ * older files), each member's staging on it by cid, its voice (the clip's id, or [id, start, end] in seconds for the
+ * part of a shared recording, end null: to the clip's end; null where a shot follows and it has none) and its shot.
+ * talkStaging.ts plays the cues and the voice.
  */
 export type CampusLine = [
   string,
@@ -45,7 +64,8 @@ export type CampusLine = [
   string | null,
   number?,
   Record<string, CampusCue>?,
-  (string | [string, number, number | null])?,
+  (string | [string, number, number | null] | null)?,
+  CampusShot?,
 ];
 export interface CampusTalk {
   /** The part (an index into parts) and its line number, for the reader's `?line=`. */
@@ -53,23 +73,33 @@ export interface CampusTalk {
   l: number;
   lines: CampusLine[];
   /** The outdoor campus place its lines are at in the story (gate, front, courtyard, hall2, gym, cafeteria), if one. */
-  at?: string;
+  at?: CampusPlace;
 }
+/** The outdoor campus places a talk can be at in the story (make_campus_npcs.py PLACES). */
+export type CampusPlace = "gate" | "front" | "courtyard" | "hall2" | "gym" | "cafeteria";
 export interface CampusNpc {
   cid: number;
   /** Her name in English (The Buds' index) and as the story's message window writes it (花帆). */
   name: string;
   ja: string;
   zone: string;
-  /** Where she stands (x, the floor's height y, z in the stage's space; the nearest open spot to it is found at load). */
+  /**
+   * Where she stands (x, the floor's height y, z in the stage's space, glTF's; the nearest open spot to it is found at
+   * load). The Unity walk's space is this with x negated (and yaw negated): its CampusSchedule's constants are in it.
+   */
   at: [number, number, number];
   /** Facing, degrees about y (0 = +z). */
   yaw: number;
   /** The story motion she stands in. */
   idle: string;
   talks: CampusTalk[];
-  /** In npcs-<cid>.json: up to two of the pair's exchanges at each campus place (the Unity walk's meetings; not read here). */
-  meet?: unknown;
+  /**
+   * In npcs-<cid>.json: her exchanges with that file's player character, either one speaking first, up to two at each
+   * campus place (`at` always set), for when the two of them meet there (the Unity walk's CampusTalks.LoadPairExchange,
+   * with her talks marked `at` that place after them). Their `p` index into the same file's parts. Empty where the pair
+   * has none at a campus place; absent in npcs.json and on the file's own player character.
+   */
+  meet?: CampusTalk[];
 }
 export interface CampusData {
   live: string;
