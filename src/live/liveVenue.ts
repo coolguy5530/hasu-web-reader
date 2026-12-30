@@ -25,7 +25,7 @@ import {
 import { DmxEngine, type DmxJson, type DmxTimelineJson } from "./dmx";
 import { createMirrorBallDecalMaterial, DMX_LAYER, DmxRenderer } from "./dmxRender";
 import type { LookAtEnv } from "./lightLookAt";
-import { batchVenue } from "./venueBatch";
+import { batchVenue, unbatchVenue } from "./venueBatch";
 import { plainByArchive, propsByArchive, reconByArchive, showsInactive } from "./venueDressing";
 import { VenueSetSwitch } from "./venueSets";
 import { VenueScreens, type ScreensJson } from "./venueScreens";
@@ -117,11 +117,16 @@ export interface VenueHost {
   bone(cid: number, bone: number, t: number): Vec3 | null;
   /** The venue model is in (before its lighting): a room's bounds, a reframe. */
   loaded?(venue: THREE.Object3D): void;
+  /** Renderers to leave out of the venue's batches (the campus walk's day colours each of its outfield's by name). */
+  keepApart?(mesh: THREE.Mesh): boolean;
   /** Loading ended (in or failed): the stage shows or hides its own floor. */
   settled?(): void;
 }
 
-/** Which of the venue's parts to load (all by default; a still room in the character viewer takes the model alone). */
+/**
+ * Which of the venue's parts to load (all by default; a still room in the character viewer takes the model alone; the
+ * campus walk switches the show's on when one starts, enableParts).
+ */
 export interface VenueParts {
   lighting: boolean;
   dmx: boolean;
@@ -191,6 +196,10 @@ export class LiveVenue {
   private venueSettled = false;
   /** Its lighting (renderers.json, dmx.json) has settled too and the venue is batched: it looks as it will. */
   private venueLit = false;
+  /** Each part's load, once started (enableParts may ask for one again). */
+  private loads: Partial<Record<keyof VenueParts, Promise<void>>> = {};
+  /** The latest lighting, moving lights and batching (relight), which the next waits for. */
+  private lit: Promise<void> | null = null;
   private showStage = false;
   private disposed = false;
   /** Does the venue scene have a bloom volume (stage GLB scenes[0].extras.bloom, false if not)? The With×MEETS rooms don't. */
@@ -233,6 +242,9 @@ export class LiveVenue {
   plain = false;
   /** update() asked for another frame (a capture or a catch-up under way). */
   private again = false;
+  private lightingHeld = false;
+  /** The venue's particle systems left undrawn (hideVenueFx). */
+  private fxHidden: ((path: string, material: string) => boolean) | null = null;
   /**
    * The materials prepareVenue made (each shared conversion and its per-renderer copies), freed with the venue: some
    * are on no object in the tree by then (renderers batched away, timeline props switched off), and their textures are
@@ -290,6 +302,11 @@ export class LiveVenue {
     let o: THREE.Object3D = this.venue!;
     while (o.parent && o.parent !== this.host.scene) o = o.parent;
     return o;
+  }
+
+  /** The venue GLB's meshes as loaded (otaku mode's spot search reads them, beta). */
+  get meshes(): THREE.Mesh[] {
+    return this.venueMeshes;
   }
 
   /** It's on and in: drawn this frame. */
@@ -364,26 +381,8 @@ export class LiveVenue {
           this.host.parent.add(gltf.scene);
           this.applyVisible();
           this.host.loaded?.(gltf.scene);
-          // batch once the lighting tracks (which materials stay apart) and DMX setup (layers) are in
-          void Promise.allSettled([this.loadStageLighting(), this.loadDmx(gltf.scene)]).then(async (loads) => {
-            for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
-            if (this.disposed) return;
-            // every set goes into the batches (they leave hidden renderers out), which then follow the switch
-            if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(gltf.scene));
-            else this.batchVenue(gltf.scene);
-            this.setupActivations(gltf.scene);
-            await this.warm(gltf.scene); // the batches' programs are another variant (USE_BATCHING)
-            this.venueLit = true;
-            this.invalidate();
-          });
-          void this.loadProps(gltf.scene);
+          void this.loadParts(gltf.scene, id);
           void this.loadRecon(gltf.scene);
-          void this.loadTimed(id);
-          void this.loadEffects();
-          void this.loadScreens();
-          void this.loadTimelineProps();
-          void this.loadVenueEffects(id);
-          void this.loadAudience(id);
         })
         .catch((e) => {
           if (download.signal.aborted) {
@@ -407,6 +406,107 @@ export class LiveVenue {
   private applyVisible() {
     this.invalidate();
     if (this.venue) this.venue.visible = this.showStage;
+  }
+
+  /**
+   * Switch parts of the venue on or off in place (the campus walk: stage 38 drawn with its lighting alone until a show
+   * starts on it). A part switched on once the venue is in loads then, if it hasn't yet: the promise resolves when they're
+   * in (or couldn't be). Before the venue is in, they load with it. A part switched off is hidden, and kept for switching
+   * on again until release(). The lighting stays on once it's on (the materials would keep its last values). Switching
+   * the lighting or the moving lights on batches the venue again: both decide which renderers share a batch.
+   */
+  async enableParts(parts: Partial<VenueParts>): Promise<void> {
+    const asked = Object.fromEntries(Object.entries(parts).filter(([, on]) => on !== undefined)) as Partial<VenueParts>;
+    this.parts = { ...this.parts, ...asked, lighting: this.loads.lighting ? true : (asked.lighting ?? this.parts.lighting) };
+    this.invalidate();
+    if (this.venue && !this.disposed) await this.loadParts(this.venue, this.index.stage!);
+  }
+
+  /**
+   * The lighting tracks held (the campus walk by day: its materials and probes back to their own values, which the host
+   * then sets itself), or playing again from the next update. The venue's switches, particles and moving lights go on.
+   */
+  get lightingPaused(): boolean {
+    return this.lightingHeld;
+  }
+
+  set lightingPaused(paused: boolean) {
+    if (paused === this.lightingHeld) return;
+    this.lightingHeld = paused;
+    if (paused) this.lighting?.clear();
+    this.probesDirty = true;
+    this.invalidate();
+  }
+
+  /** The venue's own particle systems this picks (by path under the scene's root, and material name) left undrawn; null: all drawn. */
+  hideVenueFx(hidden: ((path: string, material: string) => boolean) | null) {
+    this.fxHidden = hidden;
+    if (this.venueFx) this.venueFx.hidden = hidden;
+    this.invalidate();
+  }
+
+  /** The parts switched on, each loaded once, with the venue in. */
+  private async loadParts(venue: THREE.Object3D, id: string) {
+    const loads = await Promise.allSettled([
+      this.relight(venue),
+      this.loadPart("props", () => this.loadProps(venue)),
+      this.loadPart("timed", () => this.loadTimed(id)),
+      this.loadPart("effects", () => this.loadEffects()),
+      this.loadPart("screens", () => this.loadScreens()),
+      this.loadPart("timelineProps", () => this.loadTimelineProps()),
+      this.loadPart("venueFx", () => this.loadVenueEffects(id)),
+      this.loadPart("crowd", () => this.loadAudience(id)),
+    ]);
+    for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${id}:`, l.reason);
+  }
+
+  private loadPart(part: keyof VenueParts, load: () => Promise<void>): Promise<void> {
+    if (!this.parts[part]) return Promise.resolve();
+    return (this.loads[part] ??= load());
+  }
+
+  /**
+   * The lighting tracks and the moving lights as they're switched on, then the venue batched: once they're in (which
+   * materials the tracks drive stay apart, the moving lights put their receivers on layers), and again whenever one is
+   * switched on later; then its activations (again: the moving lights' fixtures switch their own parts) and the
+   * batches' programs.
+   */
+  private relight(venue: THREE.Object3D): Promise<void> {
+    const before = this.lit;
+    return (this.lit = (async () => {
+      let batched = false;
+      if (before) {
+        await before;
+        if (this.disposed || (["lighting", "dmx"] as const).every((k) => !this.parts[k] || this.loads[k])) return;
+        batched = true;
+        this.venueLit = false;
+      }
+      // the batches undone, once what decides them is about to change (the moving lights set up their receivers on the
+      // batches' renderers as they arrive: just before that, so the venue isn't drawn unbatched while they download)
+      const unbatch = () => {
+        if (!batched) return;
+        batched = false;
+        unbatchVenue(venue, (batch) => this.dmxRender?.restoreReceivers(batch));
+        this.venueBatched = { batched: 0, batches: 0 };
+      };
+      const loads = await Promise.allSettled([
+        this.loadPart("lighting", () => this.loadStageLighting()),
+        this.loadPart("dmx", () => this.loadDmx(venue, unbatch)),
+      ]);
+      for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${this.index.stage}:`, l.reason);
+      if (this.disposed) return;
+      unbatch();
+      // every switched object in its scene state, as the batches and the activations built again need it
+      this.venueActs?.restore();
+      this.venueActs = null;
+      // every set goes into the batches (they leave hidden renderers out), which then follow the switch
+      if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(venue));
+      else this.batchVenue(venue);
+      this.setupActivations(venue);
+      await this.warm(venue); // the batches' programs are another variant (USE_BATCHING)
+      this.venueLit = true;
+      this.invalidate();
+    })());
   }
 
   /**
@@ -482,11 +582,16 @@ export class LiveVenue {
 
   /** Offline export: the screens show the frame for t (true without screens). */
   screensReady(t: number): boolean {
-    return !this.screens || !this.venue?.visible || this.screens.readyAt(t, this.effectsShown);
+    return !this.screens || !this.on("screens") || this.screens.readyAt(t, this.effectsShown);
   }
 
   private get effectsShown() {
     return !!this.venue?.visible && !this.plain;
+  }
+
+  /** The venue is shown and the part is switched on (enableParts). */
+  private on(part: keyof VenueParts) {
+    return !!this.venue?.visible && this.parts[part];
   }
 
   /**
@@ -498,8 +603,8 @@ export class LiveVenue {
    */
   update(t: number, opts: { playing: boolean; rate: number; dt: number; camera: THREE.PerspectiveCamera }): boolean {
     this.again = false;
-    if (this.timelineProps) this.timelineProps.group.visible = !!this.venue?.visible; // part of the venue
-    if (!this.venue?.visible) this.screens?.showVenue(false, () => false); // so are the scene's own screens
+    if (this.timelineProps) this.timelineProps.group.visible = this.on("timelineProps"); // part of the venue
+    if (!this.on("screens")) this.screens?.showVenue(false, () => false); // so are the scene's own screens
     if (this.venue?.visible) {
       this.venueClock.value = t;
       // switched objects change what the DMX pools land on and what the realtime probes see, like the sets
@@ -509,17 +614,17 @@ export class LiveVenue {
         this.probesDirty = true;
       }
       // the scene's own screens, and the movie rebuilt for them (offline export steps: the video seeks, it doesn't play)
-      this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true, t, opts.playing, opts.rate);
-      this.timelineProps?.update(t);
+      if (this.parts.screens) this.screens?.showVenue(true, (name) => this.venueSets?.shows(name) ?? true, t, opts.playing, opts.rate);
+      if (this.parts.timelineProps) this.timelineProps?.update(t);
       for (const p of this.roomProps) {
-        p.root.visible = placeProp(p.root, p.rest, p.entry, t);
+        p.root.visible = this.parts.props && placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
       }
-      this.lighting?.update(t);
+      if (!this.lightingHeld) this.lighting?.update(t);
       this.captureProbes(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
       this.dmxRender?.setTime(t); // the mirror ball's dots (timeline props) run on it with the lights off too
-      if (this.movingLights === "off") this.dmxRender?.hide();
+      if (this.movingLights === "off" || !this.parts.dmx) this.dmxRender?.hide();
       else {
         this.dmx?.update(t);
         this.dmxRender?.update(t, this.dmx?.aim(this.lookAtEnv));
@@ -528,13 +633,13 @@ export class LiveVenue {
       }
     }
     if (this.venueFx) {
-      if (this.effectsShown) {
+      if (this.effectsShown && this.parts.venueFx) {
         this.venueFx.update(t);
         if (!this.venueFx.ready) this.again = true; // catching up after a seek
       } else this.venueFx.hide();
     }
     if (this.screens) {
-      if (this.effectsShown) {
+      if (this.effectsShown && this.parts.screens) {
         const lighting = this.lighting;
         this.screens.update(t, opts.playing, opts.rate, lighting ? {
           value: (path, prop) => lighting.rendererValue(path, prop, t),
@@ -544,7 +649,7 @@ export class LiveVenue {
       else this.screens.hide();
     }
     if (this.effects) {
-      if (this.effectsShown) {
+      if (this.effectsShown && this.parts.effects) {
         this.effects.update(t); // drawn in drawParticles(), once the camera has moved for this frame
         if (!this.effects.ready) this.again = true; // catching up after a seek
         const active = this.effects.projectors.map(({ p, map }) => ({
@@ -553,7 +658,7 @@ export class LiveVenue {
           baseScroll: (this.lighting?.rendererValue(p.path, "_BaseScroll", t) as number | null) ?? p.baseScroll,
         }));
         // global_GoboIntensity is the moving lights' cue value: only kept current while they play (0 when off)
-        const gobo = this.movingLights === "off" ? 0 : (this.dmx?.goboIntensity ?? 0);
+        const gobo = this.movingLights === "off" || !this.parts.dmx ? 0 : (this.dmx?.goboIntensity ?? 0);
         if (active.length) this.gobosModel?.update(active, t, gobo, this.host.memberMeshes());
         else this.gobosModel?.hide();
       } else {
@@ -562,7 +667,7 @@ export class LiveVenue {
       }
     }
     if (this.timed && this.index.dateTime) {
-      this.timed.group.visible = !!this.venue?.visible; // part of the venue
+      this.timed.group.visible = this.on("timed"); // part of the venue
       if (this.timed.group.visible) {
         this.timed.resize(this.renderer.domElement.height, opts.camera.fov); // sparkles are world-sized
         this.timed.update(wallSecondsAt(this.index.dateTime, t), opts.dt);
@@ -575,7 +680,7 @@ export class LiveVenue {
   /** The crowd at video time t, once this frame's camera has moved (its LODs follow it). */
   updateCrowd(t: number, camera: THREE.PerspectiveCamera) {
     if (!this.crowdModel) return;
-    const show = !!this.venue?.visible && this.crowd && !this.plain;
+    const show = this.on("crowd") && this.crowd && !this.plain;
     this.crowdModel.group.visible = show;
     // the crowd's pose follows the show's clock (still while paused, the same after a seek)
     if (show) this.crowdModel.update(t, camera, this.crowdTracks?.at(t) ?? { body: null, penlight: null, animation: null });
@@ -584,12 +689,13 @@ export class LiveVenue {
   /** The particles face the camera as it is now: before the frame is drawn. */
   drawParticles(camera: THREE.Camera) {
     if (!this.effectsShown) return;
-    this.effects?.draw(camera);
-    this.venueFx?.draw(camera);
+    if (this.parts.effects) this.effects?.draw(camera);
+    if (this.parts.venueFx) this.venueFx?.draw(camera);
   }
 
   /** The moving lights' depth and pools for this view, before it's drawn (DmxRenderer.beforeRender). */
   beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
+    // (with the moving lights off too: the mirror ball's dots read its depth)
     if (this.venue?.visible) this.dmxRender?.beforeRender(renderer, scene, camera, viewport);
   }
 
@@ -842,7 +948,7 @@ export class LiveVenue {
    * lives whose index has the stream's wall clock (dateTime). They go in with the venue and show with it.
    */
   private async loadTimed(stage: string) {
-    if (!this.parts.timed || !this.index.dateTime) return;
+    if (!this.index.dateTime) return;
     const json: TimedJson | null = await fetch(`${this.assetBase}/stage/${stage}_timed.json`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
@@ -881,7 +987,7 @@ export class LiveVenue {
    * the venue, so they show with it.
    */
   private async loadProps(venue: THREE.Object3D) {
-    if (!this.parts.props || !this.index.props) return;
+    if (!this.index.props) return;
     const { json: data } = await this.liveFile<PropsJson>("props.json");
     if (!data || this.disposed) return;
     const archive = new Map(propsByArchive(this.liveId).filter((a) => !data.props.some((e) => e.prop === a.prop)).map((a) => [a.prop, a]));
@@ -984,7 +1090,7 @@ export class LiveVenue {
 
   /** Per-segment material lighting of the live (renderers.json), once the venue is in. */
   private async loadStageLighting() {
-    if (!this.parts.lighting || !this.liveBase) return;
+    if (!this.liveBase) return;
     const { status, json: data } = await this.liveFile<RenderersJson>("renderers.json");
     this.lightingMissing = !data && status === 404 && !!this.index.timelines?.length;
     this.lightingPartial = !!data && (this.index.timelines ?? []).some((s) => !data.timelines[s.timeline] || !!data.timelines[s.timeline].standIn);
@@ -1019,9 +1125,9 @@ export class LiveVenue {
    * the fixtures (dmx.ts), drawn as beam cones, floor pools and string lights on the venue's own
    * nodes (dmxRender.ts). Absent for lives exported before it.
    */
-  private async loadDmx(venue: THREE.Object3D) {
+  private async loadDmx(venue: THREE.Object3D, beforeSetup?: () => void) {
     const base = this.liveBase;
-    if (!this.parts.dmx || !base) return;
+    if (!base) return;
     const { json: data } = await this.liveFile<DmxJson>("dmx.json");
     if (!data || this.disposed) return;
     // a segment's cues load when it's first reached: redraw when they arrive (it may be paused there)
@@ -1029,6 +1135,7 @@ export class LiveVenue {
       fetch(`${base}/${path}`)
         .then((r) => (r.ok ? r.json() : null))
         .finally(() => this.invalidate());
+    beforeSetup?.();
     this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, base, () => this.invalidate());
@@ -1039,7 +1146,7 @@ export class LiveVenue {
 
   /** The video on the venue's screens (screens.json, scripts/export_live_screens.py; venueScreens.ts). */
   private async loadScreens() {
-    if (!this.parts.screens || !this.liveBase || !this.index.timelines?.length) return; // only the concerts' timelines play any
+    if (!this.liveBase || !this.index.timelines?.length) return; // only the concerts' timelines play any
     const { json: data } = await this.liveFile<ScreensJson>("screens.json");
     if (!data || this.disposed) return;
     const screens = new VenueScreens(data, this.index.timelines, this.liveBase, this.assetBase, () => this.invalidate());
@@ -1059,7 +1166,7 @@ export class LiveVenue {
    * with the venue's materials; part of the venue, shown with it.
    */
   private async loadTimelineProps() {
-    if (!this.parts.timelineProps || !this.liveBase || !this.index.timelines?.length) return;
+    if (!this.liveBase || !this.index.timelines?.length) return;
     const { json } = await this.liveFile<TimelinePropsJson>("timeline-props.json");
     if (!json || this.disposed) return;
     const glb = await this.host.loader.loadAsync(`${this.liveBase}/timeline-props.glb`).catch(() => null);
@@ -1080,7 +1187,7 @@ export class LiveVenue {
    * They go in with the venue and show with it. Absent for lives exported without them.
    */
   private async loadEffects() {
-    if (!this.parts.effects || !this.liveBase || !this.index.timelines?.length) return; // only the concerts' timelines have any
+    if (!this.liveBase || !this.index.timelines?.length) return; // only the concerts' timelines have any
     const { json: data } = await this.liveFile<EffectsJson>("effects.json");
     if (!data || this.disposed) return;
     this.effects = new TimelineEffects(data, this.index.timelines, this.liveBase, () => this.invalidate());
@@ -1094,7 +1201,6 @@ export class LiveVenue {
    * audience tracks (audience.json). Absent for venues without one (the rooms) and lives exported before it.
    */
   private async loadAudience(id: string) {
-    if (!this.parts.crowd) return;
     const base = `${this.assetBase}/crowd`;
     const data: AudienceStageJson | null = await fetch(`${base}/${id}_audience.json`)
       .then((r) => (r.ok ? r.json() : null))
@@ -1118,13 +1224,13 @@ export class LiveVenue {
 
   /** The venue's own particles (export_live_effects.py --venue; timelineEffects.ts VenueEffects); absent for most venues. */
   private async loadVenueEffects(id: string) {
-    if (!this.parts.venueFx) return;
     const base = `${this.assetBase}/stage-fx`;
     const data: EffectsTimelineJson | null = await fetch(`${base}/${id}.json`)
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
+    this.venueFx.hidden = this.fxHidden;
     this.host.parent.add(this.venueFx.group);
     this.wireActivations();
     this.invalidate();
@@ -1158,9 +1264,13 @@ export class LiveVenue {
   private batchVenue(venue: THREE.Object3D) {
     if (this.disposed) return;
     try {
+      // (the host's own picks drawn apart too, as a track's materials are)
+      const apart = this.host.keepApart;
+      const driven = this.lighting?.drivenMaterials() ?? new Set<THREE.Material>();
+      if (apart) for (const m of this.venueMeshes) if (!Array.isArray(m.material) && apart(m)) driven.add(m.material);
       batchVenue(venue, this.venueMeshes, {
         sourceOf: (m) => this.venueSources.get(m),
-        driven: this.lighting?.drivenMaterials() ?? new Set(),
+        driven,
         skipLayer: DMX_LAYER,
         onBatch: (batch, meshes) => {
           this.dmxRender?.replaceReceivers(batch, meshes);
