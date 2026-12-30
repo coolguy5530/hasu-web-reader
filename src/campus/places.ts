@@ -26,7 +26,10 @@ export const CAMPUS = "campus";
 export type PlaceKind = "campus" | "room" | "stage" | "storySet" | "minigame";
 
 export interface Place {
-  /** Its id: a reference room's default scene id, a game stage's `stage_<NN>`, a story set's id, or a minigame's. */
+  /**
+   * Its id (`campus.html?place=<id>`): a reference room's default scene id, a game stage's number (the Unity walk's ids,
+   * "11"), a story set's id, or a minigame's.
+   */
   id: string;
   /** Its Japanese name where the game or the reference gives one. */
   ja?: string;
@@ -41,16 +44,17 @@ export interface Place {
   /** A story set's id. */
   set?: string;
   /**
-   * How you get there: `door`, through one of the walk's doors (the reference's, or one placed for it); `list`, only from
-   * the Places list (its way out goes to `parent`).
+   * How you get there: `door`, through one of the walk's doors (the reference's, or one placed for it, item 22); `list`,
+   * only from the Places list; `host`, a minigame, from its host's offer (the Unity walk's `MinigameHosts`).
    */
-  reach: "door" | "list";
+  reach: "door" | "list" | "host";
   /**
-   * The place it's reached from: where a way out leads that isn't one of the reference's doors (a Places-list place's,
-   * a minigame's), or where its own door stands (Kozue's and Megumi's rooms). None for the campus and the reference's
-   * rooms, whose doors say.
+   * The place its way out leads to, where it isn't one of the reference's doors (those say where they lead): a member's
+   * room the walk adds (its door is there), a Places-list place, a minigame. None for the campus and the reference's rooms.
    */
   parent?: string;
+  /** Its scene in Bloom Garden Party's dressing, shown under the walk's switch (the 2nd hall's). */
+  bloomGardenParty?: string;
   /** A member's room: her character id (her wardrobe is there: item 22). */
   owner?: number;
   /** An off-campus Fes×LIVE venue (`CampusPlaces.isVenue`). */
@@ -94,11 +98,13 @@ const REFERENCE_ROOMS: [id: string, ja: string, en: string, owner?: number][] = 
 const roomPlace = ([id, ja, en, owner]: (typeof REFERENCE_ROOMS)[number]): Place => ({
   id, ja, en, kind: "room", scenes: SCENE_VARIANTS.get(id), suite: SCENE_TO_SUITE.get(id)?.suiteId, reach: "door",
   ...(owner ? { owner } : {}),
+  // (the reference's 2nd hall in its Bloom Garden Party dressing)
+  ...(id === "music_hall_2" ? { bloomGardenParty: "music_hall_2_bgp" } : {}),
 });
 
 /** A game stage scene. */
 const stage = (n: string, ja: string, en: string, more: Partial<Place>): Place =>
-  ({ id: `stage_${n}`, ja, en, kind: "stage", stage: n, reach: "list", parent: CAMPUS, ...more });
+  ({ id: n, ja, en, kind: "stage", stage: n, reach: "list", parent: CAMPUS, ...more });
 
 export const PLACES: readonly Place[] = [
   { id: CAMPUS, ja: "学校前2512", en: "Campus", kind: "campus", reach: "door" },
@@ -122,10 +128,10 @@ export const PLACES: readonly Place[] = [
   stage("36", "徳光海岸2508", "Tokumitsu beach", { venue: true }),
   // the minigames' places (their ids as the Unity walk's): tea in the club room (now the reference's), boxes into Kaho's
   // room from the dorm corridor, fishing and rafting on the mirror's lake from the campus
-  { id: "tea", ja: "部室・お茶", en: "Tea in the club room", kind: "minigame", reach: "door", parent: "clubroom_default" },
-  { id: "boxes", ja: "花帆の部屋・引っ越し", en: "Boxes into Kaho's room", kind: "minigame", reach: "door", parent: "dorm_corridor_day" },
-  { id: "fishing", ja: "蓮ノ湖・釣り", en: "Fishing at Lake Hasu", kind: "minigame", reach: "door", parent: CAMPUS, betaOnly: true },
-  { id: "rafting", ja: "蓮ノ湖・いかだ", en: "Rafting across Lake Hasu", kind: "minigame", reach: "door", parent: CAMPUS, betaOnly: true },
+  { id: "tea", ja: "部室・お茶", en: "Tea in the club room", kind: "minigame", reach: "host", parent: "clubroom_default" },
+  { id: "boxes", ja: "花帆の部屋・引っ越し", en: "Boxes into Kaho's room", kind: "minigame", reach: "host", parent: "dorm_corridor_day" },
+  { id: "fishing", ja: "蓮ノ湖・釣り", en: "Fishing at Lake Hasu", kind: "minigame", reach: "host", parent: CAMPUS, betaOnly: true },
+  { id: "rafting", ja: "蓮ノ湖・いかだ", en: "Rafting across Lake Hasu", kind: "minigame", reach: "host", parent: CAMPUS, betaOnly: true },
 ];
 
 const BY_ID = new Map(PLACES.map((p) => [p.id, p]));
@@ -152,11 +158,10 @@ export const DEFAULT_SEASON: Season = "winterDec";
 /** Bloom Garden Party's switch at the start: on (`CampusSeason.BloomGardenPartyDefault`). */
 export const BLOOM_GARDEN_PARTY_DEFAULT = true;
 
-/** The 2nd hall's room in Bloom Garden Party's dressing (the reference's `music_hall_2_bgp`), under its switch. */
+/** The scene a reference room loads: its default, or its Bloom Garden Party dressing under that switch. */
 export function sceneOf(place: Place, bloomGardenParty = BLOOM_GARDEN_PARTY_DEFAULT): string | null {
   if (!place.scenes) return null;
-  if (place.id === "music_hall_2" && bloomGardenParty) return "music_hall_2_bgp";
-  return place.scenes[0];
+  return (bloomGardenParty && place.bloomGardenParty) || place.scenes[0];
 }
 
 /**

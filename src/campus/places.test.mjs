@@ -79,7 +79,7 @@ test("the place table: one place per room, every door's room in it, ids unique",
   // the members' rooms: the reference's nine and the game's two
   assert.deepEqual(PLACES.filter((p) => p.owner).map((p) => p.owner).sort(), [1021, 1022, 1023, 1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052]);
   // (D1: the game's sets that duplicate a reference room aren't places)
-  for (const gone of ["ppadv161_classroom", "ppadv101_clubroom", "ppadv131_lessonroom", "ppadv171_lounge", "ppadv180_lounge_night", "ppadv169_rooftop_night", "stage_03", "stage_07"]) {
+  for (const gone of ["ppadv161_classroom", "ppadv101_clubroom", "ppadv131_lessonroom", "ppadv171_lounge", "ppadv180_lounge_night", "ppadv169_rooftop_night", "03", "07"]) {
     assert.ok(!isPlace(gone), gone);
   }
 });
@@ -102,7 +102,8 @@ test("versions: the 2nd hall under Bloom Garden Party, the halls' concert stages
   assert.equal(sceneOf(placeOf("music_hall_2")), "music_hall_2_bgp");
   assert.equal(sceneOf(placeOf("music_hall_2"), false), "music_hall_2");
   assert.equal(sceneOf(placeOf("lounge_day")), "lounge_day");
-  assert.equal(sceneOf(placeOf("stage_11")), null);
+  assert.equal(sceneOf(placeOf("11")), null);
+  assert.equal(placeOf("11").en, "Kozue's room"); // (the Unity walk's ids for the game's stages)
   const months = ["spring", "earlySummer", "autumn", "halloween", "winterDec", "winterFeb", "springMar"];
   assert.deepEqual(months.map((m) => hallStage("music_hall", m)), ["01", "01", "18", "19", "22", "25", "01"]);
   assert.deepEqual(months.map((m) => hallStage("music_hall_2", m, false)), ["33", "35", "37", "37", "26", "26", "26"]);

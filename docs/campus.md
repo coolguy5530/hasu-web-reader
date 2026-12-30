@@ -176,8 +176,9 @@ keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the ot
   do the page's default. Opening one over the walk lets go of the keys and joystick she was walking with. The talk's
   layer has the message window's keys (`CampusStage.talkKeys`, set by `Dialogue.tsx`, since item 8).
 - **A link to a place**: `campus.html?place=<id>` (Unity's `-campus-start <id>`) goes there once the walk is first free.
-  The campus and the minigames are the places she can go to until the others load (item 20); any other id is refused in
-  the console ("no such place"), and she starts by the gate.
+  The ids are `places.ts`'s (the game's stages by number, as the Unity walk's). The campus and the minigames registered
+  so far (tea) are the places she can go to until the others load (item 20); any other id is refused in the console
+  ("no such place"), and she starts by the gate.
 
 Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foyer`): ready with "Talk to Ginko" on the
 button beside her; E opened the talk, and W then moved her 0 m; Esc gave the walk its keys back (W walked 1.3 m); a
