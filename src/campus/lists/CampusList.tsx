@@ -31,7 +31,9 @@ export interface ListItem {
 /** Cards to a line (Unity's three). */
 const COLUMNS = 3;
 
-export function CampusList({ heading, items, walk, onClose }: {
+export function CampusList({ id, heading, items, walk, onClose }: {
+  /** Which list it is: a new one starts on its item that's on, at its top; the same one again stays where it was. */
+  id: string;
   heading: string;
   items: ListItem[];
   /** Its keys come through the walk's `menu` layer while it's open. */
@@ -42,14 +44,17 @@ export function CampusList({ heading, items, walk, onClose }: {
   const [selected, setSelected] = useState(() => Math.max(0, items.findIndex((i) => i.on)));
   const boxes = useRef<(HTMLElement | null)[]>([]);
   const scroller = useRef<HTMLDivElement>(null);
-  const shown = useRef(heading);
-  // a new list starts on the item that's on, at its top; the same one again (after a change of clothes) stays where it was
+  const shown = useRef(id);
+  // a new list starts on the item that's on, at its top; the same one again (after a change of clothes, a clock's tick in
+  // its heading) stays where it was
   useEffect(() => {
-    if (shown.current === heading) return;
-    shown.current = heading;
+    if (shown.current === id) return;
+    shown.current = id;
     setSelected(Math.max(0, items.findIndex((i) => i.on)));
     scroller.current?.scrollTo({ top: 0 });
-  }, [heading, items]);
+  }, [id, items]);
+  // (a list that got shorter keeps its highlight on an item)
+  useEffect(() => setSelected((i) => Math.min(i, Math.max(0, items.length - 1))), [items.length]);
   const live = useRef({ items, selected, onClose, grid });
   live.current = { items, selected, onClose, grid };
 
