@@ -120,7 +120,8 @@ export function completeStep(
     return progress;
   }
   const byPart = cloneStepsByPart(progress.completedStepsByPart);
-  const nextSteps = addSortedUniqueNumber(byPart[partSlug], stepIndex);
+  const existing = Object.hasOwn(byPart, partSlug) ? byPart[partSlug] : undefined;
+  const nextSteps = addSortedUniqueNumber(existing, stepIndex);
   byPart[partSlug] = nextSteps;
   const completedPartSlugs = allStepsCompleted(nextSteps, totalSteps)
     ? addSortedUniqueString(progress.completedPartSlugs, partSlug)
@@ -146,7 +147,8 @@ export function advanceStep(progress: QuestProgress, totalSteps: number): QuestP
   }
   const cur = clampStepIndex(progress.currentStepIndex, totalSteps);
   const byPart = cloneStepsByPart(progress.completedStepsByPart);
-  byPart[slug] = addSortedUniqueNumber(byPart[slug], cur);
+  const existing = Object.hasOwn(byPart, slug) ? byPart[slug] : undefined;
+  byPart[slug] = addSortedUniqueNumber(existing, cur);
 
   if (cur + 1 < totalSteps) {
     const completedPartSlugs = allStepsCompleted(byPart[slug], totalSteps)
@@ -246,6 +248,7 @@ export function resetProgress(): QuestProgress {
 // ------------------------------------------------------------------ queries
 
 export function isStepCompleted(progress: QuestProgress, partSlug: string, stepIndex: number): boolean {
+  if (!Object.hasOwn(progress.completedStepsByPart, partSlug)) return false;
   const steps = progress.completedStepsByPart[partSlug];
   return Array.isArray(steps) && steps.includes(stepIndex);
 }
@@ -255,7 +258,9 @@ export function isPartCompleted(progress: QuestProgress, partSlug: string): bool
 }
 
 export function completedStepCount(progress: QuestProgress, partSlug: string): number {
-  return progress.completedStepsByPart[partSlug]?.length ?? 0;
+  if (!Object.hasOwn(progress.completedStepsByPart, partSlug)) return 0;
+  const steps = progress.completedStepsByPart[partSlug];
+  return Array.isArray(steps) ? steps.length : 0;
 }
 
 // ------------------------------------------------------------------ serialization & localStorage

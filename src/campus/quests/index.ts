@@ -17,9 +17,6 @@ export {
   type QuestStep,
   type QuestStepMode,
   type ResolvedScenePlace,
-  type StoryIndexLike,
-  type StoryIndexPartEntry,
-  type StoryIndexSeriesEntry,
 } from "./model.ts";
 
 export {

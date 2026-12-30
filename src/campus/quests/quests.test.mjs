@@ -218,8 +218,8 @@ test("CHAPTER_1_QUESTS matches story_index.json verbatim (103期 April, 5 parts,
   assert.equal(series.monthText, CHAPTER_1_QUESTS.month);
   assert.equal(series.parts.length, 5);
   assert.deepEqual(
-    CHAPTER_1_QUESTS.parts.map((p) => [p.slug, p.scriptId]),
-    series.parts.map((p) => [p.slug, p.scriptId]),
+    CHAPTER_1_QUESTS.parts.map((p) => [p.slug, p.scriptId, p.scenarioPath]),
+    series.parts.map((p) => [p.slug, p.scriptId, `scenarios/${p.slug}.json`]),
   );
   assert.equal(readChapterMetadataFromIndex(storyIndex, "999999"), null);
 });
@@ -694,6 +694,12 @@ test("progress: full lifecycle (start, advance, complete, jump, abandon, reset) 
   assert.equal(jumpToStep(p0, 1, 3), p0);
   assert.equal(completeStep(p0, "103-ep1-part1", -1, 3), p0);
   assert.equal(completeStep(p0, "103-ep1-part1", 3, 3), p0);
+
+  // Prototype property names never leak through completedStepsByPart lookups
+  for (const protoKey of ["hasOwnProperty", "isPrototypeOf", "propertyIsEnumerable", "toString", "constructor"]) {
+    assert.equal(completedStepCount(p0, protoKey), 0, `completedStepCount(${protoKey})`);
+    assert.equal(isStepCompleted(p0, protoKey, 0), false, `isStepCompleted(${protoKey})`);
+  }
 });
 
 test("progress: localStorage round-trip, corrupt JSON, schema version, and quota/security failures", () => {

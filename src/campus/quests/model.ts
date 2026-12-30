@@ -2,6 +2,7 @@ import { CAMPUS, placeOf, type Place } from "../places.ts";
 import type { CampusPlace } from "../npcs.ts";
 import { STORY_SETS } from "../../characters/storySets.ts";
 import type { DialogueTurn, ScenarioData } from "../../types/scenario.ts";
+import type { StoryIndex, StoryIndexSeries } from "../../types/storyIndex.ts";
 
 /**
  * Pure M8 story quest model & scenario-to-steps parser for the three.js campus walk (docs/campus-roadmap.md M8).
@@ -54,6 +55,7 @@ export interface QuestPartDescriptor {
   readonly slug: string;
   readonly scriptId: string;
   readonly partNumber: number;
+  /** Path relative to `public/data/` for `dataUrl()` (e.g. `"scenarios/103-ep1-part1.json"`). */
   readonly scenarioPath: string;
 }
 
@@ -82,30 +84,6 @@ export interface QuestPart {
   steps: QuestStep[];
 }
 
-/** Minimal shape of `public/data/story_index.json` used to read verbatim chapter/part metadata. */
-export interface StoryIndexPartEntry {
-  scriptId: string;
-  slug: string;
-  label: string;
-  number: string;
-  titleEn?: string | null;
-}
-
-export interface StoryIndexSeriesEntry {
-  id: number;
-  yearText: string;
-  monthText: string;
-  title: string;
-  description: string;
-  titleEn?: string | null;
-  descriptionEn?: string | null;
-  parts: StoryIndexPartEntry[];
-}
-
-export interface StoryIndexLike {
-  series: StoryIndexSeriesEntry[];
-}
-
 /** Kaho Hinoshita (`花帆`), the protagonist of Chapter 1 (103期 April). */
 export const CHAPTER_1_PLAYER_CID = 1031;
 export const CHAPTER_1_SERIES_ID = "103001";
@@ -121,11 +99,11 @@ export const CHAPTER_1_QUESTS: QuestChapterDescriptor = Object.freeze({
   month: "April",
   playerCid: CHAPTER_1_PLAYER_CID,
   parts: Object.freeze([
-    Object.freeze({ slug: "103-ep1-part1", scriptId: "10300101", partNumber: 1, scenarioPath: "data/scenarios/103-ep1-part1.json" }),
-    Object.freeze({ slug: "103-ep1-part2", scriptId: "10300102", partNumber: 2, scenarioPath: "data/scenarios/103-ep1-part2.json" }),
-    Object.freeze({ slug: "103-ep1-part3", scriptId: "10300103", partNumber: 3, scenarioPath: "data/scenarios/103-ep1-part3.json" }),
-    Object.freeze({ slug: "103-ep1-part4", scriptId: "10300104", partNumber: 4, scenarioPath: "data/scenarios/103-ep1-part4.json" }),
-    Object.freeze({ slug: "103-ep1-part5", scriptId: "10300105", partNumber: 5, scenarioPath: "data/scenarios/103-ep1-part5.json" }),
+    Object.freeze({ slug: "103-ep1-part1", scriptId: "10300101", partNumber: 1, scenarioPath: "scenarios/103-ep1-part1.json" }),
+    Object.freeze({ slug: "103-ep1-part2", scriptId: "10300102", partNumber: 2, scenarioPath: "scenarios/103-ep1-part2.json" }),
+    Object.freeze({ slug: "103-ep1-part3", scriptId: "10300103", partNumber: 3, scenarioPath: "scenarios/103-ep1-part3.json" }),
+    Object.freeze({ slug: "103-ep1-part4", scriptId: "10300104", partNumber: 4, scenarioPath: "scenarios/103-ep1-part4.json" }),
+    Object.freeze({ slug: "103-ep1-part5", scriptId: "10300105", partNumber: 5, scenarioPath: "scenarios/103-ep1-part5.json" }),
   ]),
 });
 
@@ -518,9 +496,9 @@ export function buildQuestPart(
 
 /** Look up verbatim series & part metadata from `public/data/story_index.json` by `seriesId`. */
 export function readChapterMetadataFromIndex(
-  index: StoryIndexLike,
+  index: Pick<StoryIndex, "series">,
   seriesId: string = CHAPTER_1_SERIES_ID,
-): StoryIndexSeriesEntry | null {
+): StoryIndexSeries | null {
   const targetId = Number(seriesId);
   return index.series.find((s) => s.id === targetId) ?? null;
 }
