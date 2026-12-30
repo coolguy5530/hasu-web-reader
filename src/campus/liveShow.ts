@@ -11,7 +11,7 @@ import { liveSongs } from "../live/setlist";
 import { assetUrl } from "../remoteAssets";
 import { NO_RECORDING, type PerformanceShow, type PerformanceSong, type PerformanceTrack, type ViewAdjust, type ViewLimits } from "./performance";
 import type { CampusStage } from "./campusStage";
-import type { Reach } from "./halls";
+import { areaReach, type Reach } from "./halls";
 
 /**
  * A recorded Fes×LIVE concert played on its own stage on the walk (port plan item 13): the Unity walk's `LiveShow`, on
@@ -380,30 +380,6 @@ export const dateOf = (id: string) => {
   const m = id.match(/(\d{4})(\d{2})(\d{2})/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
 };
-
-/**
- * The reach of a crowd block (`CampusCrowd.AreaBounds`): its seats' footprint with their axis offsets and `margin` round
- * (three.js space: the layout's Unity x mirrored), at their mean height. null without that block.
- */
-export function areaReach(layout: AudienceStageJson, area: number, margin: number): Reach | null {
-  const a = layout.areas.find((x) => x.area === area);
-  if (!a?.seats.length) return null;
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ys = 0;
-  for (const [x, y, z] of a.seats) {
-    x0 = Math.min(x0, x);
-    x1 = Math.max(x1, x);
-    z0 = Math.min(z0, z);
-    z1 = Math.max(z1, z);
-    ys += y;
-  }
-  const off = (k: number, end: 0 | 1) => a.axisOffset?.[k]?.[end] ?? 0;
-  // Unity [x0 + lo − m, x1 + hi + m] → three −that, reversed
-  return {
-    x0: -(x1 + off(0, 1) + margin), x1: -(x0 + off(0, 0) - margin),
-    z0: z0 + off(2, 0) - margin, z1: z1 + off(2, 1) + margin,
-    y: ys / a.seats.length,
-  };
-}
 
 /**
  * 105期 Fes×LIVE 〜The Buds after Snowmelt〜 (fes-20251228) on its own stage, stage 38 by the school steps (the Unity

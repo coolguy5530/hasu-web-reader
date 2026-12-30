@@ -732,12 +732,29 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
   fixed in `halls.ts` (the reference's room has no figures; the test measures it again from the local store), and 0.9 m
   on in the room. The stage GLBs keep the figures' nodes but only their penlights, not their bodies, so the figures the
   Unity walk leaves standing round her (D10) don't show here (#818).
+- **The 2nd music hall** (M17c): 103期3月度 (fes-20240328), AUTUMN LINKED CARNIVAL 第1部 and 第2部 (fes-20241028, -2) and
+  蓮華祭 (fes-20250330) on 26, 105期OPENING！ (fes-20250430) on 33, 撫子祭 (fes-20250629) on 35, 竜胆祭 (fes-20251031) on 37,
+  Bloom Garden Party (fes-20260330) on 39. 竜胆祭 and Bloom Garden Party have their songs' timelines in the bundles: their
+  own lighting, moving lights, screens, effects and timeline props, On air first, then the song cameras. Bloom Garden
+  Party's 24 laser fans aren't drawn: its `dmx.json` labels them `other`, which `dmx.ts` skips (#823, a re-export). The
+  other six keep the stage's materials. **Start performance** is on the crowd's front block (`3d_stage_26_audience.json`'s
+  area 0, its seats' footprint with their axis offsets and 0.5 m round: x −10.523 to 10.571, z 4.239 to 12.566, the same
+  in all five versions' layouts), in either of the reference's rooms (the switch's Bloom Garden Party dressing or not:
+  both are their stage's space, no shift). The hall's crowd shows while a song plays, as the walk shows crowds (on a
+  computer; on a phone with the toggle on). It plays only what the dump gives (`VenueHost.crowdFromDumpOnly`, as the Unity
+  walk does: the user, 2026-12-25): the concert's own tracks and the operator's reactions over them, else the hall's own
+  penlight colours; the exports' stand-ins (timelines copied from another live: 撫子祭's ten and ALC 第2部's three, all
+  of theirs; penlights from the roster or a unit's singers; the stand-in clip over a reaction) are left out
+  (`dumpOnlyAudience`), so only 竜胆祭's and Bloom Garden Party's crowds play tracks. The choreo viewer keeps them.
 
 Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store, with the reference's backup as
 `live/campus-mirror/`, which the bucket doesn't have yet): in the 1st hall at (0, 12) "Start performance", the picker's
 four concerts with their versions, Runway (fes-20231030) on stage 19 a second after the pick, walking in the crowd and on
 the Arena and Stand cameras (the Arena view as the choreo viewer draws it at 76.3 s), and on Leave the room back with
-her at (0, 12), the venue in reach again.
+her at (0, 12), the venue in reach again. The 2nd hall the same way from (0, 8) in its Bloom Garden Party dressing:
+EdelinieN on 39 (On air, Song camera), 竜胆祭's Dream Believers on 37, and 3月度's Overture on 26 (Arena; it has no crowd tracks of
+its own, so its crowd stood in the hall's colours: no derived penlights, no stand-in clip), each leaving the room back
+with her at (0, 8).
 
 ## Side lists: the wardrobe, the month, the time of day (`lists/`; the port's item 25, 2026-12-30)
 
