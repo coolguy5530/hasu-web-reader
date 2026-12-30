@@ -93,6 +93,31 @@ export class Ground {
     this.mesh.raycast = acceleratedRaycast;
   }
 
+  /**
+   * Its triangles (world space, as its meshes face) with any corner inside the level box `within` (x and z), for the
+   * paths' navmesh: copies, the vertices those triangles use renumbered.
+   */
+  triangles(within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
+    const pos = this.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const idx = this.geometry.getIndex()!;
+    const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
+    const inside = (i: number) => p[i * 3] >= within.minX && p[i * 3] <= within.maxX && p[i * 3 + 2] >= within.minZ && p[i * 3 + 2] <= within.maxZ;
+    const remap = new Int32Array(pos.count).fill(-1);
+    const keep: number[] = [];
+    let vertices = 0;
+    for (let t = 0; t < ix.length; t += 3) {
+      if (!inside(ix[t]) && !inside(ix[t + 1]) && !inside(ix[t + 2])) continue;
+      for (let k = 0; k < 3; k++) {
+        const i = ix[t + k];
+        if (remap[i] < 0) remap[i] = vertices++;
+        keep.push(remap[i]);
+      }
+    }
+    const positions = new Float32Array(vertices * 3);
+    for (let i = 0; i < pos.count; i++) if (remap[i] >= 0) positions.set(p.subarray(i * 3, i * 3 + 3), remap[i] * 3);
+    return { positions, indices: Uint32Array.from(keep) };
+  }
+
   /** The floor's height under (x, z) for feet at y: the highest level surface within STEP_UP above and STEP_DOWN below. */
   floorAt(x: number, z: number, y: number): number | null {
     return this.floorsUnder(x, z, y + STEP_UP, y - STEP_DOWN)[0] ?? null;

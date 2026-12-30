@@ -21,6 +21,7 @@ import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type T
 import { TalkStaging } from "./talkStaging";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
+import { CampusPaths } from "./paths";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
@@ -145,6 +146,8 @@ export class CampusStage {
   private venue: LiveVenue | null = null;
   private room: THREE.Group | null = null;
   private walkable: Ground | null = null;
+  /** The members' paths round the campus (paths.ts), once the campus is in. */
+  paths: CampusPaths | null = null;
   private player: CampusMember | null = null;
   private members: CampusMember[] = [];
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
@@ -334,6 +337,8 @@ export class CampusStage {
         const t0 = performance.now();
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
         console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
+        // the members' paths (paths.ts): built in a worker from the same floor; straight lines until it's in
+        this.paths = new CampusPaths(this.walkable);
       },
       // (the outfield's renderers each take a colour of their own by day)
       keepApart: keepApartByDay,
@@ -556,6 +561,8 @@ export class CampusStage {
       disposeReferenceRoom(this.indoor.group);
       this.indoor = null;
     }
+    this.paths?.dispose();
+    this.paths = null;
     this.walkable?.dispose();
     this.walkable = null;
     this.roomScene = null;

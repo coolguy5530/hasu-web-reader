@@ -277,6 +277,10 @@ export default defineConfig(({ command, mode }) => {
         integration: { closeBundleOrder: "post" },
       }),
     ],
+    // (the campus walk's navmesh builds in a module worker that imports recast-navigation's wasm: src/campus/paths.ts;
+    // the library asks to stay out of Vite's pre-bundling, which would lose its wasm file)
+    worker: { format: "es" },
+    optimizeDeps: { exclude: ["recast-navigation", "@recast-navigation/core", "@recast-navigation/generators", "@recast-navigation/wasm"] },
     build: {
       assetsDir: "static",
       rollupOptions: {
