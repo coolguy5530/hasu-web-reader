@@ -23,6 +23,7 @@
  *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity,friction [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
  *                         one cloth (`Skirt` or a full `Extension_*` name), paired with the probe's HASU_ORACLE_ABLATE
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
+ * CLOTH_WASM=<clothWasm.wasm> runs MagicaCloth on the WASM solver (src/engine/clothWasm.ts) instead of cloth.ts's.
  *
  * Run:
  *   node_modules/.bin/esbuild scripts/cloth_check.ts --bundle --platform=node --format=esm \
@@ -32,6 +33,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import * as THREE from "three";
 import { createCostumeCloth, type CostumeClothJson } from "../src/engine/cloth";
+import { initClothWasm } from "../src/engine/clothWasm";
 
 function readAccessor(gltf: any, bin: Buffer, accIdx: number): Float32Array | Uint16Array | Uint8Array {
   const acc = gltf.accessors[accIdx];
@@ -485,6 +487,9 @@ const [, , cmd, ...rest] = process.argv;
 const mainRoot = fs.existsSync("public/assets/3d/costume") ? "." : path.resolve("../../..");
 const costumesDir = process.env.COSTUME_DIR ?? path.join(mainRoot, "public/assets/3d/costume");
 const clothDir = process.env.CLOTH_DIR ?? path.join(mainRoot, "public/assets/live/cloth");
+
+// CLOTH_WASM=src/engine/clothWasm.wasm: MagicaCloth on the WASM solver (clothWasm.ts), as the site runs it
+if (process.env.CLOTH_WASM) await initClothWasm(fs.readFileSync(process.env.CLOTH_WASM));
 
 if (cmd === "oracle") {
   runOracle(costumesDir, clothDir, rest[0], rest[1], rest[2] === "--no-sim");

@@ -37,6 +37,11 @@ const height = Number(args.height ?? (mode === "perf" ? 844 : 720));
 const dpr = Number(args.dpr ?? (mode === "perf" ? 3 : 1));
 const throttle = Number(args["cpu-throttle"] ?? (mode === "perf" ? 4 : 1));
 const quality = args.quality ?? (mode === "perf" ? "light" : "game");
+const QUALITY_NAMES = ["game", "light"];
+if (!QUALITY_NAMES.includes(quality)) {
+  console.error(`--quality ${quality}: one of ${QUALITY_NAMES.join(", ")}`);
+  process.exit(1);
+}
 const ENGINES = (args.engines ?? "wasm,ts").split(","); // frames: --engines ts to capture one again
 
 // live_perf.mjs's presets

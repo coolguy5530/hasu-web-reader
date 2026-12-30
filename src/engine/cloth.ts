@@ -190,13 +190,15 @@ export type CostumeClothJson = (UtjClothJson | MagicaClothJson) & { rotationCons
 
 /**
  * A costume's `_cloth.json`: null when it has none (404); rejects on any other failure, so callers can retry. A
- * MagicaCloth costume's resolves once the WASM solver has loaded too (or failed to: clothWasm.ts), for createCostumeCloth.
+ * MagicaCloth costume's resolves once the WASM solver has loaded too (fetched alongside the first JSON, 113 KB; or
+ * failed to, or timed out: clothWasm.ts), for createCostumeCloth.
  */
 export async function fetchCostumeClothJson(url: string): Promise<CostumeClothJson | null> {
+  const solver = loadClothWasm();
   const r = await fetch(url);
   if (r.ok) {
     const json = (await r.json()) as CostumeClothJson;
-    if (json.system === "magica2") await loadClothWasm();
+    if (json.system === "magica2") await solver;
     return json;
   }
   if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
@@ -3989,7 +3991,13 @@ export function createCostumeCloth(
   }
 
   // MagicaCloth 2: the Rust port of the solver below once it's loaded (fetchCostumeClothJson), else the solver below
-  if (clothWasmReady()) return createMagicaClothWasm(model, json, resolve, opts, constraints);
+  if (clothWasmReady()) {
+    try {
+      return createMagicaClothWasm(model, json, resolve, opts, constraints);
+    } catch (e) {
+      console.warn("[cloth] the WASM solver couldn't build this cloth, using the TS one", e);
+    }
+  }
   model.updateMatrixWorld(true);
   const colliders: (PbdCollider | null)[] = json.colliders.map((c) => {
     const node = resolve(c.path);

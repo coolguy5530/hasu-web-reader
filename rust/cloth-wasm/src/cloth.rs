@@ -503,8 +503,9 @@ pub extern "C" fn cloth_set_external_capsules(handle: u32, count: usize) -> *mut
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn cloth_step(handle: u32, dt: f32) {
-    with_sim(handle, |sim| sim.step(dt as f64));
+pub extern "C" fn cloth_step(handle: u32, dt: f64) {
+    // f64 as the TS solver adds it up: an f32 dt (1/60 as 0.016666668) moves the 50 Hz steps' boundaries over a song
+    with_sim(handle, |sim| sim.step(dt));
 }
 
 #[unsafe(no_mangle)]

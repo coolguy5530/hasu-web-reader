@@ -4,9 +4,11 @@
  * This file packs a costume's cloth into the solver's flat buffers once, then each frame copies the tracked nodes'
  * world matrices in and the solved bones and skirt vertices out.
  *
- * The module is fetched only when a MagicaCloth costume's cloth JSON is (fetchCostumeClothJson calls loadClothWasm);
- * createCostumeCloth uses it once it's loaded and cloth.ts's own solver otherwise (no WebAssembly, the fetch failed,
- * or `?cloth=ts`, which keeps the TS solver for comparisons).
+ * The module is fetched with the first cloth JSON (fetchCostumeClothJson calls loadClothWasm); createCostumeCloth uses
+ * it once it's loaded and cloth.ts's own solver otherwise: no WebAssembly, the fetch failed or took over
+ * LOAD_TIMEOUT_MS, the solver couldn't read a costume's cloth, a call trapped (the module is then left alone: a panic
+ * leaves its lock held), or `?cloth=ts`, which keeps the TS solver for comparisons. scripts/cloth_check.ts loads it
+ * with initClothWasm (CLOTH_WASM=<file>) to check it against Unity.
  */
 import * as THREE from "three";
 import type {
@@ -42,31 +44,50 @@ interface ClothExports {
 
 let wasm: ClothExports | null = null;
 let loading: Promise<boolean> | null = null;
+/** A call trapped: nothing calls into the module again. */
+let dead = false;
+/** How long a cloth JSON waits for the module before its costume goes on with the TS solver. */
+const LOAD_TIMEOUT_MS = 8000;
 
 /** `?cloth=ts`: the TS solver (cloth.ts), for comparing the two. Read as the page loads (the live viewer's cast rewrites the address). */
 const tsAsked = typeof location !== "undefined" && new URLSearchParams(location.search).get("cloth") === "ts";
 
-/** Fetch and start the solver once; true when it's ready. Never rejects (false: cloth.ts's solver is used). */
+/** Start the solver from the module's bytes (loadClothWasm's fetch, or a file in Node). */
+export async function initClothWasm(bytes: BufferSource): Promise<void> {
+  const { instance } = await WebAssembly.instantiate(bytes);
+  wasm = instance.exports as unknown as ClothExports;
+}
+
+/**
+ * Fetch and start the solver once; true when it's ready, false after LOAD_TIMEOUT_MS (it may still arrive, for later
+ * costumes) or if it can't load. Never rejects.
+ */
 export function loadClothWasm(): Promise<boolean> {
   if (!loading) {
     loading = (async () => {
       if (tsAsked || typeof WebAssembly === "undefined" || typeof fetch === "undefined") return false;
       const r = await fetch(new URL("./clothWasm.wasm", import.meta.url));
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { instance } = await WebAssembly.instantiate(await r.arrayBuffer());
-      wasm = instance.exports as unknown as ClothExports;
+      await initClothWasm(await r.arrayBuffer());
       return true;
     })().catch((e) => {
       console.warn("[cloth] the WASM solver didn't load, using the TS one", e);
       return false;
     });
   }
-  return loading;
+  return Promise.race([loading, new Promise<boolean>((r) => setTimeout(() => r(false), LOAD_TIMEOUT_MS))]);
 }
 
 /** Whether createCostumeCloth builds MagicaCloth on the WASM solver now. */
 export function clothWasmReady(): boolean {
-  return wasm !== null;
+  return wasm !== null && !dead;
+}
+
+/** A call into the module threw: a trap leaves it unusable (new cloths go to the TS solver), anything else is passed on. */
+function trapped(e: unknown): void {
+  if (!(e instanceof WebAssembly.RuntimeError)) throw e;
+  if (!dead) console.warn("[cloth] the WASM solver failed; new costumes use the TS one", e);
+  dead = true;
 }
 
 /** Fresh views: any allocation may grow the memory and detach the old ones. */
@@ -75,7 +96,7 @@ const i32At = (ptr: number, n: number) => new Int32Array(wasm!.memory.buffer, pt
 const u8At = (ptr: number, n: number) => new Uint8Array(wasm!.memory.buffer, ptr, n);
 
 const handles = typeof FinalizationRegistry === "function"
-  ? new FinalizationRegistry<number>((h) => wasm?.cloth_destroy(h))
+  ? new FinalizationRegistry<number>((h) => { if (!dead) wasm?.cloth_destroy(h); })
   : null;
 
 // ---- The setup buffers (rust/cloth-wasm/src/cloth/config.rs reads them in this order) -------------
@@ -238,12 +259,17 @@ class ClothInitBuilder {
       if ((fLen && !fPtr) || (iLen && !iPtr)) throw new Error("[cloth] WASM allocation failed");
       if (fLen) f32At(fPtr, fLen).set(this.f);
       if (iLen) i32At(iPtr, iLen).set(this.i);
-      const handle = w.cloth_create(fPtr, fLen, iPtr, iLen);
+      let handle = 0;
+      try {
+        handle = w.cloth_create(fPtr, fLen, iPtr, iLen);
+      } catch (e) {
+        trapped(e);
+      }
       if (handle === 0) throw new Error("[cloth] the WASM solver couldn't read the cloth");
       return new WasmCloth(handle, nodeCount, totalBones);
     } finally {
-      if (iPtr) w.wasm_dealloc(iPtr, iLen * 4);
-      if (fPtr) w.wasm_dealloc(fPtr, fLen * 4);
+      if (!dead && iPtr) w.wasm_dealloc(iPtr, iLen * 4);
+      if (!dead && fPtr) w.wasm_dealloc(fPtr, fLen * 4);
     }
   }
 }
@@ -259,17 +285,17 @@ class WasmCloth {
   }
 
   get alive(): boolean {
-    return this.handle !== 0;
+    return this.handle !== 0 && !dead;
   }
 
   /** The tracked nodes' world matrices (16 each), which the solver reads in step. */
   nodeMats(): Float32Array {
-    const ptr = this.handle ? wasm!.cloth_node_mats_ptr(this.handle) : 0;
+    const ptr = this.alive ? wasm!.cloth_node_mats_ptr(this.handle) : 0;
     return ptr ? f32At(ptr, this.nodeCount * 16) : new Float32Array(0);
   }
 
   setExternalCapsules(caps: readonly ExternalCapsuleCollider[] | undefined): void {
-    if (!this.handle) return;
+    if (!this.alive) return;
     const n = caps?.length ?? 0;
     const ptr = wasm!.cloth_set_external_capsules(this.handle, n);
     if (!n || !ptr) return;
@@ -283,30 +309,30 @@ class WasmCloth {
   }
 
   step(dt: number): void {
-    if (this.handle) wasm!.cloth_step(this.handle, dt);
+    if (this.alive) wasm!.cloth_step(this.handle, dt);
   }
 
   /** Skin the vertex cloths again with the bones as the bone cloths left them. */
   deformMeshes(): void {
-    if (this.handle) wasm!.cloth_deform_meshes(this.handle);
+    if (this.alive) wasm!.cloth_deform_meshes(this.handle);
   }
 
   /** 8 per bone: local position, local rotation, and a flag for which of them to write (BoneOut in cloth.rs). */
   boneOut(): Float32Array {
-    const ptr = this.handle && this.totalBones ? wasm!.cloth_bone_out_ptr(this.handle) : 0;
+    const ptr = this.alive && this.totalBones ? wasm!.cloth_bone_out_ptr(this.handle) : 0;
     return ptr ? f32At(ptr, this.totalBones * 8) : new Float32Array(0);
   }
 
   /** A vertex cloth target's local positions, the whole `position` attribute. */
   meshOut(meshIdx: number, targetIdx: number): Float32Array {
-    if (!this.handle) return new Float32Array(0);
+    if (!this.alive) return new Float32Array(0);
     const len = wasm!.cloth_mesh_out_len(this.handle, meshIdx, targetIdx);
     const ptr = len ? wasm!.cloth_mesh_out_ptr(this.handle, meshIdx, targetIdx) : 0;
     return ptr ? f32At(ptr, len) : new Float32Array(0);
   }
 
   particles(isMesh: boolean, simIdx: number): Omit<ClothParticles, "cloth" | "bones"> {
-    const n = this.handle ? wasm!.cloth_particles_snapshot(this.handle, isMesh ? 1 : 0, simIdx) : 0;
+    const n = this.alive ? wasm!.cloth_particles_snapshot(this.handle, isMesh ? 1 : 0, simIdx) : 0;
     const fPtr = n ? wasm!.cloth_snap_f32_ptr(this.handle) : 0;
     const uPtr = n ? wasm!.cloth_snap_fixed_ptr(this.handle) : 0;
     if (!fPtr || !uPtr) {
@@ -323,13 +349,13 @@ class WasmCloth {
   }
 
   reset(): void {
-    if (this.handle) wasm!.cloth_reset(this.handle);
+    if (this.alive) wasm!.cloth_reset(this.handle);
   }
 
   destroy(): void {
     if (!this.handle) return;
     handles?.unregister(this);
-    wasm!.cloth_destroy(this.handle);
+    if (!dead) wasm!.cloth_destroy(this.handle);
     this.handle = 0;
   }
 }
@@ -531,8 +557,10 @@ export function createMagicaClothWasm(
         totalBones += entries.length;
         earlierBoneRoots.push(...rootNodes);
       } else if (cl.type === "mesh") {
+        // cloth.ts's test, so both solvers build the same cloths (a selection cloth the solver can't read then fails the
+        // costume over to the TS solver: createCostumeCloth)
+        if (cl.proxy ? cl.proxy.attr.filter(Boolean).length < 3 : (cl.selection?.positions.length ?? 0) < 3) continue;
         const particleCount = meshParticleCount(cl);
-        if (particleCount < 3) continue;
         const meshes: THREE.SkinnedMesh[] = [];
         for (const rp of cl.renderers ?? []) {
           const node = resolve(rp);
@@ -699,6 +727,15 @@ export function createMagicaClothWasm(
     }
   };
 
+  const restoreMeshes = () => {
+    for (const mb of meshBindings) {
+      for (const t of mb.targets) {
+        (t.posAttr.array as Float32Array).set(t.restPos);
+        t.posAttr.needsUpdate = true;
+      }
+    }
+  };
+
   const applyMeshes = (s: WasmCloth) => {
     meshBindings.forEach((mb, mi) => mb.targets.forEach((t, ti) => {
       const src = s.meshOut(mi, ti);
@@ -724,33 +761,39 @@ export function createMagicaClothWasm(
       colliders: colliders.length,
     },
     reset() {
-      sim?.reset();
-      for (const mb of meshBindings) {
-        for (const t of mb.targets) {
-          (t.posAttr.array as Float32Array).set(t.restPos);
-          t.posAttr.needsUpdate = true;
-        }
+      try {
+        sim?.reset();
+      } catch (e) {
+        trapped(e);
       }
+      restoreMeshes();
     },
     update(dt, extraColliders) {
       restoreBoneRest();
       model.updateMatrixWorld(true);
       constraints?.apply();
       if (!sim?.alive) return;
-      sim.setExternalCapsules(extraColliders);
-      const mats = sim.nodeMats();
-      if (mats.length < trackedNodes.length * 16) return;
-      for (let i = 0; i < trackedNodes.length; i++) mats.set(trackedNodes[i].matrixWorld.elements, i * 16);
-      sim.step(dt);
-      if (boneBindings.length > 0) {
-        applyBones(sim);
-        if (meshBindings.length > 0) {
-          const after = sim.nodeMats();
-          for (const ni of meshBoneNodes) after.set(trackedNodes[ni].matrixWorld.elements, ni * 16);
-          sim.deformMeshes();
+      try {
+        sim.setExternalCapsules(extraColliders);
+        const mats = sim.nodeMats();
+        if (mats.length < trackedNodes.length * 16) return;
+        for (let i = 0; i < trackedNodes.length; i++) mats.set(trackedNodes[i].matrixWorld.elements, i * 16);
+        sim.step(dt);
+        if (boneBindings.length > 0) {
+          applyBones(sim);
+          if (meshBindings.length > 0) {
+            const after = sim.nodeMats();
+            for (const ni of meshBoneNodes) after.set(trackedNodes[ni].matrixWorld.elements, ni * 16);
+            sim.deformMeshes();
+          }
         }
+        if (meshBindings.length > 0) applyMeshes(sim);
+      } catch (e) {
+        trapped(e);
+        // the costume goes on at its animated pose
+        restoreBoneRest();
+        restoreMeshes();
       }
-      if (meshBindings.length > 0) applyMeshes(sim);
     },
     pose() {
       restoreBoneRest();
