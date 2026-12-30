@@ -74,8 +74,8 @@ export interface CardDetail {
   tickets?: { name: string; en?: string; from: string; to?: string }[];
   firstGacha?: string;
   /** English card title and skill templates ({n} = the game's n-th number at the chosen level) for both game modes.
-   * `src` lists the translation sources used on this card's skills: "s" the site's own (School Idol Stage, scripts/translate_stage_text.py),
-   * "k" kachagain, "l" linkura-master-translation, "e" site fill. A skill whose higher levels add a clause has a template per run of
+   * `src` lists the translation sources the card's English uses: "s" the site's own skill text (both games,
+   * scripts/translate_stage_text.py), "l" linkura-master-translation's select ticket names. A skill whose higher levels add a clause has a template per run of
    * levels: [from level, template][]. `a` marks English written with AI ("s" and "e"), which the page labels. */
   en?: { name: string; skills: Record<string, { n: string; t: string | [number, string][]; a?: 1 }>; src?: string[] };
 }
@@ -119,7 +119,7 @@ export function textParts(text: string): { text: string; num: boolean }[] {
   return text.split("$").map((t, i) => ({ text: t, num: i % 2 === 1 })).filter((p) => p.text);
 }
 
-/** A skill's English at a level (the site's own for School Idol Stage, linkura's for the rhythm game): its template with the game's numbers at that level (just the number:
+/** A skill's English at a level (the site's own, both games): its template with the game's numbers at that level (just the number:
  * the template has its own "%" or "pt"), or null where there's no English for it. */
 export function englishAt(detail: CardDetail, key: string, level: number): { name: string; parts: { text: string; num: boolean }[] } | null {
   const en = detail.en?.skills[key];

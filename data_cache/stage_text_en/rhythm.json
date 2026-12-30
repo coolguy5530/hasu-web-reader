@@ -1,0 +1,42 @@
+{
+  "_": "The rhythm game's clause patterns (scripts/translate_stage_text.py, rhythm=True), tried before clauses.json's, which the two games share (APを{v}回復, ボルテージLv.が{v}以上の時). Same holes and filters as clauses.json, and {v|next}: 'next' for 1, 'next 3' otherwise. The game's 【…に発動】 leads the whole text ('When FEVER starts: …', its conditions below), its ／ ends a sentence (or joins a list of names), and its が sentences (アピール値が上昇, クールタイムが減少) stay statements, as the game words them; the card names itself 'this card'.",
+  "conditions": [
+    ["ライブ開始時に発動", "at the start of the live"],
+    ["ライブ終了時に発動", "at the end of the live"],
+    ["FEVER開始時に発動", "when FEVER starts"],
+    ["FEVER中の時", "during FEVER"],
+    ["スキルの合計発動回数が{v}回以上かつこのカードのスキル発動回数が{v2}回以下の時", "if skills have triggered {v} time{v|s} or more in all and this card's skill {v2} time{v2|s} or fewer"],
+    ["このカードのスキル発動回数が{v}回以上の時", "if this card's skill has triggered {v} time{v|s} or more"],
+    ["このカードのスキル発動回数が{v}回以下の時", "if this card's skill has triggered {v} time{v|s} or fewer"],
+    ["スキルの合計発動回数が{v}回以上の時", "if skills have triggered {v} time{v|s} or more in all"],
+    ["スキルの合計発動回数が{v}回以下の時", "if skills have triggered {v} time{v|s} or fewer in all"],
+    ["メンタルが最大値の{v}以上の時", "if Mental is {v} of its max or more"],
+    ["メンタルが最大値の{v}以下の時", "if Mental is {v} of its max or less"]
+  ],
+  "scopes": [
+    ["クールタイムが{v}秒増加するが", "the cooldown grows by {v} second{v|s}, but~"],
+    ["全てのスキルカードの消費APが{v}増加するが", "the AP cost of every skill increases by {v|abs}, but~"],
+    ["メンタルの最大値が編成している{who}のカード枚数×{v}になるが", "max Mental becomes {v} × the number of {who|cards} in your deck, but~"]
+  ],
+  "items": [
+    ["ボルテージPt.を{v}pt獲得", "gain {v} Voltage Pt."],
+    ["ボルテージPt.が{v}pt減少", "lose {v} Voltage Pt."],
+    ["合計アピール値の{v}のスコアを獲得", "gain score equal to {v} of the total Appeal"],
+    ["スコア獲得効果スキルによるスコア獲得量が、{v}回の間{v2}上昇", "increase the score from the {v|next} score skill{v|s} by {v2}"],
+    ["ボルテージ獲得効果スキルによるボルテージ獲得量が、{v}回の間{v2}上昇", "increase the Voltage Pt. from the {v|next} Voltage skill{v|s} by {v2}"],
+    ["最大値の{v}分のメンタルを回復", "recover {v} of max Mental"],
+    ["最大値の{v}分のメンタルを減少", "reduce Mental by {v} of its max"],
+    ["このカードを除外", "remove this card from the deck"],
+    ["次に発動するスキルをデッキの{v}枚目から順に戻す", "the skill order goes back to the deck's {v|ord} card"],
+    ["全てのスキル[カード|]の消費APが{v}減少", "the AP cost of every skill decreases by {v|abs}"],
+    ["クールタイムが{v}秒減少", "the cooldown shortens by {v} second{v|s}"],
+    ["ボルテージの獲得量が{v}増加", "Voltage gain increases by {v}"],
+    ["APの獲得量が{v}増加", "AP gain increases by {v}"],
+    ["全メンバーのアピール値が{v}上昇", "every member's Appeal increases by {v}"],
+    ["{who}のアピール値が{v}上昇", "the Appeal of {who|pl} increases by {v}"]
+  ],
+  "notes": [
+    ["この効果ではメンタルが{v}にならない", "this can't bring Mental to {v}"],
+    ["除外されたカードは戻らない", "removed cards stay out"]
+  ]
+}

@@ -27,9 +27,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
   from the bottom left (Unity's manual), not measured in Unity; it may tile out from the centre. Shows only as the phase of the 4★
   special appeals' line. Needs a Unity render from Terminal.app.
-- **School Idol Stage: the card game's `en.json` predates #790 and #804** (#796) (2026-12-30): #790 fixed the English patterns on
-  main and #804 made the card name itself "this card"; both regenerated the card pages; `public/data/idol-stage/en.json` on `beta-slice/idol-stage` keeps the old wording until
-  `translate_stage_text.py` is rerun there and landed with `land.sh`.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -538,7 +535,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (2026-12-30): the shared slice's `ci.yml` and `data_cache/costume_thumbs.json` are older than main's, so the steps for
   `src/live/venueBatch.test.mjs` (#763) and `src/campus/*.test.mjs` (#773) and the record of the 474 thumbnails re-rendered
   through `liveCast.ts` (#772, 0 changed) were left out of the landings; add them, and rename `live-viewer.md`'s
-  `LiveStage.stageRoot` / `placeItems` / `applyPose` to `LiveCast`'s, when that code reaches main.
+  `LiveStage.stageRoot` / `placeItems` / `applyPose` to `LiveCast`'s, when that code reaches main. Meanwhile PRs to
+  `beta` check the thumbnails' inputs against their base, not the record (#815, 2026-12-30).
 - **Serve the assets from Cloudflare R2** (#753) (2026-12-29): switched 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`;
   `docs/asset-server.md`, "Cloudflare R2"). Monitoring moved to Cloudflare's analytics (the admin's Overview, the hourly
   hasu-cf-watch and its alerts; `docs/monitoring.md`, "Cloudflare"). Left: re-check live load times around 2027-01-02 (the first day after the switch: live
