@@ -205,7 +205,7 @@ export class CampusStage {
   private closeTalk: (() => void) | null = null;
   /** The month and the Bloom Garden Party switch (season.ts): the places and the day listen to it. */
   readonly calendar = new CampusCalendar();
-  /** The school day's clock and who goes where in it (schedule.ts): it runs on the walk, in talks and under the map. */
+  /** The school day's clock and who goes where in it (schedule.ts): the living campus runs it, on the campus. */
   readonly schedule = new CampusSchedule();
   /** The members going where the school day sends them (living.ts), on the campus. */
   private living = new CampusLiving(this.livingHost(), this.schedule);
@@ -523,7 +523,9 @@ export class CampusStage {
       this.meet(data);
       // the time-of-day list holds the schedule; a slot held or the day run again plans the living campus again
       this.schedule.onReplan = () => {
-        this.living.replanAll();
+        // (off the campus, on its first frame back: the room's floor isn't the campus's)
+        if (this.place === CAMPUS_PLACE) this.living.replanAll();
+        else this.living.forget();
         this.onScheduleChange?.();
       };
       this.clock = this.schedule;
@@ -911,6 +913,7 @@ export class CampusStage {
         const standing = own || (await m.setIdle("mot_00_00010"));
         if (gone()) outcome = "gone";
         else if (!standing) outcome = "give up";
+        else if (m.walkSpeed <= 0) outcome = "retry"; // (her walk didn't come in: she'd stand frozen on her way)
         else {
           // (where she is now, on the floor there, facing her way: the living campus moved her spot)
           const at = n.spot!;

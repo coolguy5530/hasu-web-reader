@@ -46,6 +46,7 @@ test("a new slot sends her on", () => {
   const { residents, living, schedule } = stage({ 1031: { x: 6, y: -1.2, z: 46 } });
   living.tick(0.01);
   assert.equal(residents[0].agent.state, "idle"); // (already there)
+  assert.equal(residents[0].yaw, residents[0].agent.goalYaw, "facing her partner from the start");
   schedule.time = 0.25; // Lunch
   living.tick(0.01);
   assert.equal(residents[0].agent.slot, "Lunch");
@@ -53,6 +54,11 @@ test("a new slot sends her on", () => {
   // held at a slot: replanned at once
   schedule.setPinned("Night");
   living.replanAll();
+  assert.equal(residents[0].agent.slot, "Night");
+  // held from a room: planned on the next tick on the campus
+  living.forget();
+  assert.equal(residents[0].agent.slot, null);
+  living.tick(0.01);
   assert.equal(residents[0].agent.slot, "Night");
 });
 

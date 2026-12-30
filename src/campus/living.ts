@@ -130,9 +130,19 @@ export class CampusLiving {
     }
   }
 
-  /** Off the campus's clock (a list open, a minigame): built members stand where they are. */
+  /** Off the campus's clock (a list open, a show, a room): built members stand where they are, not counted as stuck. */
   hold() {
-    for (const s of this.host.residents()) if (s.member) s.member.wantSpeed = 0;
+    for (const s of this.host.residents()) {
+      s.agent.stuckTimer = 0;
+      const at = this.where(s);
+      if (at) s.agent.stuckFrom = copy(at);
+      if (s.member) s.member.wantSpeed = 0;
+    }
+  }
+
+  /** Who goes where changed while off the campus: everyone plans again when it next ticks. */
+  forget() {
+    for (const s of this.host.residents()) s.agent.slot = null;
   }
 
   private assignGoal(s: Resident, slot: DaySlot) {
@@ -148,10 +158,11 @@ export class CampusLiving {
       a.path = [];
       a.corner = 0;
       a.state = "idle";
+      s.yaw = a.goalYaw; // (facing her partner when she's built)
     } else this.buildPath(s, from, a.goal);
   }
 
-  /** A path to `to` (CampusLiving.BuildPath): the navmesh's, else a straight line to open floor there. */
+  /** A path to `to` (CampusLiving.BuildPath): the navmesh's, else a straight line there (`to` is already on open floor). */
   private buildPath(s: Resident, from: Point, to: Point, keepStuckCount = false) {
     const a = s.agent;
     a.stuckTimer = 0;
@@ -162,7 +173,7 @@ export class CampusLiving {
       a.path = path;
       a.corner = path.length > 1 ? 1 : 0;
     } else {
-      a.path = [copy(from), this.host.openSpot(to)];
+      a.path = [copy(from), copy(to)];
       a.corner = 1;
     }
     a.state = "walking";
