@@ -66,7 +66,7 @@ const CLOTH_STEP_S = 1 / 60;
  * the game's, to compare. Read as the page opens: the viewer rewrites the address without it.
  */
 const SEATED_DRAPE = !(import.meta.env.DEV && new URLSearchParams(location.search).get("drape") === "0");
-/** While the play bar is dragged the cloth only resets; the run-up waits until the drag has been still this long (LiveStage SCRUB_HOLD_MS). */
+/** While the play bar is dragged the cloth only resets; the run-up waits until the drag has been still this long (LiveCast SCRUB_HOLD_MS). */
 const SCRUB_HOLD_MS = 200;
 /** A shot or angle picked on the page: how long the camera takes to swing round to it (s). */
 const GLIDE_S = 0.6;
@@ -2316,7 +2316,7 @@ export class CharacterStage {
         // the light preset's shading (lightPresets.ts): unshaded by default, the user's pick on 2026-12-18
         const faces = new Set<THREE.Material>(built.slots.filter((x) => x.category === 0).flatMap((x) => x.materials));
         shadeMaterials(model, lightPreset(this.light).shading, faces);
-        // the avatar's nodes and helper bones by name (as LiveStage.loadRig), at rest
+        // the avatar's nodes and helper bones by name (as LiveCast.loadRig), at rest
         const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
         const nodes = av.nodes.map((n) => byName(n.name));
         const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };

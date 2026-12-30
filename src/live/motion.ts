@@ -24,7 +24,7 @@ export interface LiveIndex {
     name: string;
     /**
      * Costume periods. root/rootRotation: the avatar root from the costume's spawn
-     * (CharacterModelInitialData), which places the motion on stage (LiveStage.stageRoot). Indexes
+     * (CharacterModelInitialData), which places the motion on stage (LiveCast.stageRoot). Indexes
      * exported before alst_export.py wrote them lack them.
      */
     costumes: { from: number; costume: string; root?: Vec3; rootRotation?: Quat }[];
