@@ -18,7 +18,8 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk } from "./npcs";
 import { TalkStaging } from "./talkStaging";
-import { WalkState, cantGo, type CampusStatus, type KeyLike } from "./walkState";
+import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
+import type { CampusSign } from "./hud/doorNames";
 
 export type { CampusStatus };
 
@@ -98,6 +99,10 @@ export class CampusStage {
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
   readonly npcs: Npc[] = [];
   talking: Npc | null = null;
+  /** The names shown over doors and signs where she is (hud/doorNames.ts); the places to come fill it. */
+  readonly signs: CampusSign[] = [];
+  /** The HUD's keys while the walk has them (C, K, B, Q: hud/CampusHud.tsx), after moving and E. */
+  hudKeys: KeyHandler | null = null;
   /** Loading, ready or failed; busy; what E does; who has the keys (walkState.ts). */
   readonly walk = new WalkState();
   /** Where she is (a place's id). */
@@ -251,13 +256,7 @@ export class CampusStage {
       const start = this.walkable?.openSpotNear(at.x, at.z, at.y) ?? new THREE.Vector3(at.x, at.y, at.z);
       this.player.placeAt(start, at.yaw);
       this.camYaw = at.yaw;
-      for (const d of data.npcs) {
-        if (d.cid === this.player.cid) continue;
-        // her spot: on open floor nearest the one the data gives, at its floor's height (not in a flower bed or a
-        // hedge, nor on a roof over it)
-        const [x, y, z] = d.at;
-        this.npcs.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false });
-      }
+      this.meet(data);
       this.walk.setStatus("ready");
     } catch (e) {
       player?.dispose();
@@ -285,6 +284,71 @@ export class CampusStage {
     this.place = id;
   }
 
+  /**
+   * The members to meet: everyone in the data but her, on her talks. Those already met keep their spot and model, with
+   * the new talks; someone no longer met (whom she now walks as) is freed.
+   */
+  private meet(data: CampusData) {
+    const cid = this.player?.cid;
+    const had = new Map(this.npcs.map((n) => [n.data.cid, n]));
+    const next: Npc[] = [];
+    for (const d of data.npcs) {
+      if (d.cid === cid) continue;
+      const n = had.get(d.cid);
+      had.delete(d.cid);
+      if (n) {
+        n.data = d;
+        next.push(n);
+        continue;
+      }
+      // her spot: on open floor nearest the one the data gives, at its floor's height (not in a flower bed or a
+      // hedge, nor on a roof over it)
+      const [x, y, z] = d.at;
+      next.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false });
+    }
+    for (const n of had.values()) this.freeNpc(n);
+    this.npcs.splice(0, this.npcs.length, ...next);
+  }
+
+  private freeNpc(n: Npc) {
+    if (!n.member) return;
+    this.members = this.members.filter((m) => m !== n.member);
+    n.member.dispose();
+    n.member = null;
+  }
+
+  /**
+   * Walk as someone else (`playerKey`, a worn key; CampusBootstrap.SwitchTo), held "switching" meanwhile: the talk ends,
+   * the new member is built and put where she stood, facing her way, and she's freed; `data` (the new member's talks)
+   * says who's met. If the new one doesn't build she stays. Resolves whether it switched.
+   */
+  async walkAs(playerKey: string, data: CampusData): Promise<boolean> {
+    if (!this.player || this.walk.isHeld("switching")) return false;
+    const done = this.walk.hold("switching");
+    this.setTalking(null);
+    let next: CampusMember | null = null;
+    try {
+      next = await CampusMember.build(this.kit, playerKey);
+      const ok = next && (await Promise.all([next.setIdle("mot_00_00010"), next.loadGaits()]))[0] && next.walkSpeed > 0;
+      if (this.disposed || !next || !ok || !this.player) return false;
+      const old = this.player;
+      next.placeAt(old.position.clone(), old.yaw);
+      this.player = next;
+      next = null;
+      old.dispose();
+      void loadEmotionData(this.player.cid);
+      this.ground.add(this.player.stand, this.player.shadow);
+      this.meet(data);
+      return true;
+    } catch (e) {
+      console.warn("[campus] walk as", playerKey, e);
+      return false;
+    } finally {
+      next?.dispose();
+      done();
+    }
+  }
+
   /** Build the members near her (one at a time) and free those far behind. */
   private keepNpcs() {
     const p = this.player;
@@ -294,11 +358,7 @@ export class CampusStage {
     for (const n of this.npcs) {
       if (!n.spot) continue;
       const d = n.spot.distanceTo(p.position);
-      if (n.member && d > far && n !== this.talking) {
-        this.members = this.members.filter((m) => m !== n.member);
-        n.member.dispose();
-        n.member = null;
-      }
+      if (n.member && d > far && n !== this.talking) this.freeNpc(n);
     }
     if (this.building) return;
     const next = this.npcs
@@ -312,13 +372,15 @@ export class CampusStage {
     try {
       const m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
       if (!m) return;
-      if (this.disposed) {
+      // (no longer met: she's who you walk as now)
+      if (this.disposed || !this.npcs.includes(n)) {
         m.dispose();
         return;
       }
       const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
-      if (this.disposed || !standing) {
-        // (no standing motion: she'd be hidden, yet offered a talk; tried again when you next come near)
+      if (this.disposed || !standing || !this.npcs.includes(n)) {
+        // (no standing motion: she'd be hidden, yet offered a talk; tried again when you next come near. Or she's who
+        // you walk as now)
         m.dispose();
         return;
       }
@@ -424,6 +486,11 @@ export class CampusStage {
     }
   }
 
+  /** Where she stands (for the door names), or null before she's in. */
+  get playerPosition(): THREE.Vector3 | null {
+    return this.player?.position ?? null;
+  }
+
   /** Where she is and which way the camera looks (for the minimap). */
   get playerPlace(): { x: number; z: number; yaw: number; camYaw: number } | null {
     const p = this.player;
@@ -482,7 +549,7 @@ export class CampusStage {
       return true;
     }
     if (e.code === "KeyE" && !e.repeat) return this.walk.interact();
-    return false;
+    return this.hudKeys?.(e) ?? false;
   };
   private keyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
   private blur = () => this.keys.clear();
