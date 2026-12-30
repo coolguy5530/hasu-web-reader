@@ -126,6 +126,16 @@ export interface AudienceJson {
   derivedPenlight?: Record<string, [number, number, PenlightClip][]>;
 }
 
+/**
+ * A live's audience.json without the exports' stand-ins (the campus walk's crowds: LiveVenue's crowdFromDumpOnly): no
+ * timelines copied from another live (`standIns`), no penlights derived from the roster or a unit's singers
+ * (`penlights`, `derivedPenlight`). What's left is the live's own tracks.
+ */
+export function dumpOnlyAudience(a: AudienceJson): AudienceJson {
+  const copied = new Set(Object.keys(a.standIns ?? {}));
+  return { stage: a.stage, timelines: Object.fromEntries(Object.entries(a.timelines).filter(([k]) => !copied.has(k))) };
+}
+
 const MAX_COLORS = 96; // penlight colours over every area's list (uniform array; identical lists are shared)
 const MAX_AREAS = 16; // the play-off arena (3d_stage_30) has 16
 /** The crowd's colour where no AudienceBodyColorTrack clip plays: what every timeline sets (0.149 in songs, up to 0.2

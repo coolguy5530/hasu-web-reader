@@ -89,6 +89,8 @@ export class HallConcerts {
 
   private async register(hall: Hall, place: string) {
     this.registering = true;
+    // (the concerts' indexes on their way while the reach's layout loads)
+    for (const id of hall.lives) void fetchedOnce(indexes, id, assetUrl(`/assets/live/${id}/index.json`));
     const own = await reachOf(hall);
     const reach = own && shifted(own, hall.shift);
     const shows = reach ? (await Promise.all(hall.lives.map((id) => this.concert(hall, id, reach)))).filter((s): s is LiveShow => s !== null) : [];

@@ -743,16 +743,18 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
   both are their stage's space, no shift). The hall's crowd shows while a song plays, as the walk shows crowds (on a
   computer; on a phone with the toggle on). It plays only what the dump gives (`VenueHost.crowdFromDumpOnly`, as the Unity
   walk does: the user, 2026-12-25): the concert's own tracks and the operator's reactions over them, else the hall's own
-  penlight colours; the exports' stand-ins (penlights from the roster or a unit's singers, the stand-in clip over a
-  reaction) are left out. The choreo viewer keeps them.
+  penlight colours; the exports' stand-ins (timelines copied from another live: 撫子祭's ten and ALC 第2部's three, all
+  of theirs; penlights from the roster or a unit's singers; the stand-in clip over a reaction) are left out
+  (`dumpOnlyAudience`), so only 竜胆祭's and Bloom Garden Party's crowds play tracks. The choreo viewer keeps them.
 
 Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store, with the reference's backup as
 `live/campus-mirror/`, which the bucket doesn't have yet): in the 1st hall at (0, 12) "Start performance", the picker's
 four concerts with their versions, Runway (fes-20231030) on stage 19 a second after the pick, walking in the crowd and on
 the Arena and Stand cameras (the Arena view as the choreo viewer draws it at 76.3 s), and on Leave the room back with
 her at (0, 12), the venue in reach again. The 2nd hall the same way from (0, 8) in its Bloom Garden Party dressing:
-EdelinieN on 39 (On air, Song camera), 竜胆祭's Dream Believers on 37, and 3月度's Overture on 26 (Arena; its crowd with
-its tracks but no derived penlights and no stand-in clip), each leaving the room back with her at (0, 8).
+EdelinieN on 39 (On air, Song camera), 竜胆祭's Dream Believers on 37, and 3月度's Overture on 26 (Arena; it has no crowd tracks of
+its own, so its crowd stood in the hall's colours: no derived penlights, no stand-in clip), each leaving the room back
+with her at (0, 8).
 
 ## Side lists: the wardrobe, the month, the time of day (`lists/`; the port's item 25, 2026-12-30)
 
