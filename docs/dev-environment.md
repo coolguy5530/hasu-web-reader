@@ -60,7 +60,8 @@ Check rendering in the real viewers (`<StageCanvas />`, `LiveStage`), never with
 - The two MagicaCloth solvers (the WASM one and `cloth.ts`'s, `?cloth=ts`): `scripts/cloth_ab.mjs perf` (each in a fresh
   page in turn, per-frame CPU, frame and cloth time) and `frames` (the same playback from both as PNGs, `--eval` to set
   the camera up, e.g. the fan cam), then `scripts/cloth_ab_compare.py` (pixels that differ per frame, stills, a TS |
-  WASM | difference video). Two page loads of the same solver differ too, where a light or lyric effect fires a frame
+  WASM | difference video); `realtime` records real playback at phone class from each with the page's frame rate on it
+  (CDP screencast; stitch with ffmpeg's concat demuxer and `hstack`). Two page loads of the same solver differ too, where a light or lyric effect fires a frame
   apart: capture one solver twice (`--engines ts`) for that floor.
 
 ## Sharing the Mac

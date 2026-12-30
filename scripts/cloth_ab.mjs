@@ -11,6 +11,10 @@
 //           Playback from t, one PNG every 1/fps s of stream time into <dir>/wasm/ and <dir>/ts/ (f00000.png, …):
 //           the same frames from both solvers, for scripts/cloth_ab_compare.py and the side-by-side videos. --engines ts
 //           (or wasm) captures just one.
+//   realtime: node scripts/cloth_ab.mjs realtime --url … --t 2852 --out <dir> [--seconds 30]
+//           Real playback (the viewer's own loop, started with Space) at phone class, TS then WASM, recorded with CDP's
+//           screencast into <dir>/<engine>/ (JPEGs and an ffmpeg concat list.txt with each frame's duration), with the
+//           frames per second the page achieves drawn on it and written to fps.json.
 // --eval "<js>": run on each page once it's loaded (e.g. the fan cam on a member: __liveStage.fanCam(cid)).
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -28,15 +32,16 @@ for (let i = 0; i < argv.length; i += 2) {
   args[argv[i].slice(2)] = argv[i + 1];
 }
 const t = Number(args.t);
-if (!["perf", "frames"].includes(mode) || !args.url || !Number.isFinite(t) || (mode === "frames" && !args.out)) {
-  console.error("usage: cloth_ab.mjs perf|frames --url <live.html?live=…> --t <seconds> [frames: --out <dir> --seconds 30]");
+if (!["perf", "frames", "realtime"].includes(mode) || !args.url || !Number.isFinite(t) || (mode !== "perf" && !args.out)) {
+  console.error("usage: cloth_ab.mjs perf|frames|realtime --url <live.html?live=…> --t <seconds> [frames, realtime: --out <dir> --seconds 30]");
   process.exit(1);
 }
-const width = Number(args.width ?? (mode === "perf" ? 390 : 1280));
-const height = Number(args.height ?? (mode === "perf" ? 844 : 720));
-const dpr = Number(args.dpr ?? (mode === "perf" ? 3 : 1));
-const throttle = Number(args["cpu-throttle"] ?? (mode === "perf" ? 4 : 1));
-const quality = args.quality ?? (mode === "perf" ? "light" : "game");
+const phone = mode !== "frames";
+const width = Number(args.width ?? (phone ? 390 : 1280));
+const height = Number(args.height ?? (phone ? 844 : 720));
+const dpr = Number(args.dpr ?? (phone ? 3 : 1));
+const throttle = Number(args["cpu-throttle"] ?? (phone ? 4 : 1));
+const quality = args.quality ?? (phone ? "light" : "game");
 const QUALITY_NAMES = ["game", "light"];
 if (!QUALITY_NAMES.includes(quality)) {
   console.error(`--quality ${quality}: one of ${QUALITY_NAMES.join(", ")}`);
@@ -156,19 +161,70 @@ async function frames(browser) {
   }
 }
 
+// The page's own frame rate, drawn top left (and kept in window.__fps, one value a second).
+const FPS_OVERLAY = (label) => `(() => {
+  const d = document.createElement("div");
+  d.style.cssText = "position:fixed;left:8px;top:8px;z-index:99999;font:600 15px/1.3 -apple-system,Helvetica,sans-serif;color:#fff;background:rgba(0,0,0,.72);padding:6px 9px;border-radius:6px;pointer-events:none;white-space:pre";
+  document.body.appendChild(d);
+  let n = 0, last = performance.now(), shown = "…";
+  window.__fps = [];
+  const tick = (now) => {
+    n++;
+    if (now - last >= 1000) { shown = (n * 1000 / (now - last)).toFixed(0); window.__fps.push(+shown); n = 0; last = now; }
+    d.textContent = ${JSON.stringify(label)} + "\\n" + shown + " fps (${throttle}x slower CPU)";
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+})()`;
+
+async function realtime(browser) {
+  const { send, evaluate } = browser;
+  const seconds = Number(args.seconds ?? 30);
+  for (const engine of ["ts", "wasm"]) {
+    await openEngine(browser, engine);
+    await evaluate(FPS_OVERLAY(engine === "ts" ? "Before: TS cloth (main)" : "After: WASM cloth"));
+    if (throttle !== 1) await send("Emulation.setCPUThrottlingRate", { rate: throttle });
+    const frames = [];
+    const onFrame = (m) => {
+      if (m.method !== "Page.screencastFrame") return;
+      frames.push({ data: m.params.data, ts: m.params.metadata.timestamp });
+      send("Page.screencastFrameAck", { sessionId: m.params.sessionId }).catch(() => {});
+    };
+    browser.onEvent(onFrame);
+    await send("Page.startScreencast", { format: "jpeg", quality: 85, maxWidth: width * 2, maxHeight: height * 2 });
+    for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    await sleep(seconds * 1000 + 1500);
+    await send("Page.stopScreencast");
+    browser.offEvent(onFrame);
+    const fps = await evaluate("window.__fps");
+    const dir = join(args.out, engine);
+    mkdirSync(dir, { recursive: true });
+    const list = [];
+    frames.forEach((f, i) => {
+      const name = `f${String(i).padStart(5, "0")}.jpg`;
+      writeFileSync(join(dir, name), Buffer.from(f.data, "base64"));
+      if (f.ts - frames[0].ts <= seconds) list.push(`file '${name}'`, `duration ${((frames[i + 1]?.ts ?? f.ts + 1 / 30) - f.ts).toFixed(4)}`);
+    });
+    writeFileSync(join(dir, "list.txt"), list.join("\n") + "\n");
+    writeFileSync(join(dir, "fps.json"), JSON.stringify(fps));
+    const v = fps.slice(2).sort((a, b) => a - b);
+    console.log(`${engine}: ${frames.length} frames recorded; the page's fps median ${v[Math.floor(v.length / 2)]}, lowest ${v[0]}`);
+  }
+}
+
 let browser = null;
 async function main() {
-  // perf measures time, so it runs alone (launchChrome's own call is then a no-op)
-  await holdHeavyLock(`cloth_ab.mjs ${mode}`, mode === "perf" ? { kind: "exclusive" } : {});
+  // perf and realtime measure time, so they run alone (launchChrome's own call is then a no-op)
+  await holdHeavyLock(`cloth_ab.mjs ${mode}`, mode !== "frames" ? { kind: "exclusive" } : {});
   browser = await launchChrome({ width, height });
   const { send, evaluate } = browser;
-  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: false });
+  await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: dpr, mobile: mode === "realtime" });
   // the dev server's hundreds of module requests overflow the default 250 entries ENGINE_USED reads
   await send("Page.addScriptToEvaluateOnNewDocument", { source: "performance.setResourceTimingBufferSize(100000)" });
   await send("Page.navigate", { url: `${new URL(args.url).origin}/favicon.png` });
   await sleep(500);
   await evaluate(`localStorage.setItem("live-viewer:detail", ${JSON.stringify(JSON.stringify(QUALITY[quality]))})`);
-  await (mode === "perf" ? perf(browser) : frames(browser));
+  await (mode === "perf" ? perf(browser) : mode === "frames" ? frames(browser) : realtime(browser));
 }
 
 main().then(
