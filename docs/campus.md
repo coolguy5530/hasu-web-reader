@@ -164,6 +164,32 @@ the walk draws the same venue with less of the show (no moving lights or screens
 (2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
 One, 44 px buttons) all on screen.
 
+## The school day (`schedule.ts`, `scheduleAnchors.ts`; the port's item 4, 2026-12-30)
+
+The Unity walk's `CampusSchedule`, ported nearly line for line (composed, approved for the Unity walk on 2026-12-24 and 25:
+a row in `docs/data-not-from-the-dump.md`). The game has no daily schedule for its members. A day is four slots of 16
+minutes (960 s: the Unity walk's longest trip between two slots' spots was 274 m on its NavMesh, 472 s at the walk's
+0.58 m/s, and a slot is at least twice that), shown as Morning 08:00–09:00, Lunch 12:00–13:00, After school 15:30–18:30
+and Night 19:30–22:00. Each slot pairs the eight at a campus place where the two have exchanges in the story
+(`npcs-<cid>.json` `meet`): Morning at the main gate and the school front, Lunch outside the cafeteria and in the
+courtyard, After school the units at the school front, the 2nd music hall and the gym, Night by the dorm door, the gate and
+the courtyard. `targetFor(cid, slot)` is where she goes, facing her partner; `placeAt(x, z)` the campus place a point is
+at (within 12 m of one of its points).
+
+- **Space**: `CampusSchedule`'s constants are the Unity walk's space, this stage's with x negated; each point and offset is
+  mirrored (`schedule.test.mjs` checks Kaho's and Ginko's Morning spots against `npcs.json`'s gate spots).
+- **Anchors** found as the campus loads (`scheduleAnchors.ts`): Lunch's, open floor 3.5 m outside stage 38's `05_syokudo`
+  (one mesh, x −89 to −52, z −26 to 18) on the side nearest the courtyard (`FindCafeteriaFront`; NavMesh.SampleFloor's
+  nearest walkable point within 8 m stood in for by the floors under each candidate, the nearest height first, then the
+  open floor round it, with the NavMesh agent's 0.3 m of room); Night's, the school's dorm door's step on its stairs
+  (`CampusHallway.Entrance`'s Dorm door, 1.18 m out), as it is (the living campus puts each one on the floor).
+- **The clock** runs on the walk, in talks and under the map (not under a list or in a minigame), in the walk's own time
+  (a frame counts at most 0.1 s). The HUD's clock chip shows it ("Morning  08:15", "· Pinned", "· Paused"); **K** or a
+  tap opens the time-of-day list (the side lists' `lists/pickers.ts` `clockItems`, item 25: `CampusSchedule` is its
+  `ClockModel`): the day on its own (64 min/day), a slot held, or the clock paused. Nobody walks to their spots yet:
+  that's the living campus (the port's item 6), which a slot held or the day run again tells to plan again
+  (`onReplan`, the stage's `onScheduleChange`).
+
 ## States, E and the keys (`walkState.ts`, since 2026-12-30)
 
 The first piece of the move from the Unity build to this walk (hasu-campus's `docs/three-js-port.md`, item 18), ported

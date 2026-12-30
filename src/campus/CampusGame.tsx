@@ -40,6 +40,8 @@ export default function CampusGame() {
   /** The shows watched where they stand (shows.ts): the performance session and its picker. */
   const shows = useRef<CampusShows | null>(null);
   const [picker, setPicker] = useState<ShowPickerState | null>(null);
+  /** The school day's clock chip (schedule.ts): its words, each tick, so it moves on while nothing else redraws. */
+  const [clockText, setClockText] = useState("");
   // (the walk's state lives in the stage, walkState.ts: drawn again when it changes)
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [data, setData] = useState<CampusData | null>(null);
@@ -92,6 +94,7 @@ export default function CampusGame() {
       if (now - last < 150) return;
       last = now;
       setPrompt(s.walk.here()?.prompt ?? null);
+      setClockText(s.schedule.chipText);
     };
     const params = new URLSearchParams(location.search);
     const playerKey = params.get("as") ?? DEFAULT_PLAYER;
@@ -289,7 +292,7 @@ export default function CampusGame() {
           // (a side list open counts: the HUD's own menu, on the same layer, closes and can't open over it)
           talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null}
           prompt={hudPrompt}
-          clock={stage.current?.clock ? { text: `${stage.current.clock.label}  ${stage.current.clock.displayTime}`, open: () => setList("clock") } : null}
+          clock={stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
           crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
           overheard={null}
           signs={signs}
