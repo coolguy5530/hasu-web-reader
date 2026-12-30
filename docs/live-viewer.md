@@ -1121,8 +1121,9 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   is in `.inspect-tmp/live-backups/`). 竜胆祭 has them too (exported 2026-12-10: 7 songs, Dream Believers
   `3d_timeline_0050048371`, 13 rigs; its `camera.json` since 2026-12-28, before which On air followed the song cameras
   only). The Buds after Snowmelt (fes-20251228) has them since 2026-12-30 (the campus walk's show, hasu-campus's port
-  item 13): the overture and its five songs, 9–13 rigs each, 557 kB–1.3 MB; its `camera.json`'s Timeline cuts had
-  held the last view before. Checked with `compare_archive.py` on air at 870, 1150, 1350, 1600, 2650 and (an MC)
+  item 13): the overture and its five songs, 9–13 rigs each, 557 kB–1.3 MB (its talks, house lights and `dark_2512` at
+  3215 s have no camera timeline); before, its `camera.json`'s Timeline cuts held the last view (on a cold load, the
+  viewer's own front view). Checked with `compare_archive.py` on air at 870, 1150, 1350, 1600, 2650 and (an MC)
   1800 s: 1150–2650 s match the broadcast shot for shot; 870 s (Otome Anthology) is a damped shot on Ginko joined cold
   (the capture seeks in), as above.
 
