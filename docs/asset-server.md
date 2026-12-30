@@ -1218,6 +1218,14 @@ Set up 2026-12-29 (#753) to take the site's downloads off Google's egress, about
 (`docs/monitoring.md`, "Not covered yet"). R2 charges nothing for downloads. The user chose a **public** bucket: it
 holds only what pages already hand to anyone who opens the site; `archive/`, `dump/` and `tools/` stay private on GCS.
 
+**The mirror below is transitional** (the user's decision, 2026-12-29; #755): it exists so GCS can stay the source of
+truth through the switch and `SIGNING_MODE=cdn` stays a rollback. Don't build on it. About two quiet weeks after the
+switch, everything that writes the served folders (the upload and version scripts, `check_store.py`, the exporters, the
+signer, monitoring and the admin site, hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs`) moves to writing R2 directly,
+then the mirror is retired and, the user's call, the GCS copies and the Cloud CDN go. **Until then nothing may write a
+served folder straight to R2**: the mirror deletes R2 objects GCS doesn't have and copies pointers (`campus-web/current.json`)
+over from GCS, so a direct write would be undone within the hour. hasu-campus keeps uploading `campus-web/` to GCS.
+
 ```
 upload ──▶ gs://hasu-archive-assets (still the source of truth; every script writes here)
               │ hasu-r2-sync (Cloud Run job): hourly over everything, and from update_asset_versions.py over changed folders
@@ -1257,7 +1265,7 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
   - Left out: a Referer rule (the crawlers already fake `Origin`, so it stops nothing, and it risks the installed app
     and embeds), and Bot Fight Mode (it can challenge asset fetches, and no rule can skip it).
 
-**The mirror** (`services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
+**The mirror** (transitional, above; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
 2 vCPU / 4 GiB, its own account `hasu-r2-sync` with `storage.objectViewer` on this bucket and the secrets
 `hasu-r2-access-key-id` / `hasu-r2-secret-access-key`: an R2 Object Read & Write token on the bucket, also in
 `~/.config/hasu/r2-access-key-id` and `r2-secret-access-key`). It copies the stored bytes (`raw_download`; GCS would

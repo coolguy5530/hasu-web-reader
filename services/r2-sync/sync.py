@@ -4,6 +4,9 @@
 # ///
 """Mirror the site's folders of gs://hasu-archive-assets into the R2 bucket behind assets.hasu-archive.com (#753).
 
+Transitional (#755): it keeps GCS the source of truth through the switch to R2 and its rollback window, then goes once
+the writers write R2 directly. Until then nothing may write these folders straight to R2: this deletes what GCS lacks.
+
 GCS stays where everything is uploaded; this copies what changed to R2, byte for byte, with the object's headers
 (Content-Type, Content-Encoding, Cache-Control, Content-Disposition, Content-Language). The bytes are the stored ones
 (`raw_download`: GCS would otherwise decompress gzip-encoded objects on the way out), and each upload carries the GCS
