@@ -640,32 +640,49 @@ export class CampusStage {
    * picture for the minimap, without her; `toMap` puts a stage point on it (0-1 across and down).
    */
   renderMap(px = 1024): { url: string; toMap: (x: number, z: number) => [number, number] } | null {
-    if (!this.room) return null;
     const half = MAP.size / 2;
-    const cam = new THREE.OrthographicCamera(-half, half, half, -half, 1, MAP.height + 60);
-    cam.position.set(MAP.x, MAP.height, MAP.z);
-    cam.up.set(0, 0, -1); // the gate (+z) at the bottom
-    cam.lookAt(MAP.x, 0, MAP.z);
+    const m = this.renderArea({ minX: MAP.x - half, maxX: MAP.x + half, minZ: MAP.z - half, maxZ: MAP.z + half }, px / MAP.size);
+    return m && { url: m.url, toMap: m.toUv };
+  }
+
+  /**
+   * The same over an area (m, the stage's space), `pxPerM` pixels to the metre (CampusMap.RenderArea: Places' campus, in
+   * more detail): the picture, its size, and a stage point on it (0-1 across from the left, 0-1 down from the top).
+   */
+  renderArea(area: { minX: number; maxX: number; minZ: number; maxZ: number }, pxPerM: number):
+    { url: string; width: number; height: number; toUv: (x: number, z: number) => [number, number] } | null {
+    if (!this.room) return null;
+    const width = area.maxX - area.minX, depth = area.maxZ - area.minZ;
+    const cx = (area.minX + area.maxX) / 2, cz = (area.minZ + area.maxZ) / 2;
+    const w = Math.round(width * pxPerM), h = Math.round(depth * pxPerM);
+    // looking down with the gate (+z) at the bottom: the picture's right is +x
+    const cam = new THREE.OrthographicCamera(-width / 2, width / 2, depth / 2, -depth / 2, 1, MAP.height + 60);
+    cam.position.set(cx, MAP.height, cz);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(cx, 0, cz);
     cam.updateMatrixWorld();
-    const target = new THREE.WebGLRenderTarget(px, px, { colorSpace: THREE.SRGBColorSpace });
+    const target = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
     const hidden = this.everyone().map((m) => [m.stand, m.shadow] as const);
     for (const [a, b] of hidden) a.visible = b.visible = false;
     try {
       this.renderer.setRenderTarget(target);
       this.renderer.render(this.scene, cam);
-      const pixels = new Uint8Array(px * px * 4);
-      this.renderer.readRenderTargetPixels(target, 0, 0, px, px, pixels);
+      const pixels = new Uint8Array(w * h * 4);
+      this.renderer.readRenderTargetPixels(target, 0, 0, w, h, pixels);
       const canvas = document.createElement("canvas");
-      canvas.width = canvas.height = px;
+      canvas.width = w;
+      canvas.height = h;
       const ctx = canvas.getContext("2d")!;
-      const img = ctx.createImageData(px, px);
+      const img = ctx.createImageData(w, h);
       // (the target's rows are bottom-up)
-      for (let y = 0; y < px; y++) img.data.set(pixels.subarray((px - 1 - y) * px * 4, (px - y) * px * 4), y * px * 4);
+      for (let y = 0; y < h; y++) img.data.set(pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
       ctx.putImageData(img, 0, 0);
       const v = new THREE.Vector3();
       return {
         url: canvas.toDataURL("image/jpeg", 0.85),
-        toMap: (x, z) => {
+        width: w,
+        height: h,
+        toUv: (x, z) => {
           v.set(x, 0, z).project(cam);
           return [(v.x + 1) / 2, (1 - v.y) / 2];
         },
@@ -675,6 +692,11 @@ export class CampusStage {
       target.dispose();
       for (const [a, b] of hidden) a.visible = b.visible = true;
     }
+  }
+
+  /** Whether she can go to a place now (`jump` takes her there): the campus and the minigames until item 20 loads rooms. */
+  canGoTo(id: string): boolean {
+    return canGo(id);
   }
 
   // ------------------------------------------------------------------ a show's hold (shows.ts)

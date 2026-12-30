@@ -537,17 +537,50 @@ white. The cards are the character viewer's own (`characters/OutfitCard.tsx`, sh
   where she stands (`CampusStage.wear`, the walk held "switching"), the link's `?as=` follows, and the list stays open
   on the outfit she's in now. Unity opens it in her own room only (`CampusRooms`); with no rooms on the page yet it opens
   anywhere on the campus, until the rooms (port plan item 22) give it its place.
-- **The month** (T; `season.ts`, Unity's `CampusSeason` and `CampusDaylight.DressingOf`; `lists/pickers.ts`): April,
-  June, October, Halloween, December (the start), February, March, each with what it shows, and the Bloom Garden Party
-  switch under them (on at the start); not changed while the walk is busy. `CampusStage.calendar` holds it, for the places'
-  versions (items 19–22: `resolve`) and the day's dressing (item 29: `dressingOf`, read each frame since 2026-12-30: "By
-  day and through the year"). Touch screens reach it from the Places map (item 24).
+- **The month** (T, or Places' Season / Date button; `season.ts`, Unity's `CampusSeason` and `CampusDaylight.DressingOf`,
+  its months places.ts's `Season`; `lists/pickers.ts`): April, June, October, Halloween, December (the start), February,
+  March, each with what it shows, and the Bloom Garden Party switch under them (on at the start); not changed while the
+  walk is busy. `CampusStage.calendar` holds it, for the halls' versions (places.ts `hallStage`, the hall concerts: item
+  23) and the day's dressing (item 29: `dressingOf`, read each frame since 2026-12-30: "By day and through the year");
+  Places' picture shows it the next time it opens.
 - **The time of day** (K, or the HUD's clock chip; `clockItems`, Unity's `ShowClock`): auto cycle, a slot pinned
   (Morning, Lunch, After school, Night), pause or resume; each pick closes it. It reads the `ClockModel` on `CampusStage.clock`: the school
   day's schedule (item 4, `schedule.ts`).
 
-Tests: `node --experimental-strip-types --test src/campus/season.test.mjs` (the versions by month, the notes, the
-dressing, both lists' items and picks).
+Tests: `node --experimental-strip-types --test src/campus/season.test.mjs` (the months' notes, nights and dressing, both
+lists' items and picks; the halls' stages by month are places.test.mjs's).
+
+## Places, the map (`places/`; the port's item 24, part 1, 2026-12-30)
+
+The Unity walk's `CampusAtlas` (Places as an MMO's world map), on track E's place table (`places.ts`, item 19). M, P or a
+tap on the minimap opens it (in place of the minimap's enlarged whole map, which is gone); it's the walk's `map` layer.
+A row the mouse moves onto is picked without scrolling the list (the rows would move under it), as Unity's.
+
+- **The campus's sheet** (`places/campusSheet.ts`): the campus from straight above over the Unity walk's area (x −185 to
+  75, z −55 to 110 in the site's space; its −75 to 185 mirrored) widened to take in every one of the reference's outdoor
+  doors (x −365 to 200, z −55 to 245: the 2nd hall's at x 183, the club building's at z 100, the dorm's far west at x −349,
+  z 231), 3 px a metre (`CampusStage.renderArea`, the minimap's render in more detail; the minimap's filter on it). A node at each of the
+  reference's outdoor doors (`OUTDOOR_PORTALS`), one a place they lead to (the foyer's two doors one node between them;
+  the school stairs' on the roof), coloured as the Unity walk's discs by kind (school, dorm, club, music hall: `atlas.ts`
+  `KIND_COLOURS`, `CampusDoors.ColorFor`); her arrow and the members' faces where they are while she's on the campus (as the
+  minimap has them, built or not). A door's place is ringed only where she's in it; the building she's somewhere in is
+  its own sheet's node, with part 2. Drawn each time the map opens, as the campus is then (the clock's hour and the month
+  dress it, item 29), after it's on screen (not in the tap: a phone would wait on the GPU).
+- **The list beside it**: the place picked (its card's picture where it has a room tile, its names, what a pick does),
+  then every place: the doors' places, the 2nd hall's With×MEETS version (31) after the 2nd hall, the six off-campus
+  Fes×LIVE venues, and under "Elsewhere" the Places list's own places (the hall, the bath, the studio) and the rooms inside
+  buildings that have no sheet of their own yet (Unity's "a building without its map"). The venues' concert dates come
+  with the hall concerts (item 23).
+- **Layout and keys** (`atlas.ts`, tested): nodes too close are pushed apart with a line back to their spot, each name
+  placed beside its node where it covers least, away from the map's middle first; W/S or the arrows up and down move
+  through the list, A/D or left and right to the nearest node that way (across counting once, up and down twice), Enter
+  goes, Esc closes (from a building's sheet, back to the campus's first), M closes, T the month. A place she can't go to
+  yet (`CampusStage.canGoTo`: the campus and the minigames until item 20 loads rooms) says "Not open yet" and a pick does
+  nothing.
+- **Still to come** (part 2): each building's floor plan from its `Ground` as a sheet of its own (the school, the club
+  building, the dorm with the members' rooms by their faces), once item 20 loads the rooms.
+
+Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs`.
 
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 

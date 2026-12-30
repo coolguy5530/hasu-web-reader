@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { CampusStage, type Npc } from "./campusStage";
+import { CampusStage, npcWhere, unbuildable, type Npc } from "./campusStage";
 import { startPlaceOf } from "./walkState";
 import { Joystick } from "./Joystick";
 import { Dialogue } from "./Dialogue";
@@ -17,6 +17,11 @@ import { CampusList, type ListItem } from "./lists/CampusList";
 import { KeyCap } from "./hud/KeyCap";
 import { wardrobeItems } from "./lists/wardrobe";
 import { clockItems, seasonItems } from "./lists/pickers";
+import { PlacesMap } from "./places/PlacesMap";
+import { campusSheets } from "./places/campusSheet";
+import { CAMPUS_AREA, CAMPUS_PX_PER_M } from "./places/atlas";
+import { infoOf } from "./season";
+import { assetUrl } from "../remoteAssets";
 import { loadCostumeCatalog, outfitOf, type CostumeCatalog } from "../live/wardrobe";
 import { Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
@@ -52,6 +57,9 @@ export default function CampusGame() {
   /** The side list open (lists/CampusList.tsx), and the costume catalog the wardrobe is drawn from. */
   const [list, setList] = useState<"wardrobe" | "seasons" | "clock" | null>(null);
   const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
+  /** Places (M, the minimap), and the campus's picture for it (drawn the first time it opens). */
+  const [places, setPlaces] = useState(false);
+  const [atlasPicture, setAtlasPicture] = useState<ReturnType<CampusStage["renderArea"]>>(null);
   const touch = isTouch();
   const full = playsFullCampus();
   const walk = stage.current?.walk;
@@ -163,6 +171,23 @@ export default function CampusGame() {
     return () => clearTimeout(t);
   }, [note]);
 
+  /** Places (M, P, the minimap): the campus drawn from above the first time, in more detail than the minimap's. */
+  const showPlaces = useCallback(() => {
+    const s = stage.current;
+    if (!s || s.walk.taken) return;
+    setPlaces(true);
+  }, []);
+  // (its picture drawn once it's on screen, not in the tap that opens it: a phone's tap would wait on the GPU; drawn each
+  // time it opens, as the campus is then: the clock's hour and the month dress it, item 29)
+  useEffect(() => {
+    if (!places) {
+      setAtlasPicture(null);
+      return;
+    }
+    if (atlasPicture) return;
+    const r = requestAnimationFrame(() => setAtlasPicture(stage.current?.renderArea(CAMPUS_AREA, CAMPUS_PX_PER_M) ?? null));
+    return () => cancelAnimationFrame(r);
+  }, [places, atlasPicture]);
   /** Her wardrobe (F, or the button): the costume catalog first, once; opened only if the walk's still free by then. */
   const showWardrobe = useCallback(() => {
     if (stage.current?.walk.taken) return;
@@ -224,9 +249,14 @@ export default function CampusGame() {
         setList("seasons");
         return true;
       }
+      // M (or P) Places
+      if ((e.code === "KeyM" || e.code === "KeyP") && !e.repeat && !stage.current?.walk.taken) {
+        showPlaces();
+        return true;
+      }
       return false;
     };
-  }, [showWardrobe]);
+  }, [showWardrobe, showPlaces]);
   const setTalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.talkKeys = keys;
   }, []);
@@ -265,12 +295,12 @@ export default function CampusGame() {
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
-      {fallbackNote && !game && (
+      {fallbackNote && !game && !places && (
         <div className="pointer-events-none absolute inset-x-0 bottom-1/3 flex justify-center p-6 text-center">
           <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
         </div>
       )}
-      {!game && !performing && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
+      {!game && !performing && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} />}
       {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
@@ -290,7 +320,7 @@ export default function CampusGame() {
           touch={touch}
           note={note}
           // (a side list open counts: the HUD's own menu, on the same layer, closes and can't open over it)
-          talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null}
+          talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null || places}
           prompt={hudPrompt}
           clock={stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
           crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
@@ -321,6 +351,37 @@ export default function CampusGame() {
           }
         />
       )}
+      {places && walk && stage.current && (() => {
+        const s = stage.current;
+        const sheets = campusSheets({
+          place: s.place,
+          playerPlace: () => s.playerPlace,
+          // (as the minimap has them: each where she is, built or not; none whose costume didn't load)
+          members: () => s.npcs.flatMap((n) => {
+            const at = npcWhere(n);
+            return at && !unbuildable(n) ? [{ cid: n.data.cid, x: at.x, z: at.z }] : [];
+          }),
+          canGoTo: (id) => s.canGoTo(id),
+          roomThumb: (id) => assetUrl(`/assets/3d/room_thumbs/${id}.webp`),
+        }, atlasPicture);
+        return (
+          <PlacesMap
+            sheets={sheets}
+            walk={walk}
+            seasonWords={`Season / Date: ${infoOf(s.calendar.season).shortLabel}`}
+            // (the month's list takes the map's place, as Unity's)
+            onSeason={() => {
+              setPlaces(false);
+              setList("seasons");
+            }}
+            onTravel={(id) => {
+              setPlaces(false);
+              s.jump(id);
+            }}
+            onClose={() => setPlaces(false)}
+          />
+        );
+      })()}
       {sideList && walk && <CampusList id={list!} heading={sideList.heading} items={sideList.items} walk={walk} onClose={() => setList(null)} />}
       {talk && data && (
         <Dialogue

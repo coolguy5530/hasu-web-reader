@@ -12,7 +12,7 @@ const near = (a, b, eps = 1e-4) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${
 
 test("the hour's mood and the month's dressing", () => {
   assert.deepEqual(["Morning", "Lunch", "AfterSchool", "Night"].map(moodOf), ["Morning", "Day", "Dusk", "Night"]);
-  assert.deepEqual(["Spring", "EarlySummer", "Halloween", "WinterDec", "WinterFeb", "SpringMar"].map(dressingOf),
+  assert.deepEqual(["spring", "earlySummer", "halloween", "winterDec", "winterFeb", "springMar"].map(dressingOf),
     ["Spring", "Green", "Green", "Winter", "Winter", "Spring"]);
 });
 
