@@ -25,6 +25,7 @@ import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } f
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
 import "./minigames/games";
+import { CAMPUS } from "./places";
 
 export type { CampusStatus };
 
@@ -81,10 +82,13 @@ const MAP = { x: 0, z: 40, size: 420, height: 120 };
 const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
 /** She can talk to someone this close (m). */
 export const TALK_DISTANCE = 2.4;
-/** The campus as a place (`CampusBootstrap.Campus`): the only one so far; port plan item 19 brings the reference's. */
-export const CAMPUS_PLACE = "campus";
-/** Whether `id` is a place she can go to. */
-const isPlace = (id: string) => id === CAMPUS_PLACE || isMinigame(id);
+/** The campus as a place (`CampusBootstrap.Campus`; places.ts has every place). */
+export const CAMPUS_PLACE = CAMPUS;
+/**
+ * Whether she can go to place `id` (places.ts has every place): the campus and the minigames registered so far, until
+ * the others load (port plan item 20).
+ */
+const canGo = (id: string) => id === CAMPUS_PLACE || isMinigame(id);
 /** The keys that move her (walkState.ts: only while the walk has the keys). */
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 /** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
@@ -136,7 +140,7 @@ export class CampusStage {
   /** Loading, ready or failed; busy; what E does; who has the keys (walkState.ts). */
   readonly walk = new WalkState();
   /** Where she is (a place's id). */
-  place = CAMPUS_PLACE;
+  place = CAMPUS;
   /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
   private startAt: string | null = null;
   /** Closes the talk's layer over the walk's keys. */
@@ -346,7 +350,7 @@ export class CampusStage {
    * (walkState.ts `cantGo`).
    */
   jump(id: string): boolean {
-    const why = cantGo(this.walk, id, isPlace, this.place);
+    const why = cantGo(this.walk, id, canGo, this.place);
     if (why) {
       console.warn(`[campus] can't go straight to ${id}: ${why}`);
       return false;

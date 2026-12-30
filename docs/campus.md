@@ -176,12 +176,52 @@ keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the ot
   do the page's default. Opening one over the walk lets go of the keys and joystick she was walking with. The talk's
   layer has the message window's keys (`CampusStage.talkKeys`, set by `Dialogue.tsx`, since item 8).
 - **A link to a place**: `campus.html?place=<id>` (Unity's `-campus-start <id>`) goes there once the walk is first free.
-  The campus is the only place until the reference's places come (item 19); any other id is refused in the console
+  The ids are `places.ts`'s (the game's stages by number, as the Unity walk's). The campus and the minigames registered
+  so far (tea) are the places she can go to until the others load (item 20); any other id is refused in the console
   ("no such place"), and she starts by the gate.
 
 Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foyer`): ready with "Talk to Ginko" on the
 button beside her; E opened the talk, and W then moved her 0 m; Esc gave the walk its keys back (W walked 1.3 m); a
 `moving` hold showed the chip and emptied the button; the link's place was refused as no such place.
+
+## Places (`suiteLayout.ts`, `places.ts`; the port's item 19, 2026-12-30)
+
+The walk's places are the reference's (hasu-campus's CLAUDE.md: the walk is a rehost of hoo-knows' campus archive of
+蓮を散歩): its outdoor campus, its buildings and rooms, and how they join. `suiteLayout.ts` is its viewer's
+`suite-layout.js` (the `?seamless` preview, fetched 2026-12-30 into the private backup's `site/preview/transitions/`),
+ported line for line: the rooms joined into four "suites" (the school, the club building, the dorm's ground floor, its
+corridor upstairs; each door's two sides meeting in one space), the dorm stairs' hand-off between the last two,
+the seven outdoor doors and how each maps the campus onto the room behind it, every room's ways out (`roomDoors`) and
+every door's size (`DOOR_SPECS`). Its space is the site's: the 2nd hall's doors are at x ≈ 180.
+
+| Outdoor door | Leads to |
+| --- | --- |
+| O1a, O1b | the school foyer (then the school's hall, the classroom corridor, a classroom, the stairs) |
+| O2a | the music hall |
+| O3_5 | the 2nd music hall (the 5th of its 18 front doors) |
+| O6 | the dorm's entrance (then its lounge, its stairs, the corridor upstairs and nine members' rooms) |
+| O7 | the club building's lobby (then the 2F hallway, the club room, the lesson room) |
+| O8 | the school stairs, from the roof |
+
+`places.ts` is the one place table, the reference's rooms (24, with their 9 other lights as versions of the same place:
+`lounge_night` is `lounge_day`'s) and the game places the walk keeps, as the user decided on 2026-12-30 (rows in
+`docs/data-not-from-the-dump.md`):
+
+- **Kozue's and Megumi's rooms**, the game's With×MEETS rooms (stages 11, 12), behind two more doors of the reference's
+  dorm corridor (which two: item 22).
+- **On the Places list only**, with no door: the hall (`ppadv141_hall`), the bath (`ppadv111_bath`), the studio (24),
+  the 2nd hall's With×MEETS version (31) and the six off-campus Fes×LIVE venues (as the Unity walk had them).
+- **Left out**, the reference's room standing in: the story's classroom, club room, lesson room, lounges and night
+  rooftop, and With×MEETS's club room (03) and lesson room (07).
+- **The minigames' places** (as the Unity walk's ids): tea's way out goes to the reference's club room, the boxes' to its
+  dorm corridor; fishing and rafting are on the mirror's lake, the beta only (D5).
+- The council room and the field stage (kept, D8) come with their own items (28, 28b).
+
+Versions: the reference's rooms load their default light for now (the clock and the day pick among them later, items
+4 and 29), except the 2nd hall, in its Bloom Garden Party dressing under the walk's switch (on at the start, as the Unity
+walk's). `hallStage` is the Unity walk's `CampusSeason.Resolve` for the halls' concert stages by month, for the hall
+concerts (item 23). Tests: `node --experimental-strip-types --test src/campus/places.test.mjs` (every suite closes with
+the backup's manifest, every room the table's, by the manifest's names).
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
