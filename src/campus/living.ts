@@ -156,7 +156,7 @@ export class CampusLiving {
   /** Every member's goal and path again (a slot held or the day let run again: CampusLiving.ReplanAll). */
   replanAll() {
     for (const s of this.host.residents()) {
-      if (s.agent.chat) this.endChat(s.agent.chat, false, false);
+      if (s.agent.chat) this.endChat(s.agent.chat, false, false, true);
       this.assignGoal(s, this.schedule.slot);
     }
     this.overheard = null;
@@ -187,7 +187,7 @@ export class CampusLiving {
     for (const s of this.host.residents()) {
       if (s.agent.slot === now) continue;
       // (a new slot: her chat ends where it is, and she goes)
-      if (s.agent.chat) this.endChat(s.agent.chat, false, false);
+      if (s.agent.chat) this.endChat(s.agent.chat, false, false, true);
       this.assignGoal(s, now);
     }
     // the one you talk to: out of her chat (both wait a little before chatting again), stopped, facing you
@@ -225,6 +225,7 @@ export class CampusLiving {
         m.wantSpeed = 0;
         m.wantYaw = Math.atan2(p.x - m.position.x, p.z - m.position.z);
         if (s.spot) put(s.spot, m.position);
+        s.yaw = m.wantYaw;
       }
       c.timer += dt;
       if (c.timer < c.lineSeconds) continue;
@@ -272,14 +273,15 @@ export class CampusLiving {
 
   /**
    * A chat over: both wait CHAT_COOLDOWN_S before chatting again where it ran to its end (`cooled`), and with `resume`
-   * go on to their goals (EndPairChat); without, the caller gives them new goals.
+   * go on to their goals (EndPairChat); without, the caller gives them new goals. Cut short by a new slot (`leaving`),
+   * TALK_COOLDOWN_S, so they set off rather than start another exchange where they stand.
    */
-  private endChat(c: Chat, cooled: boolean, resume = true) {
-    const until = this.host.now() + CHAT_COOLDOWN_S;
+  private endChat(c: Chat, cooled: boolean, resume = true, leaving = false) {
+    const until = this.host.now() + (cooled ? CHAT_COOLDOWN_S : TALK_COOLDOWN_S);
     for (const s of [c.a, c.b]) {
       if (s.agent.chat !== c) continue;
       s.agent.chat = null;
-      if (cooled) s.agent.chatCooldownUntil = until;
+      if (cooled || leaving) s.agent.chatCooldownUntil = Math.max(s.agent.chatCooldownUntil, until);
       s.agent.state = "idle";
       if (resume && s !== this.host.talking()) this.endTalk(s);
     }
@@ -305,6 +307,7 @@ export class CampusLiving {
 
   /** Off the campus's clock (a list open, a show, a room): built members stand where they are, not counted as stuck. */
   hold() {
+    this.overheard = null;
     for (const s of this.host.residents()) {
       s.agent.stuckTimer = 0;
       const at = this.where(s);

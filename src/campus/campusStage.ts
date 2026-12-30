@@ -17,7 +17,7 @@ import { warmUp } from "../engine/gpuWarmup";
 import { Ground, STEP_UP } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel } from "./member";
-import { campusCostume, loadCampusData, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
+import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
@@ -153,10 +153,13 @@ export const npcWhere = PLACING.where;
 /** Whether she's off the map: her costume didn't load and she isn't built (keepMembers.ts). */
 export const unbuildable = (n: Npc) => offMap(n, PLACING);
 
-/** A member's own talks file (npcs-<cid>.json), for the pairs she's in (null: none). */
+/** A member's own talks file (npcs-<cid>.json), for the pairs she's in (null: none; a failed fetch throws, to be tried again). */
 async function perPlayerFile(cid: number): Promise<CampusData | null> {
-  const d = await loadCampusData(cid);
-  return d.as === cid ? d : null;
+  const res = await fetch(`${import.meta.env.BASE_URL}data/campus/npcs-${cid}.json`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`npcs-${cid}.json: ${res.status}`);
+  const d = (await res.json()) as CampusData;
+  return d.as === cid && Array.isArray(d.npcs) ? d : null;
 }
 
 export class CampusStage {
@@ -812,7 +815,7 @@ export class CampusStage {
    */
   private meet(data: CampusData) {
     this.metWith = data;
-    this.pairTalks = new PairTalks(perPlayerFile, data);
+    this.pairTalks.know(data);
     const cid = this.player?.cid;
     const had = new Map(this.npcs.map((n) => [n.data.cid, n]));
     const next: Npc[] = [];

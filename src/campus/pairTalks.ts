@@ -21,6 +21,9 @@ interface Pools {
   data: CampusData;
 }
 
+/** A failed file is tried again this long after (ms). */
+const RETRY_MS = 20000;
+
 export class PairTalks {
   private files = new Map<number, CampusData | null | "loading">();
   private cursors = new Map<string, number>();
@@ -33,21 +36,38 @@ export class PairTalks {
     if (known?.as) this.files.set(known.as, known);
   }
 
-  /** Start fetching the file a pair's exchanges are in (the lower id's), if it isn't in or coming. */
+  /** The player's own file (Walk as brings a new one): its pairs read at once; the others already in are kept. */
+  know(d: CampusData) {
+    if (d.as) this.files.set(d.as, d);
+  }
+
+  /** Start fetching the file a pair's exchanges are in (the lower id's, else the higher's), if it isn't in or coming. */
   want(a: number, b: number) {
-    const first = Math.min(a, b);
-    if (this.files.has(first)) {
-      // (the lower id's file had none of theirs: the higher's)
-      if (this.files.get(first) === null) this.fetch(Math.max(a, b));
-      return;
-    }
-    this.fetch(first);
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    const first = this.files.get(lo);
+    if (first === undefined) return this.fetch(lo);
+    // (the lower id's file is in but has none of theirs, or isn't there at all: the higher's)
+    if (first !== "loading" && !this.poolsIn(first, hi)) this.fetch(hi);
   }
 
   private fetch(cid: number) {
     if (this.files.has(cid)) return;
     this.files.set(cid, "loading");
-    void this.load(cid).then((d) => this.files.set(cid, d), () => this.files.set(cid, null));
+    void this.load(cid).then(
+      (d) => this.files.set(cid, d),
+      // (a fetch that failed on a patchy link is tried again when next wanted, a little later)
+      () => {
+        this.files.set(cid, null);
+        setTimeout(() => this.files.get(cid) === null && this.files.delete(cid), RETRY_MS);
+      },
+    );
+  }
+
+  /** A partner's pools in one file, or null where it has none of hers. */
+  private poolsIn(d: CampusData | null, partner: number): Pools | null {
+    const n = d?.npcs.find((x) => x.cid === partner);
+    const meet = n?.meet ?? [], talks = n?.talks ?? [];
+    return d && (meet.length || talks.length) ? { meet, talks, data: d } : null;
   }
 
   /** A pair's pools, from the first of their two files that has any (null: neither is in yet). */
@@ -55,10 +75,8 @@ export class PairTalks {
     const [lo, hi] = a < b ? [a, b] : [b, a];
     for (const [file, partner] of [[lo, hi], [hi, lo]]) {
       const d = this.files.get(file);
-      if (!d || d === "loading") continue;
-      const n = d.npcs.find((x) => x.cid === partner);
-      const meet = n?.meet ?? [], talks = n?.talks ?? [];
-      if (meet.length || talks.length) return { meet, talks, data: d };
+      const p = d && d !== "loading" ? this.poolsIn(d, partner) : null;
+      if (p) return p;
     }
     return null;
   }
@@ -71,7 +89,9 @@ export class PairTalks {
     let pool: CampusTalk[] = [];
     let atPlace = false;
     if (place) {
-      pool = [...p.meet.filter((t) => t.at === place), ...p.talks.filter((t) => t.at === place)];
+      // (a talk can be in both lists: once)
+      const seen = new Set<string>();
+      pool = [...p.meet, ...p.talks].filter((t) => t.at === place && !seen.has(`${t.p}:${t.l}`) && !!seen.add(`${t.p}:${t.l}`));
       atPlace = pool.length > 0;
     }
     if (!atPlace) pool = p.talks.length ? p.talks : p.meet;

@@ -164,3 +164,15 @@ test("overheard only within 10 m", () => {
   living.tick(0.01);
   assert.equal(living.overheard, null);
 });
+
+test("a new slot ends a chat, and they set off rather than start another", () => {
+  const { residents, living, schedule } = meeting();
+  living.tick(0.01);
+  assert.ok(residents[0].agent.chat);
+  schedule.time = 0.25; // Lunch
+  living.tick(0.01);
+  assert.equal(residents[0].agent.chat, null);
+  assert.equal(residents[0].agent.state, "walking");
+  living.tick(0.01);
+  assert.equal(residents[0].agent.chat, null, "not straight into another");
+});
