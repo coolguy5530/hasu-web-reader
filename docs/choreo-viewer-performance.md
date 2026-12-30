@@ -98,7 +98,8 @@ cloths), each solver in a fresh page in turn, the order swapped each round, thre
 The solver is 2.5× faster; on a phone-class page the cloth goes from 46% of the CPU to 28%, still the largest single
 cost (H below: workers could take what's left off the main thread). The rest of the gain in their port (Hasu-Web-Reader-
 Rust: the humanoid solve, IK, DMX, motion sampling) was each under 1 ms of a frame here and wasn't taken; their UTJ
-SpringBone port (1.5×, the 209 UTJ costumes) wasn't either. The picture: 30 s of playback from each solver, frame by
+SpringBone port (1.5×, the 209 UTJ costumes) wasn't either: on a live in UTJ costumes (fes-20241028-2 at 700 s, nine
+members, phone class) the springs take 2.7 ms of 18.3 ms of CPU, so it would save ~0.9 ms (#748). The picture: 30 s of playback from each solver, frame by
 frame (`cloth_ab.mjs frames` + `cloth_ab_compare.py`), differs in a few dozen pixels a frame at hair and hem edges
 (Light, 竜胆祭 69:45: median 1 pixel, at most 0.5% of a frame), less than two page loads of the same solver do where a
 light or lyric effect fires a frame apart, and doesn't grow over 2 minutes.
