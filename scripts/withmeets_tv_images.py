@@ -221,7 +221,7 @@ class Video:
 
 class Members:
     """Where each member's body was (alst_export.py motion chunks: body position relative to the avatar root and
-    divided by humanScale; placed like LiveStage.stageRoot), to mask her out of the screen in a frame."""
+    divided by humanScale; placed like LiveCast.stageRoot), to mask her out of the screen in a frame."""
 
     def __init__(self, d: Path, index: dict):
         self.d, self.index = d, index

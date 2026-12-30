@@ -10,7 +10,7 @@
  * CharacterModel per MusicVideoData character entry, inserts included (CharacterNode.SetupAndBindCharacter →
  * ModelUtility.CreateCharacterModel, 7.1.1), each from the same face/body prefabs, so the instances share their
  * meshes and textures; a dancer and her insert can be on screen at once. Likewise a clone has its own skeleton,
- * materials and face rig and shares the geometry and textures (hasu-web-reader's LiveStage.cloneRig).
+ * materials and face rig and shares the geometry and textures (hasu-web-reader's LiveCast.cloneRig).
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";

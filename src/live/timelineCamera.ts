@@ -187,7 +187,7 @@ export const easeInOut = (k: number) => k * k * (3 - 2 * k);
 
 /**
  * World position (Unity space) of a member's HumanBodyBones bone at video time t, or null while she isn't
- * there or her motion there isn't loaded (LiveStage.boneWorldAt, as the aimed lights read it).
+ * there or her motion there isn't loaded (LiveCast.boneWorldAt, as the aimed lights read it).
  */
 export type BoneLookup = (characterId: number, bone: number, t: number) => Vec3 | null;
 

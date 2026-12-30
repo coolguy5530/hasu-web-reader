@@ -2316,7 +2316,7 @@ export class CharacterStage {
         // the light preset's shading (lightPresets.ts): unshaded by default, the user's pick on 2026-12-18
         const faces = new Set<THREE.Material>(built.slots.filter((x) => x.category === 0).flatMap((x) => x.materials));
         shadeMaterials(model, lightPreset(this.light).shading, faces);
-        // the avatar's nodes and helper bones by name (as LiveStage.loadRig), at rest
+        // the avatar's nodes and helper bones by name (as LiveCast.loadRig), at rest
         const byName = (n: string) => model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(n)) ?? null;
         const nodes = av.nodes.map((n) => byName(n.name));
         const sub = { move: (av.subBones?.move ?? []).map(byName), rotate: (av.subBones?.rotate ?? []).map(byName) };
