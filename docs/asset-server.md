@@ -182,10 +182,10 @@ live/
                            places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
                            export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
   campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
-                           docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 40 of the rhythm game's HUD sprites from the APK's built-in data (score and combo
+                           docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 39 of the rhythm game's HUD sprites from the APK's built-in data (score and combo
                            digits, judgement words, ring gauges, the clock icon, the rank hexagon, the RESULT letters, the
-                           speech bubble, the glossy key-cap button) as lossless WebP, 205 KB, and hud.json (each one's
-                           size and nine-slice border). Under live/ for the same reason
+                           speech bubble; its key caps use the gacha's ui/ button) as lossless WebP, 204 KB, and hud.json
+                           (each one's size and nine-slice border). Under live/ for the same reason
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
