@@ -160,11 +160,9 @@ keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the ot
   `curtain`, `door`, `exit`, `wardrobe`. Each part sets its own with `walk.setAct(act, { prompt, run })`; the button
   shows the first one's words. Nothing happens while the walk is busy, not ready, or under a layer.
 - **Who has the keys**, first to last: `show`, `menu`, `map`, `minigame`, `talk`, `walk`. `walk.openLayer(layer, keys?)`
-  opens one (its keys, or none to take them for its own listeners, as the talk's `Dialogue.tsx` does) and returns the
-  close; a key a layer uses doesn't do the page's default. Opening one over the walk lets go of the keys and joystick
-  she was walking with. `Dialogue.tsx`'s own listener still hears keys under a layer opened over the talk; nothing opens
-  over a talk yet (the Unity walk doesn't let it), and moving its keys into its layer is for the message window's item
-  (8).
+  opens one (its keys, or none to take them for its own listeners) and returns the close; a key a layer uses doesn't
+  do the page's default. Opening one over the walk lets go of the keys and joystick she was walking with. The talk's
+  layer has the message window's keys (`CampusStage.talkKeys`, set by `Dialogue.tsx`, since item 8).
 - **A link to a place**: `campus.html?place=<id>` (Unity's `-campus-start <id>`) goes there once the walk is first free.
   The campus is the only place until the reference's places come (item 19); any other id is refused in the console
   ("no such place"), and she starts by the gate.
@@ -235,6 +233,29 @@ Checked 2026-12-30 in headless Chrome at 1280 × 720 and with touch at 390 × 84
 door names put in for the check, C and its grid (W doesn't move her under it), Walk as Sayaka (Kaho met again, the link
 `?as=3d_costume_1006103202`), E ignored while a slowed switch loads, a switch whose costume was refused ("Couldn't load
 Ginko.", still Sayaka), E's talk hiding the prompt, a failed load's chip, nothing past a 320 px screen's edge.
+
+## The message window (`Dialogue.tsx`; the port's item 8, 2026-12-30)
+
+`CampusHud.cs`'s talk window on the reader's game look (`.game-subtitle-overlay`, its `--game-u` units of the story's
+1920 × 1080 canvas, Expand), laid out as `BuildTalkWindow` lays it: a column across the foot over a shade (black 55%
+up to nothing), 80 units over it and 34 under, 48 at the sides, 6 between; `[name]` 40, the line 52 with the game's −26
+line spacing (`line-height` 1.188), the reader's English 28 in Poppins, at most 1500 wide; a foot 78 tall with
+"2 / 5 · tap" (24) or, on the last line, the pills (66 tall, 26). The name stays over the line, as the Unity walk has
+it (the game's window puts it under: approved 2026-12-22, a row in `docs/data-not-from-the-dump.md`). No minimum size for the text, as the
+reader's game look (the user, 2026-12-29: 10.6 px on a 390 × 844 phone); the English, which the game hasn't (28
+units would be 5.7 px there), and the hint are 12 px at least, and the pills keep the site's 44 px touch size.
+
+- **Keys** come through the talk's layer (`walkState.ts`): Space, Enter or a tap for the next line; Esc ends it.
+- **A host's offer** (`TalkOffer`; `CampusHud.Offer`, M10e): on her last line her Start pill (its words hers, e.g.
+  "Raft across the lake") and **Not now**, in place of Read this scene and Bye. Enter or E take it, Esc or Not now
+  don't; Space only reads on (held, it reads through), so it never starts anything, not even on a focused pill. The E
+  that opened the talk can't be its Start (Unity's `shownFrame` guard): its keydown is handled before the window is up
+  to take keys. Start ends the talk, then does what she offered. `CampusStage.offerFor` says what a member offers; nobody does until the hosts come (the port's item 31).
+
+Checked 2026-12-30 in headless Chrome at 1280 × 720 and with touch at 390 × 844: a story talk with Ginko read through
+with Space to Read this scene and Bye, Esc giving the walk its keys back; an offer put on her for the check, Space to
+her last line not taking it and E taking it once; a one-line host's talk not taken by the E that opened it, then
+taken by the next E; the phone's pills 44 px tall.
 
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 

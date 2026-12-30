@@ -8,7 +8,7 @@ import { CampusHud, type HudPrompt } from "./hud/CampusHud";
 import { SIGN_REACH } from "./hud/doorNames";
 import type { SignSource } from "./hud/SignNames";
 import type { KeyHandler } from "./walkState";
-import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk } from "./npcs";
+import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk, type TalkOffer } from "./npcs";
 import { isTouch } from "../live/touch";
 import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
@@ -33,7 +33,7 @@ export default function CampusGame() {
   const [data, setData] = useState<CampusData | null>(null);
   const [map, setMap] = useState<ReturnType<CampusStage["renderMap"]>>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
-  const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk } | null>(null);
+  const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk; offer: TalkOffer | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const touch = isTouch();
   const full = playsFullCampus();
@@ -83,18 +83,22 @@ export default function CampusGame() {
     };
   }, []);
 
-  const startTalk = useCallback((n: Npc): boolean => {
-    const t = nextTalk(n.data, data?.as);
-    if (!t || !stage.current) return false;
-    stage.current.setTalking(n, t);
-    setTalk({ npc: n, talk: t });
-    setPrompt(null);
-    return true;
-  }, [data?.as]);
   const endTalk = useCallback(() => {
     stage.current?.setTalking(null);
     setTalk(null);
   }, []);
+  const startTalk = useCallback((n: Npc): boolean => {
+    const t = nextTalk(n.data, data?.as);
+    if (!t || !stage.current) return false;
+    const s = stage.current;
+    s.setTalking(n, t);
+    // (her Start ends the talk, then does what she offered)
+    const o = s.offerFor?.(n) ?? null;
+    const offer = o && { label: o.label, accept: () => (endTalk(), o.accept()) };
+    setTalk({ npc: n, talk: t, offer });
+    setPrompt(null);
+    return true;
+  }, [data?.as, endTalk]);
 
   /** Walk as her (Characters): her talks, then her model where you stood; the link says who you are now. */
   const walkAs = useCallback(async (cid: number) => {
@@ -142,6 +146,9 @@ export default function CampusGame() {
   }, [status]);
   const setWalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.hudKeys = keys;
+  }, []);
+  const setTalkKeys = useCallback((keys: KeyHandler | null) => {
+    if (stage.current) stage.current.talkKeys = keys;
   }, []);
 
   // E's first act: talking to the member near her (walkState.ts ACTS)
@@ -210,7 +217,16 @@ export default function CampusGame() {
         />
       )}
       {talk && data && (
-        <Dialogue data={data} npc={talk.npc.data} talk={talk.talk} onLine={(i) => stage.current?.talkLine(i)} onClose={endTalk} />
+        <Dialogue
+          data={data}
+          npc={talk.npc.data}
+          talk={talk.talk}
+          offer={talk.offer}
+          touch={touch}
+          onLine={(i) => stage.current?.talkLine(i)}
+          onClose={endTalk}
+          setKeys={setTalkKeys}
+        />
       )}
     </div>
   );
