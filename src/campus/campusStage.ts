@@ -19,7 +19,7 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
-import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, type Kept, type Placing } from "./keepMembers";
+import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
@@ -115,8 +115,8 @@ const PLACING: Placing<Npc> = {
   built: (n) => n.member !== null,
 };
 export const npcWhere = PLACING.where;
-/** Whether she's off the map: her costume didn't load and she isn't built (no pin till she is: CampusBootstrap.Slot.Unbuildable). */
-export const unbuildable = (n: Npc) => !n.member && (n.failed || n.retryAt > 0);
+/** Whether she's off the map: her costume didn't load and she isn't built (keepMembers.ts). */
+export const unbuildable = (n: Npc) => offMap(n, PLACING);
 
 export class CampusStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -487,7 +487,8 @@ export class CampusStage {
    */
   private keepNpcs() {
     const p = this.player;
-    if (!p) return;
+    // (not while you switch who you walk as: who's met is known after it)
+    if (!p || this.walk.isHeld("switching")) return;
     const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
     const far = this.lowMemory ? FAR.phone : FAR.desktop;
     for (const n of toFree(this.npcs, PLACING, p.position, far, this.talking)) this.freeNpc(n);
@@ -499,32 +500,39 @@ export class CampusStage {
     n.building = true;
     this.builds++;
     let m: CampusMember | null = null;
-    let failed = true;
+    // (a costume that didn't load is tried again; one that loaded but can't stand isn't: CampusBootstrap.Build)
+    let outcome: "built" | "retry" | "give up" | "gone" = "retry";
+    const gone = () => this.disposed || !this.npcs.includes(n); // (the page is gone, or she's who you walk as now)
     try {
       m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
-      // (her standing motion, else the usual standing: without one she'd be hidden, yet offered a talk)
-      const standing = m && ((await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010")));
-      // (no longer met: she's who you walk as now; or the page is gone)
-      if (this.disposed || !this.npcs.includes(n)) return;
-      if (!m || !standing) return;
-      failed = false;
-      m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
-      m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
-      this.ground.add(m.stand, m.shadow);
-      void loadEmotionData(n.data.cid); // (her story face in talks)
-      n.member = m;
-      m = null;
-      this.members.push(n.member);
-      buildDone(n);
+      if (gone()) outcome = "gone";
+      else if (m) {
+        // (her standing motion, else the usual standing: without one she'd be hidden, yet offered a talk)
+        const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
+        if (gone()) outcome = "gone";
+        else if (!standing) outcome = "give up";
+        else {
+          m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
+          m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
+          this.ground.add(m.stand, m.shadow);
+          void loadEmotionData(n.data.cid); // (her story face in talks)
+          n.member = m;
+          this.members.push(m);
+          m = null;
+          buildDone(n);
+          outcome = "built";
+        }
+      }
     } catch (e) {
       console.warn(`[campus] ${n.data.name}:`, e);
     } finally {
       m?.dispose();
       n.building = false;
       this.builds--;
-      if (failed && !this.disposed && this.npcs.includes(n)) {
-        const again = buildFailed(n, performance.now() / 1000);
-        console.warn(`[campus] ${n.data.name} didn't load; ${again ? "tried again in 20 s" : "not tried again"}`);
+      if (outcome === "give up" || (outcome === "retry" && !gone())) {
+        const again = outcome === "retry" && buildFailed(n, performance.now() / 1000);
+        if (!again) n.failed = true;
+        console.warn(`[campus] ${n.data.name} didn't ${outcome === "retry" ? "load" : "stand"}; ${again ? "tried again in 20 s" : "not tried again"}`);
       }
     }
   }

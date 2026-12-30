@@ -2,12 +2,12 @@
 //   node --experimental-strip-types --test src/campus/keepMembers.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BUILDS_AT_ONCE, RETRY_S, TRIES, buildDone, buildFailed, toBuild, toFree } from "./keepMembers.ts";
+import { BUILDS_AT_ONCE, RETRY_S, TRIES, buildDone, buildFailed, toBuild, toFree, unbuildable } from "./keepMembers.ts";
 
-const member = (name, x, z, more = {}) => ({ name, x, z, built: false, building: false, tries: 0, retryAt: 0, failed: false, ...more });
-const at = { where: (m) => ({ x: m.x, z: m.z }), built: (m) => m.built };
+const member = (name, x, z, more = {}) => ({ name, x, y: 0, z, built: false, building: false, tries: 0, retryAt: 0, failed: false, ...more });
+const at = { where: (m) => ({ x: m.x, y: m.y, z: m.z }), built: (m) => m.built };
 const building = (ms) => ms.filter((m) => m.building).length;
-const you = { x: 0, z: 0 };
+const you = { x: 0, y: 0, z: 0 };
 
 test("three at once, nearest first, within NEAR", () => {
   const ms = [member("far", 60, 0), member("d30", 30, 0), member("d10", 0, 10), member("d20", -20, 0), member("d5", 3, 4)];
@@ -31,6 +31,9 @@ test("distances from where she is now, not where she started", () => {
   m.x = 80;
   assert.deepEqual(toFree([m], at, you, 70, null), [m]);
   assert.deepEqual(toFree([m], at, you, 70, m), [], "not the one you're talking to");
+  // (in 3D: someone 40 m below is 40 m away)
+  const below = member("below", 30, 0, { y: -40 });
+  assert.deepEqual(toBuild([below], at, you, 48, 0, 0), []);
 });
 
 test("a failed build is tried again 20 s later, three times in all", () => {
@@ -38,6 +41,7 @@ test("a failed build is tried again 20 s later, three times in all", () => {
   assert.equal(buildFailed(m, 100), true);
   assert.equal(m.retryAt, 100 + RETRY_S);
   assert.deepEqual(toBuild([m], at, you, 48, 110, 0), [], "waiting");
+  assert.ok(unbuildable(m, at), "off the map while she waits");
   assert.deepEqual(toBuild([m], at, you, 48, 120, 0), [m]);
   assert.equal(buildFailed(m, 120), true);
   assert.equal(buildFailed(m, 140), false);

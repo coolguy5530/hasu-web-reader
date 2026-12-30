@@ -32,19 +32,21 @@ export interface Kept {
   failed: boolean;
 }
 
-/** Where a member is now on the ground (null: nowhere to stand on the campus), and whether she's built. */
+type Point = { x: number; y: number; z: number };
+/** Where a member is now (null: nowhere to stand on the campus), and whether she's built. */
 export interface Placing<T> {
-  where(m: T): { x: number; z: number } | null;
+  where(m: T): Point | null;
   built(m: T): boolean;
 }
 
-const flat = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z);
+/** (in 3D, as CampusBootstrap's Vector3.Distance) */
+const apart = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** Those to free: built, past FAR from you, and not the one you're talking to. */
-export function toFree<T extends Kept>(members: T[], at: Placing<T>, you: { x: number; z: number }, far: number, talking: T | null): T[] {
+export function toFree<T extends Kept>(members: T[], at: Placing<T>, you: Point, far: number, talking: T | null): T[] {
   return members.filter((m) => {
     const p = at.where(m);
-    return at.built(m) && m !== talking && p !== null && flat(p, you) > far;
+    return at.built(m) && m !== talking && p !== null && apart(p, you) > far;
   });
 }
 
@@ -52,13 +54,13 @@ export function toFree<T extends Kept>(members: T[], at: Placing<T>, you: { x: n
  * Those to build now: within NEAR, not built, building, given up on or waiting to retry, nearest first, as many as
  * there's room for beside the `underWay` builds (counted by the caller: a build goes on for someone no longer met).
  */
-export function toBuild<T extends Kept>(members: T[], at: Placing<T>, you: { x: number; z: number }, near: number, now: number, underWay: number): T[] {
+export function toBuild<T extends Kept>(members: T[], at: Placing<T>, you: Point, near: number, now: number, underWay: number): T[] {
   const room = BUILDS_AT_ONCE - underWay;
   if (room <= 0) return [];
   return members
     .map((m) => ({ m, p: at.where(m) }))
-    .filter(({ m, p }) => p !== null && !at.built(m) && !m.building && !m.failed && now >= m.retryAt && flat(p, you) < near)
-    .sort((a, b) => flat(a.p!, you) - flat(b.p!, you))
+    .filter(({ m, p }) => p !== null && !at.built(m) && !m.building && !m.failed && now >= m.retryAt && apart(p, you) < near)
+    .sort((a, b) => apart(a.p!, you) - apart(b.p!, you))
     .slice(0, room)
     .map(({ m }) => m);
 }
@@ -71,6 +73,11 @@ export function buildFailed(m: Kept, now: number): boolean {
   }
   m.failed = true;
   return false;
+}
+
+/** Her costume didn't load and she isn't built: off the map, no pin till she is (CampusBootstrap.Slot.Unbuildable). */
+export function unbuildable<T extends Kept>(m: T, at: Placing<T>): boolean {
+  return !at.built(m) && (m.failed || m.retryAt > 0);
 }
 
 /** A build came in: her tries start over. */

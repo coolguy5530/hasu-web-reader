@@ -152,7 +152,7 @@ her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her wh
 where she is now (her body once built, else her spot), freeing her past 70 (48) unless you're talking to her; since
 2026-12-30 (the port's item 3, the Unity walk's `CampusBootstrap.KeepMembers`, `keepMembers.ts`) the nearest first, three
 at a time (one at a time left those nearby missing while each costume came in), and one whose costume doesn't load is
-tried again 20 s later, three times in all, then left out for the walk. Checked 2026-12-30 in headless Chrome with five
+tried again 20 s later, three times in all, then left out for the walk (one that loads but has no standing motion isn't tried again); building pauses while you switch who you walk as. Checked 2026-12-30 in headless Chrome with five
 members within 48 m: three builds at once, four of them in within 0.3 s, and Kosuzu's costume, blocked for its first 25 s,
 failed, was tried again 20 s later and came in. The minimap is the campus drawn once from straight above, the members as
 the story's little face icons (`charamini_icon_face_sd_<id>_01`) where each one is now, none for someone whose costume
