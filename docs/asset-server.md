@@ -184,7 +184,8 @@ live/
                            personal Live Grand Prix logos, 2.9 MB, 2026-12-27, docs/grand-prix.md), heart/,
                            sound/, menu/ (77 of the game's out-game pictures: mode buttons, tickets, hearts, pins, Daily cells,
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
-                           places, export_stage_maps.py; both 2026-12-28). Under live/ because the signer already serves that prefix
+                           places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
+                           export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)

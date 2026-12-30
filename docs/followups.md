@@ -19,8 +19,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
-- **Dream Live, Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692): the rest of the stage pages
-  as the game's screens (`DreamLiveSeriesPanel`, `GradeChallengeSceneView`, the LIVE準備 standby screen).
+- **Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692; Dream Live done 2026-12-29, #751): the rest
+  of the stage pages as the game's screens (`GradeChallengeSceneView`, the LIVE準備 standby screen), and Dream Live's member popup
+  (`TPopupDreamLiveDetail`: the card, its missions and stage button).
 - **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
   turned about z only, while its world-placed ones tumble since #505 / #615.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
