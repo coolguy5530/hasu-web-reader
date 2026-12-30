@@ -234,8 +234,8 @@ def fill(en: str, m: re.Match, t: Text) -> str:
             if flt == "uses":  # the verb after the list: Kaho uses, Kaho and Sayaka use
                 return "use" if plural(t.who.get(val)) else "uses"
             return val + "\x01" + flt
-        if flt == "abs":
-            return val + "\x01abs"
+        if flt in ("abs", "every"):
+            return val + "\x01" + flt
         if flt == "s":
             return "" if t.values[val].lstrip("+-") == "1" else "s"
         if flt == "ord":
@@ -305,6 +305,8 @@ COMPARATIVE = re.compile(r"the (?:more|less|higher|lower|further|stronger|weaker
 # A 1種類(合計2枚)、B 1種類(合計1枚)を山札に追加: the kinds before the last are said inside its "add … to the draw pile"
 KINDS = re.compile(r"⟨\d+⟩ kinds? of .*\)")
 TO_PILE = " to the draw pile"
+# the card names itself "this card", as Yu-Gi-Oh!'s card text does, not a bare "it"; said once for items in a row
+SELF = "this card "
 
 
 def items_list(items: list[str]) -> str:
@@ -326,6 +328,8 @@ def items_list(items: list[str]) -> str:
         if prev is None or COMPARATIVE.match(x) or COMPARATIVE.match(prev):
             groups.append([x])
             continue
+        if prev.startswith(SELF) and x.startswith(SELF):  # "this card is set on the stage and absorbs …"
+            x = x.removeprefix(SELF)
         verb = next((v for v in SHARED if x.startswith(v)), None)
         groups[-1].append(x.removeprefix(verb) if verb and prev.startswith(verb) and " worth " not in prev else x)
     out = [join(g) for g in groups]
@@ -455,6 +459,8 @@ def translate(text: str) -> Result:
             return who_as(t.who[tok], form)
         if t.kinds[tok] == "v":
             v = grouped(v)
+        if form == "every":  # for each card, for every 3 cards
+            return "each" if v == "1" else f"every {v}"
         return v.lstrip("+-") if form == "abs" else v + (form or "")
 
     en = re.sub(r"(⟨\d+⟩|⟦\d+⟧)(?:\x01(\w+))?", value, en)
