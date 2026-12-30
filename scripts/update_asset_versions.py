@@ -17,10 +17,9 @@ Run after any write to the bucket (upload_assets_gcs.sh and update_store_manifes
 `gcloud storage cp` or fetch_alst.py doesn't), then commit the four src/assetVersions*.ts tables, and deploy:
     uv run scripts/update_asset_versions.py
 
-The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: School Idol Stage, the SIFAS dances and the campus walk's minigame HUD;
-docs/beta.md) go in
-src/assetVersionsBeta.ts, which only the beta build (and dev servers) read (assetPaths.ts), so main's pages don't carry their
-2,191+ entries (19 KB gzipped, +75%, for features main doesn't have; #310). Every branch writes both files the same way,
+The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: School Idol Stage, the SIFAS dances and the campus walk's
+minigame HUD; docs/beta.md) go in src/assetVersionsBeta.ts, which only the beta build (and dev servers) read (assetPaths.ts),
+so main's pages don't carry their 2,191+ entries (19 KB gzipped, +75%, for features main doesn't have; #310). Every branch writes both files the same way,
 so a feature branch's upload can't drop the other's. A feature that goes to main comes off those lists.
 
 The gacha's folders (gacha/, live on the site since its first release; docs/gacha.md) go in src/assetVersionsGacha.ts,

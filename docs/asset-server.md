@@ -181,8 +181,8 @@ live/
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
                            places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
                            export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
-  campus-hud/              the campus walk's minigame HUD (beta only, docs/campus.md "Minigames"; make_campus_hud.py,
-                           2026-12-30): 40 of the rhythm game's HUD sprites from the APK's built-in data (score and combo
+  campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
+                           docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 40 of the rhythm game's HUD sprites from the APK's built-in data (score and combo
                            digits, judgement words, ring gauges, the clock icon, the rank hexagon, the RESULT letters, the
                            speech bubble, the glossy key-cap button) as lossless WebP, 205 KB, and hud.json (each one's
                            size and nine-slice border). Under live/ for the same reason
