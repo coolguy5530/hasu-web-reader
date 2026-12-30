@@ -20,6 +20,7 @@ import { CampusMember } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { loadStandingRule } from "./standing";
+import { crowdShown } from "./performance";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
@@ -51,6 +52,11 @@ const CAMPUS_PARTS: VenueParts = {
 };
 /** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
 const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
+/**
+ * The crowd on the walk plays The Buds' first timeline, kyakuden_2512 (the house lights, −364 to 645 s), from the walk's
+ * time (0 s) on, looped over this many seconds (up to 600 s, inside it).
+ */
+const CROWD_LOOP_S = 600;
 /** The walk's camera's vertical field of view (degrees). */
 const WALK_FOV = 45;
 /** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
@@ -180,6 +186,9 @@ export class CampusStage {
   /** A show's performers on the campus while it plays (liveShow.ts), and the venue's clock then (its live's time). */
   performers: LiveCast | null = null;
   showTime: number | null = null;
+  /** The crowd's toggle, and whether a show asks for it (setCrowd, setShowCrowd). */
+  private crowdToggle = false;
+  private crowdForShow = false;
   /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
   private metWith: CampusData | null = null;
 
@@ -631,9 +640,29 @@ export class CampusStage {
     }
   }
 
-  /** The venue's crowd on for a show, or off again (the walk's own crowd: port plan item 14). */
+  /**
+   * The Buds' crowd on the road in from the gate (port plan item 14; the Unity walk's `CampusCrowd`): shown while her
+   * toggle has it on (B, the HUD's pill; off by default), or while a show asks for it on a computer, not on a phone
+   * (`Visible = UserEnabled || (PerformanceActive && !IsMobile)`, the user's rule, 2026-12-24). She walks through it
+   * (the walk's ground is the venue's alone). Loaded the first time it shows (LiveVenue.enableParts), hidden after.
+   */
+  get crowdOn(): boolean {
+    return this.crowdToggle;
+  }
+
+  setCrowd(on: boolean) {
+    this.crowdToggle = on;
+    this.applyCrowd();
+  }
+
+  /** The venue's crowd for a show (the session's hook), or back as her toggle has it. */
   setShowCrowd(on: boolean) {
-    void this.venue?.enableParts({ crowd: on });
+    this.crowdForShow = on;
+    this.applyCrowd();
+  }
+
+  private applyCrowd() {
+    void this.venue?.enableParts({ crowd: crowdShown(this.crowdToggle, this.crowdForShow, this.lowMemory) });
   }
 
   /**
@@ -879,7 +908,9 @@ export class CampusStage {
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights)
       const t = this.showTime ?? CAMPUS_LIGHT.at;
       this.venue.update(t, { playing: true, rate: 1, dt, camera: this.camera });
-      this.venue.updateCrowd(t, this.camera); // (a show's crowd, once one's on: setShowCrowd)
+      // the crowd, once it's on: a show's on its clock; on the walk, the house lights' stretch before the show looped
+      // (CROWD_LOOP_S from the walk's time), so it moves, as it waits for the show
+      this.venue.updateCrowd(this.showTime ?? CAMPUS_LIGHT.at + ((now / 1000) % CROWD_LOOP_S), this.camera);
     }
     this.setting.render(this.camera, true, this.venue);
     this.onTick?.();

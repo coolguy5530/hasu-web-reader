@@ -162,6 +162,13 @@ export default function CampusGame() {
       ? { camera: s.camera, from: () => s.playerPosition, signs: () => s.signs, reach: () => SIGN_REACH.campus }
       : null;
   }, [status]);
+  // the crowd on the road in from the gate (B, the pill): off by default
+  const toggleCrowd = useCallback(() => {
+    const s = stage.current;
+    if (!s) return;
+    s.setCrowd(!s.crowdOn);
+    redraw();
+  }, []);
   const setWalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.hudKeys = keys;
   }, []);
@@ -217,7 +224,7 @@ export default function CampusGame() {
           talking={walk.top !== "walk" && walk.top !== "menu"}
           prompt={hudPrompt}
           clock={null}
-          crowd={null}
+          crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
           overheard={null}
           signs={signs}
           members={data?.npcs ?? []}

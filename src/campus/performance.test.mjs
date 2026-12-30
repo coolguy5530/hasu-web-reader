@@ -574,3 +574,13 @@ test("cancel, failures and the song's end", () => {
   assert.equal(two.ended, ended + 2, "each song ended once");
   walkBack("end throwing");
 });
+
+test("the crowd's rule: her toggle, or a show on a computer", async () => {
+  const { crowdShown } = await import("./performance.ts");
+  assert.equal(crowdShown(false, false, false), false, "off by default while walking");
+  assert.equal(crowdShown(true, false, false), true, "the toggle on");
+  assert.equal(crowdShown(false, true, false), true, "a show on a computer");
+  assert.equal(crowdShown(false, true, true), false, "a show on a phone: only with the toggle");
+  assert.equal(crowdShown(true, true, true), true, "a show on a phone with the toggle on");
+  assert.equal(crowdShown(true, false, true), true, "the toggle on, on a phone");
+});

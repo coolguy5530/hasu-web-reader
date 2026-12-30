@@ -34,7 +34,7 @@ whatever only the show's lamps light (`RS_LightBake_Add`'s light channels `_A_Li
 `_AlphaClip` 0, opaque), and the house lights are the only light the game gives the campus outside a song. Checked
 against the archive video (`compare_archive.py fes-20251228 --times 120,400,640`, 2026-12-22): at 640 s the broadcast
 shows the campus as the walk does, lit blue under stars; 120 and 400 s are the "まもなく開演" card. The road in from the gate
-stays dark where the crowd stood (left out: crowds are off on phones, and walking through it is a follow-up).
+is dark where the crowd stood; since 2026-12-30 B (or the HUD's pill) stands the crowd there ("Shows", below).
 
 ## Walking (`ground.ts`, `gait.ts`, `member.ts`)
 
@@ -141,7 +141,7 @@ freeing her past 70 (48). The minimap is the campus drawn once from straight abo
 face icons (`charamini_icon_face_sd_<id>_01`).
 
 Phones: not run on an iPhone. The choreo viewer already draws stage 38 with all eight members on phones (The Buds);
-the walk draws the same venue with less of the show (no crowd, moving lights or screens) and at most the members within
+the walk draws the same venue with less of the show (no moving lights or screens; the crowd only when switched on) and at most the members within
 32 m (two or three), so it asks less of the GPU than that page. Checked at 390 × 844 with touch in the VS Code browser
 (2026-12-22): the minimap (132 px), Home, the joystick's corner, the Talk button and the message window (18.4 px Klee
 One, 44 px buttons) all on screen.
@@ -258,7 +258,7 @@ has it, the key in Noto Sans JP 800 standing in for Rodin EB; no caps on touch s
   you stay who you were, and the HUD says "Couldn't load <name>." for a few seconds. Open, it's the `menu` layer (C or
   Esc close it), so the walk under it stops.
 - **K the clock, B the crowd, Q the overheard chat, door names**: drawn when given something to show (the schedule,
-  the roaming crowd, the living campus's chats and the places' doors come with other items); none are yet. Door names
+  the living campus's chats and the places' doors come with other items); B has the crowd since 2026-12-30 ("Shows"). Door names
   are `CampusHud.LateUpdate`'s: the nearest door, stair sign or host in view on each half of the screen within 10 m on
   the campus (8 m in a room; Unity compares 100 and 64 to the squared distance), 2.03 m over its floor, kept out of the
   screen's margins (`hud/doorNames.ts`, its tests `node --experimental-strip-types --test src/campus/hud/doorNames.test.mjs`).
@@ -355,6 +355,16 @@ The site's concerts watched where they stand on the walk, ported from the Unity 
   (the song's own cameras, exported for this 2026-12-30: docs/live-viewer.md, "Timeline cameras"), then Arena and Stand
   (`stageCameras.json` 38: a drag within `rotateAngleLimit`, the wheel or a pinch within `fovRange`, kept where left).
   She stays one of the crowd as herself, even in a song her recorded self sings (the user, 2026-12-25).
+- **The crowd on the road in from the gate** (item 14; the Unity walk's `CampusCrowd`): stage 38's own crowd
+  (`3d_stage_38_audience.json`, audience.ts, the venue's `crowd` part), off by default; B or the HUD's pill (just
+  "Crowd" on touch screens, its colour saying on or off, the Characters button an icon there, so the row fits beside the
+  minimap at 390 px) shows it while walking. A show that has the crowd shows it too, on a computer only: on a phone it
+  shows during a show only if the toggle has it on (`Visible = UserEnabled || (PerformanceActive && !IsMobile)`, the
+  user's rule, 2026-12-24). She walks through it. It loads the first time it shows, and then stays loaded (hidden) for
+  the visit. Outside a show it plays The Buds' house-lights stretch before the show (`kyakuden_2512` from the walk's 0 s, looped
+  over 600 s), so it moves as it waits. Checked
+  2026-12-30 in headless Chrome on a computer and at 390 × 844: off at the start, on with B (or the pill), off again; a
+  show on a phone with the toggle off left it hidden.
 - **Her light during a show**: the songs' lighting reaches only the cast. Its avatar tracks write the materials of the
   members a track names (the cast's rigs, `applyAvatarTrack`), and nothing in it writes the toon shaders' shared light
   (`toonGlobals`), so she keeps the walk's (ChLight, the "unshaded" preset). Checked 2026-12-30 at 26 s into Vital Sign:

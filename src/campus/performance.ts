@@ -188,6 +188,14 @@ export class PerformanceVenues {
   }
 }
 
+/**
+ * Whether the venue's crowd shows (the Unity walk's `CampusCrowd.Visible`, the user's rule, 2026-12-24): while her toggle
+ * has it on, or while a show asks for it on a computer, not on a phone (there only with the toggle on).
+ */
+export function crowdShown(toggle: boolean, showAsks: boolean, phone: boolean): boolean {
+  return toggle || (showAsks && !phone);
+}
+
 /** How long a show may prepare (s) before it counts as failed (counted from its last change of progress words). */
 export const PREPARE_TIMEOUT_S = 120;
 /** How long a failure's words stay up (s). */
@@ -238,7 +246,7 @@ export class PerformanceSession<P = unknown> {
   private heldWas = false;
   private outfitWas: string | null = null;
   private walked = false;
-  private crowdOn = false;
+  private showAskedCrowd = false;
   private playerHidden = false;
   private turn = 0;
   private tilt = 0;
@@ -404,8 +412,8 @@ export class PerformanceSession<P = unknown> {
       if (!this.walking) this.host.standStill();
       this.host.held = !this.walking;
       if (!this.walking && show.hidesPlayer) this.setPlayerHidden(true);
-      this.crowdOn = show.crowd;
-      if (this.crowdOn) this.host.setCrowd(true);
+      this.showAskedCrowd = show.crowd;
+      if (this.showAskedCrowd) this.host.setCrowd(true);
       this.startSong();
       this.changed();
       return true;
@@ -615,7 +623,7 @@ export class PerformanceSession<P = unknown> {
     this.setPlayerHidden(false);
     const host = this.host;
     host.showMembers();
-    if (this.crowdOn) host.setCrowd(false);
+    if (this.showAskedCrowd) host.setCrowd(false);
     host.followEnabled = this.followWas;
     host.held = this.heldWas;
     // the camera as it was, and where she stood if she walked in the crowd
@@ -623,7 +631,7 @@ export class PerformanceSession<P = unknown> {
     if (this.outfitWas !== null && host.outfit !== this.outfitWas) host.wear(this.outfitWas);
     this.saved = null;
     this.walked = false;
-    this.crowdOn = false;
+    this.showAskedCrowd = false;
     this.seconds = this.duration = 0;
     this.changed();
     try {
