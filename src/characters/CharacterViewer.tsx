@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import {
-  Aperture, Bone, Bookmark, Check, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
+  Aperture, Bone, Bookmark, ChevronDown, Copy, Download, Focus, ImagePlus, Keyboard, Link2, Loader2, Lock, Move, Pause, Pencil, PersonStanding, Play, Plus, Repeat,
   RotateCcw, Search, Share2, Shirt, Smile, Star, Theater, Trash2, Users, X,
 } from "lucide-react";
 import { useSiteNav } from "../home/HomeNav";
@@ -14,7 +14,8 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
-import { costumeTitle } from "../live/costumeTitle";
+import { OutfitCard } from "./OutfitCard";
+import { SOFT_TEXT, costumeLabel, costumeThumbUrl, pickedRing, usualHairs } from "./outfits";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { liveAudioUrl, loadLive, type LiveInfo } from "./performance";
 import { assignParts, joinPart, switchPart } from "./group";
@@ -186,7 +187,6 @@ const MOVE_HINT = "Drag her or the four arrows to move her, either ring to turn 
 const LOCKED_HINT = "Places are locked: unlock them in View";
 
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
-const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
 /** A background's picker tile (scripts/make_background_thumbs.py): 256 x 144, where the background is about 1940 x 1100. */
 const bgThumbUrl = (id: string) => assetUrl(`/assets/story/backgrounds/thumbs/${id}.webp`);
 /** A 3D room's picker tile (scripts/render_room_thumbs.mjs): 256 x 144, the room from the front without her. */
@@ -201,9 +201,8 @@ const ROOM_GROUPS: { label: string; rooms: { id: string; name: string }[] }[] = 
   })),
 ];
 
-/** Text and lines on the light windows (docs/ui.md's ink, and a grey at 5.9:1 on white). */
+/** Text and lines on the light windows (docs/ui.md's ink; its grey at 5.9:1 on white is outfits.ts's SOFT_TEXT). */
 const WINDOW = "bg-white text-[#1b2230]";
-const SOFT_TEXT = "text-[#5b6474]";
 const RULE = "border-[#e3e6ec]";
 
 interface MotionInfo {
@@ -266,14 +265,6 @@ function defaultCostume(catalog: CostumeCatalog, cid: number): string | null {
   const latest = (c: CatalogCostume) => c.wornIn.map((l) => l.slice(l.indexOf("-") + 1)).sort().pop() ?? "";
   const recent = options.filter((c) => c.wornIn.length).sort((a, b) => latest(b).localeCompare(latest(a)))[0];
   return (recent ?? options[0])?.id ?? null;
-}
-
-/** A costume's name and the line under it (costumeTitle: a live costume's song, else its masterdata series). */
-function costumeLabel(catalog: CostumeCatalog | null, id: string): { name: string; sub: string } {
-  const c = catalog?.costumes.find((x) => x.id === id);
-  if (!c || !catalog) return { name: id.replace("3d_costume_", ""), sub: "" };
-  const { name, sub } = costumeTitle(c, catalog);
-  return { name, sub: sub || c.nameJa };
 }
 
 /** An expression's key in words: `expression_laugh-close` -> "laugh, eyes closed". */
@@ -2145,9 +2136,6 @@ function MemberFilter({ members, value, onChange, all = true }: {
   );
 }
 
-const pickedRing = (on: boolean) =>
-  on ? "outline outline-[3px] outline-offset-2 outline-game-accent" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]";
-
 function CharacterPanel({ current, catalog, onPick }: { current: number | null; catalog: CostumeCatalog | null; onPick: (cid: number) => void }) {
   return (
     <div className="space-y-5">
@@ -2214,15 +2202,7 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
     return out.sort((a, b) => Number(b.exported) - Number(a.exported) || a.seriesId - b.seriesId || a.hair - b.hair);
   }, [catalog, whose, favsOnly, favs]);
   // each member's usual hairstyle (most of her costumes'): other ones are tagged
-  const usualHair = useMemo(() => {
-    const count = new Map<number, Map<number, number>>();
-    for (const c of catalog?.costumes ?? []) {
-      const hers = count.get(c.characterId) ?? new Map<number, number>();
-      hers.set(c.hair, (hers.get(c.hair) ?? 0) + 1);
-      count.set(c.characterId, hers);
-    }
-    return new Map([...count].map(([who, hairs]) => [who, [...hairs].sort((a, b) => b[1] - a[1])[0][0]]));
-  }, [catalog]);
+  const usualHair = useMemo(() => usualHairs(catalog), [catalog]);
   if (!catalog) return <p className={`text-sm ${SOFT_TEXT}`}>Loading costumes…</p>;
   const wearers = STORY_MEMBERS.filter((c) => catalog.costumes.some((x) => x.characterId === c && x.exported));
   const herName = castMember(cid)?.ja.split(" ").pop() ?? "";
@@ -2259,35 +2239,18 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
           const theirs = c.characterId !== cid;
           return (
             <div key={c.id} className="group relative">
-              <button
+              <OutfitCard
+                picture={c.thumb ? costumeThumbUrl(c.id) : null}
+                title={en}
+                sub={sub}
+                on={on}
+                available={c.exported}
+                // (whose outfit, where it isn't hers)
+                badge={theirs && <MemberBadge characterId={c.characterId} size={18} className="ring-2 ring-white" />}
+                chip={c.hair !== usualHair.get(c.characterId) ? `Hair ${c.hair}` : null}
+                tooltip={`${sub || c.nameJa} (${c.id})`}
                 onClick={() => onPick(wear(c.id))}
-                disabled={!c.exported}
-                aria-pressed={on}
-                title={`${sub || c.nameJa} (${c.id})`}
-                className={`flex w-full flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${pickedRing(on)}`}
-              >
-                <div className="relative aspect-[3/4] w-full">
-                  {c.thumb ? (
-                    <img src={thumbUrl(c.id)} alt="" loading="lazy" className={`h-full w-full object-cover ${c.exported ? "" : "opacity-30 grayscale"}`} />
-                  ) : (
-                    <div className="flex h-full items-center justify-center text-[#c9ced8]"><Shirt size={36} /></div>
-                  )}
-                  {on && (
-                    <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-game-accent text-white">
-                      <Check size={14} strokeWidth={3} />
-                    </span>
-                  )}
-                  <span className="absolute bottom-1.5 left-1.5 flex items-center gap-1">
-                    {/* whose outfit, where it isn't hers */}
-                    {theirs && <MemberBadge characterId={c.characterId} size={18} className="ring-2 ring-white" />}
-                    {c.hair !== usualHair.get(c.characterId) && <span className="rounded bg-white/90 px-1.5 text-[11px]">Hair {c.hair}</span>}
-                  </span>
-                </div>
-                <div className="bg-white px-2 py-1.5">
-                  <div className={`truncate text-sm ${c.exported ? "" : SOFT_TEXT}`}>{en}</div>
-                  <div className={`truncate font-jp text-[11px] ${SOFT_TEXT}`}>{c.exported ? sub : "Not available"}</div>
-                </div>
-              </button>
+              />
               {c.exported && <StarButton on={favs.includes(c.id)} onToggle={() => toggleFav(c.id)} label={en} />}
             </div>
           );

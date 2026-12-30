@@ -363,6 +363,16 @@ const ov = (await invoke({ url: "/api/overview?days=2", headers: session })).jso
 assert.equal(ov.liveOpens.days.length, 2);
 assert.equal(ov.quota, undefined);
 assert.equal(ov.shares, undefined);
+assert.equal(ov.cf, null); // no Cloudflare analytics token: no R2 part
+// with one: the window asked for, and a failed read is the part's error, not the page's
+let cfAsked = null;
+const withCf = (traffic) => createAdminHandler({ project: "p", clientId: CLIENT_ID, allowlist, sessionSecret: SECRET, logEntries: async () => [], series: async () => [], getKey, clock, cloudflare: { traffic } });
+const cfOv = (await invokeWith(withCf(async (q) => ((cfAsked = q), { blocks: { total: 0 } })), { url: "/api/overview?days=3", headers: session })).json();
+assert.deepEqual(cfOv.cf, { blocks: { total: 0 } });
+assert.equal(cfAsked.to - cfAsked.from, 3 * 86_400_000);
+const cfDown = (await invokeWith(withCf(async () => { throw new Error("Cloudflare GraphQL: HTTP 503"); }), { url: "/api/overview?days=3", headers: session })).json();
+assert.match(cfDown.cf.error, /HTTP 503/);
+assert.equal(cfDown.liveOpens.days.length, 3);
 const ld = (await invoke({ url: "/api/loads?days=3", headers: session })).json();
 assert.equal(ld.days, 3);
 assert.deepEqual(ld.pages, {});

@@ -272,9 +272,11 @@ function openFloor(meshes: THREE.Object3D[], levels: (from: THREE.Vector3, dir: 
  * set's ASTC version (`<id>_astc.glb`, the game's own compressed textures: a room 9x lighter on the GPU, 139_courtyard
  * 425 -> 48 MB, measured 2026-12-21 by the #165 session), its half-size `_astc_lo` (or `_astc_lo256` on a slow link)
  * first; the plain `<id>.glb` where there's none (the four lightbake-shader sets, PR #369) or it fails. `loUrl`: the lo
- * GLB it came from, whose top levels upgradeDeferredMip0 fetches.
+ * GLB it came from, whose top levels upgradeDeferredMip0 fetches. For a caller outside: `loader` needs its KTX2 loader
+ * set (the ASTC GLBs are KTX2), and what loadStorySet does after is the caller's: prepareRawProp with Unity's texture
+ * rows where `gltf.scene.userData.textureRows` is "unity", and upgradeDeferredMip0 from `loUrl` for the top levels.
  */
-async function loadSetGltf(loader: GLTFLoader, glbUrl: string): Promise<{ gltf: GLTF; loUrl: string | null }> {
+export async function loadSetGltf(loader: GLTFLoader, glbUrl: string): Promise<{ gltf: GLTF; loUrl: string | null }> {
   if (!astcSupported()) return { gltf: await loader.loadAsync(glbUrl), loUrl: null };
   const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
   const quiet404 = (url: string, e: unknown) => {

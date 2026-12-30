@@ -662,7 +662,7 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
                     return <SkillRow key={i} kind={kind} skill={s} skey={k} level={sLv} detail={detail!} lang={lang} none={p.none} />;
                   })}
                 </ul>
-                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} />}
+                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} ai={keys.some((k) => !!k && !!detail!.en?.skills[k]?.a && !!englishAt(detail!, k, sLv))} />}
               </Section>
             </>
           )}
@@ -1256,6 +1256,7 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
   const lv = Math.min(level, skillLevels(skill));
   const ap = apAt(skill, lv);
   const en = lang === "en" ? englishAt(detail, skey, lv) : null;
+  const ai = !!en && !!detail.en?.skills[skey]?.a;
   return (
     <li className="flex gap-3 border-b border-line py-3 last:border-0">
       {skill.i ? <img src={assetUrl(skillIcon(skill.i))} alt="" loading="lazy" className="h-11 w-11 shrink-0 object-contain" /> : <span className="h-11 w-11 shrink-0" />}
@@ -1264,6 +1265,7 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-jp text-sm font-medium">
           {en?.name ?? skill.n}
           {!!ap && <span className="rounded-full bg-action-gradient px-2 py-px font-sans text-[11px] font-medium text-white">AP {ap}</span>}
+          {ai && <span className="rounded-full border border-line px-2 py-px font-sans text-[11px] font-medium text-muted">AI</span>}
         </div>
         {en && <div className="font-jp text-[11px] text-muted">{skill.n}</div>}
         <p className="mt-1 font-jp text-[13px] leading-relaxed text-fg/85">
@@ -1279,9 +1281,10 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
   );
 }
 
-function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
+function SkillCredit({ mode, src, ai }: { mode: "sis" | "rg"; src?: string[]; ai: boolean }) {
   // School Idol Stage skills are the site's own English ("s", #547); the rhythm game's are linkura's; card titles kachagain's
-  // and Idol Story's (data_cache/card_titles_en.json)
+  // and Idol Story's (data_cache/card_titles_en.json). The site's own English, and its fills ("e"), were written with AI:
+  // those skills say AI next to their name
   const hasLinkura = mode === "rg" && !!src?.includes("l");
   const link = "text-action underline underline-offset-2";
   return (
@@ -1297,7 +1300,7 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
           , with the game's numbers
         </>
       )}
-      .
+      .{ai && " Skills marked AI were translated with AI and may have mistakes."}
     </p>
   );
 }

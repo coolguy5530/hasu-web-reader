@@ -56,6 +56,7 @@ jobs:
         run: |
           node services/asset-signer/server.test.mjs
           node services/admin/server.test.mjs
+          node services/shared/cloudflare.test.mjs
           node services/beta/server.test.mjs
           node services/beta/feedbackIssue.test.mjs
 
@@ -88,6 +89,10 @@ jobs:
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests
         run: python3 -I scripts/test_karaoke_fixes.py
+
+      # the GCS -> R2 mirror's plan (#753); its GCS and S3 clients are imported only when it runs, so stdlib is enough
+      - name: R2 mirror tests
+        run: python3 -I services/r2-sync/test_sync.py
 
       - name: Gacha draw tests
         run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs

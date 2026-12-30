@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Deploy the signed-URL redirect service to Cloud Run (project hasu-archive). SIGNING_MODE in env.yaml
-# picks GCS V4 or Cloud CDN links; flipping it without a rebuild is in docs/asset-server.md.
+# Deploy the signed-URL redirect service to Cloud Run (project hasu-archive). SIGNING_MODE in env.yaml picks the
+# links: r2 (R2's public domain, R2_BASE_URL; live since 2026-12-30), cdn (Cloud CDN, the rollback) or gcs (GCS V4);
+# flipping it without a rebuild is in docs/asset-server.md, "Cloudflare R2".
 set -euo pipefail
 
 PROJECT="${GCP_PROJECT:-hasu-archive}"
@@ -81,6 +82,19 @@ for var in ALLOWED_PREFIXES PUBLIC_PREFIXES; do
     esac
   done
 done
+# Don't move production off the links it's on by deploying an old env.yaml (2026-12-30: the switch to R2 was made with
+# gcloud, and a checkout from before it, such as beta until its next rebuild, still says cdn, which would put the Google
+# egress bill back on). ALLOW_MODE_CHANGE=1 deploys a different SIGNING_MODE on purpose.
+live_mode="$(printf '%s' "$live_env" | tr ';' '\n' | sed -nE "s/.*'name': 'SIGNING_MODE', 'value': '([^']*)'.*/\1/p" | head -1)"
+want_mode="$(sed -nE 's/^SIGNING_MODE: "([^"]*)"/\1/p' "$ENV_FILE")"
+if [ -n "$live_mode" ] && [ "$live_mode" != "${want_mode:-gcs}" ]; then
+  if [ "${ALLOW_MODE_CHANGE:-}" = "1" ]; then
+    echo "warning: SIGNING_MODE ${live_mode} -> ${want_mode:-gcs} (ALLOW_MODE_CHANGE=1)" >&2
+  else
+    echo "refusing to deploy: the live signer's SIGNING_MODE is ${live_mode}, this env.yaml says ${want_mode:-gcs} (deploy from an up-to-date checkout, or ALLOW_MODE_CHANGE=1)" >&2
+    exit 1
+  fi
+fi
 
 cp -R "$DIR" "$STAGE/asset-signer"
 cp -R "${DIR}/../shared" "$STAGE/shared"

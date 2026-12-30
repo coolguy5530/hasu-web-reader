@@ -1,7 +1,7 @@
 // node --experimental-strip-types --test src/assetSigning.test.mjs (CI): the client side of the CDN's prefix signatures
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MIN_LEFT_MS, encodeAssetPath, parseSignatures, toCanonical, toDirect, usable } from "./assetSigningCore.ts";
+import { MIN_LEFT_MS, encodeAssetPath, isPublic, parseSignatures, toCanonical, toDirect, usable } from "./assetSigningCore.ts";
 
 const CDN = "https://cdn.example.com";
 const SIGNER = "https://signer.example.run.app";
@@ -61,4 +61,19 @@ test("toCanonical maps direct links, and URLs resolved against them, back to the
   assert.equal(toCanonical(`${CDN}/3d/a.glb?v=1`, SIGNER, [null, "https://other.example"]), `${CDN}/3d/a.glb?v=1`);
   assert.equal(toCanonical(`${CDN}/3d/a.glb?v=1`, SIGNER, ["https://other.example", CDN]), `${SIGNER}/3d/a.glb?v=1`);
   assert.equal(toCanonical(`${SIGNER}/3d/a.glb?v=1`, SIGNER, [CDN]), `${SIGNER}/3d/a.glb?v=1`);
+});
+
+test("a public origin (the signer's r2 mode, #753): empty queries, links with nothing signed on them", () => {
+  const R2 = "https://assets.example.com";
+  const pub = parseSignatures({ v: 1, base: R2, expires: 1797292800, prefixes: { "3d/": "", "live/": "", "bad prefix/": "" } });
+  assert.deepEqual(pub?.prefixes, { "3d/": "", "live/": "" });
+  assert.equal(toDirect(`${SIGNER}/3d/a@b.glb?v=ab12`, SIGNER, pub), `${R2}/3d/a%40b.glb?v=ab12`);
+  assert.equal(toDirect(`${SIGNER}/live/fes-1/index.json?v=1`, SIGNER, pub), `${SIGNER}/live/fes-1/index.json?v=1`);
+  assert.equal(toDirect(`${SIGNER}/3d/a.glb`, SIGNER, pub), `${SIGNER}/3d/a.glb`);
+  assert.equal(toCanonical(`${R2}/3d/a%40b.glb?v=ab12`, SIGNER, [R2]), `${SIGNER}/3d/a%40b.glb?v=ab12`);
+  // nothing signed: a refusal leaves it alone (assetSigning.ts directLinkRefused)
+  assert.equal(isPublic(pub), true);
+  assert.equal(isPublic(parseSignatures(answer)), false);
+  // still a string or nothing: other types are dropped
+  assert.equal(parseSignatures({ v: 1, base: R2, expires: 1797292800, prefixes: { "3d/": null } }), null);
 });

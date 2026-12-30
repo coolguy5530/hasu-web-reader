@@ -27,6 +27,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
   from the bottom left (Unity's manual), not measured in Unity; it may tile out from the centre. Shows only as the phase of the 4★
   special appeals' line. Needs a Unity render from Terminal.app.
+- **School Idol Stage: the card game's `en.json` predates #790** (#796) (2026-12-30): #790 fixed the English patterns on main and
+  regenerated the card pages; `public/data/idol-stage/en.json` on `beta-slice/idol-stage` keeps the old wording until
+  `translate_stage_text.py` is rerun there and landed with `land.sh`.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
@@ -379,10 +382,20 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   With×MEETS rooms, 102nd–105th rosters, day/evening/night/snow set versions. Door table **(ask)**.
 - **A living campus** (#408) (2026-12-22, phase 3): members walking between spots on a navmesh on a day's schedule, two
   who meet playing a story exchange. Schedule **(ask)**.
-- **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38, With×MEETS streams in
-  their rooms; other recordings on campus spots **(ask)** per case.
-- **The Buds' crowd on the gate road** (#410) (2026-12-22): dark where the crowd stood; draw it or keep you out
-  **(ask)**.
+  In the three.js port (hasu-campus `docs/three-js-port.md`, 2026-12-30) that's track A's item 6; the chats' staging is
+  track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
+  motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
+  near). Part 1 (tears, blush, seated motions left out: #770) is in; part 2 waits for item 6's chats to drive it.
+- **hasu-campus: the seated and walking words** (#781) (2026-12-30, the user: "in hasu campus too"): the site's are in
+  `src/campus/standingWords.ts` (#780: 着座, 座る, 座り, 座ったまま, に座って but not に座っている人; 歩 but not 一歩 or 二歩;
+  走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
+  its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data).
+- **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
+  three.js port's items 10–14: #763, #772, #773, #776, #778); left: With×MEETS streams in their rooms; other recordings
+  on campus spots **(ask)** per case.
+- **The follow camera in small rooms** (#798) (2026-12-30, from the port's item 20, PR #789): in a reference room's
+  tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
+  walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 - **The full campus at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
   devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor.
@@ -521,18 +534,31 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
-- **Downloads that skip the CDN** (#752) (2026-12-29) **(ask)**: the signer still gives every request without `?v=` a
-  1-hour GCS link (about $0.12/GiB, against $0.08–0.09 on the CDN). Since the CDN went live that's about 30 GB a day:
-  outside crawls through the signer that fake an allowed `Origin` (235k requests, at least 165 GiB, on Dec 17, 18 and 29),
-  plus a few thousand unversioned requests a day from the pages (`story/backgrounds/`, `live/thumbnails/`, `gacha/` art,
-  `pjsk/ui/`). Options: CDN links for unversioned requests with `v` = the object's generation, version those paths in
-  the client, a per-IP rate limit in the signer. December's estimated spend and how it was measured: `docs/monitoring.md`,
-  "Not covered yet".
-- **Serve the assets from Cloudflare R2** (#753) (2026-12-29) **(ask)**: sized in the issue. Only the 53 GB the site
-  serves (160k objects, largest 137 MiB) would move; `archive/` and `dump/` stay on GCS. R2 has no egress fees, so about
-  $550–650 a month comes down to ~$18–22 (public behind a custom domain), ~$45 (signed with WAF HMAC on Pro) or ~$25–33 (a
-  Worker). Needs a Cloudflare account and a domain, and the user's pick of access model. Check Brotli `Content-Length`
-  (`no-transform`), Range and CORS on a few files first. Settles #752 too.
+- **The campus port's shared code checked on main: its tests in CI, the thumbnails re-recorded for LiveCast** (#774)
+  (2026-12-30): the shared slice's `ci.yml` and `data_cache/costume_thumbs.json` are older than main's, so the steps for
+  `src/live/venueBatch.test.mjs` (#763) and `src/campus/*.test.mjs` (#773) and the record of the 474 thumbnails re-rendered
+  through `liveCast.ts` (#772, 0 changed) were left out of the landings; add them, and rename `live-viewer.md`'s
+  `LiveStage.stageRoot` / `placeItems` / `applyPose` to `LiveCast`'s, when that code reaches main.
+- **Serve the assets from Cloudflare R2** (#753) (2026-12-29): switched 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`;
+  `docs/asset-server.md`, "Cloudflare R2"). Monitoring moved to Cloudflare's analytics (the admin's Overview, the hourly
+  hasu-cf-watch and its alerts; `docs/monitoring.md`, "Cloudflare"). Left: re-check live load times around 2027-01-02 (the first day after the switch: live
+  p50 4.1 → 6.1 s, p95 18 → 31 s, as returning visitors re-downloaded everything under the new domain, median 0.7 → 5–24 MB
+  a visit, with the edge cache still filling; first bytes unchanged), an iPhone Safari playback check,
+  and **(ask)** about two quiet weeks on (around 2027-01-13) retiring the Cloud CDN load balancer and its signing key, with
+  #755.
+- **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror
+  (`hasu-r2-sync`, #754) is for the switch only, so GCS can stay the source of truth and `SIGNING_MODE=cdn` stays a
+  rollback. About two quiet weeks after the switch: the scripts and services that write the served folders (about 28
+  files name the bucket), and hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs` for `campus-web/`, write to R2. Then the
+  mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
+  folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
+  Optional: `archive/` and `dump/` to a private R2 bucket.
+- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: after #755 settles. The
+  Cloudflare side (R2 bucket, domain, CORS, cache / transform / WAF rules) exists only as prose in `docs/asset-server.md`,
+  "Cloudflare R2"; put it in Terraform (or an idempotent script like `services/monitoring/setup.sh`), `apply` only with
+  the user's OK. GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN and alert
+  settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand flips like
+  `SIGNING_MODE`, and a replace could release the CDN's IP.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.

@@ -410,6 +410,28 @@ assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin
 const offLink = await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } });
 assert.match(offLink.headers.location, /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/); // the per-file link
 
+// 6c. r2 mode (#753): plain links to R2's public domain, unversioned ones too; /sign-prefixes names it with empty signatures
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "r2" }), /R2_BASE_URL/);
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "http://assets.example.com" }), /R2_BASE_URL/);
+assert.throws(() => createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com/x" }), /R2_BASE_URL/);
+const r2Linker = createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com/" }, { gcs: fakeGcs });
+assert.equal(await r2Linker({ objectKey: "story/voice/vo_1@kaho.webm", extraQuery: [["v", "ab12cd34"]] }), "https://assets.example.com/story/voice/vo_1%40kaho.webm?v=ab12cd34");
+assert.equal(await r2Linker({ objectKey: "3d/a.glb", method: "GET" }), "https://assets.example.com/3d/a.glb");
+assert.equal(r2Linker.prefixes.base, "https://assets.example.com");
+// dev-key prefixes keep signed GCS links (not mirrored; public on R2)
+const r2Keyed = createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com", PROTECTED_PREFIXES: "pjsk/" }, { gcs: fakeGcs });
+assert.match(await r2Keyed({ objectKey: "pjsk/x.glb", extraQuery: [["v", "1"]] }), /^https:\/\/storage\.googleapis\.com\//);
+assert.equal(await r2Keyed({ objectKey: "3d/x.glb", extraQuery: [["v", "1"]] }), "https://assets.example.com/3d/x.glb?v=1");
+const r2Handler = createSignerHandler({ signUrl: r2Linker, clock: () => w.start + 3 * day });
+const r2Answer = JSON.parse((await invoke(r2Handler, { url: "/sign-prefixes", headers: { origin: "https://coolguy5530.github.io" } })).body);
+assert.equal(r2Answer.base, "https://assets.example.com");
+assert.deepEqual(Object.values(r2Answer.prefixes), Array(Object.keys(r2Answer.prefixes).length).fill(""));
+const r2Versioned = await invoke(r2Handler, { url: "/story/voice/vo_1@kaho.webm?v=ab12cd34", headers: { origin: "https://coolguy5530.github.io" } });
+assert.equal(r2Versioned.headers.location, "https://assets.example.com/story/voice/vo_1%40kaho.webm?v=ab12cd34"); // no stray "&"
+const r2Plain = await invoke(r2Handler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } });
+assert.equal(r2Plain.headers.location, "https://assets.example.com/3d/a.glb");
+assert.equal(r2Plain.headers["cache-control"], "private, max-age=900");
+
 // 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
 const report = {
   v: 1, page: "story", id: "103-ep1-part1", outcome: "shown", ms: 4321.6, ttfb: 180,

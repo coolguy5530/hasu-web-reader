@@ -17,10 +17,11 @@ Run after any write to the bucket (upload_assets_gcs.sh and update_store_manifes
 `gcloud storage cp` or fetch_alst.py doesn't), then commit the four src/assetVersions*.ts tables, and deploy:
     uv run scripts/update_asset_versions.py
 
-The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: School Idol Stage and the SIFAS dances; docs/beta.md) go in
-src/assetVersionsBeta.ts, which only the beta build (and dev servers) read (assetPaths.ts), so main's pages don't carry their
-2,191+ entries (19 KB gzipped, +75%, for features main doesn't have; #310). Every branch writes both files the same way,
-so a feature branch's upload can't drop the other's. A feature that goes to main comes off those lists.
+The beta lane's folders (BETA_PREFIXES and BETA_FOLDERS: School Idol Stage, the SIFAS dances and the campus walk's
+minigame HUD, reference rooms and day pieces; docs/beta.md) go in src/assetVersionsBeta.ts, which only the beta build (and dev servers) read
+(assetPaths.ts), so main's pages don't carry their 2,191+ entries (19 KB gzipped, +75%, for features main doesn't have;
+#310). Every branch writes both files the same way, so a feature branch's upload can't drop the other's. A feature
+that goes to main comes off those lists.
 
 The gacha's folders (gacha/, live on the site since its first release; docs/gacha.md) go in src/assetVersionsGacha.ts,
 which only its pages (gacha.html, cards.html, card/<series>.html, and on the beta collection.html) load and register
@@ -35,6 +36,11 @@ entries would have nearly doubled every page's table (+96 KB before compression)
 The campus walk's Unity WebGL build (campus-web/, the beta's campus-full.html) isn't in any table: each build has a folder
 of its own that's never written again, and the page versions its files by the build's id, read from campus-web/current.json
 (docs/asset-server.md, "The campus walk's web build").
+
+Before writing the tables it brings the R2 mirror up to date for the folders whose versions changed (the Cloud Run job
+hasu-r2-sync, services/r2-sync/sync.py, #753), and stops if that fails: pages that get a new version from R2 before R2
+has the new file would be served the old one under the new URL, and Cloudflare would keep it for 7 days. HASU_R2_SYNC=off
+skips it (the tables are then written without R2 being checked).
 """
 
 from __future__ import annotations
@@ -42,6 +48,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -61,7 +68,7 @@ BETA_PREFIXES: tuple[str, ...] = ()
 # the gacha's own table (OUT_GACHA): every gacha/ folder but those the shared table keeps (the front page's)
 GACHA_PREFIX = "gacha"
 GACHA_SHARED = ("gacha/launcher", "gacha/icon/skill")
-BETA_FOLDERS = ("live/idol-stage/", "live/sifas-")
+BETA_FOLDERS = ("live/idol-stage/", "live/sifas-", "live/campus-hud/", "live/campus-mirror/", "live/campus-day/")
 # the MV player's own table (OUT_MV)
 MV_FOLDERS = ("pjsk/mv/", "pjsk/ui/")
 
@@ -111,6 +118,37 @@ def fingerprint(files: list[str]) -> str:
     return hashlib.sha1("\n".join(sorted(files)).encode()).hexdigest()[:8]
 
 
+def current_versions() -> dict[str, str]:
+    """The folders and versions the checked-out tables hold now."""
+    out: dict[str, str] = {}
+    for path in (OUT, OUT_BETA, OUT_GACHA, OUT_MV):
+        if path.exists():
+            for k, v in re.findall(r'^\s*("(?:[^"\\]|\\.)*"): ("[0-9a-f]+"),$', path.read_text(), re.M):
+                out[json.loads(k)] = json.loads(v)
+    return out
+
+
+R2_SYNC_JOB = ("hasu-r2-sync", "hasu-archive", "us-central1")  # services/r2-sync/deploy.sh
+R2_SYNC_ARGS_MAX = 3000  # past this many characters of folder names, the job runs over everything instead
+
+
+def sync_r2(changed: list[str]) -> None:
+    """Run hasu-r2-sync over `changed` folders and wait; exit if it fails (see the module docstring)."""
+    if not changed or os.environ.get("HASU_R2_SYNC", "").lower() == "off" or BUCKET != "gs://hasu-archive-assets":
+        return
+    job, project, region = R2_SYNC_JOB
+    dirs = ",".join(sorted(changed))
+    # "^|^": a list separator other than the comma, so the folder list stays one argument
+    args = [f"--args=^|^--dirs={dirs}"] if len(dirs) <= R2_SYNC_ARGS_MAX else []
+    print(f"syncing R2 for {len(changed)} changed folders{'' if args else ' (all of it: too many to list)'} ...", flush=True)
+    r = subprocess.run(["gcloud", "run", "jobs", "execute", job, f"--project={project}", f"--region={region}", "--wait", *args])
+    if r.returncode:
+        sys.exit(f"the R2 sync failed, so the tables weren't written (its log: gcloud logging read "
+                 f"'resource.type=\"cloud_run_job\" resource.labels.job_name=\"{job}\"' --project={project} --limit=5). "
+                 "Fix it and re-run. HASU_R2_SYNC=off writes them without syncing: then run the job over these folders "
+                 "yourself before the deploy, or R2 serves the old files under the new versions.")
+
+
 def main() -> None:
     objects = list_bucket()
     if not objects:
@@ -120,6 +158,9 @@ def main() -> None:
         d, _, base = name.rpartition("/")
         by_dir[d].append(f"{base}\t{fp}")
     versions = {d: fingerprint(files) for d, files in by_dir.items()}
+    before = current_versions()
+    # new or changed folders, and emptied ones (their files are deleted from R2 too)
+    sync_r2([d for d, v in versions.items() if before.get(d) != v] + [d for d in before if d not in versions])
     main_v: dict[str, str] = {}
     beta_v: dict[str, str] = {}
     gacha_v: dict[str, str] = {}

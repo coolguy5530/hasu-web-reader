@@ -211,6 +211,7 @@ class CardDetails:
            Nothing else stands in for them (kachagain's skill text, 'k', is no longer used; its card names still are).
         1. linkura-master-translation (credited 'l'): template-matched across all levels of RG, Center, CenterAttr.
         2. card_skills_en_extra.json (credited 'e'): curated fills for the final EOS cards.
+        The site's own English (0 and 2) was written with AI: those skills carry "a": 1, and the page labels them.
         """
         out: dict[str, dict] = {}
         sources: set[str] = set()
@@ -220,7 +221,7 @@ class CardDetails:
         for sid in sorted(sis):
             name, tpl = stage_text.name(skills[sid]["n"]).en, stage_text.card_templates(skills[sid]["t"])
             if name and tpl is not None:
-                out[sid] = {"n": name, "t": tpl}
+                out[sid] = {"n": name, "t": tpl, "a": 1}
                 sources.add("s")
 
         raw = self.skills_en.get(str(series))
@@ -237,14 +238,16 @@ class CardDetails:
             norm_t = JP_NUM_RE.sub("{#}", sk["t"][0])
             en_n = l_names.get(jp_n) or e_names.get(jp_n) or (jp_n if not HAS_JP_RE.search(jp_n) else None)
             en_t = l_tpls.get(norm_t)
+            ai = False
             if en_t is not None:
                 sources.add("l")
             else:
                 en_t = e_tpls.get(norm_t)
                 if en_t is not None:
                     sources.add("e")
+                    ai = True
             if en_n and en_t is not None:
-                out[sid] = {"n": en_n, "t": en_t}
+                out[sid] = {"n": en_n, "t": en_t, **({"a": 1} if ai else {})}
 
         en_name = self.titles_en.get(jp_name) or (raw["name"] if raw else jp_name)
         en_block: dict = {"name": en_name, "skills": dict(sorted(out.items()))}
