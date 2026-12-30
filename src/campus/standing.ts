@@ -11,7 +11,7 @@ const NOT_STANDING_WORDS = /着座|歩|走|座る|寝/;
 let notStanding: Set<string> | null = null;
 let loading: Promise<void> | null = null;
 
-/** Fetch the motion list once (the walk asks as it starts, so it's in before the first talk). */
+/** Fetch the motion list once (the walk asks as it starts, so it's in before the first talk, and each talk asks again if it failed). */
 export function loadStandingRule(): Promise<void> {
   loading ??= fetch(assetUrl("/assets/3d/metadata/motions.json"))
     .then((r) => {
@@ -22,7 +22,7 @@ export function loadStandingRule(): Promise<void> {
       notStanding = new Set(list.filter((m) => NOT_STANDING_WORDS.test(m.description ?? "")).map((m) => m.id));
     })
     .catch((e) => {
-      // (without it every motion plays, as the Unity walk does; asked again by the next talk)
+      // (without it every motion plays, as the Unity walk does; asked again as the next talk starts)
       console.warn("[campus] the motions' list didn't load: seated motions will play on the walk", e);
       loading = null;
     });
@@ -31,6 +31,5 @@ export function loadStandingRule(): Promise<void> {
 
 /** Whether a story motion can be played standing (every one, until the list is in). */
 export function standing(motion: string): boolean {
-  if (!notStanding) void loadStandingRule();
   return !notStanding?.has(motion);
 }

@@ -5,7 +5,7 @@ import { assetUrl } from "../remoteAssets";
 import * as THREE from "three";
 import type { CampusMember } from "./member";
 import type { CampusEvent, CampusTalk } from "./npcs";
-import { standing } from "./standing";
+import { loadStandingRule, standing } from "./standing";
 import { TalkTears } from "./talkTears";
 
 /** The reader's loudness gate for the flap: AudioMixer's level ((dB + 48) / 30) over this (StageCanvas VOICE_AUDIBLE_LEVEL). */
@@ -74,6 +74,7 @@ export class TalkStaging {
     this.talk = talk;
     this.herCid = herCid;
     this.firstLine = true;
+    void loadStandingRule(); // (in already, unless it failed as the walk came up)
     if (her) this.cast.set(herCid, her);
     if (you) this.cast.set(you.cid, you);
     const cued = new Set<number>();

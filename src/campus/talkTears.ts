@@ -33,8 +33,8 @@ function loadTears(cid: number): Promise<StoryTears | null> {
       releaseGlbBinary(gltf);
       return new StoryTears(json, gltf.scene);
     }).catch((e) => {
+      // (kept: not asked for again each talk she cries in)
       console.warn(`[campus] 3d_tears_${cid} didn't load: she cries without tears`, e);
-      prefabs.delete(cid);
       return null;
     });
     prefabs.set(cid, p);
@@ -85,6 +85,8 @@ export class TalkTears {
       const m = cast.get(cid);
       if (!m) continue;
       this.want.add(m);
+      // (her prefab is one per character: on whom she was before a switch or a rebuild, running out, it comes to her)
+      this.handOver(m);
       const held = this.on.get(m);
       if (held) {
         held.left = Infinity;
@@ -93,6 +95,7 @@ export class TalkTears {
       }
       void loadTears(cid).then((tears) => {
         if (!tears || token !== this.token || !this.want.has(m) || this.on.has(m)) return;
+        this.handOver(m);
         tears.attach(m.stand, m.model);
         this.fx.add(tears.fx);
         this.on.set(m, { tears, left: Infinity });
@@ -106,6 +109,11 @@ export class TalkTears {
         }
       });
     }
+  }
+
+  /** Another of her (the same character, freed or before a switch) lets go of her prefab. */
+  private handOver(m: CampusMember) {
+    for (const other of [...this.on.keys()]) if (other !== m && other.cid === m.cid) this.drop(other);
   }
 
   /** Her story face hears of her tears (its transitions and blinks drive them): when either comes in. */
@@ -125,10 +133,8 @@ export class TalkTears {
     const [level, fade] = cue.bl ?? [0, 0];
     if (level !== (this.blushOf.get(m) ?? 0)) {
       const f = this.flush(m);
-      if (f) {
-        if (jump) f.set(level);
-        else f.play(level, fade);
-      }
+      if (jump) f.set(level);
+      else f.play(level, fade);
       this.blushOf.set(m, level);
     }
     const [store, flow, emotions] = cue.tr ?? [0, 0, []];
@@ -143,7 +149,7 @@ export class TalkTears {
   /** A [顔紅潮操作] during a line: FaceFlushPlay(level, fade). */
   blush(m: CampusMember, level: number, fade: number) {
     this.blushOf.set(m, level);
-    this.flush(m)?.play(level, fade);
+    this.flush(m).play(level, fade);
   }
 
   /** A [涙再生] / [全涙停止] / [流涙停止] during a line: TearsHandler's levels, as the command sets them. */
@@ -204,8 +210,8 @@ export class TalkTears {
     for (const m of [...this.on.keys()]) this.drop(m);
   }
 
-  /** Her face's blush (found once a talk first gives her one), or null where her costume has no face material for it. */
-  private flush(m: CampusMember): FaceFlush | null {
+  /** Her face's blush (found once a talk first gives her one; it writes nothing where her costume has no face material for it). */
+  private flush(m: CampusMember): FaceFlush {
     const had = this.flushes.get(m);
     if (had) return had.flush;
     const flush = new FaceFlush(m.model);
