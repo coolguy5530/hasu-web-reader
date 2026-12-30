@@ -746,6 +746,19 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
   penlight colours; the exports' stand-ins (timelines copied from another live: 撫子祭's ten and ALC 第2部's three, all
   of theirs; penlights from the roster or a unit's singers; the stand-in clip over a reaction) are left out
   (`dumpOnlyAudience`), so only 竜胆祭's and Bloom Garden Party's crowds play tracks. The choreo viewer keeps them.
+- **The off-campus venues** (M17e): each is the game's own stage, a place of its own (track E's, from the Places list,
+  arriving at the Unity walk's spot behind the audience), so a song swaps the place's still stage for the concert's (no
+  shift). Kanazawa Castle Park (21) 103期11月度 (fes-20231129), the prefectural library (23) 103期1月度 (fes-20240131), Mt.
+  Utatsu (04) 104期OPENING！ (fes-20240429), Kanazawa Station east plaza (02) TWINKLE STAR FESTIVAL!! (fes-20240731), the
+  dome (30) the play-off and its exhibition (fes-20250126, -2), Tokumitsu beach (36) A Day in Summer Light
+  (fes-20250829); none has song lighting in the data (the dome's chip also says screens: its LED screens rebuilt from the
+  broadcast are left out, D5). The four without a crowd layout start from the floor where the stage's own figures stand
+  (`Mob001…`, read from the still stage as loaded: `CampusStage.figurePositions`, `figuresReach`), the dome from its
+  crowd's centre block on the arena floor (area 2, `Arena_A3`: its area 0 is a side block lower down), the beach from its
+  front block (area 0). The dome's and the beach's crowds show while a song plays, in their own colours: the dome's
+  defaults are black and dark blue in all 16 areas, so in its own colours it hardly shows. Measured from the local
+  store (`halls.test.mjs`): each reach lies before its stage across its centre line, within 2 m of her arrival spot's
+  floor.
 
 Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store, with the reference's backup as
 `live/campus-mirror/`, which the bucket doesn't have yet): in the 1st hall at (0, 12) "Start performance", the picker's
@@ -754,7 +767,9 @@ the Arena and Stand cameras (the Arena view as the choreo viewer draws it at 76.
 her at (0, 12), the venue in reach again. The 2nd hall the same way from (0, 8) in its Bloom Garden Party dressing:
 EdelinieN on 39 (On air, Song camera), 竜胆祭's Dream Believers on 37, and 3月度's Overture on 26 (Arena; it has no crowd tracks of
 its own, so its crowd stood in the hall's colours: no derived penlights, no stand-in clip), each leaving the room back
-with her at (0, 8).
+with her at (0, 8). Each venue from inside its reach: the castle park at (0, 12), the library (0, 8), Mt. Utatsu and the
+station plaza (0, 12), the dome's exhibition (KEY of Like!) at (0, 30), the beach at (0, 8); each concert on its stage
+1–2 s after the pick (the local store), the still stage back after it with her where she stood.
 
 ## Side lists: the wardrobe, the month, the time of day (`lists/`; the port's item 25, 2026-12-30)
 
