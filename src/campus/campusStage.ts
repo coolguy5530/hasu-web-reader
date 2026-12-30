@@ -18,6 +18,7 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
+import { loadStandingRule } from "./standing";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 
@@ -163,6 +164,7 @@ export class CampusStage {
     container.appendChild(canvas);
     this.scene.add(this.ground);
     this.scene.add(this.camera);
+    this.scene.add(this.staging.tears.fx);
     this.scene.background = new THREE.Color("#10131b");
     this.setting = new LiveSetting({
       renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
@@ -262,6 +264,7 @@ export class CampusStage {
       this.camYaw = at.yaw;
       this.meet(data);
       this.walk.setStatus("ready");
+      void loadStandingRule(); // (before the first talk: which motions she can play standing)
     } catch (e) {
       player?.dispose();
       console.warn("[campus]", e);
@@ -635,8 +638,11 @@ export class CampusStage {
     for (const m of this.members) this.moveMember(m, dt);
     this.staging.update(dt);
     for (const m of this.everyone()) m.finish(dt);
+    this.staging.afterMembers(dt);
     setToonTime(now / 1000);
     this.placeCamera(dt);
+    this.camera.updateMatrixWorld();
+    this.staging.draw(this.camera);
     if (this.venue) this.venue.update(CAMPUS_LIGHT.at, { playing: true, rate: 1, dt, camera: this.camera });
     this.setting.render(this.camera, true, this.venue);
     this.onTick?.();
@@ -684,6 +690,7 @@ export class CampusStage {
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
     this.staging.end();
+    this.staging.tears.dispose();
     this.walk.onChange = this.walk.onLeaveWalk = undefined;
     for (const m of this.everyone()) m.dispose();
     this.members = [];
