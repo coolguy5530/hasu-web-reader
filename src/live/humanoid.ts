@@ -138,7 +138,7 @@ const TWIST_CHAIN: [string, string, number][] = ["Left", "Right"].flatMap((s) =>
 
 /**
  * The avatar of a body scaled by `s` at the hips with the head kept at its own size (the choreo viewer's Head & hair,
- * LiveStage.buildModel): every rest offset below the hips times `s` (the Head's from the Neck too), those under the
+ * LiveCast.buildModel): every rest offset below the hips times `s` (the Head's from the Neck too), those under the
  * Head as they are, and the humanScale times `s`. A solver on it poses, centres and places the bones where the
  * scaled body draws them.
  */
@@ -162,7 +162,7 @@ export class HumanoidSolver {
   private twist: { b: number; c: number; pass: number; axis: Vec3; muscle: number }[] = [];
   private zeroed: Set<number>;
   /** The hips' ancestors: identity in the solver's maths (the hips come out in the costume root's space); a rig keeps
-   *  their rest transforms and places the hips through them (LiveStage.applyPose). */
+   *  their rest transforms and places the hips through them (LiveCast.applyPose). */
   readonly hipsAncestors: ReadonlySet<number>;
   /** Per bone with mass: its weight and the joints (node, share) its mass point mixes. */
   private massBones: { m: number; ends: [number, number][] }[] = [];
