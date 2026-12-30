@@ -448,6 +448,12 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   `8e76f4d5` deployed with it. Never remove `current.json` or the folder it names. An older folder is still read by tabs
   opened before the pointer moved (the player fetches each place's bundles as it's walked to) and is `--point`'s way back,
   so remove one only once neither matters.
+- **Uploaded on its own, pointed by the user** (since 2026-12-29, hasu-campus #188). A launchd agent on the Mac
+  (hasu-campus `tools/web_sync_auto.mjs`) builds, checks and uploads the newest hasu-campus main, at most every 3 hours,
+  into a new folder. It doesn't move the pointer: the user OKs each build onto the beta (`web_sync.mjs --point <build
+  id>`). After each upload it removes old folders itself (`--remove-old`). It keeps the newest 3 whole builds, the folder
+  the pointer names and the one it named before (`previous` in `current.json`, the rollback). So a hasu-web-reader
+  session doesn't remove `campus-web/` folders any more.
 - **Signed by prefix.** At start the player fetches `files.json` and about 1,631 small files (99.5 MB, 2026-12-29), then
   bundles per place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those
   URLs. The page sets that to `v=<build id>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the
