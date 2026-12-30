@@ -383,7 +383,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
   motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
   near). Part 1 (tears, blush, seated motions left out: #770) is in; part 2 waits for item 6's chats to drive it.
-- **hasu-campus: the seated and walking words** (2026-12-30, the user: "in hasu campus too"): the site's are in
+- **hasu-campus: the seated and walking words** (#781) (2026-12-30, the user: "in hasu campus too"): the site's are in
   `src/campus/standingWords.ts` (#780: 着座, 座る, 座り, 座ったまま, に座って but not に座っている人; 歩 but not 一歩 or 二歩;
   走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
   its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data).
