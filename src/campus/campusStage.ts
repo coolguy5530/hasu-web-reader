@@ -35,6 +35,7 @@ import { CAMPUS, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, roomDoorsIn, type Door } from "./doors";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
+import { CampusStoryGround } from "./storyGround";
 import { moodOf } from "./daylightLook";
 
 export type { CampusStatus };
@@ -68,6 +69,8 @@ const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, 
  * time (0 s) on, looped over this many seconds (up to 600 s, inside it).
  */
 const CROWD_LOOP_S = 600;
+/** A story ground that didn't load is tried again after this long (ms). */
+const STORY_RETRY_MS = 60_000;
 /** The walk's camera's vertical field of view (degrees). */
 const WALK_FOV = 45;
 /** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
@@ -82,6 +85,8 @@ const WALK_PUSH = 0.6;
  * track (x −200) to the 2nd music hall (x 200), seen from above the tallest roof (52 m).
  */
 const MAP = { x: 0, z: 40, size: 420, height: 120 };
+/** Where the members' paths are built (paths.ts): the minimap's square. */
+const PATHS_AREA = { minX: MAP.x - MAP.size / 2, maxX: MAP.x + MAP.size / 2, minZ: MAP.z - MAP.size / 2, maxZ: MAP.z + MAP.size / 2 };
 /** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
 const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
 /** She can talk to someone this close (m). */
@@ -153,9 +158,16 @@ export class CampusStage {
   private setting: LiveSetting;
   private venue: LiveVenue | null = null;
   private room: THREE.Group | null = null;
+  /** The walk's ground: stage 38's own, or with the story ground laid (storyGround.ts) while it shows. */
   private walkable: Ground | null = null;
   /** The members' paths round the campus (paths.ts), once the campus is in. */
   paths: CampusPaths | null = null;
+  /** Stage 38's own ground (the walk's from the start, and while a show steps the story ground aside). */
+  private stage38Ground: Ground | null = null;
+  /** The story's courtyard and gate laid on the campus (port plan item 27), and the versions being laid now. */
+  private story: CampusStoryGround | null = null;
+  private storyLaying: string | null = null;
+  private storyFailed: { key: string; until: number } | null = null;
   private player: CampusMember | null = null;
   private members: CampusMember[] = [];
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
@@ -358,15 +370,14 @@ export class CampusStage {
       memberMeshes: () => this.performers?.memberMeshes() ?? [],
       bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
       loaded: (scene) => {
-        this.walkable = new Ground(scene);
+        this.walkable = this.stage38Ground = new Ground(scene);
         // the schedule's Lunch anchor on this campus (the cafeteria's front; Night's is the dorm door's step as it is)
         const t0 = performance.now();
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
         console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
         // the members' paths (paths.ts): built in a worker from the same floor over the minimap's square; straight
         // lines until it's in (none for a stage already gone)
-        const half = MAP.size / 2;
-        if (!this.disposed) this.paths = new CampusPaths(this.walkable, { minX: MAP.x - half, maxX: MAP.x + half, minZ: MAP.z - half, maxZ: MAP.z + half });
+        if (!this.disposed) this.paths = new CampusPaths(this.walkable, PATHS_AREA);
       },
       // (the outfield's renderers each take a colour of their own by day)
       keepApart: keepApartByDay,
@@ -393,6 +404,60 @@ export class CampusStage {
       if (this.walkable) void this.daylight?.loadBlossom(this.loader, this.walkable, assetUrl("/assets/live"), () => {}).catch((e) => console.warn("[campus] the blossom:", e));
     }
     return venue;
+  }
+
+  /**
+   * The story's courtyard and gate laid on the campus for the month and the hour (storyGround.ts), once the walk is up
+   * (phones too: the user, 2026-12-30, after the walk starts): laid again when the clock or the month changes them (one
+   * at a time; the old set goes once the new is in), and stepped aside while a show plays on stage 38 as it was.
+   */
+  private keepStoryGround() {
+    const venue = this.venue;
+    if (!venue?.object || this.place !== CAMPUS_PLACE || this.walk.status !== "ready") return;
+    const want = CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot);
+    if (this.story?.key !== want && this.storyLaying === null && !(this.storyFailed?.key === want && performance.now() < this.storyFailed.until)) {
+      this.storyLaying = want;
+      void CampusStoryGround.lay(this.loader, venue, this.calendar.season, this.schedule.slot, this.ground).then((laid) => {
+        this.storyLaying = null;
+        // (a set that didn't load: tried again a minute on, not every frame)
+        if (!laid) return void (this.storyFailed = { key: want, until: performance.now() + STORY_RETRY_MS });
+        // (gone meanwhile: the page, the campus for a room, or the hour or month moved on)
+        if (this.disposed || this.venue !== venue || laid.key !== CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot)) return laid.dispose();
+        this.story?.dispose();
+        this.story = laid;
+        this.showStoryGround(!this.walk.isHeld("performing"));
+      });
+    }
+    const story = this.story;
+    if (story && story.shown === this.walk.isHeld("performing")) this.showStoryGround(!story.shown);
+  }
+
+  /** The story ground up or stepped aside: the walk's ground follows, everyone put on its floor, the day's sky and trees told. */
+  private showStoryGround(on: boolean) {
+    const story = this.story;
+    if (!story) return;
+    story.shown = on;
+    this.walkable = (on ? story.walkable : null) ?? this.stage38Ground;
+    const g = this.walkable;
+    // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders)
+    if (g) {
+      this.paths?.dispose();
+      this.paths = new CampusPaths(g, PATHS_AREA);
+    }
+    // (the courtyard's ground lies up to 0.8 m from stage 38's: on the floor under where each stands, or the nearest open floor)
+    if (g) {
+      for (const m of this.everyone()) {
+        const at = m.position;
+        const y = g.floorAt(at.x, at.z, at.y);
+        if (y !== null) at.y = y;
+        else {
+          const spot = g.openSpotNear(at.x, at.z, at.y);
+          if (spot) at.copy(spot);
+        }
+      }
+      for (const n of this.npcs) if (n.spot && !n.member) n.spot = g.openSpotNear(n.spot.x, n.spot.z, n.spot.y) ?? n.spot;
+    }
+    this.daylight?.storyGround(on && story.daySky, on ? story.cherries : []);
   }
 
   /** The look the campus wants: the game's own night during a show, else the clock's hour and the month's dressing. */
@@ -633,7 +698,13 @@ export class CampusStage {
     }
     this.paths?.dispose();
     this.paths = null;
-    this.walkable?.dispose();
+    // (the story ground and stage 38's ground go with the campus; a room's ground with the room)
+    const roomGround = this.walkable !== this.stage38Ground && !this.story?.shown ? this.walkable : null;
+    this.story?.dispose();
+    this.story = null;
+    this.stage38Ground?.dispose();
+    this.stage38Ground = null;
+    roomGround?.dispose();
     this.walkable = null;
     this.roomScene = null;
     this.doors = [];
@@ -1250,8 +1321,10 @@ export class CampusStage {
     this.daylight?.frame(now / 1000, this.camera);
     this.staging.draw(this.camera);
     if (this.venue) {
-      // (the hour's light, or the game's night once a show holds the walk, before the venue's lighting reads it)
+      // (the hour's light, or the game's night once a show holds the walk, before the venue's lighting reads it; the story
+      // ground for the hour and month, or stage 38 as it was for a show)
       this.applyDaylight();
+      this.keepStoryGround();
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
       // held by day)
       const t = this.showTime ?? CAMPUS_LIGHT.at;

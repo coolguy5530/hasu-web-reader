@@ -4,6 +4,7 @@ import { setToonLighting, toonGlobals } from "../engine/gameToonMaterial";
 import { LIGHT_GLOBALS } from "../live/memberToon";
 import type { LiveVenue } from "../live/liveVenue";
 import { CampusBlossom } from "./blossom";
+import { Hides } from "./hides";
 import type { Ground } from "./ground";
 import {
   DAY_GLSL, DAY_INTENSITY, LIGHTS, RECOLOR, dayColour, percentile90, recolorOf, relit, shade, sunLight,
@@ -49,7 +50,7 @@ const materialOf = (m: THREE.Mesh): THREE.Material | null => (Array.isArray(m.ma
  * A venue mesh's scene path, its names from the stage's root's children down: a static-batched renderer's from its
  * export (`extras.renderer`, Unity's names), the others' from the nodes (sanitized names).
  */
-function scenePath(mesh: THREE.Object3D, root: THREE.Object3D): string[] {
+export function scenePath(mesh: THREE.Object3D, root: THREE.Object3D): string[] {
   const out: string[] = [];
   for (let o: THREE.Object3D | null = mesh; o && o !== root; o = o.parent) {
     // (a multi-primitive node's meshes sit under it)
@@ -113,7 +114,8 @@ export class CampusDaylight {
   /** The relit materials the look has touched (their day uniforms), and the colours it changed (by day). */
   private touched = new Set<THREE.Material>();
   private saved = new Map<THREE.Material, Saved>();
-  private hidden: THREE.Object3D[] = [];
+  /** What the look hides (hides.ts: the story ground may hide some of the same). */
+  private hides = new Hides();
   /** The members' light as the night has it, while the day has changed it. */
   private light: THREE.Vector4[] | null = null;
   /** Each relit material's day uniforms (`prepare`; not on its userData, which a venue's per-renderer copies share). */
@@ -125,6 +127,9 @@ export class CampusDaylight {
   private nightDome: THREE.Box3 | null = null;
   /** Spring's cherry trees and petals (`loadBlossom`), once planted. */
   private blossom: CampusBlossom | null = null;
+  /** The story ground laid on the campus (storyGround.ts): whether its courtyard brings its own sky, its cherries' areas. */
+  private ownSky = false;
+  private theirCherries: THREE.Box3[] = [];
 
   /**
    * Sort the venue's renderers (the model is in) and give the relit ones' materials the day's shader code (warm the venue
@@ -202,7 +207,19 @@ export class CampusDaylight {
     if (!this.venue.object) return blossom.dispose();
     this.venue.object.add(blossom.group);
     this.blossom = blossom;
+    blossom.take(this.theirCherries);
     blossom.shown = this.look.dressing === "Spring";
+  }
+
+  /**
+   * The story ground as laid now (storyGround.ts), or none: whether its courtyard's own sky is up (the day's dome steps
+   * aside), and where its own cherries stand (no trees of ours there).
+   */
+  storyGround(ownSky: boolean, cherries: THREE.Box3[]) {
+    this.ownSky = ownSky;
+    this.theirCherries = cherries;
+    this.showSky();
+    this.blossom?.take(cherries);
   }
 
   /** Each frame once the camera has moved: the petals (while the blossom shows). `t`: the walk's time (s). */
@@ -215,8 +232,9 @@ export class CampusDaylight {
     const dome = this.dome;
     if (!dome) return;
     const mood = this.look.mood;
-    dome.visible = mood !== "Night";
-    if (mood === "Night") return;
+    // (only where no story set laid on the campus brings its own day or evening sky)
+    dome.visible = mood !== "Night" && !this.ownSky;
+    if (mood === "Night" || !dome.visible) return;
     const mid = LIGHTS[mood].mid, noon = LIGHTS.Day.mid;
     (dome.material as THREE.MeshBasicMaterial).color.setRGB(
       Math.min(1, mid[0] / noon[0]), Math.min(1, mid[1] / noon[1]), Math.min(1, mid[2] / noon[2]), THREE.SRGBColorSpace);
@@ -258,7 +276,7 @@ export class CampusDaylight {
       // the house lights' tracks held: the materials and probes as the scene keeps them, which the day then sets
       this.venue.lightingPaused = true;
     }
-    this.venue.hideVenueFx(day || dressing !== "Winter"
+    this.venue.hideVenueFx("daylight", day || dressing !== "Winter"
       ? (path, material) => (day && dayHidden(path)) || (dressing !== "Winter" && snowfall(material))
       : null);
     if (day || dressing !== "Winter") for (const mesh of s.relit) this.relight(mesh, mood, dressing);
@@ -275,11 +293,7 @@ export class CampusDaylight {
   }
 
   private hide(meshes: THREE.Mesh[]) {
-    for (const m of meshes) {
-      if (!m.visible) continue;
-      m.visible = false;
-      this.hidden.push(m);
-    }
+    this.hides.hide(meshes);
   }
 
   /** A renderer's day (`CampusDaylight.Relight`): its evened-out map, its colour in the hour's light, its texture recoloured. */
@@ -337,11 +351,10 @@ export class CampusDaylight {
       day.uDayRecolor.value = RECOLOR.none;
     }
     this.touched.clear();
-    for (const o of this.hidden) o.visible = true;
-    this.hidden = [];
+    this.hides.release();
     if (this.light) LIGHT_GLOBALS.forEach((k, i) => (toonGlobals[k].value as THREE.Vector4).copy(this.light![i]));
     this.light = null;
-    this.venue.hideVenueFx(null);
+    this.venue.hideVenueFx("daylight", null);
     this.venue.lightingPaused = false;
     this.look = { mood: "Night", dressing: "Winter" };
     if (this.dome) this.dome.visible = false;

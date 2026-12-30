@@ -20,6 +20,8 @@ export class CampusBlossom {
   private trees: THREE.BatchedMesh | null = null;
   /** How many of 蓮を散歩's trees were planted (none where there's no ground under them). */
   planted = 0;
+  /** Each planted tree: where it stands (the page's x, z) and its sprays' instances in the batch. */
+  private planting: { x: number; z: number; ids: number[] }[] = [];
 
   constructor() {
     this.group.name = "Cherry trees (stage 33's blossom)";
@@ -41,7 +43,7 @@ export class CampusBlossom {
     const indices = geometries.reduce((n, g) => n + (g.index?.count ?? 0), 0);
     const trees = new THREE.BatchedMesh(CHERRY_TREES.length * 7, vertices, indices, material);
     trees.name = "cherry sprays";
-    const ids = geometries.map((g) => trees.addGeometry(g));
+    const geometryIds = geometries.map((g) => trees.addGeometry(g));
     const random = seeded(38);
     const roots: [number, number, number][] = [];
     const m = new THREE.Matrix4(), place = new THREE.Matrix4(), q = new THREE.Quaternion();
@@ -52,11 +54,15 @@ export class CampusBlossom {
       const y = ground.groundUnder(-x, z, 30, 60);
       if (y === null) continue;
       roots.push([x, y + CROWN.up, z]);
+      const ids: number[] = [];
+      this.planting.push({ x: -x, z, ids });
       for (const s of sprays) {
         // glTF's mirrored frame (setUnityLocalTransform): the rotation (x, -y, -z, w)
         q.set(s.rotation.x, -s.rotation.y, -s.rotation.z, s.rotation.w);
         place.compose(new THREE.Vector3(-x, y + CROWN.up, z), q, new THREE.Vector3(s.scale, s.scale, s.scale));
-        trees.setMatrixAt(trees.addInstance(ids[s.spray]), m.copy(place));
+        const id = trees.addInstance(geometryIds[s.spray]);
+        trees.setMatrixAt(id, m.copy(place));
+        ids.push(id);
       }
       this.planted++;
     }
@@ -69,6 +75,21 @@ export class CampusBlossom {
     this.group.add(this.petals.group);
     for (const g of geometries) g.dispose(); // (the batch has its own copy)
     console.info(`[campus] blossom: ${this.planted} cherry trees of ${CHERRY_TREES.length}`);
+  }
+
+  /**
+   * None where a story set laid on the campus has cherries of its own (`CampusDaylight.Plant`'s `theirs`: the spring gate's
+   * along the gate road, the user, 2026-12-29): the trees within these areas (x and z) and their petals left out; none
+   * given, every tree.
+   */
+  take(areas: readonly THREE.Box3[]) {
+    const taken = new Set<number>();
+    this.planting.forEach((t, i) => {
+      const inside = areas.some((b) => t.x >= b.min.x && t.x <= b.max.x && t.z >= b.min.z && t.z <= b.max.z);
+      if (inside) taken.add(i);
+      for (const id of t.ids) this.trees?.setVisibleAt(id, !inside);
+    });
+    if (this.petals) this.petals.hidden = taken.size ? (path) => taken.has(Number(path.split("/")[1])) : null;
   }
 
   get shown(): boolean {
