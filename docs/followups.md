@@ -533,6 +533,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   $550–650 a month comes down to ~$18–22 (public behind a custom domain), ~$45 (signed with WAF HMAC on Pro) or ~$25–33 (a
   Worker). Needs a Cloudflare account and a domain, and the user's pick of access model. Check Brotli `Content-Length`
   (`no-transform`), Range and CORS on a few files first. Settles #752 too.
+- **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror
+  (`hasu-r2-sync`, #754) is for the switch only, so GCS can stay the source of truth and `SIGNING_MODE=cdn` stays a
+  rollback. About two quiet weeks after the switch: the scripts and services that write the served folders (about 28
+  files name the bucket), and hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs` for `campus-web/`, write to R2. Then the
+  mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
+  folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
+  Optional: `archive/` and `dump/` to a private R2 bucket.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.
