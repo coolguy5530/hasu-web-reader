@@ -2,7 +2,7 @@
  "about": "scripts/check_costume_thumbs.mjs: each live/costume-thumb picture's MD5 and, if it matched a re-render, the inputs it was checked with",
  "inputs": {
   "code": {
-   "scripts/costume_thumbs_driver.js": "f8f48c107b45",
+   "scripts/costume_thumbs_driver.js": "0fad37a275c6",
    "scripts/headless_chrome.mjs": "4ecdca048429",
    "scripts/render_costume_thumbs.mjs": "63a827875f3a",
    "src/downloads/format.ts": "1823ebb047ed",
@@ -29,10 +29,10 @@
    "src/live/face.ts": "4fc126d4b37a",
    "src/live/faceTiming.ts": "3e7e04d8b06e",
    "src/live/footShadow.ts": "9284a20a46db",
-   "src/live/humanoid.ts": "ed16cb637a28",
+   "src/live/humanoid.ts": "ea3a8e489deb",
    "src/live/items.ts": "b5f3d7616ae8",
-   "src/live/liveCast.ts": "87c5a73e0903",
-   "src/live/LiveStage.ts": "a1e6f6280a28",
+   "src/live/liveCast.ts": "037f47b28c69",
+   "src/live/LiveStage.ts": "c879ba13d22d",
    "src/live/memberToon.ts": "65e46b9762d1",
    "src/live/motion.ts": "8f25ad15be63",
    "src/live/subbones.ts": "b5452c123de9",

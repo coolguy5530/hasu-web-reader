@@ -623,7 +623,7 @@ async function loadPerformer(costume: string): Promise<HasuPerformer> {
     // face's own shadow step never shows. Without it, under an MV's stage light a face drew a hard painted shadow
     // across it (Needle, 0063).
     concertFaceShadow(costumeLook.slots);
-    // the costume look (LiveStage.applyLook): game material, object-space binding, outline, render order
+    // the costume look (LiveCast.applyLook): game material, object-space binding, outline, render order
     for (const g of costumeLook.meshes) {
       g.mesh.renderOrder = g.order;
       cutouts.push({ mesh: g.mesh, src: [g.src], array: false });

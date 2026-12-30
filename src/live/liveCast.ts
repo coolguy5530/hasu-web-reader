@@ -52,7 +52,10 @@ import { loadPjskCatalog } from "../castSwapStore";
 /** What the performers need from the stage they're drawn on. */
 export interface CastHost {
   readonly renderer: THREE.WebGLRenderer;
-  /** Where the members' models, skeletons and shadows go, in the game's space (LiveStage: its scene). */
+  /**
+   * Where the members' models, skeletons and shadows go, in the game's space (LiveStage: its scene). In the scene, at its
+   * origin: the hips, bones and focus points the cast works out (positionAt, boneWorldAt, focusTarget) are in that space.
+   */
   readonly parent: THREE.Object3D;
   /** The scene drawn: what the costume kit keeps the parts of when it frees a costume. */
   readonly scene: THREE.Scene;
@@ -431,7 +434,8 @@ export class LiveCast {
   /**
    * Pose everyone for time t (before the venue's update: its avatar tracks write to the rigs posed here). `stepDt`: an
    * offline export's frame step; `playing`: the clock runs (paused on screen, a landing runs the cloth in, PREROLL_S).
-   * The members whose cloth a paused landing runs in (prerollCloth), and whether the timeline is being dragged.
+   * The members whose cloth a paused landing runs in (prerollCloth), and whether the timeline is being dragged: a host
+   * that only plays (never paused on screen) gets none, and needs none of LiveStage's pre-roll handling.
    */
   pose(t: number, opts: { stepDt?: number; playing: boolean }): { prerolls: [Member, Rig][]; scrubbing: boolean } {
     const stepDt = opts.stepDt;

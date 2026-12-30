@@ -74,7 +74,6 @@ const FRAME_MARGIN = 0.12;
 const FRAME_FILL = 0.9;
 const TMP_V = new THREE.Vector3();
 
-
 /** The viewer's own vertical field of view (the on-air camera brings the stream's). */
 const DEFAULT_FOV = 32;
 /** Reflection through the x = 0 plane. */
@@ -1133,13 +1132,13 @@ export class LiveStage {
    * The cast's, for the tools that call them from the page: costume_thumbs_driver.js frees each costume it drew,
    * headless_live.mjs waits for the full-size textures (topMipsOnStage), recon_render_page.js draws a view.
    */
-  private unloadRig(m: Member, costume: string, rig: Rig) {
+  unloadRig(m: Member, costume: string, rig: Rig) {
     this.cast.unloadRig(m, costume, rig);
   }
-  private topMipsOnStage(): boolean {
+  topMipsOnStage(): boolean {
     return this.cast.topMipsOnStage();
   }
-  private prepareView(cam: THREE.PerspectiveCamera) {
+  prepareView(cam: THREE.PerspectiveCamera) {
     this.cast.prepareView(cam);
   }
 
