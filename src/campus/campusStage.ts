@@ -11,7 +11,7 @@ import { LiveSetting } from "../characters/liveSetting";
 import { disposeRoom, loadStorySet } from "../characters/room";
 import { STORY_SETS } from "../characters/storySets";
 import { DEFAULT_LIGHT, applyLight } from "../characters/lightPresets";
-import { LiveVenue, type VenueParts } from "../live/liveVenue";
+import { LiveVenue, type VenueHost, type VenueParts } from "../live/liveVenue";
 import type { CastHost, LiveCast } from "../live/liveCast";
 import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
@@ -212,6 +212,9 @@ export class CampusStage {
   private still: LiveVenue | null = null;
   /** Where she arrives in it from the Places list or a link (loadGamePlace). */
   private gameSpawn: Arrival | null = null;
+  /** A concert's own stage in the place's stead (enterConcertStage), and the place to put back after it. */
+  private concertRoom: THREE.Group | null = null;
+  private concertBack: { place: Place; scene: string | null; shift: number } | null = null;
   /** The doors where she is (doors.ts): on the campus its outdoor doors, in a room its portals. */
   private doors: Door[] = [];
   /** Counts the places freed, so a door search for one that's gone is dropped (findDoors). */
@@ -389,14 +392,7 @@ export class CampusStage {
     this.room.name = `campus_${CAMPUS_STAGE}`;
     this.ground.add(this.room);
     const r = this.renderer;
-    const venue = new LiveVenue({
-      renderer: r, parent: this.room, scene: this.scene, loader: this.loader, cameras: [this.camera],
-      invalidate: () => {},
-      warm: (root) => warmUp(r, root, this.camera, this.scene),
-      // (a show's performers, while one plays: the timelines' avatar tracks, gobos and aimed lights on them)
-      applyAvatarTrack: (track, values) => this.performers?.applyAvatarTrack(track, values),
-      memberMeshes: () => this.performers?.memberMeshes() ?? [],
-      bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
+    const venue = this.makeVenue(index, base, CAMPUS_PARTS, this.room, {
       loaded: (scene) => {
         this.walkable = this.stage38Ground = new Ground(scene);
         // the schedule's Lunch anchor on this campus (the cafeteria's front; Night's is the dorm door's step as it is)
@@ -409,7 +405,7 @@ export class CampusStage {
       },
       // (the outfield's renderers each take a colour of their own by day)
       keepApart: keepApartByDay,
-    }, index, assetUrl("/assets/live"), base, CAMPUS_PARTS);
+    });
     venue.show(true);
     if (!(await venue.whenSettled)) {
       venue.release();
@@ -432,6 +428,103 @@ export class CampusStage {
       if (this.walkable) void this.daylight?.loadBlossom(this.loader, this.walkable, assetUrl("/assets/live"), () => {}).catch((e) => console.warn("[campus] the blossom:", e));
     }
     return venue;
+  }
+
+  /**
+   * A live's venue (its stage, `parts` of what its timelines play) under `parent`, in the live's stage space, with what it
+   * needs from the walk: a show's performers, while one plays (the timelines' avatar tracks, gobos and aimed lights on
+   * them), and `hooks` (its floor as it loads).
+   */
+  private makeVenue(index: LiveIndex, liveBase: string, parts: VenueParts, parent: THREE.Object3D, hooks: Pick<VenueHost, "loaded" | "keepApart">): LiveVenue {
+    const r = this.renderer;
+    return new LiveVenue({
+      ...hooks,
+      renderer: r, parent, scene: this.scene, loader: this.loader, cameras: [this.camera],
+      invalidate: () => {},
+      warm: (root) => warmUp(r, root, this.camera, this.scene),
+      applyAvatarTrack: (track, values) => this.performers?.applyAvatarTrack(track, values),
+      memberMeshes: () => this.performers?.memberMeshes() ?? [],
+      bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
+    }, index, assetUrl("/assets/live"), liveBase, parts);
+  }
+
+  /** Whether a concert's own stage stands in the place's stead now (enterConcertStage). */
+  get onConcertStage(): boolean {
+    return this.concertBack !== null;
+  }
+
+  /**
+   * A concert's own stage loaded in the place's stead (the hall concerts, port plan item 23: hallConcerts.ts; the Unity
+   * walk's `BeginInVersion`), the walk held "moving" meanwhile: the place's model freed and the concert's venue (its
+   * live's index, `parts` of it) loaded in the stage's space, she where she stood (`shift` m back along z: the place's
+   * space less the stage's) on its floor, facing her way, the camera turned as it was. The place stays hers (`place`) and
+   * comes back with leaveConcertStage. A stage that doesn't load puts the place back: resolves whether it's in.
+   */
+  async enterConcertStage(index: LiveIndex, liveBase: string, parts: VenueParts, shift: number): Promise<boolean> {
+    const p = this.player, place = placeOf(this.place);
+    if (!p || !place || place.kind === "campus" || this.walk.busy || this.walk.status !== "ready" || this.concertBack) return false;
+    const done = this.walk.hold("moving");
+    p.wantSpeed = 0;
+    const back = { place, scene: this.roomScene, shift };
+    const stood: Arrival = { at: p.position.clone(), yaw: p.yaw };
+    const view = [this.camYaw, this.camPitch] as const;
+    p.stand.visible = p.shadow.visible = false; // (nowhere to stand till the stage is in)
+    try {
+      this.unloadPlace();
+      const group = new THREE.Group();
+      group.name = `concert_${index.stage}`;
+      this.ground.add(group);
+      this.concertRoom = group;
+      const floor: { ground: Ground | null } = { ground: null };
+      const venue = this.makeVenue(index, liveBase, parts, group, { loaded: (scene) => (floor.ground = new Ground(scene)) });
+      venue.show(true);
+      const ok = await venue.whenSettled;
+      if (this.disposed || !ok || !floor.ground) {
+        floor.ground?.dispose();
+        venue.release();
+        if (this.disposed) return false;
+        throw new Error(`${index.stage} didn't load`);
+      }
+      this.venue = venue;
+      this.walkable = floor.ground;
+      this.concertBack = back;
+      this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+      applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as in the place it stands in for)
+      this.applyCrowd();
+      await warmUp(this.renderer, venue.object!, this.camera, this.scene);
+      this.arrive({ at: stood.at.clone().setZ(stood.at.z - shift), yaw: stood.yaw });
+      [this.camYaw, this.camPitch] = view;
+      return true;
+    } catch (e) {
+      console.warn("[campus] the concert's stage:", e);
+      // the place as it was, she where she stood (a place that doesn't load: the campus)
+      try {
+        await this.loadPlace(place, back.scene).catch(async (e2) => {
+          console.warn(`[campus] ${place.id} didn't load again; back to the campus`, e2);
+          await this.loadPlace(placeOf(CAMPUS_PLACE)!, null);
+        });
+        if (!this.disposed) this.arrive(this.place === place.id ? stood : undefined);
+      } catch (e3) {
+        console.warn("[campus]", e3);
+        if (!this.disposed) this.walk.setStatus("failed");
+      }
+      return false;
+    } finally {
+      if (!this.disposed) p.stand.visible = p.shadow.visible = true;
+      done();
+    }
+  }
+
+  /**
+   * The place back after a concert's stage (the Unity walk's `VersionBack`), she where she stands now (moved back by its
+   * shift), facing her way, the camera turned as it is.
+   */
+  async leaveConcertStage() {
+    const back = this.concertBack, p = this.player;
+    if (!back || !p) return;
+    const view = [this.camYaw, this.camPitch] as const;
+    await this.changePlace(back.place, back.scene, { at: p.position.clone().setZ(p.position.z + back.shift), yaw: p.yaw });
+    if (this.place === back.place.id) [this.camYaw, this.camPitch] = view;
   }
 
   /**
@@ -803,6 +896,12 @@ export class CampusStage {
       this.still = null;
       this.gameSpawn = null;
     }
+    if (this.concertRoom) {
+      disposeRoom(this.concertRoom); // (its venue released above)
+      this.concertRoom.removeFromParent();
+      this.concertRoom = null;
+    }
+    this.concertBack = null;
     this.paths?.dispose();
     this.paths = null;
     // (the story ground and stage 38's ground go with the campus; a room's ground with the room)
