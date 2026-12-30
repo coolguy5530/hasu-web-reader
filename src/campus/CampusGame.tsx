@@ -207,14 +207,19 @@ export default function CampusGame() {
       setNote("Couldn't load the wardrobe.");
     });
   }, []);
-  // (E by her wardrobe opens it too: the stage's `wardrobe` act)
+  // E by her wardrobe in her own room opens it too (`CampusBootstrap.Act.Wardrobe`, walkState.ts ACTS)
   useEffect(() => {
     const s = stage.current;
     if (!s) return;
-    s.openWardrobe = showWardrobe;
-    return () => {
-      s.openWardrobe = undefined;
-    };
+    s.walk.setAct("wardrobe", {
+      prompt: () => (s.atWardrobe() ? "Open the wardrobe" : null),
+      run: () => {
+        if (!s.atWardrobe()) return false;
+        showWardrobe();
+        return true;
+      },
+    });
+    return () => s.walk.setAct("wardrobe", null);
   }, [showWardrobe]);
   /** Put an outfit of hers on her where she stands (CampusBootstrap.Wear): her talks stay hers; the link says what she wears. */
   const wear = useCallback(async (id: string) => {

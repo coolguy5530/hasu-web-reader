@@ -478,7 +478,8 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   walk's spots (picked by eye with the user, 2026-12-23), x mirrored, land by the same furniture; Sayaka's and Izumi's
   clothes are named in the reference (`SayB_cloth`, `ClothA`/`ClothB`), so theirs are those meshes (the user,
   2026-12-30); Kozue's and Megumi's are the Unity walk's own (Megumi's `cloth_stand` found as the venue comes in, before
-  it batches). Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
+  it batches). As in Unity, only in her own room: someone walked as who has none (outside the eleven) has no wardrobe.
+  Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)

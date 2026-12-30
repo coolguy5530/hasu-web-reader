@@ -115,7 +115,7 @@ test("every member's room has her wardrobe; the named ones' meshes are in the re
   if (!manifest) return;
   const dir = MANIFEST.replace(/manifest\.json$/, "");
   for (const p of PLACES.filter((p) => p.kind === "room" && p.wardrobe && "named" in p.wardrobe)) {
-    const b = readFileSync(`${dir}${p.id}.glb`);
+    const b = readFileSync(`${dir}${manifest.scenes.find((s) => s.id === p.id).file}`);
     const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
     for (const n of p.wardrobe.named) assert.ok(json.nodes.some((x) => x.name === n), `${p.id}: ${n}`);
   }

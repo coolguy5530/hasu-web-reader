@@ -218,8 +218,6 @@ export class CampusStage {
   private placeLoads = 0;
   /** The wardrobe of the room she's in, where it has one (findWardrobe): its footprint and how near she opens it. */
   private wardrobe: { box: THREE.Box3; reach: number } | null = null;
-  /** Opens her wardrobe (the page's list: CampusGame), for E by it. */
-  openWardrobe?: () => void;
   /** Where she left the campus, to come back to there by Places or a link (`CampusBootstrap.returnAt`). */
   private returnAt: Arrival | null = null;
   /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
@@ -348,15 +346,6 @@ export class CampusStage {
       leave: () => self.leaveMinigame(),
     });
     // E at a door: into the place behind it, or back out onto the campus (walkState.ts ACTS: door, exit)
-    // E by her wardrobe in her own room (`CampusBootstrap.Act.Wardrobe`)
-    this.walk.setAct("wardrobe", {
-      prompt: () => (this.atWardrobe() && this.openWardrobe ? "Open the wardrobe" : null),
-      run: () => {
-        if (!this.atWardrobe() || !this.openWardrobe) return false;
-        this.openWardrobe();
-        return true;
-      },
-    });
     for (const act of ["door", "exit"] as const) {
       const mine = (d: Door | null) => (d && (d.to === CAMPUS_PLACE) === (act === "exit") ? d : null);
       this.walk.setAct(act, {
@@ -606,7 +595,6 @@ export class CampusStage {
    */
   private findWardrobe(place: Place, root: THREE.Object3D) {
     const w = place.wardrobe;
-    this.wardrobe = null;
     if (!w) return;
     const reach = w.reach ?? WARDROBE_REACH;
     if ("spot" in w) {
@@ -815,7 +803,6 @@ export class CampusStage {
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as the character viewer draws them)
     this.place = place.id;
-    if (place.kind === "storySet") this.findWardrobe(place, group);
     this.gameSpawn = await this.gameSpawnOf(place);
     void this.findDoors();
   }
