@@ -35,7 +35,10 @@ const SKIP = {
   "src/live/liveVenue.ts": "venue",
   // camera modes (the driver sets the camera itself)
   "src/live/broadcastCamera.ts": "camera", "src/live/fixedCamera.ts": "camera", "src/live/idolCamera.ts": "camera",
-  "src/live/timelineCamera.ts": "camera", "src/live/onAirCamera.ts": "camera",
+  "src/live/timelineCamera.ts": "camera", "src/live/myCamera.ts": "camera", "src/live/onAirCamera.ts": "camera",
+  // the player (otaku mode, beta only): never built in a thumbnail (setPlayer is only called by the viewer)
+  "src/live/player/player.ts": "the player", "src/live/player/placement.ts": "the player", "src/live/player/rig.ts": "the player",
+  "src/live/player/sfx.ts": "the player", "src/live/player/state.ts": "the player",
   // the Project SEKAI stand-ins
   "src/castSwapStore.ts": "stand-ins", "src/engine/castSwap/castSwap.ts": "stand-ins", "src/live/pjskHumanoid.ts": "stand-ins",
   // nothing drawn
