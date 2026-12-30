@@ -1,7 +1,7 @@
 // heavy_lock.mjs with dummy holders that sleep (no Chrome), each in a HOME of its own so the Mac's real lock is never
 // touched: first come first served, a SIGKILLed waiter's ticket cleared, a SIGKILLed holder's lock taken over, runs
 // sharing the Mac when the (injected) memory fits, a Unity waiting for a Unity passed but nobody passing an exclusive or
-// a waiter short of memory, an exclusive run alone, the lock file handed between holders, the memory history,
+// a waiter short of memory, memory pressure 2 admitting only above the free memory floor, an exclusive run alone, the lock file handed between holders, the memory history,
 // decide()'s rules, and nobody holding it at once with a copy from before the queue or the slots (lock file only).
 // node --test scripts/heavy_lock.test.mjs
 import { spawn } from "node:child_process";
@@ -225,6 +225,26 @@ test("short of memory the first in line says why and waits, and nobody passes it
   }
 });
 
+test("at memory pressure 2 runs share the Mac only above the free memory floor", async () => {
+  const ctx = setup();
+  try {
+    const env = sharing(ctx, { pressure: 2, freePct: 18 });
+    const h = run(ctx, "holder", "held", { env });
+    await waitFor(() => started(ctx, "holder"), "holder");
+    const w1 = run(ctx, "w1", 200, { env });
+    await waitFor(() => w1.stderrText.includes("first in line"), "w1 to queue");
+    assert.match(w1.stderrText, /; memory pressure is 2 with 18% free \(needs 25%\)/);
+    writeFileSync(env.HEAVY_TEST_HEADROOM, JSON.stringify({ availableGb: 40, pressure: 2, freePct: 46, discharging: false, thermal: "" }));
+    await w1.done;
+    assert.match(w1.stderrText, /started beside holder .*memory pressure is 2 with 46% free \(needs 25%\)\)/);
+    release(ctx, "holder");
+    await h.done;
+    assert.ok(overlapped(ctx, "holder", "w1"));
+  } finally {
+    ctx.cleanup();
+  }
+});
+
 test("an exclusive run waits until it's alone, and those behind it wait for it", async () => {
   const ctx = setup();
   try {
@@ -346,7 +366,20 @@ test("decide(): who takes a slot beside the holders", () => {
   assert.match(why({ me: { ...browser, kind: "unity" }, holders: [holder("unity")] }), /1 Unity at a time/);
   assert.equal(ask({ me: { ...browser, kind: "unity" }, holders: [holder("unity")], env: { HEAVY_UNITY_MAX: "2" } }).ok, true);
   assert.match(why({ env: { HEAVY_SLOTS_MAX: "1" } }), /HEAVY_SLOTS_MAX is 1/);
-  assert.match(why({}, { pressure: 2 }), /memory pressure is 2/);
+  // pressure 2 (warning) admits while the free memory is at the floor (HEAVY_MIN_FREE_MEM_PCT, 25) or above, and says so
+  assert.equal(ask({ headroom: () => ({ ...plenty, pressure: 2, freePct: 46 }) }).ok, true);
+  assert.match(why({}, { pressure: 2, freePct: 46 }), /; memory pressure is 2 with 46% free \(needs 25%\)$/);
+  assert.equal(ask({ headroom: () => ({ ...plenty, pressure: 2, freePct: 25 }) }).ok, true);
+  assert.equal(ask({ headroom: () => ({ ...plenty, pressure: 2, freePct: 18 }) }).ok, false);
+  assert.equal(why({}, { pressure: 2, freePct: 18 }), "memory pressure is 2 with 18% free (needs 25%)");
+  assert.match(why({}, { pressure: 2 }), /memory pressure is 2 and the free memory % can't be read/);
+  assert.match(why({}, { pressure: 2, freePct: null }), /can't be read/);
+  assert.equal(ask({ headroom: () => ({ ...plenty, pressure: 2, freePct: 18 }), env: { HEAVY_MIN_FREE_MEM_PCT: "15" } }).ok, true);
+  assert.match(why({ env: { HEAVY_MIN_FREE_MEM_PCT: "50" } }, { pressure: 2, freePct: 46 }), /46% free \(needs 50%\)/);
+  // pressure 4 (critical) or an unreadable one refuses, whatever is free; pressure 1 doesn't look at it
+  assert.match(why({}, { pressure: 4, freePct: 60 }), /^memory pressure is 4$/);
+  assert.match(why({}, { pressure: null, freePct: 60 }), /can't read memory pressure/);
+  assert.equal(ask({ headroom: () => ({ ...plenty, freePct: null }) }).ok, true);
   assert.match(why({}, { discharging: true }), /discharging/);
   assert.match(why({}, { thermal: "CPU_Speed_Limit = 80" }), /thermal: CPU_Speed_Limit = 80/);
   assert.match(why({}, { thermal: null }), /can't read the thermal state/);

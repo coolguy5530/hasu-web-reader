@@ -113,7 +113,10 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
     - less a reserve (`HEAVY_RESERVE_GB`, 4) for everything outside the lock.
 
     These must hold too:
-    - `kern.memorystatus_vm_pressure_level` is 1;
+    - `kern.memorystatus_vm_pressure_level` is 1 (normal), or 2 (warning) with `kern.memorystatus_level` (the free
+      memory %, as `memory_pressure` reports it) at `HEAVY_MIN_FREE_MEM_PCT` (25) or more. The warning stays up a while
+      after some pageouts: on 2026-12-29 it held three Unity runs back while 44–46% of the 64 GB was free and all else
+      passed. 4 (critical) refuses;
     - `pmset -g batt` doesn't say discharging;
     - `pmset -g therm` has no warning.
 
@@ -127,7 +130,7 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
     expected memory and whether it's being passed, and the headroom.
   - `scripts/heavy_lock.test.mjs` (CI) runs dummies in a temporary `HOME`, with the headroom injected
     (`HEAVY_TEST_HEADROOM`). It checks: the order, a killed waiter and holder, runs sharing the Mac, a waiter short of
-    memory not passed, a Unity waiting for a Unity passed but an exclusive not, an exclusive one alone, the lock file's
+    memory not passed, memory pressure 2 admitting only above the free memory floor, a Unity waiting for a Unity passed but an exclusive not, an exclusive one alone, the lock file's
     handover, the memory history, and `decide()`'s rules.
   - Copies from before the slots (other worktrees until they rebase, and hasu-campus while the main checkout is behind)
     only know `~/.cache/hasu-web-reader/heavy-browser.lock`. So it exists while any slot is held, handed from holder to
