@@ -46,8 +46,14 @@ export function useHudSprites(): Sprites {
   useEffect(() => {
     let live = true;
     manifest ??= fetch(assetUrl("/assets/live/campus-hud/hud.json"))
-      .then((r) => (r.ok ? (r.json() as Promise<Sprites>) : {}))
-      .catch(() => ({}));
+      .then((r) => {
+        if (!r.ok) throw new Error(`${r.status}`);
+        return r.json() as Promise<Sprites>;
+      })
+      .catch(() => {
+        manifest = null; // (asked again by the next HUD: a dropped request on a phone's link isn't for good)
+        return {};
+      });
     void manifest.then((m) => live && setSprites(m));
     return () => {
       live = false;
@@ -126,16 +132,28 @@ interface Tap {
   onTap?: () => void;
 }
 
-/** Pointer handlers that press `code` while a finger or the mouse is down on the control (and lift it however it ends). */
+/**
+ * Pointer handlers: a key pressed while a finger or the mouse's main button is down on the control (and lifted however
+ * that ends), or an act of its own on a click (a tap that ends on the control: Leave can be slid off, as a button is).
+ */
 function tapHandlers(code: string, { keys, onTap }: Tap) {
-  if (!keys && !onTap) return {};
-  const lift = () => keys?.release(code);
+  if (onTap) {
+    return {
+      onPointerDown: (e: React.PointerEvent) => e.stopPropagation(),
+      onClick: (e: React.MouseEvent) => {
+        e.stopPropagation();
+        onTap();
+      },
+    };
+  }
+  if (!keys) return {};
+  const lift = () => keys.release(code);
   return {
     onPointerDown: (e: React.PointerEvent) => {
       e.stopPropagation();
+      if (e.button !== 0) return;
       (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
-      keys?.press(code);
-      onTap?.();
+      keys.press(code);
     },
     onPointerUp: lift,
     onPointerCancel: lift,

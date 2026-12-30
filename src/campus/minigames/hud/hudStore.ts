@@ -31,7 +31,7 @@ export interface HudState {
   hint: Part[] | null;
   /** The judgement in the middle: the game's word (its hantei sprite) or ours in its style (an outline), its points and
    * cause; `at` (s, the store's clock) when it came, so a new one pops even with the same words. */
-  flash: { word: string; hantei: string | null; outline: string | null; points: number; cause: string | null; at: number } | null;
+  flash: { word: string; hantei: string | null; outline: string | null; points: number; cause: string | null; at: number; n: number } | null;
   /** A callout in the game's speech bubble (BITE!) until its time. */
   callout: { word: string; until: number } | null;
   /** A one-time tip until its time. */
@@ -47,7 +47,7 @@ export type TipStore = Pick<Storage, "getItem" | "setItem">;
 /** A number as the game writes it: 1,240. */
 export const number = (n: number) => Math.round(n).toLocaleString("en-US");
 
-/** A time as m:ss.s, its tenths counted first (so 59.97 s is 1:00.0, not 0:60.0). */
+/** A time as m:ss.s, its tenths counted first, cut not rounded (so 59.97 s is 0:59.9, never 0:60.0). */
 export function stopwatch(seconds: number): string {
   const tenths = Math.floor(Math.max(0, seconds) * 10);
   return `${Math.floor(tenths / 600)}:${String(Math.floor((tenths % 600) / 10)).padStart(2, "0")}.${tenths % 10}`;
@@ -65,11 +65,13 @@ export const NOTE = { best: "#9b91ae", record: "#ff3a99", warning: "#ff574c" };
 export class HudStore {
   private s: HudState = { score: { value: 0, combo: 0 }, counter: null, clock: null, hint: null, flash: null, callout: null, tip: null, result: null };
   private listeners = new Set<() => void>();
-  private tipsWaiting: string[] = [];
+  private tipsWaiting: { id: string; text: string }[] = [];
   /** The tips seen, as far as this visit knows. */
   private static tipsSeen = new Set<string>();
   /** The store's clock (s): advanced by tick. */
   private now = 0;
+  /** Counts the judgements shown (a new one pops even in the same frame as the last). */
+  private flashes = 0;
   private tips: TipStore | null;
 
   constructor(tips?: TipStore | null) {
@@ -130,12 +132,12 @@ export class HudStore {
 
   /** A judgement in the game's own word (its hantei sprite: perfect, great, good, bad, miss), points and a cause. */
   judge(hantei: string, points: number, cause: string | null = null) {
-    this.set({ flash: { word: hantei.toUpperCase(), hantei, outline: null, points, cause, at: this.now } });
+    this.set({ flash: { word: hantei.toUpperCase(), hantei, outline: null, points, cause, at: this.now, n: ++this.flashes } });
   }
 
   /** A word of ours in the judgements' place (CAUGHT, SNAPPED), with its outline's colour, points (0 none) and a cause. */
   shout(word: string, outline: string, points = 0, cause: string | null = null) {
-    this.set({ flash: { word, hantei: null, outline, points, cause, at: this.now } });
+    this.set({ flash: { word, hantei: null, outline, points, cause, at: this.now, n: ++this.flashes } });
   }
 
   /** A callout in the speech bubble (BITE!) for a while. */
@@ -147,18 +149,29 @@ export class HudStore {
     this.set({ callout: null });
   }
 
-  /** A tip shown once ever (remembered under its id), at the moment it's wanted; one that comes while another shows waits. */
+  /**
+   * A tip shown once ever (remembered under its id once it shows), at the moment it's wanted; one that comes while
+   * another shows waits for it, and one that comes over the result waits for play.
+   */
   tip(id: string, text: string) {
-    if (HudStore.tipsSeen.has(id)) return;
-    HudStore.tipsSeen.add(id);
+    if (HudStore.tipsSeen.has(id) || this.tipsWaiting.some((t) => t.id === id)) return;
     try {
       if (this.tips?.getItem(TIP_KEY + id) === "1") return;
-      this.tips?.setItem(TIP_KEY + id, "1");
     } catch {
       // (storage refused: once this visit)
     }
-    if (this.s.tip && this.now < this.s.tip.until) this.tipsWaiting.push(text);
-    else this.set({ tip: { text, until: this.now + TIP_TIME } });
+    if ((this.s.tip && this.now < this.s.tip.until) || this.s.result) this.tipsWaiting.push({ id, text });
+    else this.showTip({ id, text });
+  }
+
+  private showTip(t: { id: string; text: string }) {
+    HudStore.tipsSeen.add(t.id);
+    try {
+      this.tips?.setItem(TIP_KEY + t.id, "1");
+    } catch {
+      // (storage refused: once this visit)
+    }
+    this.set({ tip: { text: t.text, until: this.now + TIP_TIME } });
   }
 
   /** Every tip shown again (a test's). */
@@ -186,11 +199,10 @@ export class HudStore {
     const patch: Partial<HudState> = {};
     if (this.s.flash && this.now - this.s.flash.at >= FLASH_TIME) patch.flash = null;
     if (this.s.callout && this.now >= this.s.callout.until) patch.callout = null;
-    if (this.s.tip && this.now >= this.s.tip.until) {
-      const next = this.tipsWaiting.shift();
-      patch.tip = next !== undefined ? { text: next, until: this.now + TIP_TIME } : null;
-    }
+    if (this.s.tip && this.now >= this.s.tip.until) patch.tip = null;
     if (Object.keys(patch).length) this.set(patch);
+    // the next tip waiting, once none shows and play does
+    if (!this.s.tip && !this.s.result && this.tipsWaiting.length) this.showTip(this.tipsWaiting.shift()!);
   }
 
   // ------------------------------------------------ as words, for the tests (the Unity HUD's HintText, FlashText, ResultText)

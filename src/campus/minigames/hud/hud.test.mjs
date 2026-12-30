@@ -71,11 +71,14 @@ test("a change is drawn, a frame that changes nothing isn't", () => {
 test("a judgement and a callout go after their time; the same judgement again pops again", () => {
   const h = new HudStore(null);
   h.judge("good", 70);
-  const first = h.get().flash.at;
+  const first = h.get().flash.n;
+  h.shout("CAUGHT", "#1debc7");
+  assert.notEqual(h.get().flash.n, first, "a second in the same frame pops too");
   h.tick(FLASH_TIME - 0.1);
   assert.ok(h.get().flash);
+  const second = h.get().flash.n;
   h.judge("good", 70);
-  assert.notEqual(h.get().flash.at, first, "a new one, though its words are the same");
+  assert.notEqual(h.get().flash.n, second, "a new one, though its words are the same");
   h.tick(FLASH_TIME);
   assert.equal(h.get().flash, null);
   h.callout("BITE!", 1);
@@ -104,6 +107,19 @@ test("a tip shows once ever, and one that comes while another shows waits for it
   again.tip("tea.band", "Let go inside the bright band");
   assert.equal(again.get().tip, null, "seen on an earlier visit (remembered)");
   assert.equal(store.m.get("campus.tip.tea.band"), "1");
+  // one that comes over the result waits for play, and is remembered only once it shows
+  HudStore.forgetTips();
+  const fresh = memory();
+  const r = new HudStore(fresh);
+  r.showResult("A", "SCORE", "500", null, true, []);
+  r.tip("box.stack", "Singles left, doubles right");
+  r.tick(TIP_TIME + 1);
+  assert.equal(r.get().tip, null);
+  assert.equal(fresh.m.has("campus.tip.box.stack"), false, "not shown: not seen");
+  r.hideResult();
+  r.tick(0.01);
+  assert.equal(r.get().tip.text, "Singles left, doubles right");
+  assert.equal(fresh.m.get("campus.tip.box.stack"), "1");
   HudStore.forgetTips();
   const blocked = new HudStore({ getItem: () => { throw new Error("SecurityError"); }, setItem: () => { throw new Error("SecurityError"); } });
   blocked.tip("tea.fade", "The tea hides past half now");

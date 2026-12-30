@@ -22,8 +22,8 @@ import { FLASH_TIME, number, type HudState, type HudStore } from "./hudStore";
 
 const MIN_SCALE = 0.44;
 
-export function useHudScale(host: React.RefObject<HTMLElement | null>): { scale: number; narrow: boolean; stack: boolean } {
-  const [s, setS] = useState({ scale: 0.6, narrow: false, stack: true });
+export function useHudScale(host: React.RefObject<HTMLElement | null>): { scale: number; narrow: boolean; stack: boolean; short: boolean } {
+  const [s, setS] = useState({ scale: 0.6, narrow: false, stack: true, short: false });
   useEffect(() => {
     const el = host.current;
     if (!el) return;
@@ -32,7 +32,8 @@ export function useHudScale(host: React.RefObject<HTMLElement | null>): { scale:
       if (!w || !h) return;
       const scale = Math.max(MIN_SCALE, Math.min(w / 1920, h / 1080));
       // (the combo beside the score reaches a game's top-middle part, Tea's order, on a 16:9 screen: under it there)
-      setS({ scale, narrow: w / scale < 1300, stack: w / scale < 2100 });
+      // (and a phone held sideways is too short for the result card's full height: its compact spacing)
+      setS({ scale, narrow: w / scale < 1300, stack: w / scale < 2100, short: h / scale < 1000 });
     };
     fit();
     const ro = new ResizeObserver(fit);
@@ -57,7 +58,7 @@ export interface MinigameHudProps {
 export default function MinigameHud(props: MinigameHudProps) {
   const sprites = useHudSprites();
   const host = useRef<HTMLDivElement>(null);
-  const { scale, narrow, stack } = useHudScale(host);
+  const { scale, narrow, stack, short } = useHudScale(host);
   const s = useSyncExternalStore(props.store.subscribe, props.store.get);
   const touch = isTouch();
   return (
@@ -69,7 +70,7 @@ export default function MinigameHud(props: MinigameHudProps) {
           ["--hud-top" as string]: narrow ? `calc(${scale} * 260px)` : "0px",
         } as React.CSSProperties}>
         <style>{"@keyframes hud-pulse{from{transform:scale(1)}to{transform:scale(1.14)}}@keyframes hud-pop{0%{transform:scale(1.3)}7.5%{transform:scale(1)}81%{opacity:1}100%{opacity:0}}"}</style>
-        {s.result ? <Result s={s} narrow={narrow} touch={touch} {...props} /> : <Play s={s} narrow={stack} touch={touch} {...props} />}
+        {s.result ? <Result s={s} narrow={narrow} short={short} touch={touch} {...props} /> : <Play s={s} narrow={stack} touch={touch} {...props} />}
       </div>
     </SpritesProvider>
   );
@@ -119,7 +120,7 @@ function Play({ s, narrow, touch, keys, onBack, children }: { s: HudState; narro
       </div>
       {/* the judgement, the middle: the game's word (or ours in its style), the points, the cause */}
       {s.flash && (
-        <div key={s.flash.at} style={{ position: "absolute", left: 0, right: 0, top: `calc(${u(270)} + var(--hud-top))`, display: "flex", flexDirection: "column", alignItems: "center", animation: `hud-pop ${FLASH_TIME}s linear forwards` }}>
+        <div key={s.flash.n} style={{ position: "absolute", left: 0, right: 0, top: `calc(${u(270)} + var(--hud-top))`, display: "flex", flexDirection: "column", alignItems: "center", animation: `hud-pop ${FLASH_TIME}s linear forwards` }}>
           {s.flash.hantei && sprites[`ui_sc2_ingame_hantei_${s.flash.hantei}`]
             ? <Sprite name={`ui_sc2_ingame_hantei_${s.flash.hantei}`} height={117} />
             : <HudText text={s.flash.word} size={90} outline={s.flash.outline ?? C.pink} heavy />}
@@ -150,7 +151,7 @@ function Play({ s, narrow, touch, keys, onBack, children }: { s: HudState; narro
   );
 }
 
-function Result({ s, narrow, touch, onAgain, onBack }: { s: HudState; narrow: boolean; touch: boolean } & MinigameHudProps) {
+function Result({ s, narrow, short, touch, onAgain, onBack }: { s: HudState; narrow: boolean; short: boolean; touch: boolean } & MinigameHudProps) {
   const sprites = useSprites();
   const r = s.result!;
   const rankColour = r.grade ? (RANK_COLOURS[r.grade] ?? RANK_COLOURS.C) : "";
@@ -158,16 +159,16 @@ function Result({ s, narrow, touch, onAgain, onBack }: { s: HudState; narrow: bo
   const rankEdge = r.grade === "S" ? "#60e4de" : `color-mix(in srgb, ${rankColour} 75%, black)`;
   const letters = "RESULT".split("");
   return (
-    <div className="absolute inset-0 flex flex-col items-center" style={{ background: "rgb(0 0 0 / 0.43)", paddingTop: u(narrow ? 60 : 96), gap: u(narrow ? 30 : 45) }}>
+    <div className="absolute inset-0 flex flex-col items-center" style={{ background: "rgb(0 0 0 / 0.43)", paddingTop: u(short ? 24 : narrow ? 60 : 96), gap: u(short ? 14 : narrow ? 30 : 45) }}>
       {/* RESULT in the game's letters */}
       <div style={{ display: "flex" }}>
         {letters.every((ch) => sprites[`Fx_ResultGradeLiveClear_${ch}`])
-          ? letters.map((ch, i) => <Sprite key={i} name={`Fx_ResultGradeLiveClear_${ch}`} height={105} style={{ margin: `0 ${u(-4)}` }} />)
+          ? letters.map((ch, i) => <Sprite key={i} name={`Fx_ResultGradeLiveClear_${ch}`} height={short ? 72 : 105} style={{ margin: `0 ${u(-4)}` }} />)
           : <HudText text="RESULT" size={96} outline={C.pink} heavy />}
       </div>
       <div style={{
         width: u(930), maxWidth: "calc(100% - 24px)", boxSizing: "border-box", display: "flex", flexDirection: narrow ? "column" : "row",
-        alignItems: narrow ? "center" : "flex-start", padding: `${u(54)} ${u(60)} ${u(42)} ${u(54)}`, background: C.panelLight,
+        alignItems: narrow ? "center" : "flex-start", padding: short ? `${u(24)} ${u(48)} ${u(18)} ${u(42)}` : `${u(54)} ${u(60)} ${u(42)} ${u(54)}`, background: C.panelLight,
         borderRadius: u(15), borderTop: `${u(12)} solid ${C.pink}`,
       }}>
         {r.grade && (
@@ -186,13 +187,13 @@ function Result({ s, narrow, touch, onAgain, onBack }: { s: HudState; narrow: bo
             </Pill>
             <HudText text={r.score} size={69} ink={C.grey} style={{ marginLeft: u(30) }} />
           </div>
-          <div style={{ marginTop: u(21), marginBottom: u(12), minHeight: u(40) }}>
+          <div style={{ marginTop: u(short ? 8 : 21), marginBottom: u(short ? 4 : 12), minHeight: u(40) }}>
             <HudText text={r.note} size={33} heavy ink={r.noteColour} />
           </div>
           {r.rows.map((row, i) => {
             const sprite = "hantei" in row ? `ui_sc2_ingame_hantei_${row.hantei}` : null;
             return (
-              <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: u(72), borderBottom: `${u(1.5)} solid ${C.rule}` }}>
+              <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", height: u(short ? 54 : 72), borderBottom: `${u(1.5)} solid ${C.rule}` }}>
                 {sprite && sprites[sprite] ? <Sprite name={sprite} height={48} /> : <HudText text={"label" in row ? row.label : row.hantei.toUpperCase()} size={33} heavy ink={C.lilac} />}
                 <HudText text={row.value} size={45} ink={C.grey} />
               </div>
@@ -201,7 +202,7 @@ function Result({ s, narrow, touch, onAgain, onBack }: { s: HudState; narrow: bo
         </div>
       </div>
       {/* [Space] Again and [Esc] Back: white pills, each one tap */}
-      <div style={{ display: "flex", gap: u(44), marginTop: "auto", marginBottom: `max(${u(96)}, calc(env(safe-area-inset-bottom) + 12px))` }}>
+      <div style={{ display: "flex", gap: u(44), marginTop: "auto", marginBottom: `max(${u(short ? 24 : 96)}, calc(env(safe-area-inset-bottom) + 12px))` }}>
         {([["Space", "Again", onAgain], ["Esc", "Back", onBack]] as const).map(([k, word, act]) => (
           <button key={k} type="button" className="pointer-events-auto" onPointerDown={(e) => e.stopPropagation()} onClick={act}
             style={{ display: "flex", alignItems: "center", minWidth: u(300), minHeight: "max(var(--hud-tap), 0px)", height: u(90), padding: `0 ${u(36)} 0 ${u(27)}`, background: "#fff", border: `${u(3)} solid ${C.rule}`, borderRadius: u(45) }}>

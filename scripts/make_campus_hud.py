@@ -63,10 +63,17 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, list[float]] = {}
     total = 0
+    # (a name as plain as "bubble" could be another UI's too: one with two different pictures is refused, not guessed)
+    found: dict[str, list] = {}
     for obj in env.objects:
-        if obj.type.name != "Sprite" or obj.peek_name() not in wanted or obj.peek_name() in manifest:
-            continue
-        sprite = obj.read()
+        if obj.type.name == "Sprite" and obj.peek_name() in wanted:
+            found.setdefault(obj.peek_name(), []).append(obj)
+    for name, objs in found.items():
+        images = {o.read().image.tobytes() for o in objs}
+        if len(images) > 1:
+            raise SystemExit(f"{name}: {len(images)} different sprites by that name in {args.apk.name}")
+    for name in sorted(found):
+        sprite = found[name][0].read()
         name = sprite.m_Name
         img = sprite.image
         # pad a tightly packed sprite back to its rect (textureRectOffset is from the rect's bottom left)
