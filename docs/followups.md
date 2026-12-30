@@ -520,6 +520,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
+- **Downloads that skip the CDN** (#752) (2026-12-29) **(ask)**: the signer still gives every request without `?v=` a
+  1-hour GCS link (about $0.12/GiB, against $0.08–0.09 on the CDN). Since the CDN went live that's about 30 GB a day:
+  outside crawls through the signer that fake an allowed `Origin` (235k requests, at least 165 GiB, on Dec 17, 18 and 29),
+  plus a few thousand unversioned requests a day from the pages (`story/backgrounds/`, `live/thumbnails/`, `gacha/` art,
+  `pjsk/ui/`). Options: CDN links for unversioned requests with `v` = the object's generation, version those paths in
+  the client, a per-IP rate limit in the signer. December's estimated spend and how it was measured: `docs/monitoring.md`,
+  "Not covered yet".
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.
