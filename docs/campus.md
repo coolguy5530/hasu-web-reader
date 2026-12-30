@@ -173,6 +173,35 @@ Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foy
 button beside her; E opened the talk, and W then moved her 0 m; Esc gave the walk its keys back (W walked 1.3 m); a
 `moving` hold showed the chip and emptied the button; the link's place was refused as no such place.
 
+## Minigames (`src/campus/minigames/`, since 2026-12-30)
+
+The Unity walk's four minigames (hasu-campus M10: tea in the club room, carrying boxes into Kaho's room, fishing and
+rafting on 蓮ノ湖), ported for the three.js walk as items 15–17 and 30–32 of hasu-campus's `docs/three-js-port.md`. The
+game has none, so their rules are other games' (docs/data-not-from-the-dump.md, the four "minigame: its rules" rows,
+approved by the user on 2026-12-24 and 25 for the Unity walk); their sets, props, motions, sounds and cameras are the
+story's.
+
+- **The rules** (`teaRules.ts`, `boxRules.ts`, `fishRules.ts`, `raftRules.ts`): the Unity walk's `*Rules.cs` line for
+  line, each a round stepped by `update(dt, keys…)` with nothing of the page in it. `rules.test.mjs` is their four
+  EditMode tests ported (`node --experimental-strip-types --test src/campus/minigames/rules.test.mjs`, 33 cases).
+  The rounds draw from `SeededRandom` (mulberry32) where the Unity walk drew from `System.Random`, whose sequence
+  doesn't replay here: a seed gives other orders, boxes and fish than Unity's, and the tests' seeded cases were redone
+  (they check the same things; none needed new expected numbers but the generator's own pinned draws). C# did the sums
+  in `float` and rounded half to even; here they're doubles with `Math.round`, which matches Unity at the one midpoint a
+  round can reach (a rare fish at combo 4: 652.5, 653 in Unity's float).
+- **The story's staging** (`storyScene.ts`, the Unity walk's `StoryScene`): a moment (a turn, seconds into it) is the
+  turn's `stateBefore` with its intraEvents up to then applied (they carry the props, character, camera, light and
+  background they leave; a turn, a motion or a character shown or hidden is applied by hand). Checked against Tea's scene
+  (104-ep13-part11, turn 4) in the tests: the set, the cup on the table, the five hand props, where Kaho pours and serves,
+  the 2.5 s from the pour to its stream and from the serve to the cup's sound, the overview's shot and the night sky.
+- **The frame** (`frame.ts`, the Unity walk's `CampusMinigame`): a minigame is a place entered by its id
+  (`registerMinigame`); `MinigamePlace` builds it in a scene of its own with its own camera, moves her stand and shadow in
+  and back, steps it with its keys (`MinigameKeys`: held and went-down-this-frame, from the keyboard or a HUD button's
+  tap; off while a menu is open and on the frame it closes), leaves on Esc, and draws it instead of the campus. Unity
+  took the walk's camera and gave it back; here the walk's is left alone. The best score is kept in localStorage
+  (`campus.<game>.best`, Unity's PlayerPrefs keys). The story's coordinates go onto the page as the reader puts them
+  (`storyPosition`, `storyYaw`: a member's yaw is π − ry, `placeAsStory`, `storyShot`).
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
