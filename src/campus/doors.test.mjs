@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { campusDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
+import { GAME_ROOM_DOORS, campusDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
 import { CAMPUS, isPlace } from "./places.ts";
 
 const MANIFEST = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors/manifest.json`;
@@ -31,7 +31,8 @@ test("every room's doors lead to places, arriving inside them", { skip }, () => 
   for (const s of m.scenes) {
     for (const d of roomDoorsIn(m, s.id)) {
       assert.ok(d.to === CAMPUS || isPlace(d.to), `${s.id} ${d.id} → ${d.to}`);
-      if (d.to !== CAMPUS) assert.ok(inside(d.to, d.arrive), `${s.id} ${d.id} arrives inside ${d.to}`);
+      // (a game room, Kozue's or Megumi's, isn't in the manifest: its doors are tested below)
+      if (d.to !== CAMPUS && !GAME_ROOM_DOORS.some((g) => g.place === d.to)) assert.ok(inside(d.to, d.arrive), `${s.id} ${d.id} arrives inside ${d.to}`);
     }
   }
   const foyer = roomDoorsIn(m, "school_foyer");
@@ -80,4 +81,23 @@ test("doors from a manifest: room to room at its arrive pose, out at its outdoor
   assert.deepEqual([o1a.to, o1a.sign, doorPrompt(o1a)], [CAMPUS, "Outdoor", "Back to the campus"]);
   assert.equal(doorAt([m1, o1a], -1.4, 0, 4.4), o1a);
   assert.equal(doorAt([m1, o1a], 0, 0, 0), null);
+});
+
+test("Kozue's and Megumi's rooms behind the corridor's doors 24 and 10, as the reference's own rooms on those walls", { skip }, () => {
+  for (const corridor of ["dorm_corridor_day", "dorm_corridor_night", "dorm_corridor_izumi"]) {
+    const doors = roomDoorsIn(m, corridor);
+    const kozue = doors.find((d) => d.id === "door24"), megumi = doors.find((d) => d.id === "door10");
+    assert.deepEqual([kozue.to, megumi.to, kozue.name, megumi.name], ["11", "12", "Kozue's room", "Megumi's room"]);
+    // on their walls (−x for doors 18 and on), 3.31 m on from Kaho's 23 and Rurino's 11
+    near(kozue.at.x, -1.309, 1e-3); near(kozue.at.z, 5.956 - 3.31);
+    near(megumi.at.x, 1.308, 1e-3); near(megumi.at.z, 6.494 - 3.31);
+    // in, as door 21 and door 7 put her in their rooms
+    const ceras = doors.find((d) => d.id === "door21");
+    assert.deepEqual([kozue.arrive.x, kozue.arrive.z, kozue.arrive.yaw], [ceras.arrive.x, ceras.arrive.z, ceras.arrive.yaw]);
+  }
+  const [back] = roomDoorsIn(m, "11");
+  assert.deepEqual([back.to, back.sign, doorPrompt(back)], ["dorm_corridor_day", "Dormitory corridor", "Enter Dormitory corridor"]);
+  near(back.at.x, -3.77); near(back.at.z, 0.475);
+  near(back.arrive.z, 5.956 - 3.31); near(Math.sin(back.arrive.yaw), 1); // (out facing +x, across the corridor)
+  assert.equal(roomDoorsIn(m, "12")[0].arrive.z.toFixed(3), (6.494 - 3.31).toFixed(3));
 });
