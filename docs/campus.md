@@ -181,8 +181,8 @@ at (within 12 m of one of its points).
 - **Anchors** found as the campus loads (`scheduleAnchors.ts`): Lunch's, open floor 3.5 m outside stage 38's `05_syokudo`
   (one mesh, x −89 to −52, z −26 to 18) on the side nearest the courtyard (`FindCafeteriaFront`; NavMesh.SampleFloor's
   nearest walkable point within 8 m stood in for by the floors under each candidate, the nearest height first, then the
-  open floor round it); Night's, the school's dorm door's step on its stairs (`CampusHallway.Entrance`'s Dorm door, 1.18 m
-  out), on the open floor nearest it.
+  open floor round it, with the NavMesh agent's 0.3 m of room); Night's, the school's dorm door's step on its stairs
+  (`CampusHallway.Entrance`'s Dorm door, 1.18 m out), as it is (the living campus puts each one on the floor).
 - **The clock** runs on the walk, in talks and under the map (not under a list or in a minigame), in the walk's own time
   (a frame counts at most 0.1 s). The HUD's clock chip shows it ("Morning  08:15", "· Pinned", "· Paused"); **K** or a
   tap opens the time-of-day list (the side lists' `lists/pickers.ts` `clockItems`, item 25: `CampusSchedule` is its

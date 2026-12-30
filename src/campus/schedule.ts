@@ -22,7 +22,7 @@ export interface Spot {
   place: CampusPlace;
 }
 
-type V3 = [number, number, number];
+export type V3 = [number, number, number];
 
 /**
  * One slot in real seconds. The Unity walk measured the longest trip between two slots' spots on its NavMesh at 274 m
@@ -176,12 +176,6 @@ export class CampusSchedule {
   /** The day's length in whole minutes (the time-of-day list's). */
   get dayMinutes(): number {
     return DAY_MINUTES;
-  }
-
-  /** The clock to the start of a slot (the pin too, where it's pinned). */
-  setSlot(slot: DaySlot) {
-    this.time = startOf(slot);
-    if (this.pinned) this.pinned = slot;
   }
 
   /** Where member `cid` goes in `slot`, facing her partner there. */

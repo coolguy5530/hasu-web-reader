@@ -26,7 +26,6 @@ export class Ground {
   private geometry: THREE.BufferGeometry;
   private mesh: THREE.Mesh;
   private caster = new THREE.Raycaster();
-  private normal = new THREE.Vector3();
   readonly box = new THREE.Box3();
 
   /** From the venue's scene as loaded (its world matrices up to date). */
@@ -78,13 +77,7 @@ export class Ground {
 
   /** The floor's height under (x, z) for feet at y: the highest level surface within STEP_UP above and STEP_DOWN below. */
   floorAt(x: number, z: number, y: number): number | null {
-    this.caster.set(new THREE.Vector3(x, y + STEP_UP, z), DOWN);
-    this.caster.far = STEP_UP + STEP_DOWN;
-    for (const h of this.caster.intersectObject(this.mesh, false)) {
-      if (!h.face) continue;
-      if (Math.abs(this.normal.copy(h.face.normal).y) >= LEVEL) return h.point.y;
-    }
-    return null;
+    return this.floorsUnder(x, z, y + STEP_UP, y - STEP_DOWN)[0] ?? null;
   }
 
   /** The heights of every level surface under (x, z) between `top` and `bottom` (m), from the top down. */

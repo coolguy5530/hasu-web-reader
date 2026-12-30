@@ -20,7 +20,7 @@ import { CampusMember, lodLevel } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { CampusSchedule } from "./schedule";
-import { cafeteriaFront, dormStep } from "./scheduleAnchors";
+import { cafeteriaFront } from "./scheduleAnchors";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
@@ -312,9 +312,10 @@ export class CampusStage {
       bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
       loaded: (scene) => {
         this.walkable = new Ground(scene);
-        // the schedule's Lunch and Night anchors on this campus (the cafeteria's front, the dorm door's step)
+        // the schedule's Lunch anchor on this campus (the cafeteria's front; Night's is the dorm door's step as it is)
+        const t0 = performance.now();
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
-        this.schedule.dorm = dormStep(this.walkable);
+        console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
       },
     }, index, assetUrl("/assets/live"), base, CAMPUS_PARTS);
     venue.show(true);
@@ -912,8 +913,10 @@ export class CampusStage {
       } else p.wantSpeed = 0;
       this.moveMember(p, dt);
     }
-    // the school day's clock: on the walk and in talks (CampusBootstrap: the living campus ticks there), not under a list
-    if (this.walk.status === "ready" && (this.walk.top === "walk" || this.walk.top === "talk")) this.schedule.advance(dt);
+    // the school day's clock: on the walk, in talks and under the map (CampusBootstrap: the living campus ticks there), not
+    // under a list or in a minigame
+    const top = this.walk.top;
+    if (this.walk.status === "ready" && (top === "walk" || top === "talk" || top === "map")) this.schedule.advance(dt);
     // the link's place, once the walk is free (`CampusBootstrap.GoToStartAt`: tried once)
     if (this.startAt && this.walk.status === "ready" && !this.walk.busy) {
       const id = this.startAt;
