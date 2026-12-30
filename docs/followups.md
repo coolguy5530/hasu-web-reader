@@ -27,9 +27,6 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
   from the bottom left (Unity's manual), not measured in Unity; it may tile out from the centre. Shows only as the phase of the 4★
   special appeals' line. Needs a Unity render from Terminal.app.
-- **School Idol Stage: the card game's `en.json` predates #790 and #804** (#796) (2026-12-30): #790 fixed the English patterns on
-  main and #804 made the card name itself "this card"; both regenerated the card pages; `public/data/idol-stage/en.json` on `beta-slice/idol-stage` keeps the old wording until
-  `translate_stage_text.py` is rerun there and landed with `land.sh`.
 - **Akiba Dome floor** (`fes-20250126`): the venue scene holds two venue sets,
   `Sc_bg030_AkibaDome` and `Sc_bg030_AkibaDome_AfterMC`, at the same place, so their floors z-fight. Which
   set shows when has to come from the game's code, not a guess (worktree `stage-floor`). The same session
