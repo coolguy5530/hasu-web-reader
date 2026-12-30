@@ -44,7 +44,7 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   for spring bones and colliders and `@pixiv/three-vrm-animation` for full humanoid retargeting,
   not custom solvers. Approved ports, each checked against Unity, so don't swap them back: Project Sekai's
   `utjSpringBone.ts`, `sekaiRigDriver`, `pjskHumanoid.ts`, `handIk.ts` and `contactIk.ts` (`docs/pjsk-cast-swap.md`),
-  and the MagicaCloth 2 port in `src/engine/cloth.ts` (`docs/live-viewer.md`, "Costume cloth"). Get C# and
+  and the MagicaCloth 2 port in `src/engine/cloth.ts` with its Rust build in `rust/cloth-wasm` (`docs/live-viewer.md`, "Costume cloth"). Get C# and
   protobuf schemas from `dump.cs` (Il2CppDumper / AssetRipper) and
   decode with `protobuf` / `protoc --decode_raw`; don't guess schemas from hex dumps.
 - **Check rendering in the real viewers** (VS Code browser, Chrome over CDP, phone emulators;

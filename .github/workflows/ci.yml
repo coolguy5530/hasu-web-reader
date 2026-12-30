@@ -14,6 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  cloth-wasm:
+    name: Cloth WASM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # rust/cloth-wasm/rust-toolchain.toml pins the toolchain; rustup (on the runner) installs it on first use
+      - name: Rust tests
+        working-directory: rust/cloth-wasm
+        run: cargo test --locked --release
+      - name: Build src/engine/clothWasm.wasm from source
+        run: |
+          cp src/engine/clothWasm.wasm /tmp/committed.wasm || : > /tmp/committed.wasm
+          scripts/build_cloth_wasm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clothWasm.wasm
+          path: src/engine/clothWasm.wasm
+      - name: The committed clothWasm.wasm is what the source builds
+        run: |
+          if ! cmp -s /tmp/committed.wasm src/engine/clothWasm.wasm; then
+            echo "::error::src/engine/clothWasm.wasm isn't what rust/cloth-wasm builds: take this run's clothWasm.wasm artifact (gh run download <run> -n clothWasm.wasm -D src/engine) and commit it"
+            exit 1
+          fi
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20

@@ -1,0 +1,5 @@
+# Pinned so CI's rebuild of src/engine/clothWasm.wasm comes out byte for byte the same.
+[toolchain]
+channel = "1.88.0"
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"
