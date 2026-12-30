@@ -13,6 +13,11 @@ import { isTouch } from "../live/touch";
 import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
 import MinigameOverlay from "./minigames/MinigameOverlay";
+import { CampusList } from "./lists/CampusList";
+import { KeyCap } from "./hud/KeyCap";
+import { wardrobeItems } from "./lists/wardrobe";
+import { clockItems, seasonItems } from "./lists/pickers";
+import { loadCostumeCatalog, type CostumeCatalog } from "../live/wardrobe";
 import { CampusShows, type ShowPickerState } from "./shows";
 import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
 
@@ -41,6 +46,9 @@ export default function CampusGame() {
   const [prompt, setPrompt] = useState<string | null>(null);
   const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk; offer: TalkOffer | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  /** The side list open (lists/CampusList.tsx), and the costume catalog the wardrobe is drawn from. */
+  const [list, setList] = useState<"wardrobe" | "seasons" | "clock" | null>(null);
+  const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
   const touch = isTouch();
   const full = playsFullCampus();
   const walk = stage.current?.walk;
@@ -76,6 +84,7 @@ export default function CampusGame() {
       redraw();
     };
     redraw();
+    s.calendar.onChange(redraw);
     let last = 0;
     s.onTick = () => {
       const now = performance.now();
@@ -149,6 +158,32 @@ export default function CampusGame() {
     const t = setTimeout(() => setNote(null), 4000);
     return () => clearTimeout(t);
   }, [note]);
+
+  /** Her wardrobe (F, or the button): the costume catalog first, once. */
+  const showWardrobe = useCallback(() => {
+    void loadCostumeCatalog().then((c) => {
+      setCatalog(c);
+      setList("wardrobe");
+    }, (e) => {
+      console.warn("[campus] costume catalog", e);
+      setNote("Couldn't load the wardrobe.");
+    });
+  }, []);
+  /** Put an outfit of hers on her where she stands (CampusBootstrap.Wear): her talks stay hers; the link says what she wears. */
+  const wear = useCallback(async (id: string) => {
+    const s = stage.current;
+    if (!s || s.walk.busy || id === s.playerKey) return;
+    const ok = await s.wear(id);
+    if (stage.current !== s) return;
+    if (!ok) {
+      setNote("Couldn't put that on.");
+      return;
+    }
+    redraw();
+    const url = new URL(location.href);
+    url.searchParams.set("as", id);
+    history.replaceState(history.state, "", url);
+  }, []);
   // who she is: the talks' player, or the link's (npcs.json, for anyone outside The Buds, names none)
   const playing = data?.as ?? characterOf(new URLSearchParams(location.search).get("as") ?? DEFAULT_PLAYER);
   const hudPrompt = useMemo<HudPrompt | null>(
@@ -169,9 +204,23 @@ export default function CampusGame() {
     s.setCrowd(!s.crowdOn);
     redraw();
   }, []);
+  // the HUD's keys, then the lists': F her wardrobe (only while the walk has the keys)
   const setWalkKeys = useCallback((keys: KeyHandler | null) => {
-    if (stage.current) stage.current.hudKeys = keys;
-  }, []);
+    if (!stage.current) return;
+    stage.current.hudKeys = (e) => {
+      if (keys?.(e)) return true;
+      if (e.code === "KeyF" && !e.repeat && !stage.current?.walk.taken) {
+        showWardrobe();
+        return true;
+      }
+      // T the month (the season / date list)
+      if (e.code === "KeyT" && !e.repeat && !stage.current?.walk.taken) {
+        setList("seasons");
+        return true;
+      }
+      return false;
+    };
+  }, [showWardrobe]);
   const setTalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.talkKeys = keys;
   }, []);
@@ -223,7 +272,7 @@ export default function CampusGame() {
           note={note}
           talking={walk.top !== "walk" && walk.top !== "menu"}
           prompt={hudPrompt}
-          clock={null}
+          clock={stage.current?.clock ? { text: `${stage.current.clock.label}  ${stage.current.clock.displayTime}`, open: () => setList("clock") } : null}
           crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
           overheard={null}
           signs={signs}
@@ -233,6 +282,12 @@ export default function CampusGame() {
           setWalkKeys={setWalkKeys}
           corner={
             <>
+              {status === "ready" && (
+                <button type="button" onClick={showWardrobe} className="flex min-h-11 items-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
+                  {!touch && <KeyCap k="F" height={22} />}
+                  Wardrobe
+                </button>
+              )}
               {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
               {full && (
                 <a href="./campus-full.html" className="flex min-h-11 items-center rounded-full bg-black/60 px-3 text-sm text-white shadow">
@@ -246,6 +301,21 @@ export default function CampusGame() {
           }
         />
       )}
+      {list === "wardrobe" && catalog && walk && data && stage.current?.playerKey && (
+        <CampusList
+          heading={`Wardrobe  ·  ${wardrobeItems(catalog, characterOf(stage.current.playerKey), stage.current.playerKey, () => {}).length}`}
+          items={wardrobeItems(catalog, characterOf(stage.current.playerKey), stage.current.playerKey, (id) => void wear(id))}
+          walk={walk}
+          onClose={() => setList(null)}
+        />
+      )}
+      {list === "seasons" && walk && stage.current && (
+        <CampusList heading="Season / Date" items={seasonItems(stage.current.calendar, () => !!stage.current?.walk.busy)} walk={walk} onClose={() => setList(null)} />
+      )}
+      {list === "clock" && walk && stage.current?.clock && (() => {
+        const { heading, items } = clockItems(stage.current.clock, () => setList(null));
+        return <CampusList heading={heading} items={items} walk={walk} onClose={() => setList(null)} />;
+      })()}
       {talk && data && (
         <Dialogue
           data={data}

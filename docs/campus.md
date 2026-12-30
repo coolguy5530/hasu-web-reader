@@ -439,6 +439,33 @@ views, walkable): the prompt, the picker, the bar walking in the crowd, the show
 question, and the walk given back with the camera and lens as they were (to 1 mm and the same 45°), on a computer and
 at 390 × 844 on a touch screen.
 
+## Side lists: the wardrobe, the month, the time of day (`lists/`; the port's item 25, 2026-12-30)
+
+The Unity walk's `CampusMenu` as one component, `lists/CampusList.tsx`: a panel on the right leaving her in view (on a
+phone the lower part of the screen, across it), its items cards where they have pictures and rows where they don't.
+Open, it's the walk's `menu` layer: the arrows or WASD move the highlight (a card, or a line of three cards up and down;
+a row), Enter picks, Esc or Close closes, and the highlight is kept scrolled into view. The highlighted card is ringed in
+white and the one that's on in the accent; the highlighted row is in the game's gradient, the one that's on ringed in
+white. The cards are the character viewer's own (`characters/OutfitCard.tsx`, shared since #782: the thumbnail, a tick,
+"Hair 2" on a hairstyle that isn't her usual one, the names).
+
+- **The wardrobe** (F, or the Wardrobe button; `lists/wardrobe.ts`, Unity's `ShowWardrobe`): every outfit of hers the
+  site can build (the catalog's `exported`), series then hairstyle, named as the viewer names them; a pick puts it on her
+  where she stands (`CampusStage.wear`, the walk held "switching"), the link's `?as=` follows, and the list stays open
+  on the outfit she's in now. Unity opens it in her own room only (`CampusRooms`); with no rooms on the page yet it opens
+  anywhere on the campus, until the rooms (port plan item 22) give it its place.
+- **The month** (T; `season.ts`, Unity's `CampusSeason` and `CampusDaylight.DressingOf`; `lists/pickers.ts`): April,
+  June, October, Halloween, December (the start), February, March, each with what it shows, and the Bloom Garden Party
+  switch under them (on at the start); not changed while the walk is busy. `CampusStage.calendar` holds it, for the places'
+  versions (items 19–22: `resolve`) and the day's dressing (item 29: `dressingOf`) to listen to; nothing on the page
+  changes with it yet but the list. Touch screens reach it from the Places map (item 24).
+- **The time of day** (K, or the HUD's clock chip; `clockItems`, Unity's `ShowClock`): auto cycle, a slot pinned
+  (Morning, Lunch, After school, Night), pause or resume; each pick closes it. It reads a `ClockModel` that the school
+  day's schedule (item 4) puts on `CampusStage.clock`; until then there's no clock, so no chip and no list.
+
+Tests: `node --experimental-strip-types --test src/campus/season.test.mjs` (the versions by month, the notes, the
+dressing, both lists' items and picks).
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
