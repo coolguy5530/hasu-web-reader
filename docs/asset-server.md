@@ -181,6 +181,11 @@ live/
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
                            places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
                            export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
+  campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
+                           docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 39 of the rhythm game's HUD sprites from the APK's built-in data (score and combo
+                           digits, judgement words, ring gauges, the clock icon, the rank hexagon, the RESULT letters, the
+                           speech bubble; its key caps use the gacha's ui/ button) as lossless WebP, 204 KB, and hud.json
+                           (each one's size and nine-slice border). Under live/ for the same reason
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
@@ -722,7 +727,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`) in
+  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`, `live/campus-hud/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
   register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build

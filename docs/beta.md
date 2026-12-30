@@ -180,8 +180,8 @@ owns go through `land.sh` instead (a PR with base `beta`), which puts them in th
 A page in a feature that has its own entry (like `characters.html`) needs the beta lines its siblings have at the top
 of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void import("./beta")… }`.
 
-**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): School Idol Stage's (`live/idol-stage/`)
-and the SIFAS dances (`live/sifas-*`):
+**Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): School Idol Stage's (`live/idol-stage/`),
+the SIFAS dances (`live/sifas-*`) and the campus walk's minigame HUD (`live/campus-hud/`, since 2026-12-30):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
 in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
