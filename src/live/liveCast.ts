@@ -419,6 +419,45 @@ export class LiveCast {
     }
   }
 
+  /** Everyone out of sight until the next pose (a host between songs: the campus walk's show). */
+  hide() {
+    for (const m of this.members.values()) {
+      for (const rig of m.ready.values()) {
+        if (rig.model) rig.model.visible = false;
+        if (rig.pjsk) rig.pjsk.model.visible = false;
+      }
+      m.skeleton.visible = false;
+      if (m.shadow) m.shadow.object.visible = false;
+      m.drawn = m.present = false;
+    }
+  }
+
+  /**
+   * Free everything the cast holds and take it out of the host (dispose leaves its models in the host's parent, as
+   * LiveStage's renderer goes with it; a host that stays, as the campus walk's, drops a cast it's done with): each
+   * costume's model, the members' skeletons and foot shadows, the props' holders.
+   */
+  release() {
+    for (const m of this.members.values()) {
+      for (const [costume, rig] of [...m.ready]) if (rig.model) this.unloadRig(m, costume, rig);
+      m.skeleton.removeFromParent();
+      m.skeleton.geometry.dispose();
+      (m.skeleton.material as THREE.Material).dispose();
+      m.shadow?.object.removeFromParent();
+    }
+    for (const h of this.itemHolders.values()) {
+      h.removeFromParent();
+      h.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        for (const mat of materialList(mesh.material)) mat.dispose();
+      });
+    }
+    this.itemHolders.clear();
+    this.dispose();
+  }
+
   /** Start fetching the motion, lips and helper bones round t (the stores retry a failed chunk on a later prefetch). */
   prefetch(t: number) {
     this.store.prefetch(t);

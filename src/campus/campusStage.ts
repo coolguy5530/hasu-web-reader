@@ -11,6 +11,7 @@ import { LiveSetting } from "../characters/liveSetting";
 import { disposeRoom } from "../characters/room";
 import { DEFAULT_LIGHT, applyLight } from "../characters/lightPresets";
 import { LiveVenue, type VenueParts } from "../live/liveVenue";
+import type { CastHost, LiveCast } from "../live/liveCast";
 import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
 import { Ground } from "./ground";
@@ -172,6 +173,9 @@ export class CampusStage {
   onFrame?: (dt: number) => void;
   /** A drag (degrees: yaw, pitch) or the wheel (notches) while the follow camera doesn't have the view (a show's camera). */
   onViewInput?: (yaw: number, pitch: number, zoom: number) => void;
+  /** A show's performers on the campus while it plays (liveShow.ts), and the venue's clock then (its live's time). */
+  performers: LiveCast | null = null;
+  showTime: number | null = null;
   /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
   private metWith: CampusData | null = null;
 
@@ -265,9 +269,10 @@ export class CampusStage {
       renderer: r, parent: this.room, scene: this.scene, loader: this.loader, cameras: [this.camera],
       invalidate: () => {},
       warm: (root) => warmUp(r, root, this.camera, this.scene),
-      applyAvatarTrack: () => {},
-      memberMeshes: () => [],
-      bone: () => null,
+      // (a show's performers, while one plays: the timelines' avatar tracks, gobos and aimed lights on them)
+      applyAvatarTrack: (track, values) => this.performers?.applyAvatarTrack(track, values),
+      memberMeshes: () => this.performers?.memberMeshes() ?? [],
+      bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
       loaded: (scene) => {
         this.walkable = new Ground(scene);
       },
@@ -626,6 +631,29 @@ export class CampusStage {
     void this.venue?.enableParts({ crowd: on });
   }
 
+  /**
+   * The venue's show parts (the moving lights, screens, effects, the timelines' props) switched on for a show, in the
+   * venue already in (LiveVenue.enableParts; resolves when they're in), or off again: the walk's lighting alone.
+   */
+  setShowParts(on: boolean): Promise<void> {
+    return this.venue?.enableParts({ dmx: on, screens: on, effects: on, timelineProps: on }) ?? Promise.resolve();
+  }
+
+  /** The campus as a stage for a show's performers (liveCast.ts): its renderer, scene and camera, at the scene's origin. */
+  castHost(): CastHost {
+    const r = this.renderer;
+    return {
+      renderer: r, parent: this.ground, scene: this.scene, loader: this.loader, camera: this.camera,
+      frameCamera: () => {
+        this.camera.updateMatrixWorld();
+        return this.camera;
+      },
+      invalidate: () => {},
+      warm: (root) => warmUp(r, root, this.camera, this.scene),
+      gobos: () => this.venue?.gobos ?? null,
+    };
+  }
+
   /** The walk as it is: her place and facing, the follow camera's angle and distance, the camera's pose and lens. */
   saveWalk(): WalkSnapshot {
     const p = this.player;
@@ -842,8 +870,10 @@ export class CampusStage {
     this.camera.updateMatrixWorld();
     this.staging.draw(this.camera);
     if (this.venue) {
-      this.venue.update(CAMPUS_LIGHT.at, { playing: true, rate: 1, dt, camera: this.camera });
-      this.venue.updateCrowd(CAMPUS_LIGHT.at, this.camera); // (a show's crowd, once one's on: setShowCrowd)
+      // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights)
+      const t = this.showTime ?? CAMPUS_LIGHT.at;
+      this.venue.update(t, { playing: true, rate: 1, dt, camera: this.camera });
+      this.venue.updateCrowd(t, this.camera); // (a show's crowd, once one's on: setShowCrowd)
     }
     this.setting.render(this.camera, true, this.venue);
     this.onTick?.();

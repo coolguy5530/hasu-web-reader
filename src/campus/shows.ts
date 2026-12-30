@@ -1,5 +1,6 @@
 import { PerformanceSession, type PerformanceHost, type PickerItem } from "./performance";
-import type { CampusStage, WalkSnapshot } from "./campusStage";
+import { CAMPUS_PLACE, type CampusStage, type WalkSnapshot } from "./campusStage";
+import { BUDS, budsShow } from "./liveShow";
 
 /** A list the session asks the page to show (a venue's shows, a show's songs). */
 export interface ShowPickerState {
@@ -25,6 +26,8 @@ export class CampusShows {
   private closeLayer: (() => void) | null = null;
   private letGo: (() => void) | null = null;
   private stopListening: () => void;
+  private registered = false;
+  private disposed = false;
 
   constructor(private stage: CampusStage) {
     const host: PerformanceHost<WalkSnapshot> = {
@@ -67,15 +70,18 @@ export class CampusShows {
     // views; walking in the crowd, the walk's movement keys)
     this.stopListening = this.session.subscribe(() => this.follow());
     stage.walk.setAct("perform", {
-      prompt: () => {
-        const v = this.session.venueHere();
-        if (!v) return null;
-        const shows = v.shows.filter((s) => s.songs.length > 0);
-        return shows.length === 1 ? `Watch ${shows[0].title}` : `Watch at ${v.name}`;
-      },
+      // (the Unity walk's words, CampusBootstrap's Act.Perform)
+      prompt: () => (this.session.venueHere() ? "Start performance" : null),
       run: () => this.session.interact(),
     });
-    stage.onFrame = () => this.session.frame();
+    stage.onFrame = () => {
+      // the campus's venues once the walk is in (The Buds' stage; the halls' concerts come with the places)
+      if (!this.registered && stage.walk.status === "ready") {
+        this.registered = true;
+        void this.registerCampus();
+      }
+      this.session.frame();
+    };
     (window as unknown as { __campusShows?: CampusShows }).__campusShows = this; // for debugging in devtools
     // (degrees per canvas width, as the follow camera's drag turns it; the wheel a metre a notch)
     stage.onViewInput = (yaw, pitch, zoom) => this.session.moveView(yaw, pitch, zoom);
@@ -110,12 +116,20 @@ export class CampusShows {
     this.onPicker?.(p);
   }
 
+  /** The Buds after Snowmelt at its stage (liveShow.ts), started from the gate road's front block of the crowd. */
+  private async registerCampus() {
+    const show = await budsShow(this.stage);
+    if (!show || this.disposed) return;
+    this.session.venues.add({ id: "buds", place: CAMPUS_PLACE, name: BUDS.venue, inReach: (p) => show.inReach(p), shows: [show] });
+  }
+
   /** The list closed without a pick (a tap round it). */
   cancelPicker() {
     this.openPicker(null);
   }
 
   dispose() {
+    this.disposed = true;
     const w = window as unknown as { __campusShows?: CampusShows };
     if (w.__campusShows === this) delete w.__campusShows;
     this.session.leave();
