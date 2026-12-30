@@ -1,5 +1,5 @@
 {
-  "_": "The rhythm game's clause patterns (scripts/translate_stage_text.py, rhythm=True), tried before clauses.json's, which the two games share (APを{v}回復, ボルテージLv.が{v}以上の時). Same holes and filters as clauses.json, and {v|next}: 'next' for 1, 'next 3' otherwise. The game's 【…に発動】 is a condition, its ／ ends a sentence (or joins a list of names), and its が sentences (アピール値が上昇, クールタイムが減少) stay statements, as the game words them; the card names itself 'this card'.",
+  "_": "The rhythm game's clause patterns (scripts/translate_stage_text.py, rhythm=True), tried before clauses.json's, which the two games share (APを{v}回復, ボルテージLv.が{v}以上の時). Same holes and filters as clauses.json, and {v|next}: 'next' for 1, 'next 3' otherwise. The game's 【…に発動】 leads the whole text ('When FEVER starts: …', its conditions below), its ／ ends a sentence (or joins a list of names), and its が sentences (アピール値が上昇, クールタイムが減少) stay statements, as the game words them; the card names itself 'this card'.",
   "conditions": [
     ["ライブ開始時に発動", "at the start of the live"],
     ["ライブ終了時に発動", "at the end of the live"],
@@ -15,7 +15,7 @@
   ],
   "scopes": [
     ["クールタイムが{v}秒増加するが", "the cooldown grows by {v} second{v|s}, but~"],
-    ["全てのスキルカードの消費APが{v}増加するが", "the AP cost of every skill card increases by {v|abs}, but~"],
+    ["全てのスキルカードの消費APが{v}増加するが", "the AP cost of every skill increases by {v|abs}, but~"],
     ["メンタルの最大値が編成している{who}のカード枚数×{v}になるが", "max Mental becomes {v} × the number of {who|cards} in your deck, but~"]
   ],
   "items": [

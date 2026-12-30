@@ -79,14 +79,14 @@ the skills:
 - **Rhythm Game skills** (since 2026-12-30, the user's call; `centerskills`, `rhythmgameskills`, `centerattributes`): the
   site's own English too, by the same script with `rhythm=True`: the rhythm game's patterns in
   `data_cache/stage_text_en/rhythm.json` first, then the ones the two games share, in the same wording ("this card", "recover 4
-  AP"). Its 【…に発動】 is a condition ("When FEVER starts, …"), its ／ ends a sentence (or, between names, makes a list), full
+  AP"). Its 【…に発動】 leads the whole text ("When FEVER starts: Gain …. If …, …."), its ／ ends a sentence (or, between names, makes a list), full
   names are given names, and its が sentences stay statements ("The Appeal of Kaho, Sayaka and Rurino increases by 200%"). All
   3,284 skills, 38,891 level texts and 138 names (the effect names' words in `names.json`: "Score Gain Up", "Deck Reset", "AP
   Loss"; 三連華【想造】 "Triple Bloom [Creation]"). linkura-master-translation's skill text (and `card_skills_en_extra.json`'s
-  skill fills) is no longer used.
+  skill fills) is no longer used. A skill with no English stops the card build, naming what no pattern covers.
 - **Select tickets**: 52/53 names from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`,
   `scripts/import_linkura_skills.py`), 1 in `data_cache/card_skills_en_extra.json`; a card showing one of linkura's has `"l"`
-  in its `en.src`, and the credit line names linkura for the ticket names.
+  in its `en.src`, and a credit under the tickets names linkura.
 - **AI label** (2026-12-30, the user's ask): the site's own skill English (both games) was written with AI, so every skill
   carries `"a": 1` in `cards/<series>.json`, shows a small "AI" pill next to its name, and the credit line under the skills
   says "Skills marked AI were translated with AI and may have mistakes."

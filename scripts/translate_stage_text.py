@@ -411,15 +411,19 @@ GIVEN = {full.replace(" ", ""): given for full in GLOSSARY["fullNames"] if full 
          for given in GLOSSARY["names"] if given != "_" and full.endswith(given)}
 
 
+FULL_NAMES = sorted(GIVEN, key=len, reverse=True)
+GIVEN_RX = "|".join(re.escape(k) for k in sorted((k for k in GLOSSARY["names"] if k != "_"), key=len, reverse=True))
+TRIGGER = re.compile(r"【([^】]*)】")
+
+
 def rhythm_text(text: str) -> str:
-    """The rhythm game's layout in the card game's: 【…に発動】 a condition, ／ a sentence break (or, between names, a list),
-    「Xに所属するメンバーとA、B」 one list."""
-    s = re.sub(r"【([^】]*)】", r"\1、", text)
+    """The rhythm game's layout in the card game's: ／ a sentence break (or, between names, a list), 「Xに所属するメンバーと
+    A、B」 one list, full names as given names. Its 【…に発動】 is left out: translate() puts it before the whole text."""
+    s = TRIGGER.sub("", text)
     s = s.replace("に所属するメンバー", "のメンバー").replace("のメンバーと", "のメンバー、")
-    for full in sorted(GIVEN, key=len, reverse=True):
+    for full in FULL_NAMES:
         s = s.replace(full, GIVEN[full])
-    names = "|".join(re.escape(g) for g in sorted((k for k in GLOSSARY["names"] if k != "_"), key=len, reverse=True))
-    s = re.sub(rf"({names})／(?=(?:{names}))", r"\1、", s)
+    s = re.sub(rf"({GIVEN_RX})／(?=(?:{GIVEN_RX}))", r"\1、", s)
     return s.replace("／", "。")
 
 
@@ -430,6 +434,8 @@ def translate(text: str, card: bool = False, rhythm: bool = False) -> Result:
     t = shape(rhythm_text(text) if rhythm else text)
     t.card = card
     t.rhythm = rhythm
+    # the rhythm game's 【…に発動】 times the whole skill, so it leads all of it: "When FEVER starts: Gain …. If …, …."
+    trigger = (m := TRIGGER.match(text)) and rhythm and match("conditions", m.group(1), t)
     missing: list[str] = []
     sentences = []
     for raw in re.split(r"。", re.sub(r"。(\([^)]*\))", r"\1。", t.shaped)):
@@ -478,6 +484,8 @@ def translate(text: str, card: bool = False, rhythm: bool = False) -> Result:
     if missing:
         return Result(None, [readable(m, t) for m in missing])
     en = " ".join(sentences)
+    if trigger:
+        en = f"{trigger[:1].upper()}{trigger[1:]}: {en}"
     numbers = [k for k, kind in t.kinds.items() if kind == "v"]
     count = Counter(re.findall(r"⟨\d+⟩", en))
     wrong = [k for k in numbers if count[k] != 1]

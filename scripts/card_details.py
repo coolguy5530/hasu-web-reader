@@ -203,6 +203,17 @@ class CardDetails:
         skills.setdefault(key, {"n": rows[0]["CenterAttributeName"], "t": [rows[0]["Description"]]})
         return key
 
+    @staticmethod
+    def _own_english(sid: str, skill: dict, rhythm: bool) -> dict:
+        """A skill's English (translate_stage_text.py), or the build stops, naming what no pattern covers: a card is never
+        written without it."""
+        name, tpl = stage_text.name(skill["n"]), stage_text.card_templates(skill["t"], rhythm=rhythm)
+        if name.en is None or tpl is None:
+            missing = name.missing + [m for ja in skill["t"] for m in stage_text.translate(ja, True, rhythm).missing]
+            raise SystemExit(f"no English for skill {sid} ({skill['n']}): {sorted(set(missing)) or 'its levels give no template'}"
+                             " (data_cache/stage_text_en/)")
+        return {"n": name.en, "t": tpl, "a": 1}
+
     def _english(self, series: int, jp_name: str, stages: list[dict], skills: dict[str, dict]) -> dict:
         """English card title and skill text for both game modes.
 
@@ -219,20 +230,16 @@ class CardDetails:
         # every School Idol Stage skill is the site's own, or has no English: never a fan source's, so the credits stay exact
         sis = {k for st in stages for k in st["sis"] if k}
         for sid in sorted(sis):
-            name, tpl = stage_text.name(skills[sid]["n"]).en, stage_text.card_templates(skills[sid]["t"])
-            if name and tpl is not None:
-                out[sid] = {"n": name, "t": tpl, "a": 1}
-                sources.add("s")
+            out[sid] = self._own_english(sid, skills[sid], rhythm=False)
+            sources.add("s")
 
         raw = self.skills_en.get(str(series))
 
         # the rhythm game's: センタースキル, スキル, センター特性
         rg = {k for st in stages for k in st["rg"] if k}
         for sid in sorted(rg - sis):
-            name, tpl = stage_text.name(skills[sid]["n"]).en, stage_text.card_templates(skills[sid]["t"], rhythm=True)
-            if name and tpl is not None:
-                out[sid] = {"n": name, "t": tpl, "a": 1}
-                sources.add("s")
+            out[sid] = self._own_english(sid, skills[sid], rhythm=True)
+            sources.add("s")
 
         en_name = self.titles_en.get(jp_name) or (raw["name"] if raw else jp_name)
         en_block: dict = {"name": en_name, "skills": dict(sorted(out.items()))}

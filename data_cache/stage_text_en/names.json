@@ -573,8 +573,11 @@
     ["^三連華【想造】$", "Triple Bloom [Creation]"],
     ["^三連華【眺望】$", "Triple Bloom [Vista]"],
     ["^三連華【醒悟】$", "Triple Bloom [Awakening]"],
-    ["獲得量アップ", " Gain Up "],
-    ["減少", " Loss "],
+    ["スコア獲得量アップ", " Score Gain Up "],
+    ["ボルテージ獲得量アップ", " Voltage Gain Up "],
+    ["AP減少", " AP Loss "],
+    ["メンタル減少(?!速度)", " Mental Loss "],
+    ["メンタル回復(?!効果)", " Mental Recovery "],
   [
    "^さざなみ$",
    "Ripple"
