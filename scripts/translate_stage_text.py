@@ -47,6 +47,7 @@ def load(name: str) -> dict:
 
 GLOSSARY = load("glossary.json")
 CLAUSES = load("clauses.json")
+RHYTHM = load("rhythm.json")  # the rhythm game's own patterns, tried before CLAUSES' for its skills
 TITLES = {**json.loads((ROOT / "data_cache" / "hasu_song_titles.json").read_text())["titles"],
           **json.loads((ROOT / "data_cache" / "card_titles_en.json").read_text())["titles"]}
 
@@ -63,6 +64,8 @@ class Text:
     who: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     # a card's own skill text (table(): its patterns' third column)
     card: bool = False
+    # the rhythm game's skill text (rhythm.json's patterns first)
+    rhythm: bool = False
 
     def hole(self, kind: str, en: str) -> str:
         t = f"⟨{len(self.values)}⟩" if kind == "v" else f"⟦{len(self.values)}⟧"
@@ -212,14 +215,16 @@ EFFECT = "|".join(re.escape(k) for k in sorted(EFFECTS, key=len, reverse=True))
 NOUN = "|".join(re.escape(k) for k in sorted([*TERMS, *EFFECTS], key=len, reverse=True) if not k.startswith("この"))
 
 
-def table(kind: str) -> list[tuple[re.Pattern, str, str, str]]:
+def table(kind: str, src: dict = CLAUSES) -> list[tuple[re.Pattern, str, str, str]]:
     """(regex, English, Japanese, English in a card's own text): a pattern's third column is how a card says it of itself
     ("when you use this card" for スキル使用時), where a section effect or a grade skill says it of every skill."""
-    return [(compile_pattern(ja), en, ja, card[0] if card else en) for ja, en, *card in CLAUSES[kind]]
+    return [(compile_pattern(ja), en, ja, card[0] if card else en) for ja, en, *card in src.get(kind, [])]
 
 
 PATTERNS = {k: table(k) for k in ("conditions", "scopes", "items", "notes")}
 PATTERNS["items"] = table("missions") + PATTERNS["items"]
+# the rhythm game's skills: its own patterns, then the ones the two games share
+RHYTHM_PATTERNS = {k: table(k, RHYTHM) + v for k, v in PATTERNS.items()}
 
 
 def fill(en: str, m: re.Match, t: Text) -> str:
@@ -238,7 +243,7 @@ def fill(en: str, m: re.Match, t: Text) -> str:
             if flt == "uses":  # the verb after the list: Kaho uses, Kaho and Sayaka use
                 return "use" if plural(t.who.get(val)) else "uses"
             return val + "\x01" + flt
-        if flt in ("abs", "every"):
+        if flt in ("abs", "every", "next"):
             return val + "\x01" + flt
         if flt == "s":
             return "" if t.values[val].lstrip("+-") == "1" else "s"
@@ -252,7 +257,7 @@ def fill(en: str, m: re.Match, t: Text) -> str:
 
 
 def match(kind: str, seg: str, t: Text) -> str | None:
-    for p, en, _, own in PATTERNS[kind]:
+    for p, en, _, own in (RHYTHM_PATTERNS if t.rhythm else PATTERNS)[kind]:
         m = p.fullmatch(seg)
         if m:
             used[kind, p.pattern] += 1
@@ -291,7 +296,7 @@ def plain_segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
     if en is not None:
         return [("items", en)]
     for kind in ("conditions", "scopes"):
-        for p, en, _, own in PATTERNS[kind]:
+        for p, en, _, own in (RHYTHM_PATTERNS if t.rhythm else PATTERNS)[kind]:
             m = re.match(p.pattern, seg)
             if m and m.end() < len(seg):
                 rest = segment(re.sub(r"^さらに", "", seg[m.end():]), t)
@@ -378,7 +383,7 @@ def sentence(parts: list[tuple[str, str]]) -> str:
 # where a comma doesn't end a segment: before または, かつ and the EX of "special appeal, EX special appeal"; after a
 # word that only makes sense with what follows (方向に, を持つ, 高い, 多い, the と of "drawn and …", このスキルを2回、8回)
 JOINS_NEXT = ("または", "かつ", "EXスペシャルアピール")
-JOINS_PREV = ("方向に", "を持つ", "高い", "多い", "時と", "メンタル自然減少")
+JOINS_PREV = ("方向に", "を持つ", "高い", "多い", "時と", "メンタル自然減少", "獲得量が")
 
 
 def comma_split(s: str) -> list[str]:
@@ -401,12 +406,30 @@ class Result:
     missing: list[str]
 
 
+# the rhythm game's members by full name, said by given name as everywhere else (Kaho, not Kaho Hinoshita)
+GIVEN = {full.replace(" ", ""): given for full in GLOSSARY["fullNames"] if full != "_"
+         for given in GLOSSARY["names"] if given != "_" and full.endswith(given)}
+
+
+def rhythm_text(text: str) -> str:
+    """The rhythm game's layout in the card game's: 【…に発動】 a condition, ／ a sentence break (or, between names, a list),
+    「Xに所属するメンバーとA、B」 one list."""
+    s = re.sub(r"【([^】]*)】", r"\1、", text)
+    s = s.replace("に所属するメンバー", "のメンバー").replace("のメンバーと", "のメンバー、")
+    for full in sorted(GIVEN, key=len, reverse=True):
+        s = s.replace(full, GIVEN[full])
+    names = "|".join(re.escape(g) for g in sorted((k for k in GLOSSARY["names"] if k != "_"), key=len, reverse=True))
+    s = re.sub(rf"({names})／(?=(?:{names}))", r"\1、", s)
+    return s.replace("／", "。")
+
+
 @lru_cache(maxsize=None)  # the card pages ask for each level text many times over
-def translate(text: str, card: bool = False) -> Result:
+def translate(text: str, card: bool = False, rhythm: bool = False) -> Result:
     """A text in English; `card` for a card's own skill text, which says "this card" where a section effect or a grade
-    skill speaks of every skill (table())."""
-    t = shape(text)
+    skill speaks of every skill (table()); `rhythm` for the rhythm game's skills (rhythm.json, rhythm_text())."""
+    t = shape(rhythm_text(text) if rhythm else text)
     t.card = card
+    t.rhythm = rhythm
     missing: list[str] = []
     sentences = []
     for raw in re.split(r"。", re.sub(r"。(\([^)]*\))", r"\1。", t.shaped)):
@@ -470,6 +493,8 @@ def translate(text: str, card: bool = False) -> Result:
             v = grouped(v)
         if form == "every":  # for each card, for every 3 cards
             return "each" if v.lstrip("+-") == "1" else f"every {v.lstrip('+')}"
+        if form == "next":  # the next skill, the next 3 skills
+            return "next" if v.lstrip("+-") == "1" else f"next {v.lstrip('+')}"
         return v.lstrip("+-") if form == "abs" else v + (form or "")
 
     en = re.sub(r"(⟨\d+⟩|⟦\d+⟧)(?:\x01(\w+))?", value, en)
@@ -494,14 +519,14 @@ def grouped(v: str) -> str:
     return re.sub(r"(?<![.\d])\d{5,}", lambda m: f"{int(m.group(0)):,}", v)
 
 
-def card_template(levels: list[str]) -> str | None:
+def card_template(levels: list[str], rhythm: bool = False) -> str | None:
     """A skill's text at every level as one template for the card pages (src/gacha/cardDetail.ts englishAt): each level's
     English, with the numbers that change with the level as {k}, the k-th $…$ number of that level's Japanese (its digits
     only: signs and % stay in the words). Every level is checked: the template filled with its numbers has to give its own
     English, or there's no template (None). Numbers are compared without their thousands separators (grouped())."""
     ens = []
     for ja in levels:
-        r = translate(ja, True)
+        r = translate(ja, True, rhythm)
         if r.en is None:
             return None
         ens.append(r.en)
@@ -538,22 +563,23 @@ def card_template(levels: list[str]) -> str | None:
     return tpl if all(fill(v) == en for v, en in zip(values, ens)) else None
 
 
-def card_templates(levels: list[str]) -> str | list[list] | None:
+def card_templates(levels: list[str], rhythm: bool = False) -> str | list[list] | None:
     """card_template() for all the levels, or, where a level adds a clause, one per run of levels: [[from level, template],
-    ...] (the page takes the last whose level it has reached). None if a level has no English."""
+    ...] (the page takes the last whose level it has reached). None if a level has no English. `rhythm` for the rhythm
+    game's skills."""
     if not levels:
         return None
-    whole = card_template(levels)
+    whole = card_template(levels, rhythm)
     if whole is not None:
         return whole
     runs: list[list] = []
     start = 0
     while start < len(levels):
         end = start + 1
-        tpl = card_template(levels[start:end])
+        tpl = card_template(levels[start:end], rhythm)
         if tpl is None:
             return None
-        while end < len(levels) and (longer := card_template(levels[start:end + 1])) is not None:
+        while end < len(levels) and (longer := card_template(levels[start:end + 1], rhythm)) is not None:
             tpl, end = longer, end + 1
         runs.append([start + 1, tpl])
         start = end
@@ -615,6 +641,8 @@ def name(ja: str) -> Result:
     s = re.sub(r"\[([^\]]*)\]", lambda m: keep(f"[{song_title(m.group(1))}]") + " ", s)
     s = re.sub(r"『([^』]*)』", lambda m: keep(f"“{song_title(m.group(1))}”"), s)
     people = {**{k: v for k, v in GLOSSARY["fullNames"].items() if k != "_"},
+              # the rhythm game writes full names without the space: アピールアップ（乙宗梢）
+              **{k.replace(" ", ""): v for k, v in GLOSSARY["fullNames"].items() if k != "_"},
               **{k: v for k, v in GLOSSARY["names"].items() if k != "_" and not KATAKANA.fullmatch(k)}}
     for k in sorted(people, key=len, reverse=True):
         s = s.replace(k, f" {people[k]} ")

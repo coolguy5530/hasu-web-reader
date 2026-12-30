@@ -283,6 +283,10 @@ Japanese font.
   `{who|pl}` puts kinds of card in the plural ("used by Cerise Bouquet and Dress Cards"), and `{who|uses}` agrees with the
   list ("the next Love Attract DOLLCHESTRA members use"). Numbers of five digits or more get thousands separators,
   102,000 (the game writes 102000); the card pages group the numbers they fill in the same way.
+- **The rhythm game's skills too** (2026-12-30): `translate(…, rhythm=True)` and `card_templates(…, rhythm=True)` read the
+  rhythm game's layout (`rhythm_text()`: 【…に発動】 a condition, ／ a sentence break or a list of names, full names as given
+  names) and try `rhythm.json`'s patterns before `clauses.json`'s; the card pages use them for every rhythm-game skill
+  (`docs/card-viewer.md`). `{v|next}` is "the next score skill" for 1, "the next 3" otherwise.
 - **The card names itself "this card"** (2026-12-30, the user's call after a bare "It isn't drawn …" read as imprecise),
   the way Yu-Gi-Oh!'s card text does (checked against its 14,764 cards, YGOPRODeck's database): "This card cannot be drawn
   when you use a skill other than …", "When you draw this card, …", "While this card is in your hand, …", "decrease this

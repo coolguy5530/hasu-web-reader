@@ -61,9 +61,10 @@ Not in the dump, so left out: a release date (`cardseries.StartTime` is the plac
 551 series; the page says when the card was first in a gacha instead), and how the 26 DR cards were given out (the
 page says the data doesn't have it).
 
-**English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
-(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947); the fan sources (card titles: kachagain and
-Idol Story; the rhythm game's skills: linkura) credited and linked under the skills:
+**English card text** (updated 2026-12-30): 100% coverage across all 549 cards for card titles, School Idol Stage skills
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947). Both games' skills are the site's own
+English; the fan sources (card titles: kachagain and Idol Story; select ticket names: linkura) are credited and linked under
+the skills:
 - **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
   (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
   and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
@@ -75,14 +76,20 @@ Idol Story; the rhythm game's skills: linkura) credited and linked under the ski
   with the level as `{k}`, the k-th `$…$` number of that level's text, checked at every level), or, for the 29 whose higher
   levels add a clause, a template per run of levels (`[[from level, template], …]`, `englishAt` takes the last reached).
   No credit: kachagain's skill text is no longer used (its card titles still are).
-- **AI label** (2026-12-30, the user's ask): the site's own skill English (School Idol Stage, and the `e` fills below) was
-  written with AI, so those skills carry `"a": 1` in `cards/<series>.json`, show a small "AI" pill next to their name, and
-  the credit line under the skills says "Skills marked AI were translated with AI and may have mistakes." linkura's text
-  isn't marked.
-- **Rhythm Game skills & select tickets**: all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
-  from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
-  extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
-  the final EOS cards not in either source (64 names, 142 templates, 1 ticket) are filled in `data_cache/card_skills_en_extra.json`.
+- **Rhythm Game skills** (since 2026-12-30, the user's call; `centerskills`, `rhythmgameskills`, `centerattributes`): the
+  site's own English too, by the same script with `rhythm=True`: the rhythm game's patterns in
+  `data_cache/stage_text_en/rhythm.json` first, then the ones the two games share, in the same wording ("this card", "recover 4
+  AP"). Its 【…に発動】 is a condition ("When FEVER starts, …"), its ／ ends a sentence (or, between names, makes a list), full
+  names are given names, and its が sentences stay statements ("The Appeal of Kaho, Sayaka and Rurino increases by 200%"). All
+  3,284 skills, 38,891 level texts and 138 names (the effect names' words in `names.json`: "Score Gain Up", "Deck Reset", "AP
+  Loss"; 三連華【想造】 "Triple Bloom [Creation]"). linkura-master-translation's skill text (and `card_skills_en_extra.json`'s
+  skill fills) is no longer used.
+- **Select tickets**: 52/53 names from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`,
+  `scripts/import_linkura_skills.py`), 1 in `data_cache/card_skills_en_extra.json`; a card showing one of linkura's has `"l"`
+  in its `en.src`, and the credit line names linkura for the ticket names.
+- **AI label** (2026-12-30, the user's ask): the site's own skill English (both games) was written with AI, so every skill
+  carries `"a": 1` in `cards/<series>.json`, shows a small "AI" pill next to its name, and the credit line under the skills
+  says "Skills marked AI were translated with AI and may have mistakes."
   The page fills each `{n}` placeholder with the game's own number at the chosen level.
 
 **Card voice transcriptions** (added 2026-12-22): Japanese transcriptions for all 4,216 voice lines across all 538 voiced
