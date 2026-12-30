@@ -1,4 +1,4 @@
-import { SeededRandom } from "./random.ts";
+import { SeededRandom, roundHalfEven } from "./numbers.ts";
 
 /**
  * Carrying boxes into Kaho's room (hasu-campus M10b, #38), a port of the Unity walk's BoxRules.cs: the rules, with
@@ -34,7 +34,7 @@ export const wobble = (offset: number, doubled: boolean) => Math.abs(offset) * 4
 
 /** A box's points: 150 perfect, 100 good, half again for a double. */
 export const points = (g: BoxGrade, doubled: boolean) =>
-  Math.round((g === "Perfect" ? 150 : g === "Good" ? 100 : 0) * (doubled ? 1.5 : 1));
+  roundHalfEven((g === "Perfect" ? 150 : g === "Good" ? 100 : 0) * (doubled ? 1.5 : 1));
 
 /** The bonus for getting every box onto a stack. */
 export const CLEAR_BONUS = 200;

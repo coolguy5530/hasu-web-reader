@@ -126,8 +126,9 @@ export class StoryScene {
     return this.offsetOf(turn, (e) => e.type === "se_play" && e.seId === se);
   }
 
+  /** (a lead-in's offsets are on its own clock, before the message: only the line's events have seconds into it) */
   private offsetOf(turn: number, match: (e: IntraEvent) => boolean): number | null {
-    const e = this.events(turn).find(match);
+    const e = this.turns[turn]?.intraEvents.find(match);
     return e ? ((e.turnOffsetSec as number | undefined) ?? 0) : null;
   }
 }

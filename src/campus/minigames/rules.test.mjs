@@ -6,13 +6,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SeededRandom } from "./random.ts";
+import { SeededRandom, roundHalfEven } from "./numbers.ts";
 import * as Tea from "./teaRules.ts";
 import * as Box from "./boxRules.ts";
 import * as Fish from "./fishRules.ts";
 import * as Raft from "./raftRules.ts";
 import { StoryScene } from "./storyScene.ts";
-import { MinigameKeys, saveBest, storyYaw } from "./frame.ts";
+import { MinigameKeys, saveBest, storyYaw } from "./frameParts.ts";
 
 const close = (a, b, eps, msg) => assert.ok(Math.abs(a - b) <= eps, `${msg ?? ""} ${a} ≉ ${b} (±${eps})`);
 const Dt = 1 / 30;
@@ -28,6 +28,11 @@ test("seeded random numbers replay and stay in range", () => {
   // pinned: a change to the generator changes every seeded round
   const c = new SeededRandom(1);
   assert.deepEqual(Array.from({ length: 6 }, () => c.next(100)), [62, 0, 52, 98, 96, 28]);
+});
+
+test("C#'s rounding: a half to the even number", () => {
+  assert.deepEqual([0.5, 1.5, 2.5, 652.5, 1192.5, -2.5, -3.5, 2.4, 2.6].map(roundHalfEven), [0, 2, 2, 652, 1192, -2, -4, 2, 3]);
+  assert.equal(roundHalfEven(450 * Fish.combo(4)), 652, "a rare fish at combo 4, as Unity scores it");
 });
 
 // ---------------------------------------------------------------- tea
@@ -521,6 +526,10 @@ test("frame: the best score, higher or lower being better", () => {
   assert.deepEqual(saveBest("campus.raft.best", 120, true, store), { best: 95, isNew: false });
   assert.deepEqual(saveBest("campus.raft.best", 70, true, store), { best: 70, isNew: true });
   assert.deepEqual(saveBest("x", 5, false, null), { best: 5, isNew: true }, "no storage: this visit's");
+  assert.deepEqual(saveBest("campus.box.best", 0, false, store), { best: 0, isNew: false }, "a first round of 0 isn't a best");
+  assert.equal(m.has("campus.box.best"), false);
+  const blocked = { getItem: () => { throw new Error("SecurityError"); }, setItem: () => { throw new Error("SecurityError"); } };
+  assert.deepEqual(saveBest("campus.tea.best", 120, false, blocked), { best: 120, isNew: true }, "blocked storage: this visit's");
 });
 
 test("frame: a script's yaw as a campus member's", () => {

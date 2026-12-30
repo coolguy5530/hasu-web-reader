@@ -1,4 +1,4 @@
-import { SeededRandom } from "./random.ts";
+import { SeededRandom, roundHalfEven } from "./numbers.ts";
 
 /**
  * Tea in the club room (hasu-campus M10a, #37), a port of the Unity walk's TeaRules.cs: the rules, with nothing of the
@@ -40,7 +40,7 @@ export const patience = (order: number) => (order < 2 ? 25 : order < 4 ? 20 : 16
 export const tip = (left: number, max: number) => Math.max(0.33, Math.min(1, left / (max * 0.7)));
 
 /** A cup's score: its base by the tip, and 10% more for each cup in the streak before it. */
-export const score = (g: TeaGrade, tip: number, streak: number) => Math.round(base(g) * tip * (1 + 0.1 * streak));
+export const score = (g: TeaGrade, tip: number, streak: number) => roundHalfEven(base(g) * tip * (1 + 0.1 * streak));
 
 /** The streak after a cup: a Perfect adds one, a Good keeps it, anything else ends it. */
 export const nextStreak = (g: TeaGrade, streak: number) => (g === "Perfect" ? streak + 1 : g === "Good" ? streak : 0);

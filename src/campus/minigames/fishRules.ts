@@ -1,4 +1,4 @@
-import { SeededRandom, clamp } from "./random.ts";
+import { SeededRandom, clamp, roundHalfEven } from "./numbers.ts";
 
 /**
  * Fishing at 蓮ノ湖's pier (hasu-campus M10c, #39), a port of the Unity walk's FishRules.cs: the rules, with nothing of
@@ -211,7 +211,7 @@ export class FishRound {
       this.progress = 1;
       this.combo++;
       this.caught++;
-      this.lastPoints = Math.round(f.points * combo(this.combo));
+      this.lastPoints = roundHalfEven(f.points * combo(this.combo));
       this.score += this.lastPoints;
       this.lastLoss = "None";
       this.ended++;
