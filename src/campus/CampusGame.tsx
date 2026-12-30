@@ -28,7 +28,7 @@ const DEFAULT_PLAYER = "3d_costume_1006103101";
 const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
 
 /**
- * The campus walk (docs/campus.md): the game's campus on the night of The Buds, to walk round as a member, from behind,
+ * The campus walk (docs/campus.md): the game's campus through the school day (K: daylight.ts), to walk round as a member, from behind,
  * meeting the members who performed it and hearing what the story has them say there, as the story plays it. A joystick on touch
  * screens (WASD or the arrow keys elsewhere, Shift to walk), a drag turns the view, a pinch or the wheel zooms; the
  * prompt's button (or E) does what can be done where she is (walkState.ts: talk when someone's near); Characters (or C)
