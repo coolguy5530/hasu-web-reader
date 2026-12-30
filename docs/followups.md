@@ -531,7 +531,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Serve the assets from Cloudflare R2** (#753) (2026-12-29) **(ask)**: public behind `assets.hasu-archive.com` (the
   user's pick), ~$18–22 a month against $550–650. The bucket, its domain and rules, the mirror (`hasu-r2-sync`) and the
   signer's `r2` mode are in (`docs/asset-server.md`, "Cloudflare R2"). Left: playback in real Chrome and iPhone Safari
-  from R2, the switch (`SIGNING_MODE=r2`, the user's OK) with a per-IP rate limit, Cloudflare's numbers in the admin site,
+  from R2, the switch (`SIGNING_MODE=r2`, the user's OK) with the two WAF rules made disabled (a non-browser block and a per-IP rate limit), Cloudflare's numbers in the admin site,
   and after two quiet weeks retiring the Cloud CDN. Settles #752 at the switch.
 - **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror
   (`hasu-r2-sync`, #754) is for the switch only, so GCS can stay the source of truth and `SIGNING_MODE=cdn` stays a

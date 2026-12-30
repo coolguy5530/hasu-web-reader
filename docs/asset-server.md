@@ -1239,7 +1239,23 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
 - Transform Rules: `Timing-Allow-Origin: *` (the load reports' sizes), and `Cache-Control: public, max-age=3600` on
   200s without `v=` (an unversioned R2 URL never changes, unlike the hourly GCS links it replaces; a Cache Rule's browser
   TTL can't shorten a longer origin header).
-- Smart Tiered Cache on. No WAF rules yet: a per-IP rate limit goes in at the switch.
+- Smart Tiered Cache on.
+- Two WAF rules, made 2026-12-29 **disabled**, to enable at the switch (curl checks like `check.sh` would be blocked
+  before it). Measured on 6 h of Cloud CDN logs (Dec 26, 27 and 29; 246k requests, 1,888 IPs), each IP's busiest 10 s:
+  real browsers median 45–49, p90 306–322, max about 1,200–1,500 (iPhones loading a live or a story set reach
+  1,100–1,250); a crawler `archive-mirror/1.0` from one IP made 14% of all requests at 3,444 per 10 s;
+  `hasu-archive-personal/1.0` came from about 1,470 rotating IPs at ~5 requests each. With the signer's
+  `hasu-web-reader-mirror/1.0` and `hasu-web-reader-inventory/1.0` (#752) and a `node` client, none sends a `Mozilla/`
+  user agent.
+  - Custom rule (Block): `http.host eq "assets.hasu-archive.com" and not starts_with(http.user_agent, "Mozilla/") and not
+    cf.client.bot and not starts_with(http.request.uri.path, "/gacha/og/")`: link previews (`gacha/og/`, e.g.
+    Twitterbot, whose user agent has no `Mozilla/`) and verified bots pass. Our own tools that fetch assets must send a
+    `Mozilla/` user agent (`compare_story_youtube.py` does); the mirror uses the S3 endpoint, not this domain.
+  - Rate limiting (the Free plan's one rule: path and verified-bot fields only, counted per IP and data centre, 10 s
+    window, 10 s block): 2,500 requests per 10 s on every path, about 1.7× the busiest real browser. A backstop: on its
+    own it only halves `archive-mirror`.
+  - Left out: a Referer rule (the crawlers already fake `Origin`, so it stops nothing, and it risks the installed app
+    and embeds), and Bot Fight Mode (it can challenge asset fetches, and no rule can skip it).
 
 **The mirror** (`services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
 2 vCPU / 4 GiB, its own account `hasu-r2-sync` with `storage.objectViewer` on this bucket and the secrets
@@ -1266,14 +1282,20 @@ WebP, a campus bundle; `.inspect-tmp/gcp-cost/r2-test/check.sh`): byte-identical
 CORS preflight for `range`, and, in Chrome from the site's origin, Brotli/gzip decoding and Resource Timing sizes.
 `<audio>`/`<video>` playback needs real Chrome and iPhone Safari (the VS Code browser plays neither AAC nor WebM).
 
-**Switching** (needs the user's OK): first make sure the mirror is current (`--check-headers` once), then
+**Switching** (needs the user's OK):
+1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
+2. Enable the two WAF rules (their ids: `GET /zones/<zone>/rulesets/phases/http_request_firewall_custom/entrypoint` and
+   `…/http_ratelimit/entrypoint`; `PATCH …/rulesets/<ruleset>/rules/<rule>` with `{"enabled": true}`, or the dashboard).
+3. Move the signer:
 ```sh
 gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=r2
 gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=cdn  # rollback
 ```
-and make `env.yaml` match. Pages pick up the new `/sign-prefixes` answer on their next load (it's HTTP-cached up to an
-hour); until then they keep building CDN links, which keep working. Keep the Cloud CDN for two quiet weeks before
-removing it, and don't release its IP without the user's word.
+   and make `env.yaml` match. From then on the signer hands out no GCS or Cloud CDN links (dev-key prefixes aside,
+   none set), which ends the crawls' GCS egress (#752). Pages pick up the new `/sign-prefixes` answer on their next
+   load (it's HTTP-cached up to an hour); until then they keep building CDN links, which keep working.
+4. Keep the Cloud CDN and its signing key for two quiet weeks (the rollback needs both), then remove the load balancer
+   and retire the key. Don't release the CDN's IP without the user's word.
 
 **Cost** (Cloudflare's prices on 2026-12-29): storage $0.015/GB-month for subscriptions started before 2027-01-01 until
 2027-03-15, then $0.0185; Class A (writes, lists) $4.50 per million, Class B (reads, HEADs) $0.36 per million, with 10 GB,
