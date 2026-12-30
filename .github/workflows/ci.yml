@@ -124,8 +124,11 @@ jobs:
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs
 
-      # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
+      # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148). Not on
+      # beta PRs: the record is of main's code and beta's slices change the live stage, so every one of them failed
+      # it; the check runs when the feature comes to main
       - name: Costume thumbnails
+        if: github.base_ref != 'beta'
         run: node scripts/check_costume_thumbs.mjs
 
       # the card collection and the calendar are built in the beta's build only (vite.config.ts): build that too
