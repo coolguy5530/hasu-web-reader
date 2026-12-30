@@ -194,6 +194,12 @@ live/
                            manifest.json (57 KB), its 33 room GLBs (47.6 MB: KHR_mesh_quantization, WebP textures, unlit,
                            lightmaps in material extras) and shared/ (73 WebP textures several rooms share, 4.6 MB, which the
                            GLBs point at). Under live/ for the same reason.
+  campus-day/              the campus walk's day pieces (a side quest on the beta only: its code, make_campus_day.py and
+                           docs/campus.md "By day and through the year" are on beta-slice/campus-walk; 2026-12-30), copied
+                           out of our exports as they are: sky.glb, the story's school yard set's sky dome (ppadv159,
+                           0.06 MB), and sakura.glb, stage 33's two dense cherry sprays with their blossom material
+                           (2.1 MB), instead of the 13 MB set and the 21 MB stage (the user, 2026-12-30). Under live/ for
+                           the same reason.
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
@@ -735,7 +741,8 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`, `live/campus-hud/`) in
+  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`, `live/campus-hud/`, `live/campus-mirror/`,
+  `live/campus-day/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
   register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build
