@@ -14,7 +14,8 @@ import { isTouch } from "../live/touch";
 import { LENS_STEPS, RATIOS, formatMm, fovToMm, lensStepToMm, mmToFov, mmToLensStep } from "../live/photo";
 import { canCopyPng, captureStagePng, frameCrop, type ShotRegion } from "../live/screenshot";
 import { characterOf, faceOf, loadCostumeCatalog, outfitOf, rigKey, type CatalogCostume, type CostumeCatalog } from "../live/wardrobe";
-import { OutfitCard, SOFT_TEXT, costumeLabel, costumeThumbUrl, pickedRing, usualHairs } from "./OutfitCard";
+import { OutfitCard } from "./OutfitCard";
+import { SOFT_TEXT, costumeLabel, costumeThumbUrl, pickedRing, usualHairs } from "./outfits";
 import { CharacterStage, DEFAULT_FOV, FLOOR_LIMITS, LEVEL_FLOOR, type Angle, type CanvasLine, type Floor, type Place, type Shot, type StageStatus } from "./characterStage";
 import { liveAudioUrl, loadLive, type LiveInfo } from "./performance";
 import { assignParts, joinPart, switchPart } from "./group";
@@ -200,7 +201,7 @@ const ROOM_GROUPS: { label: string; rooms: { id: string; name: string }[] }[] = 
   })),
 ];
 
-/** Text and lines on the light windows (docs/ui.md's ink, and a grey at 5.9:1 on white). */
+/** Text and lines on the light windows (docs/ui.md's ink; its grey at 5.9:1 on white is outfits.ts's SOFT_TEXT). */
 const WINDOW = "bg-white text-[#1b2230]";
 const RULE = "border-[#e3e6ec]";
 
@@ -2247,7 +2248,6 @@ function OutfitPanel({ cid, catalog, worn, onPick, looks }: {
                 // (whose outfit, where it isn't hers)
                 badge={theirs && <MemberBadge characterId={c.characterId} size={18} className="ring-2 ring-white" />}
                 chip={c.hair !== usualHair.get(c.characterId) ? `Hair ${c.hair}` : null}
-                ring={pickedRing(on)}
                 tooltip={`${sub || c.nameJa} (${c.id})`}
                 onClick={() => onPick(wear(c.id))}
               />

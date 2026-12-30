@@ -1,45 +1,15 @@
-import type { ReactNode, Ref } from "react";
+import type { ReactNode } from "react";
 import { Check, Shirt } from "lucide-react";
-import { assetUrl } from "../remoteAssets";
-import { costumeTitle } from "../live/costumeTitle";
-import type { CostumeCatalog } from "../live/wardrobe";
+import { SOFT_TEXT, pickedRing } from "./outfits";
 
 /**
- * An outfit's card (the character viewer's Outfit panel; the campus walk's wardrobe draws the same): its thumbnail at 3:4,
- * a tick on the one she wears, a badge and a chip on its corner ("Hair 2" for a hairstyle that isn't her usual one), and
- * under it the name and the line under it on white.
+ * An outfit's card (the character viewer's Outfit panel, and any other outfit picker): its thumbnail at 3:4, a tick on the
+ * one she wears, a badge and a chip on its corner ("Hair 2" for a hairstyle that isn't her usual one), and under it the
+ * name and the line under it on white. Its colours are its own (the tile's tint falls back to the light windows' where
+ * the page sets no member theme), so it reads the same on any panel.
  */
 
-/** A costume's card picture (scripts/render_costume_thumbs.mjs). */
-export const costumeThumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
-
-/** A costume's name and the line under it (costumeTitle: a live costume's song, else its masterdata series). */
-export function costumeLabel(catalog: CostumeCatalog | null, id: string): { name: string; sub: string } {
-  const c = catalog?.costumes.find((x) => x.id === id);
-  if (!c || !catalog) return { name: id.replace("3d_costume_", ""), sub: "" };
-  const { name, sub } = costumeTitle(c, catalog);
-  return { name, sub: sub || c.nameJa };
-}
-
-/** Each member's usual hairstyle (most of her costumes'): the others are tagged on their cards. */
-export function usualHairs(catalog: CostumeCatalog | null): Map<number, number> {
-  const count = new Map<number, Map<number, number>>();
-  for (const c of catalog?.costumes ?? []) {
-    const hers = count.get(c.characterId) ?? new Map<number, number>();
-    hers.set(c.hair, (hers.get(c.hair) ?? 0) + 1);
-    count.set(c.characterId, hers);
-  }
-  return new Map([...count].map(([who, hairs]) => [who, [...hairs].sort((a, b) => b[1] - a[1])[0][0]]));
-}
-
-/** The grey under a name on the light windows (docs/ui.md: 5.9:1 on white). */
-export const SOFT_TEXT = "text-[#5b6474]";
-
-/** The ring of the outfit she wears, and a hovered one's. */
-export const pickedRing = (on: boolean) =>
-  on ? "outline outline-[3px] outline-offset-2 outline-game-accent" : "hover:outline hover:outline-2 hover:outline-offset-2 hover:outline-[#c9ced8]";
-
-export function OutfitCard({ picture, title, sub, on, available = true, badge, chip, ring, tooltip, onClick, buttonRef, tabIndex }: {
+export function OutfitCard({ picture, title, sub, on, available = true, badge, chip, ring, tooltip, onClick }: {
   /** Its thumbnail, or null for the shirt in its place. */
   picture: string | null;
   title: string;
@@ -50,22 +20,18 @@ export function OutfitCard({ picture, title, sub, on, available = true, badge, c
   available?: boolean;
   badge?: ReactNode;
   chip?: string | null;
-  /** Its ring's classes (pickedRing, or a list's own). */
-  ring: string;
+  /** Its ring's classes (the picked one's and a hovered one's, pickedRing, unless a picker has its own). */
+  ring?: string;
   tooltip?: string;
   onClick: () => void;
-  buttonRef?: Ref<HTMLButtonElement>;
-  tabIndex?: number;
 }) {
   return (
     <button
-      ref={buttonRef}
-      tabIndex={tabIndex}
       onClick={onClick}
       disabled={!available}
       aria-pressed={on}
       title={tooltip}
-      className={`flex w-full flex-col overflow-hidden rounded-lg bg-[var(--mc-soft)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${ring}`}
+      className={`flex w-full flex-col overflow-hidden rounded-lg bg-[var(--mc-soft,#f0f2f5)] text-left disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-game-accent ${ring ?? pickedRing(on)}`}
     >
       <div className="relative aspect-[3/4] w-full">
         {picture ? (
