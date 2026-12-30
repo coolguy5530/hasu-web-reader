@@ -312,7 +312,7 @@ export const PartTimeline: React.FC<{
             return (
               // the part's download below its link rather than in it (a button can't be in a link): centred at the column's
               // foot, under its node and title, so it covers none of the banner and lines up with its neighbours'
-              <div key={p.scriptId} className="relative flex min-w-[9.5rem] flex-1 basis-0 flex-col">
+              <div key={p.scriptId} className="flex min-w-[9.5rem] flex-1 basis-0 flex-col">
                 {link}
                 {canOpen && (
                   <DownloadButton compact small bare kind="story" items={[partDownloadItem(s, p)]} what="this part" className="mt-0.5 self-center" />
