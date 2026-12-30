@@ -20,9 +20,11 @@
 //   which leaves out GPU memory; footprint and top aren't allowed from a session, 2026-12-28) of that script's last 10 runs
 //   of 20 s or more (heavy-history.json; 3 GB for browser, 6 GB for unity until there's history), within
 //   the memory available (vm_stat: free, speculative and inactive pages) less what the holders may still grow to (each
-//   one's expected peak less its RSS now) and HEAVY_RESERVE_GB (4); memory pressure normal, the battery not discharging
-//   and no thermal warning. HEAVY_SLOTS_MAX caps how many (1 is the old one at a time). Nothing is preempted: when
-//   headroom shrinks the lock just stops admitting.
+//   one's expected peak less its RSS now) and HEAVY_RESERVE_GB (4); memory pressure normal, or warning with at least
+//   HEAVY_MIN_FREE_MEM_PCT (25) of memory free (kern.memorystatus_level: the warning stays up after some pageouts, and
+//   on 2026-12-29 it held three Unity runs back with 45% free); the battery not discharging and no thermal warning.
+//   HEAVY_SLOTS_MAX caps how many (1 is the old one at a time). Nothing is preempted: when headroom shrinks the lock
+//   just stops admitting.
 // - heavy-browser.lock exists while any slot is held, handed from holder to holder: copies from before the slots (other
 //   worktrees) only look at it, so they wait for it to be free, and one of them holding it is taken as exclusive.
 // - files of gone processes (SIGKILL; pid dead or now another process's) or that never got their contents are cleared.
@@ -54,6 +56,7 @@ let held = false;
 const num = (v, d) => (v === undefined || v === "" ? d : Number(v));
 const settings = (env) => ({
   reserveGb: num(env.HEAVY_RESERVE_GB, 4),
+  minFreeMemPct: num(env.HEAVY_MIN_FREE_MEM_PCT, 25), // at memory pressure 2 (warning)
   unityMax: num(env.HEAVY_UNITY_MAX, 1),
   slotsMax: num(env.HEAVY_SLOTS_MAX, Infinity),
   minRecordedSec: num(env.HEAVY_MIN_RECORDED_S, 20), // shorter runs are mostly ones that failed starting, and aren't recorded
@@ -253,14 +256,18 @@ const treeRss = (procs, pid, skip) => treeOf(procs, pid, skip).reduce((sum, k) =
 /** Memory, power and thermal readings, and each of `pids`' RSS with everything under it (GB); null for one that
  *  couldn't be read (another OS, a missing command). */
 const readSystem = (pids = []) => {
-  const pressure = cmd("sysctl", ["-n", "kern.memorystatus_vm_pressure_level"]);
+  const sysctl = (name) => {
+    const n = Number(cmd("sysctl", ["-n", name])?.trim() || NaN);
+    return Number.isFinite(n) ? n : null;
+  };
   const batt = cmd("pmset", ["-g", "batt"]);
   const warnings = thermalWarnings(cmd("pmset", ["-g", "therm"]));
   const procs = pids.length ? processes() : null;
   return {
     availableGb: availableGb(cmd("vm_stat", [])),
     rss: procs ? Object.fromEntries(pids.map((p) => [p, treeRss(procs, p)])) : {},
-    pressure: pressure === null ? null : Number(pressure.trim()),
+    pressure: sysctl("kern.memorystatus_vm_pressure_level"), // 1 normal, 2 warning, 4 critical
+    freePct: sysctl("kern.memorystatus_level"), // the system-wide free memory, % (memory_pressure's "free percentage")
     discharging: batt === null ? null : /\bdischarging\b/.test(batt), // on a too-small charger as on battery
     thermal: warnings,
   };
@@ -290,14 +297,20 @@ export function decide({ me, holders, needGb, headroom: getHeadroom, env = proce
   if (me.kind === "exclusive") return no(`${me.what} runs alone, once they're done`);
   if (capped(me.kind, holders, env)) return no(`${s.unityMax} Unity at a time (HEAVY_UNITY_MAX)`);
   const h = getHeadroom();
-  if (h.pressure !== 1) return no(h.pressure == null ? "can't read memory pressure" : `memory pressure is ${h.pressure}`);
+  // pressure 2 (warning) stays up a while after some pageouts: then the free memory says whether it's still tight
+  let pressure = "";
+  if (h.pressure === 2) {
+    if (!Number.isFinite(h.freePct)) return no("memory pressure is 2 and the free memory % can't be read");
+    pressure = `memory pressure is 2 with ${h.freePct}% free (needs ${s.minFreeMemPct}%)`;
+    if (!(h.freePct >= s.minFreeMemPct)) return no(pressure); // (a floor that isn't a number refuses too)
+  } else if (h.pressure !== 1) return no(h.pressure == null ? "can't read memory pressure" : `memory pressure is ${h.pressure}`);
   if (h.discharging !== false) return no(h.discharging == null ? "can't read the battery" : "the battery is discharging");
   if (h.thermal !== "") return no(h.thermal == null ? "can't read the thermal state" : `thermal: ${h.thermal}`);
   if (!Number.isFinite(h.availableGb)) return no("can't read the free memory");
   const growth = holders.reduce((sum, x) => sum + Math.max(0, (x.gb ?? 0) - (h.rss?.[x.pid] ?? 0)), 0);
   const spare = h.availableGb - growth - s.reserveGb;
   const fits = `${me.key} needs ~${fmt(needGb)} GB, ${fmt(Math.max(0, spare))} GB free beyond the reserve and what the running ones may still take`;
-  return needGb > spare ? no(fits) : { ok: true, why: fits };
+  return needGb > spare ? no(fits) : { ok: true, why: pressure ? `${fits}; ${pressure}` : fits };
 }
 
 /** Leaving (this process at exit, or the watchdog after a SIGKILL): drops `pid`'s slot, and hands the lock file to a
@@ -549,7 +562,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const growth = holders.reduce((sum, h) => sum + Math.max(0, h.gb - (sys.rss[h.pid] ?? 0)), 0);
     console.log(
       `headroom: ${sys.availableGb === null ? "?" : fmt(sys.availableGb)} GB available, the running ones may still take ` +
-        `${fmt(growth)} (reserve ${settings(process.env).reserveGb}), memory pressure ${sys.pressure ?? "?"}, ` +
+        `${fmt(growth)} (reserve ${settings(process.env).reserveGb}), memory pressure ${sys.pressure ?? "?"} (${sys.freePct ?? "?"}% free` +
+        `${sys.pressure === 2 ? `, needs ${settings(process.env).minFreeMemPct}%` : ""}), ` +
         `battery ${sys.discharging === null ? "?" : sys.discharging ? "discharging" : "not discharging"}, thermal ${sys.thermal === null ? "?" : sys.thermal || "no warning"}`,
     );
   }

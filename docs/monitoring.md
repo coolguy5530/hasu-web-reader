@@ -343,6 +343,12 @@ is replaced, policies are patched. The share metric and alerts went with the sha
 - **Spend.** Billing data isn't exported, so neither the site nor the dashboard shows cost. The only cost
   signal is the budget "hasu-archive: $50/month" (since 2026-12-15, scoped to this project; the user picked the
   amount, about 25% above the ~$40/month pace of December 2026, measured in the old project with `archive/` and
-  `dump/` already stored): emails at 50%, 90% and 100%, and when the month's forecast passes
-  100%. It alerts only; nothing stops spending. Turning on billing export to BigQuery would let the site chart
-  spend, from that day on.
+  `dump/` already stored): emails at 50%, 90%, every 100% from 100% to 3000% (since 2026-12-29, the user's
+  ask), and when the month's forecast passes 100%. It alerts only; nothing stops spending. Turning on billing export to
+  BigQuery would let the site chart spend, from that day on.
+- **December 2026 ran far over that pace**: about $550–650, estimated on 2026-12-29 from usage, not the bill (bucket
+  `network/sent_bytes_count`, the load balancer's `response_bytes_count` by `cache_result`, Cloud Run, at the prices in
+  `docs/asset-server.md`, "Cloud CDN"). About 3.5 TiB went straight from the buckets, most of it Dec 8–17, before the
+  CDN; the CDN served 1.7 TiB from Dec 18. In late December the CDN served 80–380 GB a day, about $15–20 a day. The
+  bucket's sent bytes include the CDN's fills (free); what it sends beyond them is GCS-link egress, about 30 GB a day
+  since the CDN (#752).

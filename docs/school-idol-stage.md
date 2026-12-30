@@ -68,7 +68,19 @@ around them, the user's pick of two mockups).
 - **Daily Live:** its cells (`image_daily_quest_area_select_<id>_1`). **Grade Quest:** the ranks under each season's ticket
   (`image_grade_live_area_<season>`). **Learning Live:** a grid of the songs' jackets. **Live Grand Prix:** a calendar, each term's school
   year in months with each Grand Prix's logo where it began. Stage rows elsewhere have the game's stars and lock.
-- Still plain: Dream Live, Grade Challenge and the stage setup (#716).
+- **Dream Live** (#716, 2026-12-29; `scripts/export_stage_dream.py` → `live/idol-stage/dream/`): the series' pages as the stage select drew
+  them (`DreamLiveStageSelectPanel.Setup` 0x4B87F70). Each `DreamLiveSeriesList` record's prefab (`dream_member_<ImageId:D4>`) sits under
+  the panel's Card, on the panel's background (`top_background_<4:D9>`, `SetBackGround` 0x3FC069C) and title (`top_dream_title_logo`).
+  The BGs' `center_to_left` clip (x 4002) puts the panel's middle 94 left of the screen's. A child named for each member gets that
+  member's card: `image_card_noget_<series>` before the first clear, then `image_card_get_<series>_<limit break>`, one more limit break a
+  clear (`DreamLiveStageSelectMemberCell.Initialize` 0x4B8640C; `DreamLiveStageSelectMemberData`'s ctor 0x4B871F4: ready to get at
+  ClearTimes 1, a limit break while ClearTimes − 1 > LimitBreakTimes). On the page, by the clears in this browser. Oracle Étude's page
+  is a ScrollRect of 3840 and is drawn whole, its gradient backdrop stretched down it. The exporter draws the pages itself (simple and
+  sliced Images; anything else stops it): the scroll view has to be unrolled and level32's panel put around it, which `screen-view/bake.mjs`
+  doesn't do. The series button (RightTitlePanels' `DreamLiveSeriesPanel`) opens the three `dream_series_banner_*`
+  (`TPopupDreamLiveSeasonList`). The page opens on the open member's series, else the last (`OrderBy(DisplayPosition).Last()`). The
+  release conditions (missions) and the member popup (`TPopupDreamLiveDetail`) aren't drawn: a card opens its stage list.
+- Still plain: Grade Challenge and the stage setup (#716).
 
 ## How a live works
 

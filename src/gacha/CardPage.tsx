@@ -190,15 +190,16 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
   const pageVoice = voice?.series === series ? voice : null;
   const voiceRef = useRef(pageVoice);
   voiceRef.current = pageVoice;
+  // the line list, open out of its button
+  const [picker, setPicker] = useState(false);
+  useEscape(() => setPicker(false), picker);
   // a tap on the picture shows or hides the bar (useBarShown)
-  const { shown: barShown, bump: bumpBar, hide: hideBar, pointer: barPointer, focus: barFocus } = useBarShown(pageVoice);
+  const { shown: barShown, bump: bumpBar, hide: hideBar, pointer: barPointer, focus: barFocus } = useBarShown(pageVoice, picker);
   // from 640 px the picture's buttons are at the bar's end; a phone keeps them in place, the bar at their left
   const wideBar = useMedia("(min-width: 640px)");
   /** the mouse over the picture brings the bar back from 640 px, as on YouTube (narrower, a click shows or hides it as
    *  a tap does) */
   const stagePointer = barPointer(wideBar);
-  const [picker, setPicker] = useState(false);
-  useEscape(() => setPicker(false), picker);
   // the bar docked at the bottom of the screen while the picture is scrolled away (and a line runs or is held)
   const stageBox = useRef<HTMLDivElement>(null);
   const [stageAway, setStageAway] = useState(false);
@@ -210,6 +211,13 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
     return () => io.disconnect();
   }, [!!card]);
   const docked = stageAway && !full && !zoom && !!pageVoice && !pageVoice.ended;
+  // the line list closes as the art's full screen opens or closes (it's in the view on top: one reached past from the
+  // keyboard doesn't come along, nor does the full screen's come back over the picture) and as the picture's scrolled
+  // away
+  useEffect(() => setPicker(false), [zoom]);
+  useEffect(() => {
+    if (stageAway) setPicker(false);
+  }, [stageAway]);
   const dockSub = useActiveVoiceSub(series, detail, card?.m[0] ?? null, docked);
   const dockLine = dockSub.cueIdx >= 0 ? dockSub.cues[dockSub.cueIdx] ?? null : null;
   const [stageIdx, setStageIdx] = useState(-1);
@@ -384,13 +392,30 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
   /** the picture's buttons (the line list, subtitles, full screen), at the right of the bar's row or the bottom row;
    *  using one keeps the play bar up */
   const look = (on = true) => `flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${on ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`;
-  /** the line list and subtitles buttons, on the picture and in the art's full screen (`bump`: its bar stays up) */
-  const voiceButtons = (bump: () => void) => (
+  /** the line list and subtitles buttons, on the picture and in the art's full screen (`bump`: its bar stays up); the
+   *  list opens out of its button (VoicePicker), in the one on top (`inZoom`: the full screen's) */
+  const voiceButtons = (bump: () => void, inZoom = false) => (
     <>
       {detail?.voices && (
-        <button type="button" onClick={() => setPicker(true)} aria-label={BAR_TEXT[lang].lines} title={BAR_TEXT[lang].lines} className={look()}>
-          <ListMusic size={16} />
-        </button>
+        <div className="relative">
+          <button type="button" onClick={() => setPicker((o) => !o)} aria-expanded={picker} aria-haspopup="dialog" aria-label={BAR_TEXT[lang].lines} title={BAR_TEXT[lang].lines} className={look()}>
+            <ListMusic size={16} />
+          </button>
+          {picker && inZoom === zoom && (
+            <VoicePicker
+              lines={detail.voices.map(([cue, name]) => ({ cue, name: p.voiceName(cue, name), length: detail.voiceLen?.[cue] }))}
+              current={pageVoice}
+              lang={lang}
+              onClose={() => setPicker(false)}
+              onPick={(cue) => {
+                const v = detail.voices!.find((x) => x[0] === cue)!;
+                if (pageVoice?.cue !== cue) gachaSound.playCardVoice(series, voiceUrl(series, v), cue);
+                else gachaSound.toggle();
+                setPicker(false);
+              }}
+            />
+          )}
+        </div>
       )}
       {(detail?.voiceText || detail?.voiceEn) && (
         <button
@@ -408,20 +433,6 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
         </button>
       )}
     </>
-  );
-  const linePicker = picker && detail?.voices && (
-    <VoicePicker
-      lines={detail.voices.map(([cue, name]) => ({ cue, name: p.voiceName(cue, name), length: detail.voiceLen?.[cue] }))}
-      current={pageVoice}
-      lang={lang}
-      onClose={() => setPicker(false)}
-      onPick={(cue) => {
-        const v = detail.voices!.find((x) => x[0] === cue)!;
-        if (pageVoice?.cue !== cue) gachaSound.playCardVoice(series, voiceUrl(series, v), cue);
-        else gachaSound.toggle();
-        setPicker(false);
-      }}
-    />
   );
   const pictureButtons = (
     <>
@@ -443,8 +454,6 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
       {(media === "art" || canFullscreen()) && (
         <button type="button" onClick={() => {
             if (media !== "art") return toggleFull();
-            // (the line list over the picture, reached from the keyboard, doesn't come along: Escape closes the top one)
-            setPicker(false);
             setZoom(true);
           }} aria-label={full ? p.unzoom : media === "art" ? p.zoom : p.full} title={full ? p.unzoom : media === "art" ? p.zoom : p.full} className={look()}>
           {full ? <Shrink size={16} /> : <Expand size={16} />}
@@ -522,7 +531,6 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
                 {versionSwitch}
               </div>
             )}
-            {!zoom && linePicker}
           </Stage>
           {/* what the picture shows (the popup's Show segment), only where there's more than the art; at its right (or
               under it, where both don't fit) the version switch, but for full screen */}
@@ -715,11 +723,11 @@ export function CardPage({ series, cards, index, lang, save, onSave, list, onBac
           onClose={() => setZoom(false)}
           voice={pageVoice}
           lang={lang}
-          buttons={voiceButtons}
+          buttons={(bump) => voiceButtons(bump, true)}
           subtitles={<HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} enabled={subsOn} lift={44} />}
-        >
-          {linePicker}
-        </Zoom>
+          menuOpen={picker}
+        />
+
       )}
       {docked && pageVoice && (
         <>
@@ -747,26 +755,30 @@ const fmtDate = (iso: string, lang: Lang) => {
 /**
  * The play bar's showing and hiding, the picture's and the art's full screen's: shown for a new line and, while it
  * plays, for 3 s after a touch or a mouse move over the picture (as on YouTube: held, ended or its file downloading, it
- * stays; the mouse resting on a control, or a control with keyboard focus, keeps it); the mouse leaving it hides it.
+ * stays; the mouse resting on a control, or a control with keyboard focus, or the line list open keeps it); the mouse
+ * leaving it hides it.
  */
-function useBarShown(voice: ActiveVoice | null) {
+function useBarShown(voice: ActiveVoice | null, hold = false) {
   const [shown, setShown] = useState(true);
   const timer = useRef(0);
   const voiceRef = useRef(voice);
   voiceRef.current = voice;
+  // `hold`: the line list is open out of its button, the bar and buttons with it stay up
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
   const overControls = useRef(false);
   const focusInControls = useRef(false);
   const bump = useCallback(() => {
     setShown(true);
     clearTimeout(timer.current);
-    if (voiceRef.current?.playing && !overControls.current && !focusInControls.current) timer.current = window.setTimeout(() => setShown(false), 3000);
+    if (voiceRef.current?.playing && !holdRef.current && !overControls.current && !focusInControls.current) timer.current = window.setTimeout(() => setShown(false), 3000);
   }, []);
   const hide = useCallback(() => {
     clearTimeout(timer.current);
     setShown(false);
   }, []);
   // (a new line, a start, a hold or an end shows it again; once a downloading line starts, its 3 s begin)
-  useEffect(() => bump(), [voice?.id, voice?.playing, voice?.paused, voice?.ended, bump]);
+  useEffect(() => bump(), [voice?.id, voice?.playing, voice?.paused, voice?.ended, hold, bump]);
   useEffect(() => () => clearTimeout(timer.current), []);
   /** on the picture: the mouse moving over it (bringing the bar back if `mouseShows`) or leaving it */
   const pointer = (mouseShows: boolean): StagePointer => ({
@@ -778,7 +790,7 @@ function useBarShown(voice: ActiveVoice | null) {
     onPointerLeave: (e) => {
       if (e.pointerType !== "mouse") return;
       overControls.current = false;
-      if (voiceRef.current?.playing && !focusInControls.current) hide();
+      if (voiceRef.current?.playing && !holdRef.current && !focusInControls.current) hide();
     },
     // a touch: the mouse isn't resting on a control (a trackpad's last hover doesn't hold the bar up)
     onPointerDownCapture: (e) => {
@@ -1110,6 +1122,7 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
   return (
     <div
       ref={boxRef}
+      data-picture
       className={`relative flex w-full touch-pan-y items-center justify-center overflow-hidden bg-black ${full ? "h-full" : "aspect-[1280/830] lg:rounded-xl"}`}
       {...pointer}
       onPointerDown={(e) => {
@@ -1516,7 +1529,7 @@ function MemberStrip({ list, current, cards, lang, onOpen, labels }: { list: num
  * beside them while a line is on (shown and hidden as the picture's is; a tap on the art shows or hides it, a tap
  * around it brings a hidden one back before it closes the view), the line subtitled over them.
  */
-function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, buttons, subtitles, children }: {
+function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, buttons, subtitles, menuOpen }: {
   src: string;
   alt: string;
   close: string;
@@ -1529,11 +1542,11 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
   /** the line list and subtitles buttons (`bump` keeps this view's bar up) */
   buttons: (bump: () => void) => ReactNode;
   subtitles: ReactNode;
-  /** the line list, while it's open */
-  children?: ReactNode;
+  /** the line list is open (out of its button, in `buttons`) */
+  menuOpen: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const bar = useBarShown(voice);
+  const bar = useBarShown(voice, menuOpen);
   const mousePress = useRef(false);
   // degrees turned so far: it only ever adds a quarter, so the turn always animates clockwise
   const [turn, setTurn] = useState(upright ? 90 : 0);
@@ -1559,7 +1572,7 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
     return () => removeEventListener("keydown", onKey);
   }, []);
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={() => (voice && !bar.shown ? bar.bump() : onClose())} {...bar.pointer(true)}>
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} data-picture className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={() => (voice && !bar.shown ? bar.bump() : onClose())} {...bar.pointer(true)}>
       <img
         src={src}
         alt={alt}
@@ -1573,7 +1586,7 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
         className="max-w-none transition-transform duration-[350ms] ease-out motion-reduce:transition-none"
         style={{ touchAction: "pinch-zoom", width: fitW, height: fitW / aspect, transform: `rotate(${turn}deg) scale(${scale})` }}
       />
-      <div className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
+      <div data-picture-top className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
         <button
           type="button"
           onClick={(e) => {
@@ -1602,7 +1615,6 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, but
         {voice && <VoiceBar voice={voice} lang={lang} onInteract={bar.bump} className={BAR_CLASS} />}
         <div className="flex shrink-0 gap-1.5">{buttons(bar.bump)}</div>
       </div>
-      {children}
     </div>
   );
 }

@@ -405,7 +405,16 @@ function charactersShown(snap: StageSnapshot, opening: IntraEvent[], timeline: I
  * text's tap; 0 when it has none.
  */
 export function openingSeconds(turn: DialogueTurn): number {
-  return turn.preEvents.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
+  return waitSeconds(turn.preEvents);
+}
+
+/** How long a part's closing runs (its last line's postEvents, the sum of their waits): until its picture is black. */
+export function closingSeconds(turn: DialogueTurn): number {
+  return waitSeconds(turn.postEvents ?? []);
+}
+
+function waitSeconds(events: IntraEvent[]): number {
+  return events.reduce((t, ev) => t + (ev.type === "wait" ? Number(ev.seconds || 0) : 0), 0);
 }
 
 /** A motion command's start fields, from a snapshot (`motionImmediate`) or a char_motion event (`immediate`). */

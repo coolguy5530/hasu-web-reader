@@ -1,0 +1,18 @@
+# MagicaCloth 2 solver as WebAssembly (src/engine/clothWasm.ts): a port of src/engine/cloth.ts's solver to Rust by
+# kekeer717 (github.com/kekeer717/Hasu-Web-Reader-Rust, 2026-12-29), the cloth part only. Built by
+# scripts/build_cloth_wasm.sh into src/engine/clothWasm.wasm; CI checks the committed file is what this source builds.
+[package]
+name = "hasu-cloth"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

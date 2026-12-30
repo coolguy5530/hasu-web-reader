@@ -1198,7 +1198,8 @@ fade up from black shows Kozue's eyes on the old point for 0.5 s, then the secon
 first is under black), then the text and voice; Next skips it to the text. On a part's last line, Next (enabled while its
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
 subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
-slider still work). The subtitles under a novel line carry
+slider still work) and Up next comes up over the black picture (below). The stage plays the closing with the 3D characters
+off too, once the line's stage is in (since 2026-12-29 Next and auto mode do as well; until then only a tap did). The subtitles under a novel line carry
 only its translation (the Japanese is on the page). 102-ep501 has no person's translation (Hasu-KO has no page for it,
 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); since 2026-12-27 it carries credited machine translation
 (source `en_mt`, from `data_cache/mt_en/<slug>.json`, the user's call, #658; the build checks each row against its line's
@@ -1860,6 +1861,26 @@ context doesn't reload the page.
   ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
+## Subtitle languages (`src/components/LanguagePicker.tsx`)
+
+One picker, the same in the header's language menu (the EN / KO / JA pill), the settings panel under the progress
+bar and the full-screen settings (2026-12-29; until then two dropdowns in each, whose "English" stayed English with the
+Korean picked):
+
+- **On screen**: the translation and the Japanese, the translation alone, or 日本語 alone (`subtitleLanguages`
+  `both` / `en` / `jp`; `en` means the translation, whichever language it is). The buttons name the picked
+  translation's language: 한국어 + 日本語 with Hasu-KO's Korean.
+- **Look**, with 日本語 alone: the site's subtitles (`jp`) or **Like the game** (`jp-game`, #739): the game's
+  `StoryUIWindow` message and `[name]` centred at the picture's foot at its 1920 × 1080 sizes (the numbers in
+  `src/characters/storyLine.ts`), Klee One loaded with `loadStoryFont()`, no furigana, word lookup kept, and unrevealed
+  characters held invisible so the centred line doesn't shift as it types out. Upright on a 390 px phone that's 9.8 px
+  text: a 12.5 px floor was tried and dropped, as about 11% of lines would then wrap where the game doesn't.
+- **Translation**: the part's `translationSources` as a list (language, then translator from the label's brackets),
+  greyed while 日本語 is alone so the pick is still there to come back to.
+
+A novel line has no subtitles with 日本語 alone in either look: its Japanese is on the novel page. The settings reset
+on reload, like the reader's others.
+
 ## Furigana and word lookup (`scripts/jp_lexer.py`, `scripts/hasu_terms.json`)
 
 The build splits each line into words (`tokensJp`) with a Yomitan-style parser over JMdict plus `hasu_terms.json`,
@@ -1965,7 +1986,12 @@ the beta lane (`docs/beta.md`).
   its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
   (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone either way up:
   `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
-  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date, the "after …
+  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill. A part that ends with a
+  closing (its last line's `postEvents`: the nine novel parts, 102-ep501-part1..8 and 105-ep5-part7, and no dialogue part
+  on 2026-12-29) offers it only once the closing has run ("Novel mode" above; the sum of its waits, 1–3.2 s, when its
+  picture is black: 102-ep501-part1's has no `ノベルテキスト削除`, so its page stays until `ノベル終了` at 2 s), not in its last three lines: a novel
+  page starts at the picture's top left too, and those parts' last pages are 1–4 lines, so the card covered the story's
+  last lines (105-ep5-part7's 色づいて見えたんだ。 entirely, on a laptop and a phone; the user's pick, 2026-12-29). Its date, the "after …
   (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the
   user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
   opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live

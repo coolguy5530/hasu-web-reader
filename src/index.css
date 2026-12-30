@@ -176,6 +176,79 @@ ruby > rt {
   pointer-events: auto;
 }
 
+/* The game's story message window (StoryLandscape's UI canvas, 1920 x 1080 Scale With Screen Size / Expand;
+   StoryUIWindow's Message and Name in KleeOne-SemiBold SDF_ADV, src/characters/storyLine.ts). No window art
+   behind them: white text with a 0.05 em black outline outside the glyph (0.1 em centred stroke under the fill). */
+.game-subtitle-overlay {
+  --game-u: min(calc(100cqw / 1920), calc(100cqh / 1080));
+  position: absolute;
+  inset: 0;
+  font-family: "Klee One Message", "Klee One Novel", "Noto Sans JP", "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+  font-weight: 600;
+  color: #ffffff;
+}
+
+.game-subtitle-overlay.orbit-passthrough {
+  pointer-events: none;
+}
+.game-subtitle-overlay.orbit-passthrough [data-jp-lookable] {
+  pointer-events: auto;
+}
+
+.game-subtitle-stroke {
+  color: #ffffff;
+  -webkit-text-stroke: 0.1em #000000;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+}
+
+/* Message: 1920 wide, 52 pt, line spacing -26 (advance 1.448 - 0.26 = 1.188 em), centred, bottom-aligned with
+   the last line's descender at bottom 75 + marginBottom 65.51 = 140.51; half-leading is (1.188 - 1.448) / 2 = -0.13 em
+   (-6.76 u), so bottom 147.27 u puts the baseline at 155.486 u, matching storyLine.ts. */
+.game-subtitle-message {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(var(--game-u) * 1920);
+  bottom: calc(var(--game-u) * 147.27);
+  font-size: calc(var(--game-u) * 52);
+  line-height: 1.188;
+  text-align: center;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+
+.game-subtitle-message p {
+  line-height: inherit;
+}
+
+/* Name: 1920 x 140, 15 up, 40 pt, centred on both axes ("[" + name + "]"). */
+.game-subtitle-name {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(var(--game-u) * 1920);
+  bottom: calc(var(--game-u) * 15);
+  height: calc(var(--game-u) * 140);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: calc(var(--game-u) * 40);
+  line-height: 1.448;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@container reader-stage (max-aspect-ratio: 1 / 1) {
+  .game-subtitle-overlay.is-fullscreen {
+    bottom: auto;
+    height: calc(100cqw * 9 / 16);
+    top: calc((100cqh - 100cqw * 9 / 16) / 2);
+    height: round(100cqw * 9 / 16, 1px);
+    top: round(down, (100cqh - 100cqw * 9 / 16) / 2, 1px);
+  }
+}
+
 .cleista-dialogue-grid {
   display: grid;
   grid-template-columns: 1fr;

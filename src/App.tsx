@@ -34,6 +34,7 @@ import {
   PreloadProgress,
   prewarmEpisodeCast,
   StageCanvas,
+  closingSeconds,
   openingSeconds,
   StageLoadProgress,
   startTieredEpisodePreloader,
@@ -43,6 +44,8 @@ import {
 import { StoryDiagnostics } from "./components/StoryDiagnostics";
 import { JapaneseLookupText } from "./components/JapaneseLookupText";
 import { NovelPage } from "./components/NovelPage";
+import { LanguagePicker } from "./components/LanguagePicker";
+import { loadStoryFont } from "./characters/storyLine";
 import { CreditsPanel } from "./components/CreditsPanel";
 import { BookmarksPanel } from "./components/BookmarksPanel";
 import { StorySelector } from "./components/StorySelector";
@@ -126,14 +129,6 @@ const UP_NEXT_LINES = 3;
 // in for this long, then holds until it's ready (a cached line's gate settles well within it)
 const VOICE_HOLD_MS = 150;
 
-// the stage subtitles' languages, picked in the drawer, the full-screen settings and the panel under the progress bar
-const SUBTITLE_LANGUAGE_OPTIONS = (
-  <>
-    <option value="both">English + 日本語</option>
-    <option value="en">English</option>
-    <option value="jp">日本語</option>
-  </>
-);
 
 export default function App() {
   // the story's backgrounds and BGM titles in English (src/i18n/storyTerms.ts)
@@ -541,15 +536,22 @@ export default function App() {
     );
   }, [currentTurn, settings.primaryTranslationId]);
 
+  const gameSubtitleStyle = settings.subtitleLanguages === "jp-game";
+  const isJpOnly = settings.subtitleLanguages === "jp" || gameSubtitleStyle;
+
+  useEffect(() => {
+    if (gameSubtitleStyle) void loadStoryFont();
+  }, [gameSubtitleStyle]);
+
   // the line has typed out once the languages on show have (a novel line's Japanese is on its page, always shown)
   const targetCharCount = useMemo(() => {
     if (!currentTurn) return 0;
     const novel = currentTurn.type === "novel";
     return Math.max(
-      settings.subtitleLanguages !== "jp" ? activeTranslation.text.length : 0,
+      !isJpOnly ? activeTranslation.text.length : 0,
       settings.subtitleLanguages !== "en" || novel ? currentTurn.textJp.length : 0
     );
-  }, [currentTurn, activeTranslation, settings.subtitleLanguages]);
+  }, [currentTurn, activeTranslation, settings.subtitleLanguages, isJpOnly]);
 
   const isTypewriterDone = revealedChars >= targetCharCount;
 
@@ -614,8 +616,20 @@ export default function App() {
   const autoAdvanceRef = useRef(false);
   const storyFadeRef = useRef<HTMLDivElement>(null);
   const stageReady = !settings.enable3DStage || (currentTurn !== null && stageReadyTurn === currentTurn);
-  // the last line's closing is still to play (the 3D stage plays it)
-  const closingAhead = settings.enable3DStage && Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
+  // the last line's closing is still to play, and can be played (the stage arms closingRef once the line's stage is in,
+  // the 3D characters off too: page, BGM and fade)
+  const closingToCome = Boolean(currentTurn?.postEvents?.length) && !closingPlayed;
+  const closingAhead = closingToCome && currentTurn !== null && stageReadyTurn === currentTurn;
+  // the closing has run its course (its picture black, 1–3.2 s after the tap): Up next waits for it
+  const [closingEnded, setClosingEnded] = useState(false);
+  useEffect(() => {
+    if (!closingPlayed || !currentTurn) return;
+    const timer = window.setTimeout(() => setClosingEnded(true), closingSeconds(currentTurn) * 1000);
+    return () => {
+      window.clearTimeout(timer);
+      setClosingEnded(false);
+    };
+  }, [closingPlayed, currentTurn]);
   // Tiered Priority Preloader driven by compile-time scenario.assetManifest:
   // Tier 1: Episode cast costumes (.glb + toon shaders + expressions), 2D backgrounds (.webp), 3D props (.glb)
   // Tier 2: Immediate sliding lookahead window (N..N+8) for 3D motion clips (mot_*.glb), voices, BGM & SE
@@ -706,7 +720,8 @@ export default function App() {
     }
   }, [scenario, currentTurnIndex, stageReady, openingPlaying]);
 
-  // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines, what follows it in the story's timeline
+  // "Up next" (src/components/UpNext.tsx): in a part's last UP_NEXT_LINES lines (after a novel part's closing,
+  // `upNextDue`), what follows it in the story's timeline
   // (src/storyTimeline.ts: the next part, the next chapter, or a Fes×LIVE streamed in between), as the live viewer and the
   // MV player offer what follows in their last seconds. The reader steps by lines, not a clock: three lines are about the
   // live viewer's 20 s. The script's foot offers the same. The timeline's files (story_index, the chapter menu's too,
@@ -1014,10 +1029,11 @@ export default function App() {
   useEffect(() => {
     if (!autoPlay || !lineFinished || !scenario || !currentTurn || !stageReady) return;
     const last = currentTurn.index >= scenario.turns.length - 1;
-    if (last && !closingAhead) {
+    if (last && !closingToCome) {
       setAutoPlay(false);
       return;
     }
+    if (last && !closingAhead) return; // (the closing waits for the line's stage, with the 3D characters off too)
     let waitMs: number;
     if (autoJustEnabledRef.current) {
       waitMs = 150;
@@ -1041,7 +1057,7 @@ export default function App() {
       setCurrentTurnIndex((i) => Math.min(i + 1, scenario.turns.length - 1));
     }, waitMs);
     return () => window.clearTimeout(timer);
-  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead]);
+  }, [autoPlay, lineFinished, currentTurn, scenario, settings.autoPlayDelaySec, sharesVoiceWithNext, stageReady, closingAhead, closingToCome]);
 
   // Keep a shared multi-line recording running past the split point only in auto mode
   useEffect(() => {
@@ -1406,7 +1422,7 @@ export default function App() {
       subRefitRef.current = () => {};
     };
     // the stage and the copy only exist once the part has loaded (the loading screen returns early below)
-  }, [settings.showSubtitles, Boolean(scenario && currentTurn)]);
+  }, [settings.showSubtitles, gameSubtitleStyle, Boolean(scenario && currentTurn)]);
   // and a new line or subtitle setting refits: the copy's full-size height can stay the same while the text
   // wraps differently when smaller, which the ResizeObserver doesn't see
   useLayoutEffect(() => subRefitRef.current(), [
@@ -1440,9 +1456,9 @@ export default function App() {
   const activeTlSource = scenario.translationSources.find(
     (s) => s.id === settings.primaryTranslationId
   );
-  // with Japanese only picked, the translation pickers are hidden (the pick stays for when a translation is back on)
-  // and the header's language button reads JA
-  const headerLang = settings.subtitleLanguages === "jp" ? "JA" : (activeTlSource?.lang || "en").toUpperCase();
+  // with Japanese only picked, the translations are greyed (the pick stays for when a translation is back on) and the
+  // header's language button reads JA
+  const headerLang = isJpOnly ? "JA" : (activeTlSource?.lang || "en").toUpperCase();
 
   const remainingSec = Math.max(0, scenario.totalDurationSec - currentTurn.timestampSec);
   const currentEpisodeIdx = catalog.findIndex((e) => e.scriptId === scenario.scriptId);
@@ -1472,9 +1488,13 @@ export default function App() {
   // the script's foot: the timeline's next part (after a live too: the live gets its own link beside it), else the
   // catalog's next
   const footerNext = (upNextFound?.part && catalog.find((e) => e.scriptId === upNextFound.part!.part.scriptId)) || nextEpisode;
+  // A part that ends with a closing (the nine novel parts: their last page, 1–4 lines, starts where the card goes) offers
+  // Up next once the closing has played, over the black picture, not in its last lines (only a last line has postEvents)
+  const endsWithClosing = Boolean(scenario.turns[scenario.turns.length - 1]?.postEvents?.length);
+  const upNextDue = endsWithClosing ? closingEnded : nearEnd;
   const showUpNext =
     !!upNext &&
-    nearEnd &&
+    upNextDue &&
     upNextHiddenFor !== scenario.scriptId &&
     firstTurnReady &&
     !openingPlaying &&
@@ -1507,8 +1527,18 @@ export default function App() {
     </label>
   );
 
-  const pickSubtitleLanguages = (value: string) =>
-    setSettings((s) => ({ ...s, subtitleLanguages: value as ReaderSettings["subtitleLanguages"] }));
+  // the subtitle languages (LanguagePicker.tsx), the same in the header's language menu, the settings panel under the
+  // progress bar and the full-screen settings
+  const languagePicker = (opts: { tone?: "panel" | "glass"; wide?: boolean } = {}) => (
+    <LanguagePicker
+      sources={scenario.translationSources}
+      translationId={settings.primaryTranslationId}
+      languages={settings.subtitleLanguages}
+      onLanguages={(subtitleLanguages) => setSettings((s) => ({ ...s, subtitleLanguages }))}
+      onTranslation={selectTranslation}
+      {...opts}
+    />
+  );
 
   // the stage subtitles, with the first `chars` characters of the line shown
   const subtitleGrid = (chars: number) => (
@@ -1574,7 +1604,7 @@ export default function App() {
   // A novel line's Japanese is on the novel page over the picture (NovelPage); the subtitles carry only its translation,
   // and nothing when it has none (102-ep501: no fan translation of Shades of Stars exists) or Japanese only is picked
   const novelLine = currentTurn.type === "novel";
-  const showTranslationSubtitle = settings.subtitleLanguages !== "jp";
+  const showTranslationSubtitle = !isJpOnly;
   const showJapaneseSubtitle = settings.subtitleLanguages !== "en" && !novelLine;
   // (and none once the part's closing has started: every closing with a translation empties the page at once,
   // 105-ep5-part7's)
@@ -1809,7 +1839,7 @@ export default function App() {
               )}
             </div>
 
-            {/* Compact Language / Translation Source Pill Button (EN ▾; JA ▾ and Languages only with 日本語 picked) */}
+            {/* Compact language pill (EN ▾, KO ▾, or JA ▾ with 日本語 alone): opens the LanguagePicker */}
             <div className="relative">
               <button
                 type="button"
@@ -1829,39 +1859,9 @@ export default function App() {
 
               {langMenuOpen && (
                 // no wider than the screen beyond the button (100 px in, 12 px spare): at 320 px it ran off the edge
-                <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 space-y-3 text-xs">
-                  {showTranslationSubtitle && (
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      Translation source
-                    </label>
-                    <select
-                      aria-label="Translation source"
-                      value={settings.primaryTranslationId}
-                      onChange={(e) => selectTranslation(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-slate-100"
-                    >
-                      {scenario.translationSources.map((src) => (
-                        <option key={src.id} value={src.id}>
-                          {src.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  )}
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      Languages
-                    </label>
-                    <select
-                      aria-label="Languages"
-                      value={settings.subtitleLanguages}
-                      onChange={(e) => pickSubtitleLanguages(e.target.value)}
-                      className="w-full rounded-lg border border-slate-700 bg-[#0b1018] px-2.5 py-1.5 text-slate-100"
-                    >
-                      {SUBTITLE_LANGUAGE_OPTIONS}
-                    </select>
-                  </div>
+                // and no taller than the screen under the header (two rows on a phone on its side: 111 px down), or it scrolls
+                <div className="absolute left-0 mt-2 w-[min(18rem,calc(100vw-7rem))] max-h-[calc(100dvh-8rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-700/90 bg-[#121b29]/95 p-3.5 shadow-2xl backdrop-blur-xl z-50 text-xs">
+                  {languagePicker()}
                 </div>
               )}
             </div>
@@ -2003,7 +2003,7 @@ export default function App() {
         catalog={catalog}
         library={library}
         formatDuration={formatMmSs}
-        synopsisLang={settings.subtitleLanguages}
+        synopsisLang={settings.subtitleLanguages === "jp-game" ? "jp" : settings.subtitleLanguages}
         onClose={() => setSidebarOpen(false)}
         onSelect={openPart}
         onHoverPart={(scriptId) => {
@@ -2564,39 +2564,7 @@ export default function App() {
 
                     {/* full screen only, as Cleista's stage-settings-fs-only rows: outside it they're in the panel under the
                         progress bar */}
-                    {isFullscreen && (
-                    <>
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-300">Languages:</span>
-                      <select
-                        aria-label="Languages:"
-                        value={settings.subtitleLanguages}
-                        onChange={(e) => pickSubtitleLanguages(e.target.value)}
-                        className="rounded-lg border border-white/20 bg-slate-900/90 px-2 py-1 text-slate-100"
-                      >
-                        {SUBTITLE_LANGUAGE_OPTIONS}
-                      </select>
-                    </div>
-
-                    {showTranslationSubtitle && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-slate-300">Translation:</span>
-                      <select
-                        aria-label="Translation source:"
-                        value={settings.primaryTranslationId}
-                        onChange={(e) => selectTranslation(e.target.value)}
-                        className="rounded-lg border border-white/20 bg-slate-900/90 px-2 py-1 text-slate-100"
-                      >
-                        {scenario.translationSources.map((src) => (
-                          <option key={src.id} value={src.id}>
-                            {src.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    )}
-                    </>
-                    )}
+                    {isFullscreen && <div className="basis-full">{languagePicker({ tone: "glass" })}</div>}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-5 gap-y-2.5">
@@ -2731,10 +2699,11 @@ export default function App() {
                   upNextCard("absolute z-30 max-w-[min(22rem,calc(100%-1.5rem))] flex left-3 sm:left-4 top-14")
                 ))}
 
-              {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling) */}
-              {settings.showSubtitles && (
-                <>
-                  {showSubtitleOverlay && (
+              {/* Frameless Text-Stroke Bilingual Subtitle Overlay on Stage (exact pjsk.cleista.cc container-query scaling,
+                  or the game's centred Japanese message window when 日本語 (Game) is picked) */}
+              {settings.showSubtitles &&
+                (gameSubtitleStyle ? (
+                  showSubtitleOverlay && (
                     <div
                       onClick={handleStageOrKeyAdvance}
                       style={{
@@ -2742,29 +2711,62 @@ export default function App() {
                           !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
                             ? "hidden"
                             : "visible",
-                        ["--sub-scale" as string]: subScale,
                       }}
-                      // in orbit view a drag on the subtitles turns the camera, as on the rest of the picture (they
-                      // cover most of a phone's); a tap goes through to the picture, which advances (#183)
-                      className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent ${
+                      className={`game-subtitle-overlay z-20 ${isFullscreen ? "is-fullscreen" : ""} ${
                         settings.cameraMode === "orbit" ? "orbit-passthrough" : "cursor-pointer"
-                      } ${subFit.noRuby ? "subs-no-ruby" : ""}`}
+                      }`}
+                      lang="ja"
                     >
-                      {subtitleGrid(revealedChars)}
+                      <JapaneseLookupText
+                        tokens={currentTurn.tokensJp}
+                        text={currentTurn.textJp}
+                        lexicon={scenario.lexicon ?? {}}
+                        tags={scenario.lexTags ?? {}}
+                        showFurigana={false}
+                        reserveLayout
+                        maxChars={revealedChars}
+                        className="game-subtitle-message game-subtitle-stroke"
+                      />
+                      {currentTurn.speakerJp.trim() && (
+                        <div className="game-subtitle-name game-subtitle-stroke">
+                          [{currentTurn.speakerJp.trim()}]
+                        </div>
+                      )}
                     </div>
-                  )}
-                  {/* the whole line, unseen, at full size: what the fit below measures (once per line, not
-                      letter by letter as it types out) */}
-                  <div
-                    ref={subMeasureRef}
-                    aria-hidden="true"
-                    style={{ visibility: "hidden", ["--sub-scale" as string]: 1 }}
-                    className="cleista-dialogue-overlay pointer-events-none"
-                  >
-                    {subtitleGrid(9999)}
-                  </div>
-                </>
-              )}
+                  )
+                ) : (
+                  <>
+                    {showSubtitleOverlay && (
+                      <div
+                        onClick={handleStageOrKeyAdvance}
+                        style={{
+                          visibility:
+                            !firstTurnReady || openingPlaying || movieShown || (!stageReady && lastTurnNavKindRef.current === "seek")
+                              ? "hidden"
+                              : "visible",
+                          ["--sub-scale" as string]: subScale,
+                        }}
+                        // in orbit view a drag on the subtitles turns the camera, as on the rest of the picture (they
+                        // cover most of a phone's); a tap goes through to the picture, which advances (#183)
+                        className={`cleista-dialogue-overlay z-20 bg-gradient-to-t from-slate-950/75 via-slate-950/35 to-transparent ${
+                          settings.cameraMode === "orbit" ? "orbit-passthrough" : "cursor-pointer"
+                        } ${subFit.noRuby ? "subs-no-ruby" : ""}`}
+                      >
+                        {subtitleGrid(revealedChars)}
+                      </div>
+                    )}
+                    {/* the whole line, unseen, at full size: what the fit below measures (once per line, not
+                        letter by letter as it types out) */}
+                    <div
+                      ref={subMeasureRef}
+                      aria-hidden="true"
+                      style={{ visibility: "hidden", ["--sub-scale" as string]: 1 }}
+                      className="cleista-dialogue-overlay pointer-events-none"
+                    >
+                      {subtitleGrid(9999)}
+                    </div>
+                  </>
+                ))}
             </div>
 
             {/* 2. Cleista Middle Transport Bar */}
@@ -2919,7 +2921,7 @@ export default function App() {
             {/* 3. Inline Collapsible Reading Settings Panel (exact pjsk.cleista.cc drawer style) */}
             {settingsOpen && (
               <div className="rounded-2xl border border-slate-800/90 bg-[#0c1420] p-4 sm:p-5 text-xs text-slate-300 shadow-xl space-y-4">
-                {/* Row 1: Text speed, Languages, Translation source */}
+                {/* Row 1: Text speed, then the languages */}
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
                   <div
                     className="flex items-center gap-2.5"
@@ -2945,38 +2947,10 @@ export default function App() {
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <span className="text-slate-400">Languages:</span>
-                    <select
-                      aria-label="Languages:"
-                      value={settings.subtitleLanguages}
-                      onChange={(e) => pickSubtitleLanguages(e.target.value)}
-                      className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium"
-                    >
-                      {SUBTITLE_LANGUAGE_OPTIONS}
-                    </select>
+                  {/* a row of its own (the width cap on a box inside, or it sits beside the text speed) */}
+                  <div className="basis-full">
+                    <div className="max-w-2xl">{languagePicker({ wide: true })}</div>
                   </div>
-
-                  {showTranslationSubtitle && (
-                  <div
-                    className="flex items-center gap-2"
-                    title="Select which community or curated translation source to display."
-                  >
-                    <span className="text-slate-400">Translation source:</span>
-                    <select
-                      aria-label="Translation source:"
-                      value={settings.primaryTranslationId}
-                      onChange={(e) => selectTranslation(e.target.value)}
-                      className="rounded-lg border border-slate-700/80 bg-[#111b2a] px-2.5 py-1.5 text-slate-100 font-medium"
-                    >
-                      {scenario.translationSources.map((src) => (
-                        <option key={src.id} value={src.id}>
-                          {src.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  )}
                 </div>
 
                 {/* Row 2: Subtitles, Furigana, Prefetch, 3D Characters & Resolution */}

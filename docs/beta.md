@@ -196,9 +196,10 @@ and the gacha menu's コレクション opens the card view (`cards.html`) outsi
 The MVs' folders (`pjsk/mv/`, `pjsk/ui/`) came off them with the MV player's release (2026-12-27) the same way: into
 `src/assetVersionsMv.ts`, registered by the player and its song list (`src/mv/versions.ts`), as their 2,545 entries
 would have nearly doubled every page's table.
-The campus walk's Unity web build (`campus-web/`, 2026-12-27) has one version for the whole folder, `"campus-web"` in
-`src/assetVersionsBeta.ts` (`WHOLE_FOLDERS`): the Unity player appends the same query to every file it fetches, so
-per-directory versions (one a bundle, about 10,000) couldn't be used (docs/asset-server.md, "The campus walk's web build").
+The campus walk's Unity web build (`campus-web/`) is in no table since 2026-12-29 (hasu-campus #165): the page reads the
+build it plays from `campus-web/current.json` and versions its files by the build's id, as a build's folder is never written
+again, so a campus release needs no regenerated versions and no beta deploy (docs/asset-server.md, "The campus walk's web
+build"). From 2026-12-27 to then it had one version for the whole folder, `"campus-web"` in `src/assetVersionsBeta.ts`.
 
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage,penlight}/…bin`, 1.26 → 0.78 GB
 in the bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks

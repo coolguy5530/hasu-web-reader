@@ -87,7 +87,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
-| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,760 | 2.9 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
+| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below; a folder per build, one on 2026-12-29) | 12,797 | 3.5 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -184,7 +184,8 @@ live/
                            personal Live Grand Prix logos, 2.9 MB, 2026-12-27, docs/grand-prix.md), heart/,
                            sound/, menu/ (77 of the game's out-game pictures: mode buttons, tickets, hearts, pins, Daily cells,
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
-                           places, export_stage_maps.py; both 2026-12-28). Under live/ because the signer already serves that prefix
+                           places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
+                           export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
@@ -427,29 +428,46 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
 
 - **One folder per build** (since 2026-12-28, hasu-campus #151): each build goes to its own `campus-web/<build id>/`, in
   the layout above (the unchanged files copied inside the bucket), never into the folder the beta plays: an in-place
-  upload had the CDN mix two builds until the redeploy, and the beta crashed (2026-12-28). `FOLDER` in the beta's
-  `src/campus/full/main.ts` names the one it plays; hasu-campus's `web_sync.mjs` reads it from `beta`, and hands over a
-  new folder for hasu-web-reader to point the page at, redeploy, then remove the old one. 2026-12-29: the beta plays
-  `campus-web/2516986dd42f/` (hasu-campus `fa512c5`, 3.46 GB, with the concerts); the first build at the folder's top
-  (`Build/`, `StreamingAssets/`, `TemplateData/`, `index.html`) was removed once the beta played it; `5020cc26c884/`
-  (3.46 GB, another hasu-campus checkout's upload of the same hour) is kept until someone knows what it is.
-  `campus-web/current.json` (106 bytes, written by hasu-campus) names the current build.
+  upload had the CDN mix two builds until the redeploy, and the beta crashed (2026-12-28). A build's folder is never
+  written again once it's up. 2026-12-29: the beta plays `campus-web/2516986dd42f/` (hasu-campus `fa512c5`, 3.46 GB, with
+  the concerts); the first build at the folder's top (`Build/`, `StreamingAssets/`, `TemplateData/`, `index.html`) was
+  removed once the beta played it, and `5020cc26c884/` (3.46 GB, another hasu-campus checkout's upload of the same hour,
+  never played) once the beta followed the pointer (2026-12-29, the user's OK).
+- **The pointer** (since 2026-12-29, hasu-campus #165): `campus-web/current.json` (`Cache-Control: no-store`,
+  `application/json`), `{ "folder": "campus-web/2516986dd42f/", "build": "2516986dd42f", "at": … }`, names the build the
+  beta plays, and the page (`POINTER` in the beta's `src/campus/full/main.ts`) reads it before the player loads. hasu-campus's
+  `web_sync.mjs --upload` rewrites it only after a new folder passes its check through the CDN, and only if nothing moved
+  it meanwhile; `--point <build id>` rolls back to an older folder. So **a campus release needs nothing from
+  hasu-web-reader**: no constant, no regenerated versions, no beta deploy. `web_sync.mjs` takes the `const POINTER =
+  "campus-web/current.json";` declaration on `beta` as the sign that the page follows the pointer, reads the pointer for
+  the folder the beta plays, and never uploads into that one. The page fetches it **through the signer**, not the CDN,
+  whose `FORCE_CACHE_ALL` keeps everything a week whatever its `Cache-Control`: unversioned, the signer 302s to a short
+  GCS link (its own 302 has `max-age=900`, which the page's `cache: "no-store"` skips), so the object's `no-store` holds.
+  `build` must be 12 hex digits and `folder` `campus-web/<build>/`; a pointer that can't be read stops the page with
+  "Couldn't load the campus" (as an unreachable signer does) and no fallback folder, which would need keeping in step.
+  Checked 2026-12-29 with the beta's `Origin`: signer 302 → GCS 200, both `Access-Control-Allow-Origin: *`; beta
+  `8e76f4d5` deployed with it. Never remove `current.json` or the folder it names. An older folder is still read by tabs
+  opened before the pointer moved (the player fetches each place's bundles as it's walked to) and is `--point`'s way back,
+  so remove one only once neither matters.
+- **Uploaded on its own, pointed by the user** (since 2026-12-29, hasu-campus #188). A launchd agent on the Mac
+  (hasu-campus `tools/web_sync_auto.mjs`) builds, checks and uploads the newest hasu-campus main, at most every 3 hours,
+  into a new folder. It doesn't move the pointer: the user OKs each build onto the beta (`web_sync.mjs --point <build
+  id>`). After each upload it removes old folders itself (`--remove-old`). It keeps the newest 3 whole builds, the folder
+  the pointer names and the one it named before (`previous` in `current.json`, the rollback). So a hasu-web-reader
+  session doesn't remove `campus-web/` folders any more.
 - **Signed by prefix.** At start the player fetches `files.json` and about 1,631 small files (99.5 MB, 2026-12-29), then
   bundles per place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those
-  URLs. The page sets that to `v=<version>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the
-  player at `<cdn>/<FOLDER>StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). The
+  URLs. The page sets that to `v=<build id>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the
+  player at `<cdn>/<folder>StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). The
   signature is the signer's one for `campus-web/`, which covers every build folder: there's none keyed by the build's
   folder, and the page looking one up that way would send every file through the signer. With prefix
   signing off (the rollback) the page points the player at the signer instead: a round trip per file, about 1,664
   redirects for a start, and the build's 11,760 files can fill half of the signer's 20,000-entry link cache.
-- **One version for the folder** (`WHOLE_FOLDERS` in `update_asset_versions.py`, `"campus-web"` in
-  `src/assetVersionsBeta.ts`): the player adds the same query to every URL, so a version per directory couldn't be used.
-  The CDN's cache key is path + `v`, so after a re-upload regenerate the versions and deploy the beta; every file of
-  the build is then fetched again once (from the bucket into the CDN, and by each browser). Without that the CDN keeps the
-  old files for up to 7 days, or purge them: `gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn
-  --project=hasu-archive --path="/campus-web/*"`. The version still covers every build folder, so a new folder (or a
-  removed one) changes the `v` of the build the beta plays too, and its files are fetched again: #733 is versioning each
-  build folder instead.
+- **The build's id is the version** (since 2026-12-29): the player adds the same query to every URL, so a version per
+  directory couldn't be used, and a build's folder never changes, so its id versions every file in it (`v=<build>`).
+  `campus-web/` is in none of the `update_asset_versions.py` tables. A new build leaves the cached files of the one the
+  beta plays alone. From 2026-12-27 to 2026-12-29 the whole prefix had one version (`WHOLE_FOLDERS`, `"campus-web"` in
+  `src/assetVersionsBeta.ts`), so any upload refetched the build the beta played (#733).
 - **The concerts come from `live/`** (since 2026-12-29, hasu-campus #142): the player asks the page for each concert
   file's URL through `window.hasuAssetUrl(path)` (`index.json`, the motion/lip chunks, `audio.m4a`,
   `live/screen/<clip>.mp4`), and the page answers with a direct CDN link on the `live/` prefix signature and the
@@ -459,13 +477,14 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   and the dome played, clock within 0.3 ms of the audio; 7,115 requests to `campus-web/2516986dd42f/` and 159 to `live/`,
   all direct, signed and versioned; the signer saw only `/sign-prefixes`. In an earlier run, four bundles there came back
   403 from the CDN and gave 200 with the same signature a minute later (not seen again).
-- **No `Cache-Control` on the objects** (uploaded by hasu-campus, not `upload_assets_gcs.sh`): the CDN's `FORCE_CACHE_ALL`
+- **No `Cache-Control` on the build's files** (uploaded by hasu-campus, not `upload_assets_gcs.sh`; only `current.json`
+  has one, `no-store`): the CDN's `FORCE_CACHE_ALL`
   gives browsers its 7-day client TTL anyway, but a link to GCS itself (`SIGNING_MODE=gcs`, or unversioned) isn't cached.
 - **Live since signer revision `hasu-asset-signer-00022-5sr`** (2026-12-27, deployed from `main` 5dafa120): checked that
   day, a `campus-web/` file with its prefix signature → 200 from the CDN (`Access-Control-Allow-Origin: *`,
   `Cache-Control: public,max-age=604800`); unsigned, or with the `3d/` signature → 403. The beta's page then loaded the
   walk in headless Chrome with all of its 239 requests direct to the CDN (docs/campus.md on its slice).
-- **Exposure.** Its prefix signature opens every build folder in it (6.9 GB on 2026-12-29), the game's bundles included, to whoever forges an allowed `Origin`
+- **Exposure.** Its prefix signature opens every build folder in it (3.5 GB on 2026-12-29), the game's bundles included, to whoever forges an allowed `Origin`
   for a week (as every served prefix is: "Prefix signatures", "Exposure"). Taking `campus-web/` off `ALLOWED_PREFIXES`
   and redeploying the signer stops new links; links already handed out work until they expire.
 
@@ -711,7 +730,8 @@ Paths in the bucket aren't versioned, so the URLs are:
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
   register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build
-(`campus-web/`) has one version for the whole folder (above, "The campus walk's web build"). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  (`campus-web/`) is in none: its page versions each build's files by the build's id (above, "The campus walk's web
+  build"). The tables cover the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
@@ -869,7 +889,9 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
   episode is one row (its card from `story_index.json`, offline its first part's picture; its term, how many parts) that
   opens a page of its parts, a live a row of its own that plays; every picture is cropped to 16:9. The episode's page is
   the screen's own state, not a history entry (the front page switches tabs with `replaceState` and has no `popstate`). The installed app opened offline starts
-  on it, and the other tabs say it's offline with a link to it. In a browser tab that can install the site, the
+  on it. Offline, the other tabs are a blank page saying so, with a Go to Downloads button, as a phone's video app
+  has it (2026-12-29; their lists, the tagline and the footer come back, and their files load, when the connection
+  does; without downloads here it says to connect). In a browser tab that can install the site, the
   buttons say downloads are in the app and how to install it (`install.tsx`); in one that can't, there are none. The
   phone's bar has the Downloads tab in every browser (2026-12-28, so MENU stays in the middle); outside the app it says
   how to install it, or that this browser can't.

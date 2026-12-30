@@ -400,6 +400,8 @@ interface JapaneseLookupTextProps {
   showFurigana?: boolean;
   /** optional typewriter reveal character limit */
   maxChars?: number;
+  /** render unrevealed characters invisibly so centred text doesn't shift while typing out */
+  reserveLayout?: boolean;
   /** notify parent when a lookup popover opens or closes */
   onLookupActiveChange?: (open: boolean) => void;
 }
@@ -419,6 +421,7 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
   clickToPin = true,
   showFurigana = false,
   maxChars = 9999,
+  reserveLayout = false,
   onLookupActiveChange,
 }) => {
   const [active, setActive] = useState<{ idx: number; anchorEl: HTMLElement } | null>(null);
@@ -492,13 +495,31 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
     <div className={className} lang="ja" role="group" aria-label="Japanese word lookup">
       <p className="leading-relaxed whitespace-pre-wrap">
         {segs.map((tok, idx) => {
-          if (charBudget <= 0) return null;
+          if (charBudget <= 0) {
+            return reserveLayout ? (
+              <span key={idx} aria-hidden="true" className="invisible pointer-events-none">
+                {tok.t}
+              </span>
+            ) : null;
+          }
           const visibleText =
             charBudget >= tok.t.length ? tok.t : tok.t.slice(0, Math.max(0, charBudget));
+          const hiddenText = reserveLayout && visibleText.length < tok.t.length ? tok.t.slice(visibleText.length) : "";
           const isCompleteTok = visibleText.length === tok.t.length;
           charBudget -= tok.t.length;
 
-          if (!tok.m || tok.m.length === 0) return <span key={idx}>{visibleText}</span>;
+          if (!tok.m || tok.m.length === 0) {
+            return (
+              <span key={idx}>
+                {visibleText}
+                {hiddenText && (
+                  <span aria-hidden="true" className="invisible pointer-events-none">
+                    {hiddenText}
+                  </span>
+                )}
+              </span>
+            );
+          }
           const isActive = active?.idx === idx;
           const firstMatch = tok.m.find((m) => lexicon[m.e]);
           const firstEntry = firstMatch ? lexicon[firstMatch.e] : undefined;
@@ -508,49 +529,55 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
               : null;
 
           return (
-            <span
-              key={idx}
-              data-jp-token
-              data-jp-lookable="true"
-              onMouseEnter={(e) => {
-                const el = e.currentTarget;
-                cancelClose();
-                if (active && !pinned) {
-                  open(idx, el); // already showing a word: switch immediately
-                  return;
-                }
-                if (pinned) return;
-                if (openTimer.current !== null) window.clearTimeout(openTimer.current);
-                openTimer.current = window.setTimeout(() => open(idx, el), hoverDelayMs);
-              }}
-              onMouseLeave={scheduleClose}
-              onClick={(e) => {
-                if (!clickToPin) return;
-                e.stopPropagation();
-                if (pinned && isActive) {
-                  close();
-                } else {
-                  open(idx, e.currentTarget);
-                  setPinned(true);
-                }
-              }}
-              className={`rounded-[4px] transition-colors duration-100 ${clickToPin ? "cursor-pointer" : "cursor-help"} ${
-                isActive ? "bg-action/30 text-white" : "hover:bg-action/20 hover:text-white"
-              }`}
-            >
-              {furi ? (
-                <>
-                  {furi.prefix}
-                  <ruby>
-                    {furi.kanji}
-                    <rt>{furi.rt}</rt>
-                  </ruby>
-                  {furi.suffix}
-                </>
-              ) : (
-                visibleText
+            <React.Fragment key={idx}>
+              <span
+                data-jp-token
+                data-jp-lookable="true"
+                onMouseEnter={(e) => {
+                  const el = e.currentTarget;
+                  cancelClose();
+                  if (active && !pinned) {
+                    open(idx, el); // already showing a word: switch immediately
+                    return;
+                  }
+                  if (pinned) return;
+                  if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+                  openTimer.current = window.setTimeout(() => open(idx, el), hoverDelayMs);
+                }}
+                onMouseLeave={scheduleClose}
+                onClick={(e) => {
+                  if (!clickToPin) return;
+                  e.stopPropagation();
+                  if (pinned && isActive) {
+                    close();
+                  } else {
+                    open(idx, e.currentTarget);
+                    setPinned(true);
+                  }
+                }}
+                className={`rounded-[4px] transition-colors duration-100 ${clickToPin ? "cursor-pointer" : "cursor-help"} ${
+                  isActive ? "bg-action/30 text-white" : "hover:bg-action/20 hover:text-white"
+                }`}
+              >
+                {furi ? (
+                  <>
+                    {furi.prefix}
+                    <ruby>
+                      {furi.kanji}
+                      <rt>{furi.rt}</rt>
+                    </ruby>
+                    {furi.suffix}
+                  </>
+                ) : (
+                  visibleText
+                )}
+              </span>
+              {hiddenText && (
+                <span aria-hidden="true" className="invisible pointer-events-none">
+                  {hiddenText}
+                </span>
               )}
-            </span>
+            </React.Fragment>
           );
         })}
       </p>

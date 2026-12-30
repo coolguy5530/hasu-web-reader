@@ -19,8 +19,9 @@ Other sessions have these. Check before starting something that overlaps.
 - **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
   #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
   the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
-- **Dream Live, Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692): the rest of the stage pages
-  as the game's screens (`DreamLiveSeriesPanel`, `GradeChallengeSceneView`, the LIVE準備 standby screen).
+- **Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692; Dream Live done 2026-12-29, #751): the rest
+  of the stage pages as the game's screens (`GradeChallengeSceneView`, the LIVE準備 standby screen), and Dream Live's member popup
+  (`TPopupDreamLiveDetail`: the card, its missions and stage button).
 - **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
   turned about z only, while its world-placed ones tumble since #505 / #615.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
@@ -33,6 +34,10 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
+  `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
+  (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms
+  (p95 ~5) of a frame's 18.3 ms of CPU, so the port would save ~0.9 ms (~5%); MagicaCloth took 46% before #749.
 - **On air: the switcher's LookAt camera** (#726) (2026-12-28, from the four Fes×LIVEs' new `camera.json`): `broadcastCamera.ts`
   holds the last pose while a LookAt camera (CameraType 11) is on air, so after a seek On air shows the default wide
   view where the broadcast has a close-up. 撫子祭 has 71 LookAt cuts, A Day in Summer Light 78, 竜胆祭 59, The Buds 13,
@@ -381,9 +386,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 - **The full campus at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
   devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor.
-- **campus-web: a version per build folder** (#733) (2026-12-29): `campus-web` has one version over every
-  `campus-web/<build id>/`, so uploading a build the beta doesn't play refetches the one it does (~99 MB start, its
-  bundles). Version each folder; hasu-campus's `web_sync.mjs` computes the same version and changes in step.
 
 ## Story reader (`index.html`)
 
@@ -519,6 +521,18 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
+- **Downloads that skip the CDN** (#752) (2026-12-29) **(ask)**: the signer still gives every request without `?v=` a
+  1-hour GCS link (about $0.12/GiB, against $0.08–0.09 on the CDN). Since the CDN went live that's about 30 GB a day:
+  outside crawls through the signer that fake an allowed `Origin` (235k requests, at least 165 GiB, on Dec 17, 18 and 29),
+  plus a few thousand unversioned requests a day from the pages (`story/backgrounds/`, `live/thumbnails/`, `gacha/` art,
+  `pjsk/ui/`). Options: CDN links for unversioned requests with `v` = the object's generation, version those paths in
+  the client, a per-IP rate limit in the signer. December's estimated spend and how it was measured: `docs/monitoring.md`,
+  "Not covered yet".
+- **Serve the assets from Cloudflare R2** (#753) (2026-12-29) **(ask)**: sized in the issue. Only the 53 GB the site
+  serves (160k objects, largest 137 MiB) would move; `archive/` and `dump/` stay on GCS. R2 has no egress fees, so about
+  $550–650 a month comes down to ~$18–22 (public behind a custom domain), ~$45 (signed with WAF HMAC on Pro) or ~$25–33 (a
+  Worker). Needs a Cloudflare account and a domain, and the user's pick of access model. Check Brotli `Content-Length`
+  (`no-transform`), Range and CORS on a few files first. Settles #752 too.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.
