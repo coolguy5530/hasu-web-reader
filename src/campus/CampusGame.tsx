@@ -224,11 +224,11 @@ export default function CampusGame() {
     () => (prompt && !talk ? { label: prompt, press: () => void stage.current?.walk.interact() } : null),
     [prompt, talk],
   );
-  // (door names: the places to come fill stage.signs; the campus has none yet)
+  // (door names: the doors where she is, stage.signs; nearer in a room, as the Unity walk's)
   const signs = useMemo<SignSource | null>(() => {
     const s = stage.current;
     return s && status === "ready"
-      ? { camera: s.camera, from: () => s.playerPosition, signs: () => s.signs, reach: () => SIGN_REACH.campus }
+      ? { camera: s.camera, from: () => s.playerPosition, signs: () => s.signs, reach: () => (s.place === CAMPUS_PLACE ? SIGN_REACH.campus : SIGN_REACH.room) }
       : null;
   }, [status]);
   // the crowd on the road in from the gate (B, the pill): off by default

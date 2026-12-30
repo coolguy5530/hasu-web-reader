@@ -32,6 +32,7 @@ import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS, placeOf, sceneOf, type Place } from "./places";
+import { campusDoors, doorAt, doorPrompt, roomDoorsIn, type Door } from "./doors";
 import { disposeReferenceRoom, eyeOf, facingOf, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { moodOf } from "./daylightLook";
@@ -92,6 +93,11 @@ export const CAMPUS_PLACE = CAMPUS;
  * of its light versions') and the minigames registered so far; the game's places come with the port's item 22.
  */
 const canGo = (id: string) => id === CAMPUS_PLACE || isMinigame(id) || placeOf(id)?.kind === "room";
+/**
+ * How far below a reference door's height (m) the campus's own floor is looked for: its outdoor ground stands 1.5-2.6 m
+ * over stage 38's at its doors (measured 2026-12-30: O1 1.88, O2a 2.11, O3_5 1.54, O7 2.64, O8 1.48).
+ */
+const CAMPUS_FLOOR_DROP = 4;
 /** The campus's background while it loads and behind it. */
 const CAMPUS_BACKGROUND = "#10131b";
 
@@ -168,6 +174,8 @@ export class CampusStage {
   roomScene: string | null = null;
   /** The reference room she's in, as loaded (null on the campus). */
   private indoor: LoadedRoom | null = null;
+  /** The doors where she is (doors.ts): on the campus its outdoor doors, in a room its portals. */
+  private doors: Door[] = [];
   /** Where she left the campus, to come back to there by Places or a link (`CampusBootstrap.returnAt`). */
   private returnAt: Arrival | null = null;
   /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
@@ -291,6 +299,20 @@ export class CampusStage {
       menuOpen: () => self.walk.top !== "minigame",
       leave: () => self.leaveMinigame(),
     });
+    // E at a door: into the place behind it, or back out onto the campus (walkState.ts ACTS: door, exit)
+    for (const act of ["door", "exit"] as const) {
+      const mine = (d: Door | null) => (d && (d.to === CAMPUS_PLACE) === (act === "exit") ? d : null);
+      this.walk.setAct(act, {
+        prompt: () => {
+          const d = mine(this.doorHere());
+          return d ? doorPrompt(d) : null;
+        },
+        run: () => {
+          const d = mine(this.doorHere());
+          return d ? this.useDoor(d) : false;
+        },
+      });
+    }
     // (a talk, a list or a show opening over the walk: she stops, and doesn't walk on when it closes)
     this.walk.onLeaveWalk = () => {
       this.keys.clear();
@@ -444,6 +466,48 @@ export class CampusStage {
     return true;
   }
 
+  /** The door she's at (doors.ts doorAt), or null (none, or in a minigame). */
+  doorHere(): Door | null {
+    const p = this.player;
+    return p && !this.minigames.active ? doorAt(this.doors, p.position.x, p.position.y, p.position.z) : null;
+  }
+
+  /** Through a door (`CampusBootstrap.Interact`'s IntoRoom and Exit): to its place, arriving where it says. */
+  private useDoor(d: Door): boolean {
+    const place = placeOf(d.to);
+    if (!place || this.walk.busy) return false;
+    const { x, y, z, yaw } = d.arrive;
+    void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw });
+    return true;
+  }
+
+  /**
+   * The doors of the place she's in, and their names over them (the HUD's door names): from the reference's manifest
+   * (none where it doesn't load).
+   */
+  private async findDoors() {
+    this.doors = [];
+    this.signs.splice(0);
+    const at = this.place, scene = this.roomScene;
+    const m = await roomManifest().catch(() => null);
+    if (!m || this.disposed || this.place !== at || this.roomScene !== scene) return;
+    // (the campus's doors on its own floor: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its
+    // doors; one with no floor under it, the dorm's, keeps its height and can't be walked to)
+    this.doors = at === CAMPUS_PLACE
+      ? campusDoors(m).map((d) => ({ ...d, at: { ...d.at, y: this.campusFloor(d.at.x, d.at.z, d.at.y) ?? d.at.y } }))
+      : scene ? roomDoorsIn(m, scene) : [];
+    this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
+  }
+
+  /** The campus's floor under (x, z) from height y down to CAMPUS_FLOOR_DROP below it: the first one, or null. */
+  private campusFloor(x: number, z: number, y: number): number | null {
+    for (let dy = 0; dy <= CAMPUS_FLOOR_DROP; dy += 0.5) {
+      const f = this.walkable?.floorAt(x, z, y - dy);
+      if (f != null) return f;
+    }
+    return null;
+  }
+
   /** Whether going to `id` would load what's loaded now (a reference room: the same scene of it). */
   private isHere(id: string): boolean {
     const p = placeOf(id);
@@ -526,6 +590,7 @@ export class CampusStage {
       this.applyCrowd();
       // (the spots of members met elsewhere: their floor is the campus's)
       for (const n of this.npcs) if (!n.spot) n.spot = this.walkable?.openSpotNear(n.data.at[0], n.data.at[2], n.data.at[1]) ?? null;
+      void this.findDoors();
       return;
     }
     const room = await loadReferenceRoom(this.loader, id!);
@@ -541,6 +606,7 @@ export class CampusStage {
     applyLight(DEFAULT_LIGHT);
     this.place = place.id;
     this.roomScene = id;
+    void this.findDoors();
   }
 
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
@@ -568,6 +634,8 @@ export class CampusStage {
     this.walkable?.dispose();
     this.walkable = null;
     this.roomScene = null;
+    this.doors = [];
+    this.signs.splice(0);
   }
 
   /** She arrives where `at` says, else where she left the campus (on it), else at the room's own spawn. */
@@ -583,7 +651,8 @@ export class CampusStage {
     }
     if (!to) return;
     const g = this.walkable;
-    const y = g?.floorAt(to.at.x, to.at.z, to.at.y);
+    // (out onto the campus at a reference door's height: its own floor under it, campusFloor)
+    const y = this.place === CAMPUS_PLACE ? this.campusFloor(to.at.x, to.at.z, to.at.y) : g?.floorAt(to.at.x, to.at.z, to.at.y);
     const spot = y != null ? new THREE.Vector3(to.at.x, y, to.at.z) : g?.openSpotNear(to.at.x, to.at.z, to.at.y) ?? to.at;
     p.placeAt(spot, to.yaw);
     this.camYaw = to.yaw;

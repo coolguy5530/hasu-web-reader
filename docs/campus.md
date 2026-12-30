@@ -362,6 +362,25 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
 - **The camera indoors** counts a double-sided surface from both sides (`Ground` keeps the flag per vertex: the tree
   reorders triangles, not vertices). `Ground`'s skip list (lights, effects) is the campus venue's; rooms skip nothing.
 
+### Doors (`doors.ts`; the port's item 21, 2026-12-30)
+
+Teleport doors, the reference's own default (D3: seamless doors later, item 26). E (or the prompt's button) at a door
+goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out onto the campus):
+
+- **On the campus**, the reference's seven outdoor doors (`OUTDOOR_PORTALS`), each in reach within its manifest
+  entrance's radius on the flat and 1.5 m up or down (`main.js` nearestWithin). She arrives just inside, 0.7 m from the
+  door plane, facing in (`outdoor-portals.js` enterPose, ARRIVE_IN). Prompt: "Enter School Foyer".
+- **In a room**, its manifest's portals: to the room behind each, at the portal's own `arrive` pose (the eye less that
+  room's eye height), or out onto the campus 1.2 m outside the door, facing out (exitPose, ARRIVE_OUT). Prompt: "Back to
+  the campus" (the Unity walk's words) or "Enter 2F hallway". Every room door arrives inside its room's bounds
+  (`doors.test.mjs`, against the backup's manifest).
+- **Door names** over them are the manifest's labels in English (the HUD's names, 10 m on the campus, 8 m in a room).
+- **On stage 38's floor**: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its doors (measured
+  2026-12-30: O1 1.88, O2a 2.11, O3_5 1.54, O7 2.64, O8 1.48 m), so a campus door and her arrival outside it go down onto
+  stage 38's floor under them (the first within 4 m), keeping the reference's x, z and heading. The dorm's door (O6) has
+  no floor under it on stage 38, and the rooftop's (O8) is on the school's roof: neither can be walked to until the
+  reference's outdoor buildings come (port plan D2); Places reaches them (item 24).
+
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
 The Unity walk's four minigames (hasu-campus M10: tea in the club room, carrying boxes into Kaho's room, fishing and
