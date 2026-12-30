@@ -64,9 +64,10 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
   return (
     <>
       <div className="pointer-events-none absolute inset-x-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] flex items-start justify-between gap-3">
-        <div className={`max-w-[60%] rounded-2xl ${BOX} px-4 py-2.5 text-white`}>
+        <div className={`min-w-0 max-w-[60%] rounded-2xl ${BOX} px-4 py-2.5 text-white`}>
           <p className="text-base sm:text-lg">{session.title}</p>
-          {session.subtitle && <p className="text-sm text-white/75">{session.subtitle}</p>}
+          {/* (one line: on a phone the concert and its date would take three under the title) */}
+          {session.subtitle && <p className="truncate text-sm text-white/75">{session.subtitle}</p>}
           {second >= 0 && <p className="text-sm text-[#d9e6ff]">{fmtClock(second, session.duration)}  /  {fmtClock(session.duration, session.duration)}</p>}
           <div className="mt-1.5 h-1 bg-game-grad" style={{ width: `${second < 0 ? 0 : (100 * second) / session.duration}%` }} />
           {session.note && <p className="mt-2 inline-block rounded-xl border border-white/40 bg-white/15 px-3 py-0.5 text-xs">{session.note}</p>}
@@ -104,8 +105,14 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
       </div>
 
       {waiting && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="rounded-full bg-black/50 px-4 py-2 text-sm">{waiting}</p>
+          {/* (the song's audio slow to start: the choreo viewer's offer) */}
+          {session.slowAudio && (
+            <button className="pointer-events-auto min-h-11 rounded-full bg-white px-5 text-sm text-ink" onPointerDown={stop} onClick={press(() => session.playWithoutSound())}>
+              Play without sound
+            </button>
+          )}
         </div>
       )}
 

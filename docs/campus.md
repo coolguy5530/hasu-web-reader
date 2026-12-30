@@ -341,8 +341,33 @@ The site's concerts watched where they stand on the walk, ported from the Unity 
   buttons on the right (each with its key cap, none on touch screens); "Getting ready…" (or the show's own words) in the
   middle while it prepares. The walk's HUD and minimap are hidden meanwhile.
 
-Checked in headless Chrome (2026-12-30) with a test show injected from devtools (two songs, Arena and Stand views,
-walkable): the prompt, the picker, the bar walking in the crowd, the show's camera after G, Stand after V, Leave's
+- **The Buds after Snowmelt** (`liveShow.ts`, item 13; the Unity walk's `LiveShow` and `BudsShow`): fes-20251228's six
+  songs (the index's song timelines: the English title, or the label's first word, "Overture"; under it the Japanese
+  title, the concert and its date), started with **Start performance** (the Unity walk's words) from the gate road's
+  front block of the crowd (`3d_stage_38_audience.json`'s area 0: its seats' footprint with their axis offsets and
+  0.5 m round, within 2 m of their height; the blocks further down the road don't start it). The members are the
+  recording's (`LiveCast`, liveCast.ts, item 11), each costume loaded once a show and freed when it's left; a song's
+  performers (everyone the recording has on stage at any moment of it) have their walking copies hidden. Each song
+  plays to its stretch of the concert's `audio.m4a` (the choreo viewer's `PlaybackClock`, the audio the clock: started
+  in the tap or key that picked the song, held while the show prepares, then from the song's start). The campus's own
+  venue plays the song's timeline in place (item 10: the moving lights, screens, effects, timeline props and crowd, on
+  the show's clock, `CampusStage.showTime`); the views are On air (the broadcast's switcher, `camera.json`), Song camera
+  (the song's own cameras, exported for this 2026-12-30: docs/live-viewer.md, "Timeline cameras"), then Arena and Stand
+  (`stageCameras.json` 38: a drag within `rotateAngleLimit`, the wheel or a pinch within `fovRange`, kept where left).
+  She stays one of the crowd as herself, even in a song her recorded self sings (the user, 2026-12-25).
+- **Her light during a show**: the songs' lighting reaches only the cast. Its avatar tracks write the materials of the
+  members a track names (the cast's rigs, `applyAvatarTrack`), and nothing in it writes the toon shaders' shared light
+  (`toonGlobals`), so she keeps the walk's (ChLight, the "unshaded" preset). Checked 2026-12-30 at 26 s into Vital Sign:
+  the shared light and her materials' `_KeyLightColor`, `_OverrideMainLightColor`, `_MainLightIntensity` and
+  `_MainLightOffset` were as before the show, and after it.
+
+Checked The Buds in headless Chrome (2026-12-30, the local store, a computer and 390 × 844 on a touch screen): the
+prompt in the front block, the picker, Vital Sign walking in the crowd 26 s in, On air, Song camera, Arena and Stand,
+and the walk given back (the venue's show parts off, the cast freed). Headless Chrome here doesn't advance audio, so
+the check's harness ran the song's clock without sound (`PlaybackClock.playSilently`) once it had waited 5 s.
+
+Checked the session in headless Chrome (2026-12-30) with a test show injected from devtools (two songs, Arena and Stand
+views, walkable): the prompt, the picker, the bar walking in the crowd, the show's camera after G, Stand after V, Leave's
 question, and the walk given back with the camera and lens as they were (to 1 mm and the same 45°), on a computer and
 at 390 × 844 on a touch screen.
 
