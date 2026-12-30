@@ -61,6 +61,8 @@ export interface Place {
   venue?: boolean;
   /** The beta only: built from the 蓮を散歩 mirror's lake, which the public site doesn't serve (D5). */
   betaOnly?: boolean;
+  /** Where she arrives from the Places list, where the place says (the venues': the stage's space, facing its stage). */
+  spawn?: { x: number; y: number; z: number; yaw: number };
 }
 
 /**
@@ -119,13 +121,15 @@ export const PLACES: readonly Place[] = [
   { id: "ppadv111_bath", en: "Bath", kind: "storySet", set: "ppadv111_bath", reach: "list", parent: CAMPUS },
   stage("24", "撮影スタジオ", "Studio", {}),
   stage("31", "八重咲ステージ_with用", "2nd music hall (With×MEETS)", {}),
-  // the off-campus Fes×LIVE venues (`HallConcerts.Venues`, in their concerts' order; livelocations names)
-  stage("21", "金沢城公園特設ステージ", "Kanazawa Castle Park", { venue: true }),
-  stage("23", "石川県立図書館特設ステージ", "Prefectural library", { venue: true }),
-  stage("04", "卯辰山公園ふれあい広場ステージ", "Mt. Utatsu", { venue: true }),
-  stage("02", "金沢駅東広場(鼓門)", "Kanazawa Station east plaza", { venue: true }),
-  stage("30", "ドーム", "The dome", { venue: true }),
-  stage("36", "徳光海岸2508", "Tokumitsu beach", { venue: true }),
+  // the off-campus Fes×LIVE venues (`HallConcerts.Venues`, in their concerts' order; livelocations names), arriving where
+  // the Unity walk has her: behind the audience on the centre line, facing the stage (`CampusPlaces.Venue`, picked on each
+  // stage's floor, 2026-12-27; on x 0, so the same in the site's mirrored space; yaw 180 there is π here)
+  stage("21", "金沢城公園特設ステージ", "Kanazawa Castle Park", { venue: true, spawn: { x: 0, y: -1.23, z: 19, yaw: Math.PI } }),
+  stage("23", "石川県立図書館特設ステージ", "Prefectural library", { venue: true, spawn: { x: 0, y: -1.28, z: 12.3, yaw: Math.PI } }),
+  stage("04", "卯辰山公園ふれあい広場ステージ", "Mt. Utatsu", { venue: true, spawn: { x: 0, y: -1.27, z: 20.5, yaw: Math.PI } }),
+  stage("02", "金沢駅東広場(鼓門)", "Kanazawa Station east plaza", { venue: true, spawn: { x: 0, y: -1.26, z: 20.5, yaw: Math.PI } }),
+  stage("30", "ドーム", "The dome", { venue: true, spawn: { x: 0, y: -1.8, z: 54, yaw: Math.PI } }),
+  stage("36", "徳光海岸2508", "Tokumitsu beach", { venue: true, spawn: { x: 0, y: -1.21, z: 16, yaw: Math.PI } }),
   // the minigames' places (their ids as the Unity walk's): tea in the club room (now the reference's), boxes into Kaho's
   // room from the dorm corridor, fishing and rafting on the mirror's lake from the campus
   { id: "tea", ja: "部室・お茶", en: "Tea in the club room", kind: "minigame", reach: "host", parent: "clubroom_default" },

@@ -444,6 +444,24 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   neither can be walked to until the reference's outdoor buildings come (port plan D2); Places reaches them (item 24),
   and going out by them she comes out where she last left the campus.
 
+### The game's places (`CampusStage.loadGamePlace`; the port's item 22, part 1, 2026-12-30)
+
+- **Kozue's and Megumi's rooms** (the game's With×MEETS rooms, stages 11 and 12) are behind the reference corridor's
+  doors 24 and 10 (the user, 2026-12-30: Kozue between Kaho's 23 and Ginko's 25, Megumi beside Rurino's 11, units
+  together as the reference has them; the corridor's Door mesh models all 33 doors 3.31 m apart, `doors.ts`
+  GAME_ROOM_DOORS). The reference's own dorm rooms are the same shell with the door where the With×MEETS rooms have it
+  (−3.77, 0.475; the Unity walk's `RoomDoor`, x mirrored, is 4 cm off), so their doors copy the reference's: in from the
+  corridor as its door 21 or 7 puts her in its room, out as that room puts her back.
+- **On the Places list only**: the hall and the bath (story sets, as the character viewer shows them: `loadStorySet`,
+  arriving where their characters stand), the studio (24) and the 2nd hall's With×MEETS version (31) at the stage's
+  origin facing +z (where the game's members stand, facing the stream's camera), and the six off-campus venues at the
+  Unity walk's spots behind the audience (`places.ts` spawn; picked on each stage's floor, approved 2026-12-27).
+- A stage is drawn still as the character viewer draws a room (`LiveSetting.makeVenue` without a live, its venue
+  updated at 0) but in the stage's own space, where its concerts play (item 23): `loadVenueRoom` moves a concert stage's
+  floor to the origin for the viewer's framing, which the walk doesn't. Members are in the site's light for rooms.
+- Their wardrobes (part 2) wait for the spots: the reference's nine rooms are the story's own-room sets
+  (`Sc_bg006_Ownroom_Kah…`), not the With×MEETS rooms the Unity walk picked its spots in.
+
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
 The Unity walk's four minigames (hasu-campus M10: tea in the club room, carrying boxes into Kaho's room, fishing and

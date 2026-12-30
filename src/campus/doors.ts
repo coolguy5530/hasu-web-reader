@@ -1,5 +1,5 @@
 import { CAMPUS, placeOf } from "./places.ts";
-import { OUTDOOR_PORTALS, makeOutdoorPortalTransform } from "./suiteLayout.ts";
+import { DORM_DOORS, DORM_ROOM_DOOR, OUTDOOR_PORTALS, SCENE_VARIANTS, makeOutdoorPortalTransform } from "./suiteLayout.ts";
 import type { RoomManifest } from "./referenceRoom";
 
 /**
@@ -66,12 +66,13 @@ export function campusDoors(m: DoorManifest): Door[] {
 
 /**
  * A room's doors: to the room behind each (at the portal's own `arrive`), or out onto the campus (an outdoor door: just
- * outside it, facing out, exitPose).
+ * outside it, facing out, exitPose); and Kozue's and Megumi's (gameRoomDoors), in the corridor and in their rooms
+ * (`scene` is a game room's place id there).
  */
 export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
   const room = m.scenes.find((s) => s.id === scene);
-  if (!room) return [];
-  return room.portals.flatMap((q): Door[] => {
+  if (!room) return gameRoomDoors(m, scene);
+  return [...gameRoomDoors(m, scene), ...room.portals.flatMap((q): Door[] => {
     const at = { x: q.pos[0], y: q.pos[1], z: q.pos[2] };
     if (q.target && q.arrive) {
       const [x, y, z] = q.arrive.pos;
@@ -83,6 +84,54 @@ export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
     return [{
       id: q.id, at, radius: q.radius, to: CAMPUS, name: "Campus", sign: english(q.label),
       arrive: { x: p.outdoor.at[0] + nO[0] * ARRIVE_OUT, y: p.outdoor.y, z: p.outdoor.at[1] + nO[1] * ARRIVE_OUT, yaw: p.outdoor.inYaw },
+    }];
+  })];
+}
+
+/**
+ * Kozue's and Megumi's rooms (the game's With×MEETS rooms 11 and 12, places.ts) behind two of the reference corridor's
+ * unused doors (the user, 2026-12-30: Kozue between Kaho's 23 and Ginko's 25, Megumi beside Rurino's 11, units together
+ * as the reference has them). Each door's z: the corridor's Door mesh has all 33 of its doors 3.31 m apart, these at
+ * 2.65 and 3.18 (measured 2026-12-30), the reference's neighbours less that spacing.
+ */
+export const GAME_ROOM_DOORS: { door: number; place: string; z: number }[] = [
+  { door: 24, place: "11", z: DORM_DOORS[23][1] - 3.31 },
+  { door: 10, place: "12", z: DORM_DOORS[11][1] - 3.31 },
+];
+
+/**
+ * The game rooms' doors as the reference's own dorm rooms have theirs (same shell, the door where the With×MEETS rooms
+ * have it): in the corridor, a door on its wall (doors 18+ on the −x side, suite-layout.js TA) leading in as the
+ * corridor's other doors do (their `arrive`); in the room, its door (`DORM_ROOM_DOOR`) leading back out as the
+ * reference's rooms on that side do. From the manifest's own doors, so the two follow it.
+ */
+function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
+  const corridor = SCENE_VARIANTS.get("dorm_corridor_day")!;
+  const like = (right: boolean) => {
+    // (a reference door on the same wall: door 21 on the −x side, 7 on the +x side)
+    const n = right ? 21 : 7;
+    const out = m.scenes.find((s) => s.id === DORM_DOORS[n][0])?.portals.find((q) => q.id === `door${n}`);
+    const inn = m.scenes.find((s) => s.id === "dorm_corridor_day")?.portals.find((q) => q.id === `door${n}`);
+    return out?.arrive && inn?.arrive ? { out, inn } : null;
+  };
+  return GAME_ROOM_DOORS.flatMap(({ door, place, z }): Door[] => {
+    const right = door > 17, ref = like(right);
+    if (!ref) return [];
+    const name = placeOf(place)?.en ?? place;
+    if (corridor.includes(scene)) {
+      const [x, y, rz] = ref.inn.arrive!.pos;
+      return [{
+        id: `door${door}`, at: { x: ref.inn.pos[0], y: ref.inn.pos[1], z }, radius: ref.inn.radius, to: place, name, sign: name,
+        arrive: { x, y: y - EYE, z: rz, yaw: facing(ref.inn.arrive!.yaw) },
+      }];
+    }
+    if (scene !== place) return [];
+    const [x, y] = ref.out.arrive!.pos;
+    const [dx, dz] = DORM_ROOM_DOOR.at;
+    return [{
+      id: `door${door}`, at: { x: dx, y: DORM_ROOM_DOOR.y, z: dz }, radius: ref.out.radius, to: "dorm_corridor_day",
+      name: placeOf("dorm_corridor_day")!.en, sign: english(ref.out.label),
+      arrive: { x, y: y - EYE, z, yaw: facing(ref.out.arrive!.yaw) },
     }];
   });
 }

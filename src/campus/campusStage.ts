@@ -8,7 +8,8 @@ import { TEXTURE_CAP_PX } from "../live/textureCap";
 import { isTouch } from "../live/touch";
 import { assetUrl } from "../remoteAssets";
 import { LiveSetting } from "../characters/liveSetting";
-import { disposeRoom } from "../characters/room";
+import { disposeRoom, loadStorySet } from "../characters/room";
+import { STORY_SETS } from "../characters/storySets";
 import { DEFAULT_LIGHT, applyLight } from "../characters/lightPresets";
 import { LiveVenue, type VenueParts } from "../live/liveVenue";
 import type { CastHost, LiveCast } from "../live/liveCast";
@@ -98,7 +99,10 @@ export const CAMPUS_PLACE = CAMPUS;
  * Whether she can go to place `id` (places.ts has every place): the campus, the reference's rooms (by a room's id or one
  * of its light versions') and the minigames registered so far; the game's places come with the port's item 22.
  */
-const canGo = (id: string) => id === CAMPUS_PLACE || isMinigame(id) || placeOf(id)?.kind === "room";
+const canGo = (id: string) => {
+  const kind = placeOf(id)?.kind;
+  return id === CAMPUS_PLACE || isMinigame(id) || kind === "room" || kind === "stage" || kind === "storySet";
+};
 /**
  * How far below a reference door's height (m) the campus's own floor is looked for: its outdoor ground stands 1.5-2.6 m
  * over stage 38's at its doors (measured 2026-12-30: O1 1.88, O2a 2.11, O3_5 1.54, O7 2.64, O8 1.48).
@@ -193,6 +197,11 @@ export class CampusStage {
   roomScene: string | null = null;
   /** The reference room she's in, as loaded (null on the campus). */
   private indoor: LoadedRoom | null = null;
+  /** The game place she's in (a stage scene or a story set, port plan item 22), and a stage's venue drawn still. */
+  private gameRoom: THREE.Group | null = null;
+  private still: LiveVenue | null = null;
+  /** Where she arrives in it from the Places list or a link (loadGamePlace). */
+  private gameSpawn: Arrival | null = null;
   /** The doors where she is (doors.ts): on the campus its outdoor doors, in a room its portals. */
   private doors: Door[] = [];
   /** Counts the places freed, so a door search for one that's gone is dropped (findDoors). */
@@ -582,7 +591,7 @@ export class CampusStage {
     // doors; one with no floor under it, the dorm's, keeps its height and can't be walked to)
     this.doors = at === CAMPUS_PLACE
       ? campusDoors(m).map((d) => ({ ...d, at: { ...d.at, y: this.campusFloor(d.at.x, d.at.z, d.at.y) ?? d.at.y } }))
-      : scene ? roomDoorsIn(m, scene) : [];
+      : roomDoorsIn(m, scene ?? at);
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
   }
 
@@ -654,8 +663,8 @@ export class CampusStage {
   /** The place she's in freed, and `place` loaded instead (its scene `scene`, or the one it shows now). */
   private async loadPlace(place: Place, scene: string | null) {
     // (a room the manifest hasn't is known before the campus is freed for it)
-    const id = place.kind === "campus" ? null : scene ?? sceneOf(place);
-    if (place.kind !== "campus") {
+    const id = place.kind === "room" ? scene ?? sceneOf(place) : null;
+    if (place.kind === "room") {
       if (!id || !(await roomManifest()).scenes.some((s) => s.id === id)) throw new Error(`campus-mirror has no room ${id ?? place.id}`);
     }
     this.unloadPlace();
@@ -676,6 +685,7 @@ export class CampusStage {
       void this.findDoors();
       return;
     }
+    if (place.kind === "stage" || place.kind === "storySet") return this.loadGamePlace(place);
     const room = await loadReferenceRoom(this.loader, id!);
     if (this.disposed) {
       disposeReferenceRoom(room.group);
@@ -690,6 +700,67 @@ export class CampusStage {
     this.place = place.id;
     this.roomScene = id;
     void this.findDoors();
+  }
+
+  /**
+   * A game place (port plan item 22): a stage scene (a With×MEETS room, an off-campus venue), drawn still as the
+   * character viewer draws a room (LiveSetting.makeVenue without a live) but in the stage's own space, where its concerts
+   * play (item 23; room.ts's loadVenueRoom moves a concert stage's floor to the origin for the viewer's framing); or a story
+   * set as the character viewer shows it (loadStorySet).
+   */
+  private async loadGamePlace(place: Place) {
+    let group: THREE.Group;
+    if (place.kind === "stage") {
+      group = new THREE.Group();
+      group.name = `stage_${place.stage}`;
+      const index = { stage: `3d_stage_${place.stage}`, timelines: [], members: [] } as unknown as LiveIndex;
+      let ground: Ground | null = null;
+      const venue = this.setting.makeVenue(index, null, group, { loaded: (scene) => (ground = new Ground(scene)) });
+      group.userData.venue = venue;
+      venue.show(true);
+      if (!(await venue.whenSettled) || !ground) {
+        venue.release();
+        throw new Error(`3d_stage_${place.stage} didn't load`);
+      }
+      this.walkable = ground;
+    } else {
+      const set = STORY_SETS.find((s) => s.id === place.set);
+      if (!set) throw new Error(`no story set ${place.set}`);
+      group = await loadStorySet(this.loader, set);
+      this.walkable = new Ground(group, null);
+    }
+    if (this.disposed) {
+      this.walkable?.dispose();
+      this.walkable = null;
+      disposeRoom(group);
+      return;
+    }
+    this.gameRoom = group;
+    this.still = (group.userData.venue as LiveVenue | undefined) ?? null;
+    this.ground.add(group);
+    void (group.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.(); // (a story set's top texture levels)
+    this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+    applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as the character viewer draws them)
+    this.place = place.id;
+    this.gameSpawn = await this.gameSpawnOf(place);
+    void this.findDoors();
+  }
+
+  /**
+   * Where she arrives in a game place without a door (`CampusBootstrap.Go`): a member's room just inside its door (as its
+   * corridor door puts her there), a venue at its spot, a story set where its characters stand (loadStorySet puts them
+   * at the origin facing as they mostly do, 180 in Unity's frame, −z here), another stage at its origin facing +z (where
+   * the game's members stand, facing the stream's camera).
+   */
+  private async gameSpawnOf(place: Place): Promise<Arrival> {
+    const v = (x: number, y: number, z: number, yaw: number): Arrival => ({ at: new THREE.Vector3(x, y, z), yaw });
+    if (place.spawn) return v(place.spawn.x, place.spawn.y, place.spawn.z, place.spawn.yaw);
+    if (place.owner) {
+      const m = await roomManifest().catch(() => null);
+      const d = m && roomDoorsIn(m, "dorm_corridor_day").find((x) => x.to === place.id);
+      if (d) return v(d.arrive.x, d.arrive.y, d.arrive.z, d.arrive.yaw);
+    }
+    return v(0, 0, 0, place.kind === "storySet" ? Math.PI : 0);
   }
 
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
@@ -712,6 +783,13 @@ export class CampusStage {
       this.indoor.group.removeFromParent();
       disposeReferenceRoom(this.indoor.group);
       this.indoor = null;
+    }
+    if (this.gameRoom) {
+      this.gameRoom.removeFromParent();
+      disposeRoom(this.gameRoom); // (a stage's venue with it)
+      this.gameRoom = null;
+      this.still = null;
+      this.gameSpawn = null;
     }
     this.paths?.dispose();
     this.paths = null;
@@ -739,6 +817,7 @@ export class CampusStage {
       const [x, eye, z] = meta.spawn.pos;
       to = { at: new THREE.Vector3(x, eye - EYE, z), yaw: facing(meta.spawn.yaw) };
     }
+    if (!to && this.gameRoom) to = this.gameSpawn ?? undefined;
     if (!to) return;
     const g = this.walkable;
     let y: number | null | undefined;
@@ -1369,7 +1448,9 @@ export class CampusStage {
       // (CROWD_LOOP_S from the walk's time), so it moves, as it waits for the show
       this.venue.updateCrowd(this.showTime ?? CAMPUS_LIGHT.at + ((now / 1000) % CROWD_LOOP_S), this.camera);
     }
-    this.setting.render(this.camera, true, this.venue);
+    // (a game room's venue, still, as the character viewer runs it)
+    if (!this.venue && this.still) this.still.update(0, { playing: false, rate: 1, dt, camera: this.camera });
+    this.setting.render(this.camera, true, this.venue ?? this.still);
     this.onTick?.();
   };
 
