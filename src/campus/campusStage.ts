@@ -21,6 +21,8 @@ import { TalkStaging } from "./talkStaging";
 import { loadStandingRule } from "./standing";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
+import { MinigamePlace, isMinigame } from "./minigames/frame";
+import "./minigames/games";
 
 export type { CampusStatus };
 
@@ -71,9 +73,11 @@ export const TALK_DISTANCE = 2.4;
 /** The campus as a place (`CampusBootstrap.Campus`): the only one so far; port plan item 19 brings the reference's. */
 export const CAMPUS_PLACE = "campus";
 /** Whether `id` is a place she can go to. */
-const isPlace = (id: string) => id === CAMPUS_PLACE;
+const isPlace = (id: string) => id === CAMPUS_PLACE || isMinigame(id);
 /** The keys that move her (walkState.ts: only while the walk has the keys). */
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
+/** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
+const MINIGAME_KEYS = new Set(["Space", "Enter", "Escape", "KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 /** A member to meet: her data, where she stands (found at load), and her model once it's built. */
 export interface Npc {
@@ -116,6 +120,11 @@ export class CampusStage {
   private startAt: string | null = null;
   /** Closes the talk's layer over the walk's keys. */
   private closeTalk: (() => void) | null = null;
+  /** The minigames' place (minigames/frame.ts): while one runs it's stepped and drawn instead of the walk. */
+  readonly minigames: MinigamePlace;
+  /** Closes the minigame's layer over the walk's keys; where she was before it. */
+  private closeMinigame: (() => void) | null = null;
+  private placeBefore = CAMPUS_PLACE;
   /** The talk's lines played as the story plays them (motions, faces, voices). */
   private staging = new TalkStaging();
   private building = false;
@@ -180,6 +189,20 @@ export class CampusStage {
     window.addEventListener("keyup", this.keyUp);
     window.addEventListener("blur", this.blur);
     this.walk.walkKeys = this.walkKey;
+    const self = this;
+    this.minigames = new MinigamePlace({
+      renderer: this.renderer, loader: this.loader, kit: this.kit,
+      get player() {
+        return self.player!;
+      },
+      member: (cid) => {
+        const d = self.npcs.find((n) => n.data.cid === cid)?.data;
+        return d ? { en: d.name, ja: d.ja } : null;
+      },
+      // (a list or the map opened over the game has the keys)
+      menuOpen: () => self.walk.top !== "minigame",
+      leave: () => self.leaveMinigame(),
+    });
     // (a talk, a list or a show opening over the walk: she stops, and doesn't walk on when it closes)
     this.walk.onLeaveWalk = () => {
       this.keys.clear();
@@ -288,7 +311,51 @@ export class CampusStage {
 
   /** Go to a place (port plan item 20 loads the others, held "moving" meanwhile; the campus is the only one so far). */
   private goTo(id: string) {
+    if (isMinigame(id)) {
+      void this.enterMinigame(id);
+      return;
+    }
     this.place = id;
+  }
+
+  /**
+   * Into a minigame's place (`CampusBootstrap.EnterGame`): the walk held "moving" while it builds, then its layer has the
+   * keys (each press to the game's keys; their release comes from keyup) and the stage steps and draws it.
+   */
+  private async enterMinigame(id: string) {
+    if (!this.player || this.minigames.active) return;
+    const done = this.walk.hold("moving");
+    let ok = false;
+    try {
+      ok = await this.minigames.enter(id);
+    } finally {
+      done();
+    }
+    if (!ok) {
+      if (!this.disposed) console.warn(`[campus] ${id} didn't build`);
+      return;
+    }
+    if (this.disposed) return;
+    this.placeBefore = this.place;
+    this.place = id;
+    this.drag = null;
+    this.pinch.clear();
+    this.pinchFrom = null;
+    this.closeMinigame = this.walk.openLayer("minigame", (e) => {
+      const k = e as KeyLike & { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
+      if (!MINIGAME_KEYS.has(e.code) || k.ctrlKey || k.metaKey || k.altKey) return false;
+      if (!e.repeat) this.minigames.keys.press(e.code);
+      return true;
+    });
+  }
+
+  /** Out of the minigame (Esc, its Back): she's back where she was on the walk. */
+  leaveMinigame() {
+    if (!this.minigames.active) return;
+    this.minigames.leave();
+    this.place = this.placeBefore;
+    this.closeMinigame?.();
+    this.closeMinigame = null;
   }
 
   /**
@@ -507,6 +574,8 @@ export class CampusStage {
   // ------------------------------------------------------------------ input
 
   private down = (e: PointerEvent) => {
+    // (a minigame's place has its own camera: drags and pinches don't turn the walk's under it)
+    if (this.minigames.active) return;
     this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (this.pinch.size === 2) {
       const [a, b] = [...this.pinch.values()];
@@ -541,6 +610,7 @@ export class CampusStage {
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (this.minigames.active) return;
     this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
   };
 
@@ -558,8 +628,14 @@ export class CampusStage {
     if (e.code === "KeyE" && !e.repeat) return this.walk.interact();
     return this.hudKeys?.(e) ?? false;
   };
-  private keyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
-  private blur = () => this.keys.clear();
+  private keyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+    this.minigames.keys.release(e.code);
+  };
+  private blur = () => {
+    this.keys.clear();
+    this.minigames.keys.clear();
+  };
 
   /** The push asked for, in the camera's frame (x right, y forward, length 0-1), and whether she runs. */
   private push(): { x: number; y: number; run: boolean } {
@@ -604,6 +680,17 @@ export class CampusStage {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const p = this.player;
+    if (p && this.minigames.active) {
+      // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself
+      p.wantSpeed = 0;
+      p.step(dt);
+      this.minigames.update(dt);
+      p.finish(dt);
+      setToonTime(now / 1000);
+      this.minigames.render();
+      this.onTick?.();
+      return;
+    }
     if (p) {
       const push = this.push();
       const l = Math.min(1, Math.hypot(push.x, push.y));
@@ -689,6 +776,7 @@ export class CampusStage {
     window.removeEventListener("keydown", this.keyDown);
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
+    this.minigames.leave();
     this.staging.end();
     this.staging.tears.dispose();
     this.walk.onChange = this.walk.onLeaveWalk = undefined;
