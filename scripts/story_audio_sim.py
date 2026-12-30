@@ -1,7 +1,7 @@
 """One story part read in iPhone-simulator Safari on the slow link, with its WebKit processes' memory alongside (#193).
 
 Starts scripts/slow_network_serve.mjs (with the page probe) on a build, empties Safari's caches and website data (the
-Cache API's copies too), starts scripts/sim_webkit_memory.py, opens the part, taps "Click to start with sound" once
+Cache API's copies too), starts scripts/sim_webkit_memory.py, opens the part, taps "Tap to start with sound" once
 line 1 is up and then Auto, lets it read for `--secs`, and keeps `<name>-page.jsonl`, `<name>-requests.jsonl`,
 `<name>.pcm` (what the audio graph rendered) and `<name>-mem.jsonl` in `--out`. Then
 scripts/story_audio_memory_report.py lines them up.
@@ -41,7 +41,7 @@ ap.add_argument("--nocache", action="store_true", help="no Cache API (probe-noca
 ap.add_argument("--lite", action="store_true", help="no AudioWorklet in the probe (probe-lite): late renders from the audio clock only")
 args = ap.parse_args()
 
-START = (200, 279)  # "Click to start with sound" (points)
+START = (200, 279)  # "Tap to start with sound" (points)
 AUTO = (164, 437)  # Auto
 page_log = os.path.join(args.out, "page.jsonl")
 

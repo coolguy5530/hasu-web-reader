@@ -1,41 +1,58 @@
-import { Pause, Play, RotateCw, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ChevronLeft, ChevronRight, Pause, Play, RotateCw, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { INSTALL_HINT, promptInstall, useInstallKind } from "../app/install";
+import { runsInstalled } from "../app/pwa";
 import { ConfirmPopup } from "../components/GamePopup";
+import { useTermLabel } from "../i18n/terms";
 import { assetUrl } from "../remoteAssets";
+import { cachedStoryIndex, loadStoryIndex } from "../storyTimeline";
+import type { StoryIndex, StoryIndexSeries } from "../types/storyIndex";
 import { ProgressRing, downloadState, useRecords } from "./DownloadButton";
 import { downloadHref, downloadsSpace, formatMB, formatSize, removeAllDownloads, removeDownload, type DownloadRecord } from "./downloads";
-import { EXPIRE_MS, type DownloadKind } from "./format";
+import { EXPIRE_MS } from "./format";
 import { cancelJob, enqueue, pauseJob, resumeJob, useQueue, type Blocked, type Job } from "./queue";
 import { hasQualityChoice, knowsConnectionType, setDownloadSettings, useDownloadSettings } from "./settings";
 
 /**
  * The Downloads screen (docs/asset-server.md, "Downloads"), as a phone's video app has it: the storage bar, what's
- * downloading (with Pause, Resume and Cancel), what's on this device with its picture (a tap plays it; story parts under
- * their episode), the settings (Smart Downloads, Wi-Fi only, quality: src/downloads/settings.ts) and Remove all (the
- * game's cache clear, TitleMenuPopup.OnClickCacheClear). Downloads go after 14 days unopened, as the game's did.
- * The front page's Downloads tab and the Settings sheet's Downloads both show it.
+ * downloading (with Pause, Resume and Cancel), what's on this device, the settings (Smart Downloads, Wi-Fi only, quality:
+ * src/downloads/settings.ts) and Remove all (the game's cache clear, TitleMenuPopup.OnClickCacheClear). Downloads go after
+ * 14 days unopened, as the game's did.
+ * What's on this device is a list as a video app's is, the last added first: a story episode is one row (its card, how
+ * many parts) that opens a page of its parts, as a series opens to its episodes; a live is a row of its own that plays,
+ * as a film does. Every picture is 16:9, cropped from the game's (a part's 828 x 238 banner, an episode's card).
+ * The front page's Downloads tab and the Settings sheet's Downloads both show it. An episode's page is the screen's own
+ * state, not a history entry: the front page switches tabs with replaceState and has no popstate, so an entry pushed here
+ * would leave Back out of step with the tab on screen.
  */
 export function DownloadsScreen({ onBrowse }: { onBrowse?: (tab: "story" | "lives") => void }) {
   const recs = useRecords();
   const { jobs, progress, blocked } = useQueue();
   const [space, setSpace] = useState<{ bytes: number; usage: number | null; quota: number | null } | null>(null);
   const [clearing, setClearing] = useState(false);
+  const [index, setIndex] = useState<StoryIndex | null>(cachedStoryIndex);
+  // the open episode's page, by the parts it had when opened (an episode's key changes when the index arrives)
+  const [openIds, setOpenIds] = useState<string[] | null>(null);
   useEffect(() => void downloadsSpace().then(setSpace), [recs]);
+  // which episode a part is in, and its card (story_index.json, kept for offline with data/'s other indexes: sw/sw.ts)
+  useEffect(() => {
+    if (!index) loadStoryIndex().then(setIndex, () => {});
+  }, [index]);
 
-  const done = (recs ?? []).filter((r) => r.complete);
+  const done = useMemo(() => (recs ?? []).filter((r) => r.complete), [recs]);
   const queuedIds = new Set(jobs.map((j) => j.id));
-  // downloading: the queue, then unfinished records it doesn't hold (stopped before the queue, or the app closed on
-  // one paused)
+  // downloading: the queue, then unfinished records it doesn't hold (stopped before the queue, or the app closed on one
+  // paused)
   const downloading: (Job | DownloadRecord)[] = [...jobs, ...(recs ?? []).filter((r) => !r.complete && !queuedIds.has(r.id))];
-  const story = done.filter((r) => r.kind === "story");
-  const lives = done.filter((r) => r.kind === "live").sort((a, b) => b.savedAt - a.savedAt);
-  // story parts under their episode, the episode last added first, its parts in order
-  const groups = new Map<string, DownloadRecord[]>();
-  for (const r of [...story].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))) {
-    const g = r.group ?? "";
-    groups.set(g, [...(groups.get(g) ?? []), r]);
-  }
-  const ordered = [...groups].sort(([, a], [, b]) => Math.max(...b.map((r) => r.savedAt)) - Math.max(...a.map((r) => r.savedAt)));
+  // (not again on every progress tick of a download)
+  const shelf = useMemo(() => shelve(done, index), [done, index]);
+  const open = openIds ? shelf.find((e): e is SeriesEntry => e.type === "series" && e.parts.some((r) => openIds.includes(r.id))) : undefined;
+  // an episode's last part removed: back to the list
+  useEffect(() => {
+    if (openIds && recs && !open) setOpenIds(null);
+  }, [openIds, recs, open]);
+
+  if (open) return <SeriesPage entry={open} onBack={() => setOpenIds(null)} />;
 
   return (
     <div className="flex flex-col gap-5">
@@ -63,18 +80,11 @@ export function DownloadsScreen({ onBrowse }: { onBrowse?: (tab: "story" | "live
           ))}
         </Section>
       )}
-      {ordered.map(([group, list]) => (
-        <Section key={group || "story"} title={group || "Story"}>
-          {list.map((r) => (
-            <DoneRow key={r.id} rec={r} title={group && r.title.startsWith(`${group} · `) ? r.title.slice(group.length + 3) : r.title} />
-          ))}
-        </Section>
-      ))}
-      {lives.length > 0 && (
-        <Section title="Lives">
-          {lives.map((r) => (
-            <DoneRow key={r.id} rec={r} title={r.title} />
-          ))}
+      {shelf.length > 0 && (
+        <Section title="Downloaded">
+          {shelf.map((e) =>
+            e.type === "series" ? <SeriesRow key={e.key} entry={e} onOpen={() => setOpenIds(e.parts.map((r) => r.id))} /> : <DoneRow key={e.rec.id} rec={e.rec} title={e.rec.title} />,
+          )}
         </Section>
       )}
       <SettingsBlock />
@@ -100,6 +110,119 @@ export function DownloadsScreen({ onBrowse }: { onBrowse?: (tab: "story" | "live
   );
 }
 
+/** An episode with parts downloaded: its index entry where story_index.json has it (else just the record's episode name) */
+type SeriesEntry = { type: "series"; key: string; title: string; series?: StoryIndexSeries; parts: DownloadRecord[]; savedAt: number };
+type ShelfEntry = SeriesEntry | { type: "live"; rec: DownloadRecord; savedAt: number };
+
+/** The downloaded list: a live a row, a story episode one row for all its parts (in order); the last added first. */
+function shelve(done: DownloadRecord[], index: StoryIndex | null): ShelfEntry[] {
+  const bySlug = new Map<string, StoryIndexSeries>();
+  for (const s of index?.series ?? []) for (const p of s.parts) bySlug.set(p.slug, s);
+  const series = new Map<string, SeriesEntry>();
+  const out: ShelfEntry[] = [];
+  for (const r of done) {
+    if (r.kind === "live") {
+      out.push({ type: "live", rec: r, savedAt: r.savedAt });
+      continue;
+    }
+    const s = bySlug.get(r.id.slice("story:".length));
+    const key = s ? String(s.id) : `group:${r.group ?? ""}`;
+    const e = series.get(key) ?? { type: "series" as const, key, title: (s && (s.titleEn ?? s.title)) || r.group || "Story", series: s, parts: [], savedAt: 0 };
+    e.parts.push(r);
+    e.savedAt = Math.max(e.savedAt, r.savedAt);
+    series.set(key, e);
+  }
+  for (const e of series.values()) {
+    e.parts.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+    out.push(e);
+  }
+  return out.sort((a, b) => b.savedAt - a.savedAt);
+}
+
+/** A part's name under its episode: "PART 4" as "Part 4", a named part (102期's) as it is. */
+function partTitle(rec: DownloadRecord): string {
+  const g = rec.group;
+  const t = g && rec.title.startsWith(`${g} · `) ? rec.title.slice(g.length + 3) : rec.title;
+  return t.replace(/^PART\s*(\d+)$/i, "Part $1");
+}
+
+/** An episode's card (where the index has it; offline, Thumb falls back to its first part's downloaded picture) */
+const seriesCard = (e: SeriesEntry) => e.series?.card?.replace(/^\/assets\//, "");
+const seriesSub = (e: SeriesEntry, termLabel: (jp: string) => string) =>
+  [e.series && termLabel(e.series.yearText), `${e.parts.length} part${e.parts.length === 1 ? "" : "s"}`, formatMB(e.parts.reduce((n, r) => n + r.bytes, 0))]
+    .filter(Boolean)
+    .join(" · ");
+
+function SeriesRow({ entry, onOpen }: { entry: SeriesEntry; onOpen: () => void }) {
+  const termLabel = useTermLabel();
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className={`flex w-full items-center gap-3 rounded-lg py-1 text-left hover:bg-ink ${FOCUS}`}>
+        {/* a monthly card is a portrait render: its top third, where the face is */}
+        <Thumb path={seriesCard(entry)} fallback={entry.parts[0].thumb} portrait={entry.series?.cardShape === "portrait"} />
+        <span className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-sm text-fg">{entry.title}</span>
+          <span className="block text-xs text-muted">{seriesSub(entry, termLabel)}</span>
+        </span>
+        <ChevronRight size={18} aria-hidden className="mr-2 shrink-0 text-muted" />
+      </button>
+    </li>
+  );
+}
+
+/** An episode's page: its parts, each played by a tap, removed by its bin. */
+function SeriesPage({ entry, onBack }: { entry: SeriesEntry; onBack: () => void }) {
+  const termLabel = useTermLabel();
+  const top = useRef<HTMLDivElement>(null);
+  // opened from far down the list: its header into view, in whatever scrolls it (the page, or the Settings sheet)
+  useLayoutEffect(() => {
+    top.current?.scrollIntoView({ block: "nearest" });
+  }, []);
+  return (
+    <div ref={top} className="flex scroll-mt-20 flex-col gap-3">
+      <div className="flex items-start gap-1">
+        <button type="button" onClick={onBack} aria-label="Back to downloads" className={`-ml-2 flex h-10 w-10 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}>
+          <ChevronLeft size={22} aria-hidden />
+        </button>
+        <div className="min-w-0 pt-1.5">
+          <h3 className="text-base font-medium text-fg">{entry.title}</h3>
+          <p className="text-xs text-muted">{seriesSub(entry, termLabel)}</p>
+        </div>
+      </div>
+      <ul className="flex flex-col gap-1">
+        {entry.parts.map((r) => (
+          <DoneRow key={r.id} rec={r} title={partTitle(r)} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The Downloads tab in a browser (the phone bar has it everywhere): downloads are in the app, and how to install it here. */
+export function DownloadsInApp() {
+  const install = useInstallKind();
+  // the installed app without its worker yet (it registers after load), or a browser that can't install sites
+  const note = runsInstalled()
+    ? "Downloads aren't ready yet. Close the app and open it again."
+    : install
+      ? "Downloads are in the app: install Hasu Archive to watch stories and lives without a connection."
+      : "Downloads are in the app, which this browser can't install. Open the site in Chrome, or Safari on an iPhone, to install it.";
+  return (
+    <div className="text-sm text-muted">
+      <p>{note}</p>
+      {install === "prompt" ? (
+        <button type="button" onClick={promptInstall} className="mt-3 rounded-full border border-line px-3 py-1 text-fg hover:bg-ink">
+          Install app
+        </button>
+      ) : (
+        install && <p className="mt-2 font-medium text-fg">{INSTALL_HINT[install]}</p>
+      )}
+    </div>
+  );
+}
+
+const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
+
 const BLOCKED: Record<NonNullable<Blocked>, string> = {
   offline: "Waiting for a connection.",
   wifi: "Waiting for Wi-Fi (Wi-Fi only is on).",
@@ -114,12 +237,26 @@ function Section({ title, children }: { title: string; children: React.ReactNode
   );
 }
 
-function Thumb({ path, kind }: { path?: string; kind: DownloadKind }) {
-  const [broken, setBroken] = useState(false);
-  // in its own shape: a part's picture is 828 x 238 (the game's 活動記録 banner), a live's 16:9
+/**
+ * A row's picture, 16:9 whatever the game's shape: a part's banner by its middle, a portrait card by its top; `fallback`
+ * where `path` fails (an episode's card offline: it isn't downloaded, its first part's picture is).
+ */
+function Thumb({ path, fallback, portrait = false }: { path?: string; fallback?: string; portrait?: boolean }) {
+  const [failed, setFailed] = useState(0);
+  const src = [path, fallback].filter(Boolean)[failed];
+  const card = portrait && failed === 0 && !!path;
   return (
-    <span className={`relative block shrink-0 overflow-hidden rounded-md bg-ink ${kind === "story" ? "h-8 w-28" : "h-12 w-[5.33rem]"}`}>
-      {path && !broken && <img src={assetUrl(`/assets/${path}`)} alt="" loading="lazy" onError={() => setBroken(true)} className="h-full w-full object-cover" />}
+    <span className="relative block aspect-video w-28 shrink-0 overflow-hidden rounded-md bg-ink">
+      {src && (
+        <img
+          key={src}
+          src={assetUrl(`/assets/${src}`)}
+          alt=""
+          loading="lazy"
+          onError={() => setFailed((n) => n + 1)}
+          className={`h-full w-full object-cover ${card ? "object-[50%_22%]" : ""}`}
+        />
+      )}
     </span>
   );
 }
@@ -135,10 +272,10 @@ function DoneRow({ rec, title }: { rec: DownloadRecord; title: string }) {
   const note = expiryNote(rec);
   return (
     <li className="flex items-center gap-3 rounded-lg hover:bg-ink">
-      <a href={downloadHref(rec.kind, key)} className="flex min-w-0 flex-1 items-center gap-3 py-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-action">
-        <Thumb path={rec.thumb} kind={rec.kind} />
+      <a href={downloadHref(rec.kind, key)} className={`flex min-w-0 flex-1 items-center gap-3 py-1 ${FOCUS}`}>
+        <Thumb path={rec.thumb} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm text-fg">{title}</span>
+          <span className="line-clamp-2 text-sm text-fg">{title}</span>
           <span className="block text-xs text-muted">
             {formatMB(rec.bytes)}
             {note && ` · ${note}`}
@@ -175,7 +312,7 @@ function QueueRow({
     st.s === "running" ? `${st.pct}%` : st.s === "queued" ? (blocked ? "Waiting" : "Up next") : st.s === "failed" ? "Stopped: tap to try again" : "Paused";
   return (
     <li className="flex items-center gap-3 py-1">
-      <Thumb path={item.thumb} kind={kind} />
+      <Thumb path={item.thumb} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm text-fg">{item.title}</span>
         <span className="block text-xs text-muted">{status}</span>

@@ -1198,7 +1198,8 @@ fade up from black shows Kozue's eyes on the old point for 0.5 s, then the secon
 first is under black), then the text and voice; Next skips it to the text. On a part's last line, Next (enabled while its
 closing is to come) and auto mode (after the line's auto wait) play its `postEvents` the same way: the page cleared, the
 subtitles gone with it, the BGM faded out and the fade to black; then the part has ended (Next is off again; Prev and the
-slider still work). The subtitles under a novel line carry
+slider still work) and Up next comes up over the black picture (below). The stage plays the closing with the 3D characters
+off too, once the line's stage is in (since 2026-12-29 Next and auto mode do as well; until then only a tap did). The subtitles under a novel line carry
 only its translation (the Japanese is on the page). 102-ep501 has no person's translation (Hasu-KO has no page for it,
 404 on 2026-12-16, and Idol Story and Riimuda don't cover 102期); since 2026-12-27 it carries credited machine translation
 (source `en_mt`, from `data_cache/mt_en/<slug>.json`, the user's call, #658; the build checks each row against its line's
@@ -1860,6 +1861,26 @@ context doesn't reload the page.
   ends"). Five BGMs 105-ep6-part5 names (`bgm_adv_title_eff_0001.mp3`, `…quest_home_eff_0001`, `…learning_eff_0001`,
   `…dreamlive_eff_0001`, `bgm_adv_raid_0003.mp3`) aren't in the bucket, so those lines play without BGM.
 
+## Subtitle languages (`src/components/LanguagePicker.tsx`)
+
+One picker, the same in the header's language menu (the EN / KO / JA pill), the settings panel under the progress
+bar and the full-screen settings (2026-12-29; until then two dropdowns in each, whose "English" stayed English with the
+Korean picked):
+
+- **On screen**: the translation and the Japanese, the translation alone, or 日本語 alone (`subtitleLanguages`
+  `both` / `en` / `jp`; `en` means the translation, whichever language it is). The buttons name the picked
+  translation's language: 한국어 + 日本語 with Hasu-KO's Korean.
+- **Look**, with 日本語 alone: the site's subtitles (`jp`) or **Like the game** (`jp-game`, #739): the game's
+  `StoryUIWindow` message and `[name]` centred at the picture's foot at its 1920 × 1080 sizes (the numbers in
+  `src/characters/storyLine.ts`), Klee One loaded with `loadStoryFont()`, no furigana, word lookup kept, and unrevealed
+  characters held invisible so the centred line doesn't shift as it types out. Upright on a 390 px phone that's 9.8 px
+  text: a 12.5 px floor was tried and dropped, as about 11% of lines would then wrap where the game doesn't.
+- **Translation**: the part's `translationSources` as a list (language, then translator from the label's brackets),
+  greyed while 日本語 is alone so the pick is still there to come back to.
+
+A novel line has no subtitles with 日本語 alone in either look: its Japanese is on the novel page. The settings reset
+on reload, like the reader's others.
+
 ## Furigana and word lookup (`scripts/jp_lexer.py`, `scripts/hasu_terms.json`)
 
 The build splits each line into words (`tokensJp`) with a Yomitan-style parser over JMdict plus `hasu_terms.json`,
@@ -1948,8 +1969,9 @@ the beta lane (`docs/beta.md`).
   longer stream) its card and stop in the menu, Up next and the script's foot open that video in a new tab ("YouTube" with
   an external mark); the three Fes×ReC：LIVE have none (the user, 2026-12-21: they have no archive to link): Up next passes
   them over, named as below, and the menu shows them locked, "Not in the 3D viewer".
-- **In the menu** (`StorySelector`): a live is a card of its own in the monthly carousel after the chapter it fell in
-  (its archive thumbnail, which has its date in a red frame, "Fes×LIVE", its name), and a stop on that chapter's line
+- **In the menu** (`StorySelector`): a live is a tile of its own in the monthly carousel after the chapter it fell in
+  (just its archive thumbnail, which has its date in a red frame, with a play, YouTube or lock mark in its corner; the
+  user, 2026-12-27: no box with blank space around it), and a stop on that chapter's line
   between the parts (the thumbnail in the parts' row, a square play node, its date), each a link to
   `live.html?live=<id>` (or its YouTube upload). The front page's Story tab is the same component inline. The monthly
   row and a chapter's part line have paging arrows over their edges for a mouse (`src/components/EdgeArrows.tsx`: only
@@ -1964,7 +1986,12 @@ the beta lane (`docs/beta.md`).
   its buttons everywhere, a phone included and in full screen (with the safe areas), as the MV player shows its next song
   (the user, 2026-12-20: "show over the viewer itself"). On a short stage outside full screen (a phone either way up:
   `(max-width: 639px), (max-height: 500px)`) the card is one compact row (a small thumbnail, "Up next · title", ↗ for
-  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill: its date, the "after …
+  YouTube, the X; about 36 px instead of 75), under the buttons' tap areas and the loading pill. A part that ends with a
+  closing (its last line's `postEvents`: the nine novel parts, 102-ep501-part1..8 and 105-ep5-part7, and no dialogue part
+  on 2026-12-29) offers it only once the closing has run ("Novel mode" above; the sum of its waits, 1–3.2 s, when its
+  picture is black: 102-ep501-part1's has no `ノベルテキスト削除`, so its page stays until `ノベル終了` at 2 s), not in its last three lines: a novel
+  page starts at the picture's top left too, and those parts' last pages are 1–4 lines, so the card covered the story's
+  last lines (105-ep5-part7's 色づいて見えたんだ。 entirely, on a laptop and a phone; the user's pick, 2026-12-29). Its date, the "after …
   (not in the 3D viewer)" note and "Or read on" are at the script's foot, which has the next part beside the live (the
   user, 2026-12-21). A part opens in place (as the chapter menu opens one: a part left mid-way at its saved line); a live
   opens the viewer. The script's foot follows the same timeline: "Next Part →", with "Fes×LIVE →" beside it when a live
@@ -2049,7 +2076,7 @@ loading gates, fullscreen layout, pause-on-hide/scroll, line-list scrolling, con
 | Initial load & per-line asset gate | `reader/step-assets.js`, `reader/crash-guard.js`, `reader/index.js` | `warmStepAssets()` holds `runBeat()` (voice, typewriter, timed events) until stage assets settle (`FIRST_PAINT_WARM_TIMEOUT_MS = 15000`, `WARM_GATE_TIMEOUT_MS = 5000`). `#stageJpLoading` uses an 80 ms show grace timer and 200 ms hide debounce. While `storyLoading`, transport controls and keyboard/stage advance are blocked (`syncLineChrome()`), and `#dialogueOverlay` is hidden before first paint or while seeking to an unready line. |
 | Script list & transport chrome | `reader/line-chrome.js` | `syncLineChrome()` sets `prevBtn.disabled` / `nextBtn.disabled` / `stagePrev.disabled` / `stageNext.disabled` from `storyLoading` + line index bounds, and scrolls `.line-list` minimally so the active `.line-item` stays in view without scrolling `window`. |
 | Fullscreen & subtitle scaling | `reader/dialogue-layout.js`, `reader/index.js`, `css/reader-stage-hud.css`, `css/reader-layout.css` | Fullscreens `.reader-stage` via `requestFullscreen()` / `webkitRequestFullscreen()`, falling back to `.is-fake-fullscreen` (`position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 1000`). Subtitles stay anchored at the bottom (`inset: auto 0 0 0; padding: 2.5rem 7% 5%`) with no max-width cap (`width: 100%; max-width: none; grid-template-columns: 1fr 1fr; gap: 4.2cqmin`) and scale proportionally via `cqmin` (`font-size: clamp(..., 3cqmin, 42px)`). |
-| Phone layout (seen in Chrome on an Android emulator, 2026-12-13) | (live site) | Over the stage only back, play, settings and full screen; under it one row: ‹, a large ›, Auto, Voice and the settings sliders (which open inline under the progress bar). Subtitles stay small (about 12 px) at the stage's bottom left, speaker name over a short underline, English then Japanese, only as tall as the line. Portrait full screen letterboxes the 16:9 picture and puts larger subtitles in the band under it, with ‹ › on the picture's edges. Ours copies this (`src/index.css` `@container reader-stage (max-height: 320px)` / `(max-aspect-ratio: 1 / 1)`, the letterbox wrapper round `StageCanvas` in `App.tsx`). Outside full screen Cleista's portrait stage is a 4:3 box (`reader.css`: `height: calc((100vw - 36px) * 3 / 4)` under 720 px) that its picture fills, the background cropped at the sides, with the subtitles over its lower part and no bars (re-checked 2026-12-17, #194). Ours keeps the game's 16:9 stage there, the subtitles over the picture: from 2026-12-14 to 2026-12-17 it was a 4:3 box with our 16:9 picture at its top and the subtitles in the band under it, which read as a black bar (#194). A line too tall for the room under the buttons shrinks to 85% (each scale measured: the text re-wraps), then drops its furigana and shrinks as far as it needs (`App.tsx` `subFit`); the languages picked always stay (a long English line used to drop the Japanese one). Measured 2026-12-17 over 103 Ep1 Pt1 and 105 Ep6 Pt1: the smallest line scale was 86% at 390 px, 76% at 360 px, 62% at 320 px. The speaker names are blocks there, not in a line box of the page's 16 px text, which had made each name 27 px tall round 10 px of text. Mute (the stage's button from `sm` up, the stage settings' on phones, and M) mutes everything; the header's volume slider keeps its level. Our phone row is six since #195 (back, cast, bookmark, play, settings, full screen; `docs/ui.md`). The stage's cog opens Cleista's on-stage settings popover in and out of full screen (`#stageSettingsPanel`; its languages and translation rows only in full screen, as Cleista's `stage-settings-fs-only` rows: outside it they're in the inline panel); the sliders under the progress bar open the inline panel. |
+| Phone layout (seen in Chrome on an Android emulator, 2026-12-13) | (live site) | Over the stage only back, play, settings and full screen; under it one row: ‹, a large ›, Auto, Voice and the settings sliders (which open inline under the progress bar). Subtitles stay small (about 12 px) at the stage's bottom left, speaker name over a short underline, English then Japanese, only as tall as the line. Portrait full screen letterboxes the 16:9 picture and puts larger subtitles in the band under it, with ‹ › on the picture's edges. Ours copies this (`src/index.css` `@container reader-stage (max-height: 320px)` / `(max-aspect-ratio: 1 / 1)`, the letterbox wrapper round `StageCanvas` in `App.tsx`). Outside full screen Cleista's portrait stage is a 4:3 box (`reader.css`: `height: calc((100vw - 36px) * 3 / 4)` under 720 px) that its picture fills, the background cropped at the sides, with the subtitles over its lower part and no bars (re-checked 2026-12-17, #194). Ours keeps the game's 16:9 stage there, the subtitles over the picture: from 2026-12-14 to 2026-12-17 it was a 4:3 box with our 16:9 picture at its top and the subtitles in the band under it, which read as a black bar (#194). A line too tall for the room under the buttons shrinks to 85% (each scale measured: the text re-wraps), then drops its furigana and shrinks as far as it needs (`App.tsx` `subFit`); the languages picked always stay (a long English line used to drop the Japanese one). Measured 2026-12-17 over 103 Ep1 Pt1 and 105 Ep6 Pt1: the smallest line scale was 86% at 390 px, 76% at 360 px, 62% at 320 px. The speaker names are blocks there, not in a line box of the page's 16 px text, which had made each name 27 px tall round 10 px of text. Mute (the stage's button from `sm` up, the stage settings' on phones, and M) mutes everything; the header's volume slider keeps its level. Our phone row is six since #195 (back, cast, bookmark, play, settings, full screen; `docs/ui.md`); since 2026-12-27 the ones on the right fold behind a menu button, as Project SEKAI's story menu (`docs/ui.md`). The stage's cog opens Cleista's on-stage settings popover in and out of full screen (`#stageSettingsPanel`; its languages and translation rows only in full screen, as Cleista's `stage-settings-fs-only` rows: outside it they're in the inline panel); the sliders under the progress bar open the inline panel. |
 | Pause when hidden / scrolled away | `reader/index.js`, `live2d.js`, `global-audio.js`, `reader/effect-clock.js`, `reader/auto-advance.js`, `reader/auto-resume.js`, `reader/freeze-probe.js` | `visibilitychange` (gated by `pauseWhenHidden`), overlay open state, and an `IntersectionObserver` (`threshold: [0, 0.05, 0.25]`) on the stage container pause audio, stop the 3D/Live2D `requestAnimationFrame` loop, freeze the virtual effect clock, pause CSS/WAAPI fade animations and mid-line timers, and discard the paused delta on wake so animations resume without a `dt` catch-up jump. |
 | UI strings | `i18n/catalog/en.js` (and other locales) | `stageLoadingStory` (`"Loading {0}…"`), `stageLoadingLineAsset` (`"Loading line {0}/{1} · {2}…"`), button tooltips and aria labels. |
 

@@ -114,15 +114,20 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
   onPointerLeave,
 }) => {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ left: number; top: number; arrowX: number; below: boolean } | null>(null);
+  const sensesRef = useRef<HTMLOListElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; arrowX: number; below: boolean; maxHeight: number } | null>(
+    null
+  );
   const matches = (token.m ?? []).filter((m) => lexicon[m.e]);
   const idx = Math.min(page, Math.max(0, matches.length - 1));
   const match = matches[idx];
   const entry = match ? lexicon[match.e] : null;
   const hw = entry && match ? buildHeadword(entry, match) : null;
 
-  // Place above the word (flip below near the top edge) and follow it if the layout
-  // shifts, e.g. while the translation next to it is still typing out.
+  // Place above the word, or below it when there's more room there, and shrink the sense list to fit
+  // the screen: a phone on its side is ~390 px tall and a long entry (出る) is ~320 px, so near the
+  // bottom it fits neither side whole. Follows the word if the layout shifts, e.g. while the
+  // translation next to it is still typing out.
   useLayoutEffect(() => {
     let raf = 0;
     let last = "";
@@ -131,20 +136,28 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
       if (el && anchorEl.isConnected) {
         const anchor = anchorEl.getBoundingClientRect();
         const { width, height } = el.getBoundingClientRect();
-        const key = `${anchor.left},${anchor.top},${anchor.width},${width},${height},${window.innerWidth}`;
+        const senses = sensesRef.current;
+        // the height with the whole sense list (up to its own max-h-48), however much it is squeezed now
+        const fixed = height - (senses?.clientHeight ?? 0);
+        const listCap = senses ? parseFloat(getComputedStyle(senses).maxHeight) || Infinity : 0;
+        // rounded so a squeezed list's sub-pixel remeasure can't flip the side every frame
+        const natural = Math.round(senses ? fixed + Math.min(senses.scrollHeight, listCap) : height);
+        const key = `${anchor.left},${anchor.top},${anchor.bottom},${width},${natural},${window.innerWidth},${window.innerHeight}`;
         if (key !== last) {
           last = key;
           const margin = 8;
           const gap = 10;
-          let top = anchor.top - height - gap;
-          let below = false;
-          if (top < margin) {
-            top = anchor.bottom + gap;
-            below = true;
-          }
+          const roomAbove = anchor.top - gap - margin;
+          const roomBelow = window.innerHeight - anchor.bottom - gap - margin;
+          const below = natural > roomAbove && roomBelow > roomAbove;
+          // at least the headword, chips and links with a couple of senses, even if that covers the word
+          const maxHeight = Math.max(Math.ceil(fixed) + 48, below ? roomBelow : roomAbove);
+          const shown = Math.min(natural, maxHeight);
+          const want = below ? anchor.bottom + gap : anchor.top - shown - gap;
+          const top = Math.max(margin, Math.min(want, window.innerHeight - shown - margin));
           const centerX = anchor.left + anchor.width / 2;
           const left = Math.min(Math.max(margin, centerX - width / 2), window.innerWidth - width - margin);
-          setPos({ left, top, arrowX: Math.min(Math.max(14, centerX - left), width - 14), below });
+          setPos({ left, top, arrowX: Math.min(Math.max(14, centerX - left), width - 14), below, maxHeight });
         }
       }
       raf = requestAnimationFrame(place);
@@ -152,6 +165,11 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
     place();
     return () => cancelAnimationFrame(raf);
   }, [anchorEl, idx, token]);
+
+  // a new entry starts at its first sense, not where the last one's list was scrolled to
+  useLayoutEffect(() => {
+    if (sensesRef.current) sensesRef.current.scrollTop = 0;
+  }, [idx, token]);
 
   if (!entry || !match || !hw) return null;
 
@@ -174,10 +192,11 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
         left: pos?.left ?? -9999,
         top: pos?.top ?? -9999,
         width: "min(22rem, calc(100vw - 16px))",
+        maxHeight: pos?.maxHeight,
         zIndex: 1000,
         visibility: pos ? "visible" : "hidden",
       }}
-      className="rounded-xl border border-slate-600/80 bg-slate-950/[0.97] px-3.5 py-3 text-left text-slate-100 shadow-2xl shadow-black/60 backdrop-blur-md font-jp"
+      className="flex flex-col rounded-xl border border-slate-600/80 bg-slate-950/[0.97] px-3.5 py-3 text-left text-slate-100 shadow-2xl shadow-black/60 backdrop-blur-md font-jp"
     >
       {/* arrow */}
       {pos && (
@@ -230,7 +249,7 @@ const LookupPopover: React.FC<LookupPopoverProps> = ({
         </div>
       )}
 
-      <ol className="mt-2 space-y-1 text-[13px] leading-snug text-slate-200 max-h-48 overflow-y-auto pr-1">
+      <ol ref={sensesRef} className="mt-2 min-h-0 space-y-1 text-[13px] leading-snug text-slate-200 max-h-48 overflow-y-auto pr-1">
         {hw.senses.slice(0, 6).map((s, i) => {
           const prevPos = i > 0 ? hw.senses[i - 1].p.join(",") : pos0.join(",");
           const misc = (s.x ?? []).filter((x) => MISC_SHOWN.has(x));
@@ -381,6 +400,8 @@ interface JapaneseLookupTextProps {
   showFurigana?: boolean;
   /** optional typewriter reveal character limit */
   maxChars?: number;
+  /** render unrevealed characters invisibly so centred text doesn't shift while typing out */
+  reserveLayout?: boolean;
   /** notify parent when a lookup popover opens or closes */
   onLookupActiveChange?: (open: boolean) => void;
 }
@@ -400,6 +421,7 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
   clickToPin = true,
   showFurigana = false,
   maxChars = 9999,
+  reserveLayout = false,
   onLookupActiveChange,
 }) => {
   const [active, setActive] = useState<{ idx: number; anchorEl: HTMLElement } | null>(null);
@@ -473,13 +495,31 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
     <div className={className} lang="ja" role="group" aria-label="Japanese word lookup">
       <p className="leading-relaxed whitespace-pre-wrap">
         {segs.map((tok, idx) => {
-          if (charBudget <= 0) return null;
+          if (charBudget <= 0) {
+            return reserveLayout ? (
+              <span key={idx} aria-hidden="true" className="invisible pointer-events-none">
+                {tok.t}
+              </span>
+            ) : null;
+          }
           const visibleText =
             charBudget >= tok.t.length ? tok.t : tok.t.slice(0, Math.max(0, charBudget));
+          const hiddenText = reserveLayout && visibleText.length < tok.t.length ? tok.t.slice(visibleText.length) : "";
           const isCompleteTok = visibleText.length === tok.t.length;
           charBudget -= tok.t.length;
 
-          if (!tok.m || tok.m.length === 0) return <span key={idx}>{visibleText}</span>;
+          if (!tok.m || tok.m.length === 0) {
+            return (
+              <span key={idx}>
+                {visibleText}
+                {hiddenText && (
+                  <span aria-hidden="true" className="invisible pointer-events-none">
+                    {hiddenText}
+                  </span>
+                )}
+              </span>
+            );
+          }
           const isActive = active?.idx === idx;
           const firstMatch = tok.m.find((m) => lexicon[m.e]);
           const firstEntry = firstMatch ? lexicon[firstMatch.e] : undefined;
@@ -489,49 +529,55 @@ export const JapaneseLookupText: React.FC<JapaneseLookupTextProps> = ({
               : null;
 
           return (
-            <span
-              key={idx}
-              data-jp-token
-              data-jp-lookable="true"
-              onMouseEnter={(e) => {
-                const el = e.currentTarget;
-                cancelClose();
-                if (active && !pinned) {
-                  open(idx, el); // already showing a word: switch immediately
-                  return;
-                }
-                if (pinned) return;
-                if (openTimer.current !== null) window.clearTimeout(openTimer.current);
-                openTimer.current = window.setTimeout(() => open(idx, el), hoverDelayMs);
-              }}
-              onMouseLeave={scheduleClose}
-              onClick={(e) => {
-                if (!clickToPin) return;
-                e.stopPropagation();
-                if (pinned && isActive) {
-                  close();
-                } else {
-                  open(idx, e.currentTarget);
-                  setPinned(true);
-                }
-              }}
-              className={`rounded-[4px] transition-colors duration-100 ${clickToPin ? "cursor-pointer" : "cursor-help"} ${
-                isActive ? "bg-action/30 text-white" : "hover:bg-action/20 hover:text-white"
-              }`}
-            >
-              {furi ? (
-                <>
-                  {furi.prefix}
-                  <ruby>
-                    {furi.kanji}
-                    <rt>{furi.rt}</rt>
-                  </ruby>
-                  {furi.suffix}
-                </>
-              ) : (
-                visibleText
+            <React.Fragment key={idx}>
+              <span
+                data-jp-token
+                data-jp-lookable="true"
+                onMouseEnter={(e) => {
+                  const el = e.currentTarget;
+                  cancelClose();
+                  if (active && !pinned) {
+                    open(idx, el); // already showing a word: switch immediately
+                    return;
+                  }
+                  if (pinned) return;
+                  if (openTimer.current !== null) window.clearTimeout(openTimer.current);
+                  openTimer.current = window.setTimeout(() => open(idx, el), hoverDelayMs);
+                }}
+                onMouseLeave={scheduleClose}
+                onClick={(e) => {
+                  if (!clickToPin) return;
+                  e.stopPropagation();
+                  if (pinned && isActive) {
+                    close();
+                  } else {
+                    open(idx, e.currentTarget);
+                    setPinned(true);
+                  }
+                }}
+                className={`rounded-[4px] transition-colors duration-100 ${clickToPin ? "cursor-pointer" : "cursor-help"} ${
+                  isActive ? "bg-action/30 text-white" : "hover:bg-action/20 hover:text-white"
+                }`}
+              >
+                {furi ? (
+                  <>
+                    {furi.prefix}
+                    <ruby>
+                      {furi.kanji}
+                      <rt>{furi.rt}</rt>
+                    </ruby>
+                    {furi.suffix}
+                  </>
+                ) : (
+                  visibleText
+                )}
+              </span>
+              {hiddenText && (
+                <span aria-hidden="true" className="invisible pointer-events-none">
+                  {hiddenText}
+                </span>
               )}
-            </span>
+            </React.Fragment>
           );
         })}
       </p>

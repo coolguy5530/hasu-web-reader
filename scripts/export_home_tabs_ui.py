@@ -14,6 +14,9 @@ screen's tabs (ui_idolmeet_tab_icon_*), which has none for these sections:
 - cards (the phone bar's link to the card collection, cards.html): the collection screen's card list
   (ui_collection_icon_cardlist, カード一覧; the Gacha tab's until 2026-12-21),
 - sekai (Project SEKAI's MVs): the MUSIC VIDEO tab's note (ui_idolmeet_tab_icon_musicvideo, its label cut off).
+- stage (the beta's School Idol Stage, in the 3D Viewer's slot of the phone bar there): the collection screen's song list
+  (ui_collection_icon_musiclist, 楽曲一覧, the Stage's songs; the game has no line icon for the Stage itself, only the
+  home menu's widget pills and its logo).
 An icon with a label under it is cut to its top band: the rows down to the first fully transparent row. And the
 screens' title bar, ui_common_title_bg (1080 x 100, its diamonds in the right 200, which the game 9-slices), for the
 Story tab's heading.
@@ -53,6 +56,7 @@ OUTPUTS = [
     ("ui_collection_icon_cardlist", "tab_icon_cards", False),
     ("ui_gacha_main_money_card_icon", "tab_icon_gacha", False),
     ("ui_idolmeet_tab_icon_musicvideo", "tab_icon_sekai", True),
+    ("ui_collection_icon_musiclist", "tab_icon_stage", False),
     # the screens' title bar (SceneTitle on 活動記録, level24), the Story row's heading (src/home/story.tsx)
     ("ui_common_title_bg", "ui_common_title_bg", False),
     # the home menu (HomeMenu on HeadFootCanvas), the front page's MENU and its window (src/home/HomeNav.tsx)

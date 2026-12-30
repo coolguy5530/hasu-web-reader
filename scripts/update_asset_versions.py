@@ -32,10 +32,9 @@ The Project SEKAI MV player's folders (pjsk/mv/, pjsk/ui/; on the site since 202
 go in src/assetVersionsMv.ts the same way, registered by the MV player and its song list (src/mv/versions.ts): 2,545
 entries would have nearly doubled every page's table (+96 KB before compression).
 
-The campus walk's Unity WebGL build (campus-web/, the beta's campus-full.html; docs/asset-server.md, "The campus walk's web
-build") gets one version for the whole folder, under its name in src/assetVersionsBeta.ts: the Unity player appends the
-same query to every file it fetches (window.hasuAssetQuery), so a version per directory (10,000 of them, one a bundle)
-couldn't be used. A re-upload of any of its files re-keys all of them.
+The campus walk's Unity WebGL build (campus-web/, the beta's campus-full.html) isn't in any table: each build has a folder
+of its own that's never written again, and the page versions its files by the build's id, read from campus-web/current.json
+(docs/asset-server.md, "The campus walk's web build").
 """
 
 from __future__ import annotations
@@ -65,8 +64,6 @@ GACHA_SHARED = ("gacha/launcher", "gacha/icon/skill")
 BETA_FOLDERS = ("live/idol-stage/", "live/sifas-")
 # the MV player's own table (OUT_MV)
 MV_FOLDERS = ("pjsk/mv/", "pjsk/ui/")
-# folders versioned as one (OUT_BETA, under their name): every file in them gets the same ?v=
-WHOLE_FOLDERS = ("campus-web",)
 
 
 def is_beta(d: str) -> bool:
@@ -135,12 +132,6 @@ def main() -> None:
             mv_v[d] = v
         else:
             (beta_v if is_beta(d) else main_v)[d] = v
-    for folder in WHOLE_FOLDERS:
-        inside = parse(listing((folder,), False))
-        if inside:
-            beta_v[folder] = fingerprint([f"{name}\t{fp}" for name, fp in inside])
-        else:
-            print(f"warning: nothing under {BUCKET}/{folder}/: it's left out of {OUT_BETA.relative_to(ROOT)}", file=sys.stderr)
     OUT.write_text(module("ASSET_VERSIONS", main_v, "A content hash per bucket directory, appended to asset URLs as ?v= (remoteAssets.ts)."))
     OUT_BETA.write_text(module("BETA_ASSET_VERSIONS", beta_v, "The beta lane's folders, read only by the beta build (assetPaths.ts; #310)."))
     OUT_GACHA.write_text(module("GACHA_ASSET_VERSIONS", gacha_v, "The gacha's folders, registered by its pages only (assetPaths.ts addAssetVersions)."))

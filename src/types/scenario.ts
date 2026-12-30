@@ -422,8 +422,8 @@ export type PrefetchMode = "off" | "next1" | "next5" | "all";
 export interface ReaderSettings {
   primaryTranslationId: string;
   showSubtitles: boolean;
-  /** which languages the stage subtitles show: the translation and the Japanese, or one of them */
-  subtitleLanguages: "both" | "en" | "jp";
+  /** which languages the stage subtitles show: the translation and the Japanese, one of them, or the game's centred Japanese window */
+  subtitleLanguages: "both" | "en" | "jp" | "jp-game";
   subtitleLayout: "side-by-side" | "stacked";
   textSpeed: number; // 1..5 (5 = instant)
   enable3DStage: boolean;

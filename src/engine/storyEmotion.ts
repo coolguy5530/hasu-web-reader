@@ -231,6 +231,22 @@ export class StoryEmotion {
     return !!this.target && !this.target.OverrideLipSync && this.data.LipSyncData.length > 0 && this.targetLipVowels.length > 0;
   }
 
+  /** Whether the mouth can flap now: only once an expression has been played (SetEmotion takes its lip data). */
+  get canFlap(): boolean {
+    return this.lipPlayable();
+  }
+
+  /**
+   * Not the game's (the beta's campus walk, a row in docs/data-not-from-the-dump.md): the lip data of the emotion the
+   * face is at (SetData's first, NORMAL_TUUJO, while none has been played) taken without playing it, for a speaker the story never gave an
+   * expression (an off-screen voice), so her mouth can flap where she's shown. Her face's weights are left as they are.
+   */
+  takeLipOfTarget() {
+    if (!this.target || this.targetLipVowels.length) return;
+    const lip = this.data.LipSyncData.find((l) => l.Name === this.target!.LipSyncDataName);
+    if (lip) this.targetLipVowels = [lip.LipVowelA, lip.LipVowelI, lip.LipVowelU, lip.LipVowelE, lip.LipVowelO];
+  }
+
   /**
    * PlayABLip(0, …) [0x4979638] as the voice lip-sync callback calls it, every update while the
    * analysed voice is non-silent (the vowel ratios only gate it).
