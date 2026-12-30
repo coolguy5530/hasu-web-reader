@@ -94,7 +94,8 @@ test("concert stages: their own particles and clocks; song lighting only where t
 });
 
 const stage01 = `${STORE}/stage/3d_stage_01.glb`;
-test("the 1st hall's reach, measured again from its five stages' figures", { skip: !existsSync(stage01) && "no local store here" }, () => {
+const stagesHere = hallIn("music_hall").stages.every((s) => existsSync(`${STORE}/stage/3d_stage_${s}.glb`));
+test("the 1st hall's reach, measured again from its five stages' figures", { skip: !stagesHere && "no local store here" }, () => {
   const h = hallIn("music_hall");
   for (const s of h.stages) {
     const standZ = STAGE_CAMERAS[s].stand.position[2];
@@ -104,7 +105,8 @@ test("the 1st hall's reach, measured again from its five stages' figures", { ski
   }
 });
 
-test("each concert's index puts it on a version of its hall", { skip: !existsSync(`${STORE}/fes-20231030/index.json`) && "no local store here" }, () => {
+const indexesHere = HALLS.every((h) => h.lives.every((id) => existsSync(`${STORE}/${id}/index.json`)));
+test("each concert's index puts it on a version of its hall", { skip: !indexesHere && "no local store here" }, () => {
   for (const h of HALLS) {
     for (const id of h.lives) {
       const index = JSON.parse(readFileSync(`${STORE}/${id}/index.json`, "utf8"));

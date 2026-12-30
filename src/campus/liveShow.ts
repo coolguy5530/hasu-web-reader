@@ -187,7 +187,9 @@ export class LiveShow implements PerformanceShow {
       this.cast = new LiveCast(st.castHost(), this.store, this.index, assetUrl("/assets/live"), this.liveBase);
       st.performers = this.cast;
     }
-    this.onAirCam ??= OnAirCamera.offered(this.index) ? new OnAirCamera(this.index, this.liveBase, () => undefined) : null;
+    // (only where a view draws it: the song waits for its track)
+    const drawn = this.views[0] === ON_AIR || this.views[0] === SONG_CAMERA;
+    this.onAirCam ??= drawn && OnAirCamera.offered(this.index) ? new OnAirCamera(this.index, this.liveBase, () => undefined) : null;
     this.cast.preload(song.start);
     // (a concert whose timelines don't play leaves the venue as it is)
     if (!this.lit) this.partsIn = true;

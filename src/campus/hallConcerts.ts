@@ -1,7 +1,7 @@
 import type { LiveIndex } from "../live/motion";
 import { assetUrl } from "../remoteAssets";
 import { LiveShow, dateOf, inReach } from "./liveShow";
-import { STAGE_NAMES, concertParts, hallIn, shifted, type Hall } from "./halls";
+import { STAGE_NAMES, concertParts, hallIn, shifted, type Hall, type Reach } from "./halls";
 import type { CampusStage, WalkSnapshot } from "./campusStage";
 import type { PerformanceSession, Venue } from "./performance";
 
@@ -34,9 +34,13 @@ function indexOf(live: string, base: string): Promise<LiveIndex | null> {
  * the place comes back once the walk is free (leaveConcertStage), she where she stands.
  */
 export class HallConcerts {
-  /** The place the registration is for (done or under way). */
+  /** The place the registration is for (done or under way), and its hall. */
   private at: string | null = null;
+  private hall: Hall | null = null;
   private venue: Venue | null = null;
+  private registering = false;
+  /** Some of the hall's concerts didn't load: they're tried again from retryAt (performance.now()). */
+  private partial = false;
   private retryAt = 0;
   /** A concert's stage stands in the place's stead and the song's over: put the place back once the walk is free. */
   private returning = false;
@@ -44,7 +48,7 @@ export class HallConcerts {
 
   constructor(private stage: CampusStage, private session: PerformanceSession<WalkSnapshot>) {}
 
-  /** Each frame: the place back after a concert, or the hall of the place she's in registered. */
+  /** Each frame: the place back after a concert, or the hall of the place she's in registered (again, if some failed). */
   keep() {
     const st = this.stage;
     if (st.walk.status !== "ready" || st.walk.busy) return;
@@ -53,13 +57,18 @@ export class HallConcerts {
       if (st.onConcertStage && !this.session.active) void st.leaveConcertStage();
       return;
     }
-    if (st.onConcertStage || st.place === this.at) return;
+    if (st.onConcertStage || this.registering) return;
+    if (st.place === this.at) {
+      // (the venue stays up meanwhile: registering it again replaces it)
+      if (this.hall && this.partial && !this.session.active && performance.now() >= this.retryAt) void this.register(this.hall, st.place);
+      return;
+    }
     if (this.venue) this.session.venues.remove(this.venue.id);
     this.venue = null;
-    const hall = hallIn(st.place);
-    if (hall && performance.now() < this.retryAt) return;
     this.at = st.place;
-    if (hall) void this.register(hall, st.place);
+    this.hall = hallIn(st.place);
+    this.partial = false;
+    if (this.hall) void this.register(this.hall, st.place);
   }
 
   /** The song's over (the session's onLeft): the place comes back. */
@@ -68,24 +77,25 @@ export class HallConcerts {
   }
 
   private async register(hall: Hall, place: string) {
-    const shows = (await Promise.all(hall.lives.map((id) => this.concert(hall, id)))).filter((s): s is LiveShow => s !== null);
-    if (this.disposed || this.at !== place) return;
-    if (!shows.length) {
-      this.at = null;
-      this.retryAt = performance.now() + REGISTER_RETRY_MS;
-      return;
-    }
+    this.registering = true;
     const reach = shifted(hall.reach, hall.shift);
+    const shows = (await Promise.all(hall.lives.map((id) => this.concert(hall, id, reach)))).filter((s): s is LiveShow => s !== null);
+    this.registering = false;
+    if (this.disposed || this.at !== place) return;
+    // (those that didn't load tried again in a while, the others meanwhile in reach)
+    this.partial = shows.length < hall.lives.length;
+    this.retryAt = performance.now() + REGISTER_RETRY_MS;
+    if (!shows.length) return;
     const venue: Venue = {
       id: hall.id, place, name: hall.name, shows, inReach: (p) => inReach(reach, p),
       start: (show, song) => this.start(hall, venue, show as LiveShow, song),
     };
     this.venue = this.session.venues.add(venue);
-    console.info(`[campus] the ${hall.name}: ${shows.length} concerts`);
+    console.info(`[campus] the ${hall.name}: ${shows.length} of ${hall.lives.length} concerts`);
   }
 
   /** A concert of the hall, on the stage its index names; null (logged) where it isn't in the store or is on another stage. */
-  private async concert(hall: Hall, id: string): Promise<LiveShow | null> {
+  private async concert(hall: Hall, id: string, reach: Reach): Promise<LiveShow | null> {
     const base = assetUrl(`/assets/live/${id}`);
     const index = await indexOf(id, base);
     if (!index) return null;
@@ -96,18 +106,24 @@ export class HallConcerts {
     }
     const lit = hall.lit.includes(id);
     const subtitle = [dateOf(id), STAGE_NAMES[n]].filter(Boolean).join("  ·  ");
-    return new LiveShow(this.stage, index, base, id, index.title, subtitle, index.title, shifted(hall.reach, hall.shift), hall.crowd, {
-      note: lit ? null : hall.note, lit,
-    });
+    try {
+      return new LiveShow(this.stage, index, base, id, index.title, subtitle, index.title, reach, hall.crowd, { note: lit ? null : hall.note, lit });
+    } catch (e) {
+      console.warn(`[campus] ${id} unavailable:`, e);
+      return null;
+    }
   }
 
   /**
    * A song picked (the venue's start): its audio started in the tap (primeTrack), the concert's stage loaded, then the
-   * session begins there. Always takes the song over: while the walk is busy nothing plays (the room isn't the stage).
+   * session begins there. Always takes the song over (the room isn't the stage): while the walk is busy it's refused.
    */
   private start(hall: Hall, venue: Venue, show: LiveShow, song: number): boolean {
     const st = this.stage;
-    if (st.walk.busy || st.walk.status !== "ready" || st.onConcertStage) return true;
+    if (st.walk.busy || st.walk.status !== "ready" || st.onConcertStage) {
+      this.session.refuse(show, new Error("the walk is busy"));
+      return true;
+    }
     show.primeTrack(show.songs[song]);
     void st.enterConcertStage(show.index, show.liveBase, concertParts(show.lit), hall.shift).then((ok) => {
       if (this.disposed) return show.dropPrimed();
@@ -116,7 +132,12 @@ export class HallConcerts {
         this.session.refuse(show, new Error(`${show.index.stage} didn't load`));
         return;
       }
-      if (!this.session.begin(venue, show, song)) this.returning = true;
+      // (the stage at the song's start while the show prepares, not at the walk's time)
+      st.showTime = show.songs[song].start;
+      if (!this.session.begin(venue, show, song)) {
+        st.showTime = null;
+        this.returning = true;
+      }
     });
     return true;
   }
