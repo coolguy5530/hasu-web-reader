@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CampusStage, type CampusStatus, type Npc } from "./campusStage";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { CampusStage, type Npc } from "./campusStage";
+import { startPlaceOf } from "./walkState";
 import { Joystick } from "./Joystick";
 import { Dialogue } from "./Dialogue";
 import { Minimap } from "./Minimap";
@@ -16,19 +17,24 @@ const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
 /**
  * The campus walk (docs/campus.md): the game's campus on the night of The Buds, to walk round as a member, from behind,
  * meeting the members who performed it and hearing what the story has them say there, as the story plays it. A joystick on touch
- * screens (WASD or the arrow keys elsewhere, Shift to walk), a drag turns the view, a pinch or the wheel zooms; Talk (or
- * E) when someone's near.
+ * screens (WASD or the arrow keys elsewhere, Shift to walk), a drag turns the view, a pinch or the wheel zooms; the
+ * prompt's button (or E) does what can be done where she is (walkState.ts: talk when someone's near). `?place=<id>`
+ * starts at a place.
  */
 export default function CampusGame() {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<CampusStage | null>(null);
-  const [status, setStatus] = useState<CampusStatus>("loading");
+  // (the walk's state lives in the stage, walkState.ts: drawn again when it changes)
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [data, setData] = useState<CampusData | null>(null);
   const [map, setMap] = useState<ReturnType<CampusStage["renderMap"]>>(null);
-  const [near, setNear] = useState<Npc | null>(null);
+  const [prompt, setPrompt] = useState<string | null>(null);
   const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk } | null>(null);
   const touch = isTouch();
   const full = playsFullCampus();
+  const walk = stage.current?.walk;
+  const status = walk?.status ?? "loading";
+  const busy = walk?.busy ?? true;
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
   const [fallbackNote, setFallbackNote] = useState(!full);
@@ -41,25 +47,30 @@ export default function CampusGame() {
   useEffect(() => {
     const s = new CampusStage(host.current!);
     stage.current = s;
-    s.onStatus = (st) => {
-      setStatus(st);
-      if (st === "ready") setMap(s.renderMap());
+    let mapped = false;
+    s.walk.onChange = () => {
+      if (s.walk.status === "ready" && !mapped) {
+        mapped = true;
+        setMap(s.renderMap());
+      }
+      redraw();
     };
+    redraw();
     let last = 0;
     s.onTick = () => {
       const now = performance.now();
       if (now - last < 150) return;
       last = now;
-      setNear(s.talking ? null : s.nearestNpc());
+      setPrompt(s.walk.here()?.prompt ?? null);
     };
     const params = new URLSearchParams(location.search);
     const playerKey = params.get("as") ?? DEFAULT_PLAYER;
     void loadCampusData(characterOf(playerKey)).then((d) => {
       setData(d);
-      return s.start(playerKey, START, d);
+      return s.start(playerKey, START, d, startPlaceOf(location.search));
     }, (e) => {
       console.warn("[campus]", e);
-      setStatus("failed");
+      s.walk.setStatus("failed");
     });
     return () => {
       s.dispose();
@@ -67,32 +78,45 @@ export default function CampusGame() {
     };
   }, []);
 
-  const startTalk = useCallback((n: Npc) => {
+  const startTalk = useCallback((n: Npc): boolean => {
     const t = nextTalk(n.data, data?.as);
-    if (!t || !stage.current) return;
+    if (!t || !stage.current) return false;
     stage.current.setTalking(n, t);
     setTalk({ npc: n, talk: t });
+    setPrompt(null);
+    return true;
   }, [data?.as]);
   const endTalk = useCallback(() => {
     stage.current?.setTalking(null);
     setTalk(null);
   }, []);
 
+  // E's first act: talking to the member near her (walkState.ts ACTS)
   useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.code === "KeyE" && near && !talk) startTalk(near);
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [near, talk, startTalk]);
+    const s = stage.current;
+    if (!s) return;
+    s.walk.setAct("talk", {
+      prompt: () => {
+        const n = s.nearestNpc();
+        return n ? `Talk to ${n.data.name}` : null;
+      },
+      run: () => {
+        const n = s.nearestNpc();
+        return n ? startTalk(n) : false;
+      },
+    });
+    return () => s.walk.setAct("talk", null);
+  }, [startTalk]);
 
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
-      {(status !== "ready" || fallbackNote) && (
+      {(busy || status === "failed" || fallbackNote) && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-2 p-6 text-center">
-          {status !== "ready" && (
-            <p className="rounded-full bg-black/50 px-4 py-2 text-sm">{status === "failed" ? "Couldn't load the campus." : "Loading…"}</p>
+          {(busy || status === "failed") && (
+            <p className="rounded-full bg-black/50 px-4 py-2 text-sm">
+              {status === "failed" ? "Couldn't load the campus. Reload the page to try again." : "Loading…"}
+            </p>
           )}
           {fallbackNote && (
             <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
@@ -111,18 +135,18 @@ export default function CampusGame() {
           Home
         </a>
       </div>
-      {touch && status === "ready" && !talk && (
+      {touch && status === "ready" && walk?.top === "walk" && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
         }} />
       )}
-      {near && !talk && (
+      {prompt && !talk && (
         <button
           className="absolute bottom-[max(2rem,env(safe-area-inset-bottom))] right-[max(1.5rem,env(safe-area-inset-right))] rounded-full bg-game-grad px-6 py-3 text-base font-semibold text-white shadow-lg"
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => startTalk(near)}
+          onClick={() => stage.current?.walk.interact()}
         >
-          Talk to {near.data.name}
+          {prompt}
         </button>
       )}
       {talk && data && (

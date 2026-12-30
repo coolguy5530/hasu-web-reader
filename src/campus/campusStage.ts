@@ -18,6 +18,9 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk } from "./npcs";
 import { TalkStaging } from "./talkStaging";
+import { WalkState, cantGo, type CampusStatus, type KeyLike } from "./walkState";
+
+export type { CampusStatus };
 
 /**
  * The campus walk's 3D stage (docs/campus.md): the game's own campus, stage 38 (学校前2512, the school building, gate,
@@ -63,8 +66,12 @@ const MAP = { x: 0, z: 40, size: 420, height: 120 };
 const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
 /** She can talk to someone this close (m). */
 export const TALK_DISTANCE = 2.4;
-
-export type CampusStatus = "loading" | "ready" | "failed";
+/** The campus as a place (`CampusBootstrap.Campus`): the only one so far; port plan item 19 brings the reference's. */
+export const CAMPUS_PLACE = "campus";
+/** Whether `id` is a place she can go to. */
+const isPlace = (id: string) => id === CAMPUS_PLACE;
+/** The keys that move her (walkState.ts: only while the walk has the keys). */
+const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 
 /** A member to meet: her data, where she stands (found at load), and her model once it's built. */
 export interface Npc {
@@ -91,6 +98,14 @@ export class CampusStage {
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
   readonly npcs: Npc[] = [];
   talking: Npc | null = null;
+  /** Loading, ready or failed; busy; what E does; who has the keys (walkState.ts). */
+  readonly walk = new WalkState();
+  /** Where she is (a place's id). */
+  place = CAMPUS_PLACE;
+  /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
+  private startAt: string | null = null;
+  /** Closes the talk's layer over the walk's keys. */
+  private closeTalk: (() => void) | null = null;
   /** The talk's lines played as the story plays them (motions, faces, voices). */
   private staging = new TalkStaging();
   private building = false;
@@ -112,7 +127,6 @@ export class CampusStage {
   /** Movement asked for: the joystick's push (x right, y forward, length 0-1), and the keys held. */
   stick = { x: 0, y: 0 };
   private keys = new Set<string>();
-  onStatus?: (s: CampusStatus) => void;
   onTick?: () => void;
 
   constructor(private container: HTMLElement) {
@@ -154,6 +168,12 @@ export class CampusStage {
     window.addEventListener("keydown", this.keyDown);
     window.addEventListener("keyup", this.keyUp);
     window.addEventListener("blur", this.blur);
+    this.walk.walkKeys = this.walkKey;
+    // (a talk, a list or a show opening over the walk: she stops, and doesn't walk on when it closes)
+    this.walk.onLeaveWalk = () => {
+      this.keys.clear();
+      this.stick = { x: 0, y: 0 };
+    };
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
@@ -202,10 +222,11 @@ export class CampusStage {
   /**
    * Load the campus, then her (a worn key) at `at` (the floor's height there, `y`) facing `yaw`, and the members to meet
    * (all but her). A stage disposed meanwhile (the page gone, or React's StrictMode mounting it twice in dev) frees what
-   * came in and stops.
+   * came in and stops. `startAt`: a place to go straight to once the walk is up (the link's `?place=`).
    */
-  async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData) {
-    this.onStatus?.("loading");
+  async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData, startAt: string | null = null) {
+    this.walk.setStatus("loading");
+    this.startAt = startAt;
     let player: CampusMember | null = null;
     try {
       const venue = await this.loadCampus();
@@ -237,11 +258,35 @@ export class CampusStage {
         const [x, y, z] = d.at;
         this.npcs.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false });
       }
-      this.onStatus?.("ready");
+      this.walk.setStatus("ready");
     } catch (e) {
       player?.dispose();
       console.warn("[campus]", e);
-      if (!this.disposed) this.onStatus?.("failed");
+      if (!this.disposed) this.walk.setStatus("failed");
+    }
+  }
+
+  /**
+   * Straight to a place by its id (`CampusBootstrap.Jump`: the start-at link): false, and logged, when she can't go
+   * (walkState.ts `cantGo`).
+   */
+  jump(id: string): boolean {
+    const why = cantGo(this.walk, id, isPlace, this.place);
+    if (why) {
+      console.warn(`[campus] can't go straight to ${id}: ${why}`);
+      return false;
+    }
+    void this.goTo(id);
+    return true;
+  }
+
+  /** Go to a place, the walk busy meanwhile (port plan item 20 loads the others; the campus is the only one so far). */
+  private async goTo(id: string) {
+    const release = this.walk.hold("moving");
+    try {
+      this.place = id;
+    } finally {
+      release();
     }
   }
 
@@ -303,6 +348,9 @@ export class CampusStage {
     this.talking = n;
     this.stick = { x: 0, y: 0 };
     this.staging.end();
+    // (the talk has the keys: its own window takes them, Dialogue.tsx)
+    this.closeTalk?.();
+    this.closeTalk = n ? this.walk.openLayer("talk") : null;
     if (n && talk) {
       this.staging.begin(talk, n.data.cid, n.member, this.player);
       this.staging.line(0);
@@ -429,7 +477,17 @@ export class CampusStage {
 
   private keyDown = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    this.keys.add(e.code);
+    this.walk.key(e);
+  };
+
+  /** The walk's keys (when nothing's open over it): moving, and E. */
+  private walkKey = (e: KeyLike): boolean => {
+    if (MOVE_KEYS.has(e.code)) {
+      this.keys.add(e.code);
+      return true;
+    }
+    if (e.code === "KeyE" && !e.repeat) return this.walk.interact();
+    return false;
   };
   private keyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
   private blur = () => this.keys.clear();
@@ -480,13 +538,19 @@ export class CampusStage {
     if (p) {
       const push = this.push();
       const l = Math.min(1, Math.hypot(push.x, push.y));
-      if (l > 0.05 && !this.talking) {
+      if (l > 0.05 && this.walk.top === "walk" && !this.walk.busy) {
         // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
         // when looking along +z)
         p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
         p.wantSpeed = push.run && p.runSpeed > 0 ? p.runSpeed : p.walkSpeed * Math.min(1, l / WALK_PUSH);
       } else p.wantSpeed = 0;
       this.moveMember(p, dt);
+    }
+    // the link's place, once the walk is free (`CampusBootstrap.GoToStartAt`: tried once)
+    if (this.startAt && this.walk.status === "ready" && !this.walk.busy) {
+      const id = this.startAt;
+      this.startAt = null;
+      this.jump(id);
     }
     this.npcCheck -= dt;
     if (this.npcCheck <= 0) {
@@ -554,6 +618,7 @@ export class CampusStage {
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
     this.staging.end();
+    this.walk.onChange = this.walk.onLeaveWalk = undefined;
     for (const m of this.everyone()) m.dispose();
     this.members = [];
     this.player = null;
