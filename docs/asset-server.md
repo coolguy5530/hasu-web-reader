@@ -1242,6 +1242,10 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
   200s without `v=` (an unversioned R2 URL never changes, unlike the hourly GCS links it replaces; a Cache Rule's browser
   TTL can't shorten a longer origin header).
 - Smart Tiered Cache on.
+- The zone's own settings (the user, 2026-12-30 morning; checked by API at 08:53 UTC): DNSSEC on (`pending` at the
+  registry then), Always Use HTTPS, minimum TLS 1.2, SSL `full`. The domain sends no mail, and says so: a null MX
+  (`MX 0 .`), SPF `v=spf1 -all`, DMARC `p=reject; sp=reject; adkim=s; aspf=s`. The only other record is the R2 custom
+  domain's `assets` CNAME.
 - Two WAF rules, made 2026-12-29 **disabled**, to enable at the switch (curl checks like `check.sh` would be blocked
   before it). Measured on 6 h of Cloud CDN logs (Dec 26, 27 and 29; 246k requests, 1,888 IPs), each IP's busiest 10 s:
   real browsers median 45–49, p90 306–322, max about 1,200–1,500 (iPhones loading a live or a story set reach

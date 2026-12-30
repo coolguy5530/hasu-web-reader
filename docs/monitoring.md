@@ -355,5 +355,11 @@ is replaced, policies are patched. The share metric and alerts went with the sha
   bucket's sent bytes include the CDN's fills (free); what it sends beyond them is GCS-link egress, about 30 GB a day
   since the CDN (#752).
 - **Cloudflare R2** (#753, `docs/asset-server.md`, "Cloudflare R2"): neither the admin site nor the dashboard reads
-  Cloudflare's analytics yet. The R2 mirror's runs log one JSON line each (`"event": "r2-sync"`, ERROR when something
+  Cloudflare's analytics yet. Since the switch (2026-12-30 08:40 UTC) everything here that reads the Cloud CDN load
+  balancer (`hasu-assets-cdn`) is dark: the dashboard's asset bytes by cache result, CDN requests and byte hit ratio,
+  origin fill and 403 panels, the "hasu CDN: 403s" alert, the CDN half of "over 500 GiB sent in 24 h" (the bucket's half
+  still counts the mirror's reads), and the load balancer's request logs used for crawler checks. The stand-in is
+  Cloudflare's GraphQL Analytics API (`httpRequestsAdaptiveGroups`, `firewallEventsAdaptive` per zone; R2's operations per
+  account); the API token used for the setup has no analytics permission (tested 08:53 UTC), so a read-only one is needed
+  first. Until then: the Cloudflare dashboard's Analytics and Security pages. The R2 mirror's runs log one JSON line each (`"event": "r2-sync"`, ERROR when something
   failed) under the Cloud Run job `hasu-r2-sync`.
