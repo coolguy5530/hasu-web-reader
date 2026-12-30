@@ -117,6 +117,8 @@ export interface VenueHost {
   bone(cid: number, bone: number, t: number): Vec3 | null;
   /** The venue model is in (before its lighting): a room's bounds, a reframe. */
   loaded?(venue: THREE.Object3D): void;
+  /** Renderers to leave out of the venue's batches (the campus walk's day colours each of its outfield's by name). */
+  keepApart?(mesh: THREE.Mesh): boolean;
   /** Loading ended (in or failed): the stage shows or hides its own floor. */
   settled?(): void;
 }
@@ -240,6 +242,9 @@ export class LiveVenue {
   plain = false;
   /** update() asked for another frame (a capture or a catch-up under way). */
   private again = false;
+  private lightingHeld = false;
+  /** The venue's particle systems left undrawn (hideVenueFx). */
+  private fxHidden: ((path: string, material: string) => boolean) | null = null;
   /**
    * The materials prepareVenue made (each shared conversion and its per-renderer copies), freed with the venue: some
    * are on no object in the tree by then (renderers batched away, timeline props switched off), and their textures are
@@ -417,6 +422,29 @@ export class LiveVenue {
     if (this.venue && !this.disposed) await this.loadParts(this.venue, this.index.stage!);
   }
 
+  /**
+   * The lighting tracks held (the campus walk by day: its materials and probes back to their own values, which the host
+   * then sets itself), or playing again from the next update. The venue's switches, particles and moving lights go on.
+   */
+  get lightingPaused(): boolean {
+    return this.lightingHeld;
+  }
+
+  set lightingPaused(paused: boolean) {
+    if (paused === this.lightingHeld) return;
+    this.lightingHeld = paused;
+    if (paused) this.lighting?.clear();
+    this.probesDirty = true;
+    this.invalidate();
+  }
+
+  /** The venue's own particle systems this picks (by path under the scene's root, and material name) left undrawn; null: all drawn. */
+  hideVenueFx(hidden: ((path: string, material: string) => boolean) | null) {
+    this.fxHidden = hidden;
+    if (this.venueFx) this.venueFx.hidden = hidden;
+    this.invalidate();
+  }
+
   /** The parts switched on, each loaded once, with the venue in. */
   private async loadParts(venue: THREE.Object3D, id: string) {
     const loads = await Promise.allSettled([
@@ -592,7 +620,7 @@ export class LiveVenue {
         p.root.visible = this.parts.props && placeProp(p.root, p.rest, p.entry, t);
         p.screens?.show(imagesAt(p.entry, t));
       }
-      this.lighting?.update(t);
+      if (!this.lightingHeld) this.lighting?.update(t);
       this.captureProbes(t);
       if (this.dmxRender) this.dmxRender.pools = this.movingLights === "full";
       this.dmxRender?.setTime(t); // the mirror ball's dots (timeline props) run on it with the lights off too
@@ -1202,6 +1230,7 @@ export class LiveVenue {
       .catch(() => null);
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
+    this.venueFx.hidden = this.fxHidden;
     this.host.parent.add(this.venueFx.group);
     this.wireActivations();
     this.invalidate();
@@ -1235,9 +1264,13 @@ export class LiveVenue {
   private batchVenue(venue: THREE.Object3D) {
     if (this.disposed) return;
     try {
+      // (the host's own picks drawn apart too, as a track's materials are)
+      const apart = this.host.keepApart;
+      const driven = this.lighting?.drivenMaterials() ?? new Set<THREE.Material>();
+      if (apart) for (const m of this.venueMeshes) if (!Array.isArray(m.material) && apart(m)) driven.add(m.material);
       batchVenue(venue, this.venueMeshes, {
         sourceOf: (m) => this.venueSources.get(m),
-        driven: this.lighting?.drivenMaterials() ?? new Set(),
+        driven,
         skipLayer: DMX_LAYER,
         onBatch: (batch, meshes) => {
           this.dmxRender?.replaceReceivers(batch, meshes);
