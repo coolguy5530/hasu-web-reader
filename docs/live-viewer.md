@@ -2791,8 +2791,10 @@ Hasu-Web-Reader-Rust, the cloth part only), about 2.5× faster (`docs/choreo-vie
 WASM"). `fetchCostumeClothJson` fetches it (113 KB gzipped) with a MagicaCloth costume's JSON and `createCostumeCloth`
 builds the cloth on it once it's there (`src/engine/clothWasm.ts`); without WebAssembly, if the fetch fails, or with
 `?cloth=ts` it builds the TS solver in `cloth.ts`, which stays the reference. A change to the solver goes into both:
-the TS, then the Rust, checked with `scripts/cloth_ab.mjs frames` and `scripts/cloth_ab_compare.py` (the two solvers'
-frames differ by a few edge pixels on hair and hems, 2026-12-29). This Mac can't run cargo (Santa blocks rustup): CI's
+the TS, then the Rust, each checked against Unity with `scripts/cloth_check.ts oracle` (`CLOTH_WASM=src/engine/clothWasm.wasm`
+runs the WASM one; 2026-12-29, the four 50 Hz captures in `.inspect-tmp/cloth50/out50`: skirt vertices the same to
+0.01 cm, SP bones 0.01–0.10 cm RMS from Unity against the TS solver's 0.01–0.14), and with each other in the viewer with
+`scripts/cloth_ab.mjs frames` and `scripts/cloth_ab_compare.py` (a few edge pixels on hair and hems a frame). This Mac can't run cargo (Santa blocks rustup): CI's
 "Cloth WASM" job builds `src/engine/clothWasm.wasm` from the source, uploads it as an artifact
 (`gh run download <run> -n clothWasm.wasm -D src/engine`) and fails while the committed file isn't that build.
 - **Structure** (`PbdParticleSystem.frame` / `step`): per frame, the share of the body's motion the cloth shouldn't feel is
