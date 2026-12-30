@@ -60,17 +60,22 @@ def plain(n: dict) -> None:
     """Stop on what this drawing doesn't do"""
     if n.get("q", [0, 0, 0, 1])[:3] != [0, 0, 0] or n.get("s", [1, 1, 1])[:2] != [1, 1]:
         raise SystemExit(f"{n['n']}: turned or scaled")
-    if extra := set(n) - {"n", "p", "off", "t", "s", "q", "r", "l", "img", "sc", "mask", "clip"}:
+    if extra := set(n) - {"n", "p", "off", "t", "s", "q", "r", "l", "img", "sc", "clip"}:
         raise SystemExit(f"{n['n']}: has {sorted(extra)}")
+    # (a RectMask2D clips its children: only a scroll view's, which this drawing unrolls, and only on a node that draws nothing)
+    if n.get("clip") and n.get("img"):
+        raise SystemExit(f"{n['n']}: clips and draws")
 
 
-def sliced(im: Image.Image, border: list[float], size: tuple[int, int]) -> Image.Image:
-    """A sliced Image: its corners kept, its edges and middle stretched (Unity's 9-slice; border [l, b, r, t] in the picture's pixels)"""
+def sliced(im: Image.Image, border: list[float], unit: float, size: tuple[int, int]) -> Image.Image:
+    """A sliced Image: its corners kept, its edges and middle stretched (Unity's 9-slice; border [l, b, r, t] in the picture's pixels,
+    drawn `unit` canvas units a pixel: the canvas's 100 / the sprite's pixels per unit / the Image's multiplier)"""
     l, b, r, t = (round(v) for v in border)
+    L, B, R, T = (round(v * unit) for v in border)
     W, H = size
     out = Image.new("RGBA", size)
-    xs = [(0, l, 0, l), (l, im.width - r, l, W - r), (im.width - r, im.width, W - r, W)]
-    ys = [(0, t, 0, t), (t, im.height - b, t, H - b), (im.height - b, im.height, H - b, H)]
+    xs = [(0, l, 0, L), (l, im.width - r, L, W - R), (im.width - r, im.width, W - R, W)]
+    ys = [(0, t, 0, T), (t, im.height - b, T, H - B), (im.height - b, im.height, H - B, H)]
     for sx0, sx1, dx0, dx1 in xs:
         for sy0, sy1, dy0, dy1 in ys:
             if sx1 > sx0 and sy1 > sy0 and dx1 > dx0 and dy1 > dy0:
@@ -169,35 +174,42 @@ def main() -> None:
         canvas.draw(logo, title)
         rects: dict[int, tuple] = {}
         members: dict[str, tuple] = {}
+        active = set()
         for i, n in enumerate(nodes):
             plain(n)
             rects[i] = rect(nodes, i, card if n["p"] < 0 else rects[n["p"]])
             if n.get("off") or any(nodes[k].get("off") for k in ancestors(nodes, i)):
                 continue
+            active.add(i)
             if n["n"].isdigit():
                 members[n["n"]] = rects[i]
                 continue
             img = n.get("img")
-            if not img or not img.get("sp"):
+            # (a disabled Image isn't drawn; an enabled one without a picture is drawn white, which this doesn't do)
+            if not img or img.get("off"):
                 continue
+            if not img.get("sp"):
+                raise SystemExit(f"{name} {n['n']}: an Image without a picture")
             pic = pics[img["sp"]]
             l, b, w, h = rects[i]
-            if img["ty"] == 1:
-                ppu = j["sprites"][img["sp"]].get("ppu", 100) / 100 * img.get("ppu", 1)
-                pic = sliced(pic, [v / ppu for v in j["sprites"][img["sp"]]["b"]], (round(w), round(h)))
+            if img["ty"] == 1 and not img.get("nc"):
+                sp = j["sprites"][img["sp"]]
+                pic = sliced(pic, sp["b"], 100 / sp.get("ppu", 100) / img.get("ppu", 1), (round(w), round(h)))
             elif img["ty"] != 0 or img.get("pa"):
-                raise SystemExit(f"{name} {n['n']}: Image type {img['ty']}{' keeping its aspect' if img.get('pa') else ''}")
+                raise SystemExit(f"{name} {n['n']}: Image type {img['ty']}{' without its middle' if img.get('nc') else ''}{' keeping its aspect' if img.get('pa') else ''}")
             canvas.draw(pic, rects[i], i, img.get("c", (1, 1, 1, 1)))
         height = SCREEN[1]
         # a page that scrolls (a ScrollRect) is drawn its whole height: what's outside its content stays put in the game, so it's
-        # stretched down the page, which only a picture the same all the way down allows (1003's gradient)
+        # stretched down the page, which only a backdrop (over the whole screen) the same all the way down allows (1003's gradient)
         for sc in j["scripts"]:
-            if sc["cls"] == "ScrollRect":
+            if sc["cls"] == "ScrollRect" and sc["n"] in active:
                 content = sc["f"]["m_Content"]["n"]
-                inside = {k for k in range(len(nodes)) if k == content or content in ancestors(nodes, k)}
+                inside = {k for k in active if k == content or content in ancestors(nodes, k)}
                 height = max(height, round(SCREEN[1] / 2 - min(rects[k][1] for k in inside)))
                 for k, (im, r, node) in enumerate(canvas.layers):
                     if node is not None and node not in inside:
+                        if not (r[0] <= -SCREEN[0] / 2 and r[0] + r[2] >= SCREEN[0] / 2 and r[1] <= -SCREEN[1] / 2 and r[1] + r[3] >= SCREEN[1] / 2):
+                            raise SystemExit(f"{name} {nodes[node]['n']}: stays put while the page scrolls, and isn't a backdrop")
                         src = pics[nodes[node]["img"]["sp"]]
                         rows = [src.crop((0, y, src.width, y + 1)) for y in range(src.height)]
                         if any(max(hi for _, hi in ImageChops.difference(r, rows[0]).getextrema()) > 8 for r in rows):  # (within its compression's noise)

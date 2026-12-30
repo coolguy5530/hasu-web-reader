@@ -124,11 +124,15 @@ const levelOf = (s: StageRef) => (s.level === undefined ? "" : String(s.level));
 
 type Dream = { w: number; series: { id: number; h: number; members: Record<string, [x: number, y: number, w: number, h: number]> }[] };
 let dream: Promise<Dream> | null = null;
+/** the pages once they're here, so coming back to them doesn't wait a frame */
+let dreamHere: Dream | null = null;
+/** the series last picked, and the member open when it was: kept while a stage is open (the list isn't there then) */
+let pickedSeries: { series: number; group: number } | null = null;
 const loadDream = () => {
   dream ??= fetch(assetUrl("/assets/live/idol-stage/dream/dream.json")).then((r) => {
     if (!r.ok) throw new Error(`no Dream Live pages: ${r.status}`);
     return r.json() as Promise<Dream>;
-  });
+  }).then((d) => (dreamHere = d));
   dream.catch(() => (dream = null));
   return dream;
 };
@@ -151,14 +155,18 @@ export const dreamCard = (g: StageGroup, best: (id: number) => bigint) => {
 export function DreamSeries({ groups, group, best, onGroup, fallback }: {
   groups: StageGroup[]; group: StageGroup | null; best: (id: number) => bigint; onGroup: (id: number) => void; fallback: React.ReactNode;
 }) {
-  const [data, setData] = useState<Dream | "failed" | null>(null);
+  const [data, setData] = useState<Dream | "failed" | null>(dreamHere);
   useEffect(() => void loadDream().then(setData, () => setData("failed")), []);
-  const [picked, setPicked] = useState<number | null>(null);
+  const [picked, setPicked] = useState(pickedSeries);
   const [choosing, setChoosing] = useState(false);
   if (data === "failed") return <>{fallback}</>;
   if (!data) return <div className="mx-auto aspect-[1080/1920] w-full max-w-[540px] rounded-lg bg-surface" />;
   const byId = new Map(groups.map((g) => [String(g.id), g]));
-  const series = data.series.find((s) => s.id === picked) ?? (group && data.series.find((s) => String(group.id) in s.members)) ?? data.series[data.series.length - 1];
+  // the series picked, unless another member (of another series) has been opened since; else the open member's; else the last
+  const mine = group && data.series.find((s) => String(group.id) in s.members);
+  const chosen = picked && data.series.find((s) => s.id === picked.series);
+  const series = (chosen && (!group || picked!.group === group.id || String(group.id) in chosen.members) ? chosen : mine) ?? data.series[data.series.length - 1];
+  const pick = (id: number) => setPicked((pickedSeries = { series: id, group: group?.id ?? 0 }));
   const u = (v: number) => `${(v / data.w) * 100}cqw`;
   return (
     <>
@@ -189,7 +197,7 @@ export function DreamSeries({ groups, group, best, onGroup, fallback }: {
         <Sheet title="Series" onClose={() => setChoosing(false)}>
           <div className="mx-auto max-w-md space-y-3 px-4 py-4">
             {data.series.map((s) => (
-              <button key={s.id} type="button" onClick={() => (setPicked(s.id), setChoosing(false))} aria-current={s.id === series.id || undefined}
+              <button key={s.id} type="button" onClick={() => (pick(s.id), setChoosing(false))} aria-current={s.id === series.id || undefined}
                 className={`block aspect-[740/200] w-full select-none rounded-lg transition-transform active:scale-[0.98] ${s.id === series.id ? "outline outline-2 outline-offset-2 outline-action" : ""} ${FOCUS}`}>
                 <img src={dreamPicture(`banner_${s.id}`)} alt={seriesName(s, byId)} className="h-full w-full" draggable={false} />
               </button>
