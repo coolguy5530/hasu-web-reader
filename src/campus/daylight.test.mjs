@@ -1,51 +1,14 @@
-// The campus by day and through the year (port plan item 29: schoolDay.ts, season.ts, daylightLook.ts, daylight.ts):
+// The campus by day and through the year (port plan item 29: daylightLook.ts, blossomLook.ts):
 //   node --experimental-strip-types --test src/campus/daylight.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SchoolDay, slotOf, SLOT_SECONDS, DAY_SECONDS } from "./schoolDay.ts";
 import { dressingOf } from "./season.ts";
 import {
   LIGHTS, RECOLOR, dayColour, linearToGamma, moodOf, percentile90, recolorOf, relit, shade, sunLight,
 } from "./daylightLook.ts";
 
 const near = (a, b, eps = 1e-4) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
-
-test("the clock: four 960 s slots from Morning, its chip, pinned and paused", () => {
-  const d = new SchoolDay();
-  assert.equal(d.slot, "Morning");
-  assert.equal(d.chipText, "Morning  08:00");
-  d.advance(SLOT_SECONDS / 2);
-  assert.equal(d.chipText, "Morning  08:30");
-  d.advance(SLOT_SECONDS / 2);
-  assert.equal(d.slot, "Lunch");
-  d.advance(SLOT_SECONDS * 1.5);
-  assert.equal(d.chipText, "After school  17:00");
-  d.advance(SLOT_SECONDS);
-  assert.equal(d.slot, "Night");
-  d.advance(DAY_SECONDS - 2 * SLOT_SECONDS);
-  assert.equal(d.slot, "Lunch"); // (round the day)
-  d.paused = true;
-  d.advance(SLOT_SECONDS);
-  assert.equal(d.chipText, "Lunch  12:30 · Paused");
-  assert.equal(slotOf(-0.1), "Night");
-});
-
-test("pinned to a slot from its start, still while pinned, running on from there once let go", () => {
-  const d = new SchoolDay();
-  assert.equal(d.dayMinutes, 64);
-  d.setPinned("AfterSchool");
-  assert.equal(d.chipText, "After school  15:30 · Pinned");
-  assert.equal(d.label, "After school");
-  d.advance(SLOT_SECONDS * 2);
-  assert.equal(d.slot, "AfterSchool");
-  d.setPinned(null);
-  d.advance(SLOT_SECONDS / 2);
-  assert.equal(d.chipText, "After school  17:00");
-  d.setPaused(true);
-  d.advance(SLOT_SECONDS);
-  assert.equal(d.displayTime, "17:00");
-});
 
 test("the hour's mood and the month's dressing", () => {
   assert.deepEqual(["Morning", "Lunch", "AfterSchool", "Night"].map(moodOf), ["Morning", "Day", "Dusk", "Night"]);

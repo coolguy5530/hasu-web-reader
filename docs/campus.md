@@ -43,10 +43,9 @@ is dark where the crowd stood; since 2026-12-30 B (or the HUD's pill) stands the
 The Unity walk's `CampusDaylight` ported (its rows in `docs/data-not-from-the-dump.md`: "The campus by day" and "The
 months on the campus"). The game has no campus by day: stage 38 is its December night and the only 3D campus outdoors.
 
-- **The hour** is the school day's clock (`schoolDay.ts`, the Unity walk's `CampusSchedule` clock: four 960 s slots,
-  Morning at the start; `CampusStage.clock`, so the chip and K's time-of-day list set it). Track A's item 4 brings the
-  schedule itself onto it. Morning, Lunch and After school are 蓮を散歩's morning, day and dusk (its viewer's three presets, as the Unity walk wrote them into its C#:
-  `LIGHTS`); Night is the game's own, untouched.
+- **The hour** is the school day's clock (`CampusStage.schedule`, item 4: four 960 s slots, Morning at the start; the chip
+  and K's time-of-day list set it). Morning, Lunch and After school are 蓮を散歩's morning, day and dusk (its viewer's
+  three presets, as the Unity walk wrote them into its C#: `LIGHTS`); Night is the game's own, untouched.
 - **The month** dresses it (`dressingOf`): December and February keep the game's snow (by day the trees green under
   their snow); the other months hide the snow (`snow_kousya`, `snow_seimon`, `Ground_main_Snow` and the snowfall, every
   venue particle system with a snow material) and green the trees and lawns.
@@ -544,8 +543,8 @@ white. The cards are the character viewer's own (`characters/OutfitCard.tsx`, sh
   versions (items 19–22: `resolve`) and the day's dressing (item 29: `dressingOf`, read each frame since 2026-12-30: "By
   day and through the year"). Touch screens reach it from the Places map (item 24).
 - **The time of day** (K, or the HUD's clock chip; `clockItems`, Unity's `ShowClock`): auto cycle, a slot pinned
-  (Morning, Lunch, After school, Night), pause or resume; each pick closes it. It reads the `ClockModel` on `CampusStage.clock`: since
-  2026-12-30 the school day's clock (`schoolDay.ts`, item 29's stand-in for item 4's schedule, which builds on it).
+  (Morning, Lunch, After school, Night), pause or resume; each pick closes it. It reads the `ClockModel` on `CampusStage.clock`: the school
+  day's schedule (item 4, `schedule.ts`).
 
 Tests: `node --experimental-strip-types --test src/campus/season.test.mjs` (the versions by month, the notes, the
 dressing, both lists' items and picks).
