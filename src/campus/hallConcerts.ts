@@ -1,28 +1,39 @@
+import type { AudienceStageJson } from "../live/audience";
 import type { LiveIndex } from "../live/motion";
 import { assetUrl } from "../remoteAssets";
 import { LiveShow, dateOf, inReach } from "./liveShow";
-import { STAGE_NAMES, concertParts, hallIn, shifted, type Hall, type Reach } from "./halls";
+import { REACH_MARGIN, STAGE_NAMES, areaReach, concertParts, hallIn, shifted, type Hall, type Reach } from "./halls";
 import type { CampusStage, WalkSnapshot } from "./campusStage";
 import type { PerformanceSession, Venue } from "./performance";
 
 /** A hall whose concerts didn't load (their indexes) is tried again after this long (ms). */
 const REGISTER_RETRY_MS = 30_000;
 
-/** Each concert's index, fetched once a page (a hall gone into again doesn't fetch them again); null where it didn't load. */
-const indexes = new Map<string, Promise<LiveIndex | null>>();
-function indexOf(live: string, base: string): Promise<LiveIndex | null> {
-  let p = indexes.get(live);
+/** A JSON file fetched once a page (a hall gone into again doesn't fetch it again); null (logged) where it didn't load. */
+function fetchedOnce<T>(cache: Map<string, Promise<T | null>>, key: string, url: string): Promise<T | null> {
+  let p = cache.get(key);
   if (!p) {
-    p = fetch(`${base}/index.json`)
-      .then((r) => (r.ok ? (r.json() as Promise<LiveIndex>) : Promise.reject(new Error(`index.json: ${r.status}`))))
+    p = fetch(url)
+      .then((r) => (r.ok ? (r.json() as Promise<T>) : Promise.reject(new Error(`${r.status}`))))
       .catch((e) => {
-        console.warn(`[campus] ${live} unavailable:`, e);
-        indexes.delete(live); // (tried again with the hall)
+        console.warn(`[campus] ${url} unavailable:`, e);
+        cache.delete(key); // (tried again with the hall)
         return null;
       });
-    indexes.set(live, p);
+    cache.set(key, p);
   }
   return p;
+}
+/** Each concert's index, and each crowd's layout (`3d_stage_NN_audience.json`). */
+const indexes = new Map<string, Promise<LiveIndex | null>>();
+const layouts = new Map<string, Promise<AudienceStageJson | null>>();
+
+/** A hall's reach in its stages' space: its own, or its crowd block's; null where the layout didn't load. */
+async function reachOf(hall: Hall): Promise<Reach | null> {
+  const r = hall.reach;
+  if (!("crowd" in r)) return r;
+  const layout = await fetchedOnce(layouts, r.crowd, assetUrl(`/assets/live/crowd/3d_stage_${r.crowd}_audience.json`));
+  return layout && areaReach(layout, r.area, REACH_MARGIN);
 }
 
 /**
@@ -78,14 +89,15 @@ export class HallConcerts {
 
   private async register(hall: Hall, place: string) {
     this.registering = true;
-    const reach = shifted(hall.reach, hall.shift);
-    const shows = (await Promise.all(hall.lives.map((id) => this.concert(hall, id, reach)))).filter((s): s is LiveShow => s !== null);
+    const own = await reachOf(hall);
+    const reach = own && shifted(own, hall.shift);
+    const shows = reach ? (await Promise.all(hall.lives.map((id) => this.concert(hall, id, reach)))).filter((s): s is LiveShow => s !== null) : [];
     this.registering = false;
     if (this.disposed || this.at !== place) return;
     // (those that didn't load tried again in a while, the others meanwhile in reach)
     this.partial = shows.length < hall.lives.length;
     this.retryAt = performance.now() + REGISTER_RETRY_MS;
-    if (!shows.length) return;
+    if (!reach || !shows.length) return;
     const venue: Venue = {
       id: hall.id, place, name: hall.name, shows, inReach: (p) => inReach(reach, p),
       start: (show, song) => this.start(hall, venue, show as LiveShow, song),
@@ -97,7 +109,7 @@ export class HallConcerts {
   /** A concert of the hall, on the stage its index names; null (logged) where it isn't in the store or is on another stage. */
   private async concert(hall: Hall, id: string, reach: Reach): Promise<LiveShow | null> {
     const base = assetUrl(`/assets/live/${id}`);
-    const index = await indexOf(id, base);
+    const index = await fetchedOnce(indexes, id, `${base}/index.json`);
     if (!index) return null;
     const n = index.stage?.match(/^3d_stage_(\d+)$/)?.[1];
     if (!n || !hall.stages.includes(n)) {

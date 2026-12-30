@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { brotliDecompressSync } from "node:zlib";
-import { FIRST_HALL_FIGURE, HALLS, STAGE_NAMES, UNLIT, concertParts, figuresReach, hallIn, shifted } from "./halls.ts";
+import { FIRST_HALL_FIGURE, HALLS, REACH_MARGIN, STAGE_NAMES, UNLIT, areaReach, concertParts, figuresReach, hallIn, shifted } from "./halls.ts";
 import { placeOf } from "./places.ts";
 
 const STORE = `${homedir()}/github/hasu-web-reader/public/assets/live`;
@@ -79,6 +79,24 @@ test("the 1st music hall: its four concerts in the reference's hall, unlit, no c
   for (const x of HALLS) assert.ok(placeOf(x.place), x.place);
 });
 
+test("the 2nd music hall: its eight concerts, 竜胆祭 and Bloom Garden Party lit, its crowd's front block", () => {
+  const h = hallIn("music_hall_2");
+  assert.equal(h.id, "hall2");
+  assert.equal(h.lives.length, 8);
+  assert.deepEqual(h.lit, ["fes-20251031", "fes-20260330"]);
+  assert.deepEqual([h.crowd, h.shift, h.reach], [true, 0, { crowd: "26", area: 0 }]);
+  assert.equal(placeOf(h.place)?.kind, "room");
+  for (const s of h.stages) assert.ok(STAGE_NAMES[s], `stage ${s} named`);
+  // (a concert's lit list are its own: every lit concert is one of the hall's)
+  for (const x of HALLS) for (const id of x.lit) assert.ok(x.lives.includes(id), id);
+});
+
+test("areaReach: a block's seats with their axis offsets, 0.5 m round, x mirrored into three.js", () => {
+  const layout = { areas: [{ area: 0, seats: [[1, -1, 5], [3, -1, 7]], axisOffset: [[-0.1, 0.1], [0, 0], [-0.2, 0.4]] }] };
+  assert.deepEqual(areaReach(layout, 0, 0.5), { x0: -3.6, x1: -0.4, z0: 4.3, z1: 7.9, y: -1 });
+  assert.equal(areaReach(layout, 1, 0.5), null);
+});
+
 test("figuresReach: the figures in front of the Stand camera, 0.5 m round, at their mean height", () => {
   const r = figuresReach([{ x: -1, y: -1, z: 5 }, { x: 2, y: -2, z: 10 }, { x: 9, y: 4, z: 20 }], 15);
   assert.deepEqual(r, { x0: -1.5, x1: 2.5, z0: 4.5, z1: 10.5, y: -1.5 });
@@ -121,4 +139,20 @@ test("the reference's 1st hall is stage 01's hall 0.9 m on along z", { skip: !(e
   const [b0, b1] = zBounds(gltfJson(stage01), "curtain_back");
   near(a0 - b0, hallIn("music_hall").shift, 1e-3);
   near(a1 - b1, hallIn("music_hall").shift, 1e-3);
+});
+
+const crowdHere = hallIn("music_hall_2").stages.every((s) => existsSync(`${STORE}/crowd/3d_stage_${s}_audience.json`));
+test("the 2nd hall's front block is the same in its five stages' crowds", { skip: !crowdHere && "no local store here" }, () => {
+  const [first, ...rest] = hallIn("music_hall_2").stages.map((s) => areaReach(JSON.parse(readFileSync(`${STORE}/crowd/3d_stage_${s}_audience.json`, "utf8")), 0, REACH_MARGIN));
+  for (const r of rest) assert.deepEqual(r, first);
+  // the floor right before the stage
+  near(first.z0, 4.239); near(first.z1, 12.566);
+});
+
+const hall2 = [`${INTERIORS}/music_hall_2.glb`, `${INTERIORS}/music_hall_2_bgp.glb`, `${STORE}/stage/3d_stage_26.glb`, `${STORE}/stage/3d_stage_39.glb`];
+test("the reference's 2nd hall is stage 26's space, its Bloom Garden Party dressing stage 39's", { skip: !hall2.every(existsSync) && "no reference backup or store here" }, () => {
+  const [ref, bgp, s26, s39] = hall2.map(gltfJson);
+  assert.deepEqual(zBounds(ref, "Sc_bg026_organ").map((z) => z.toFixed(3)), zBounds(s26, "Organ_1 (batched)").map((z) => z.toFixed(3)));
+  assert.deepEqual(zBounds(bgp, "Sc_bg039_BGP_Logo_Neon").map((z) => z.toFixed(3)), zBounds(s39, "BGP_Logo_Panel_Neon").map((z) => z.toFixed(3)));
+  assert.equal(hallIn("music_hall_2").shift, 0);
 });

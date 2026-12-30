@@ -437,7 +437,7 @@ export class CampusStage {
    * needs from the walk: a show's performers, while one plays (the timelines' avatar tracks, gobos and aimed lights on
    * them), and `hooks` (its floor as it loads).
    */
-  private makeVenue(index: LiveIndex, liveBase: string, parts: VenueParts, parent: THREE.Object3D, hooks: Pick<VenueHost, "loaded" | "keepApart">): LiveVenue {
+  private makeVenue(index: LiveIndex, liveBase: string, parts: VenueParts, parent: THREE.Object3D, hooks: Pick<VenueHost, "loaded" | "keepApart" | "crowdFromDumpOnly">): LiveVenue {
     const r = this.renderer;
     return new LiveVenue({
       ...hooks,
@@ -478,7 +478,8 @@ export class CampusStage {
       this.ground.add(group);
       this.concertRoom = group;
       const floor: { ground: Ground | null } = { ground: null };
-      const venue = this.makeVenue(index, liveBase, parts, group, { loaded: (scene) => (floor.ground = new Ground(scene)) });
+      // (its crowd only as the dump has it: the hall concerts' rows)
+      const venue = this.makeVenue(index, liveBase, parts, group, { loaded: (scene) => (floor.ground = new Ground(scene)), crowdFromDumpOnly: true });
       venue.show(true);
       const ok = await venue.whenSettled;
       if (this.disposed || !ok || !floor.ground) {

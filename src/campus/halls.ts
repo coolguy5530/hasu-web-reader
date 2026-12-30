@@ -1,3 +1,4 @@
+import type { AudienceStageJson } from "../live/audience";
 import type { VenueParts } from "../live/liveVenue";
 
 /**
@@ -17,6 +18,15 @@ import type { VenueParts } from "../live/liveVenue";
  * 2月度 25). None has song lighting or crowd tracks in the data: the stage keeps its own materials and its 436 audience
  * figures stand as the scene has them. Start performance is on the hall's floor where those figures stand, from the
  * stage's edge to the Stand camera (`figuresReach`; the same in all five versions).
+ *
+ * 2nd music hall, 八重咲ステージ (M17c): eight recordings, on the stage each index names (3月度, AUTUMN LINKED CARNIVAL 第1部 and
+ * 第2部 and 蓮華祭 on 26, 105期OPENING！ on 33, 撫子祭 on 35, 竜胆祭 on 37, Bloom Garden Party on 39). 竜胆祭 and Bloom Garden
+ * Party have their songs' timelines in the game's bundles: their own lighting, moving lights, screens, effects and song
+ * cameras, and On air. The other six keep the stage's own materials, and their crowd its own penlight colours (the
+ * exports' stand-ins left out, as the Unity walk leaves them: D4, D5, the user's decision of 2026-12-25). The hall's crowd
+ * shows while a song plays, as the walk shows crowds. Start performance is on the crowd's front block, the floor right
+ * before the stage (`3d_stage_NN_audience.json`'s area 0, the same in all five versions). The reference's `music_hall_2`
+ * is stage 26's space and its Bloom Garden Party dressing stage 39's, so no shift.
  */
 
 /** Where a show starts from: a stretch of floor (three.js x and z) within 2 m of a height (liveShow.ts's). */
@@ -46,8 +56,14 @@ export interface Hall {
   crowd: boolean;
   /** The place's space less its stages' along z (m): she moves by it onto a concert's stage, and back. */
   shift: number;
-  /** Where Start performance is, in its stages' space. */
-  reach: Reach;
+  /** Where Start performance is, in its stages' space: a fixed footprint, or a block of a stage's crowd (`CrowdBlock`). */
+  reach: Reach | CrowdBlock;
+}
+
+/** A block of a stage's crowd (`3d_stage_<stage>_audience.json`'s `area`): `HallConcerts.CrowdBlockReach`. */
+export interface CrowdBlock {
+  crowd: string;
+  area: number;
 }
 
 /** The chip where neither song lighting nor crowd tracks are in the data (`HallConcerts.Unlit`). */
@@ -76,6 +92,30 @@ export function figuresReach(points: readonly { x: number; y: number; z: number 
   return { x0: x0 - margin, x1: x1 + margin, z0: z0 - margin, z1: z1 + margin, y: y / near.length };
 }
 
+/**
+ * The reach of a crowd block (`CampusCrowd.AreaBounds`): its seats' footprint with their axis offsets and `margin` round
+ * (three.js space: the layout's Unity x mirrored), at their mean height. null without that block.
+ */
+export function areaReach(layout: AudienceStageJson, area: number, margin: number): Reach | null {
+  const a = layout.areas.find((x) => x.area === area);
+  if (!a?.seats.length) return null;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ys = 0;
+  for (const [x, y, z] of a.seats) {
+    x0 = Math.min(x0, x);
+    x1 = Math.max(x1, x);
+    z0 = Math.min(z0, z);
+    z1 = Math.max(z1, z);
+    ys += y;
+  }
+  const off = (k: number, end: 0 | 1) => a.axisOffset?.[k]?.[end] ?? 0;
+  // Unity [x0 + lo − m, x1 + hi + m] → three −that, reversed
+  return {
+    x0: -(x1 + off(0, 1) + margin), x1: -(x0 + off(0, 0) - margin),
+    z0: z0 + off(2, 0) - margin, z1: z1 + off(2, 1) + margin,
+    y: ys / a.seats.length,
+  };
+}
+
 /** A reach moved `dz` along z (a stage's into the place's space). */
 export const shifted = (r: Reach, dz: number): Reach => ({ ...r, z0: r.z0 + dz, z1: r.z1 + dz });
 
@@ -93,6 +133,11 @@ export const HALLS: readonly Hall[] = [
     lives: ["fes-20231030", "fes-20231030-2", "fes-20231228", "fes-20240229"], lit: [], note: UNLIT, crowd: false,
     shift: 0.9, reach: FIRST_HALL_REACH,
   },
+  {
+    id: "hall2", name: "2nd music hall", place: "music_hall_2", stages: ["26", "33", "35", "37", "39"],
+    lives: ["fes-20240328", "fes-20241028", "fes-20241028-2", "fes-20250330", "fes-20250430", "fes-20250629", "fes-20251031", "fes-20260330"],
+    lit: ["fes-20251031", "fes-20260330"], note: UNLIT, crowd: true, shift: 0, reach: { crowd: "26", area: 0 },
+  },
 ];
 
 /** The hall in a place, or null. */
@@ -108,6 +153,11 @@ export const STAGE_NAMES: Readonly<Record<string, string>> = {
   "19": "1st music hall, Halloween",
   "22": "1st music hall, projection mapping",
   "25": "1st music hall, winter",
+  "26": "2nd music hall",
+  "33": "2nd music hall, 2025-04",
+  "35": "2nd music hall, 2025-06",
+  "37": "2nd music hall, 2025-10",
+  "39": "2nd music hall, 2026-03",
 };
 
 /**
