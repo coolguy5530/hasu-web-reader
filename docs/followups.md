@@ -522,7 +522,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 ## Repo and infrastructure
 
 - **Serve the assets from Cloudflare R2** (#753) (2026-12-29): switched 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`;
-  `docs/asset-server.md`, "Cloudflare R2"). Left: Cloudflare's numbers in the admin site, an iPhone Safari playback check,
+  `docs/asset-server.md`, "Cloudflare R2"). Monitoring moved to Cloudflare's analytics (the admin's Overview, the hourly
+  hasu-cf-watch and its alerts; `docs/monitoring.md`, "Cloudflare"). Left: an iPhone Safari playback check,
   and **(ask)** about two quiet weeks on (around 2027-01-13) retiring the Cloud CDN load balancer and its signing key, with
   #755.
 - **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror

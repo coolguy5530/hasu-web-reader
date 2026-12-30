@@ -20,6 +20,7 @@ import {
   verifyGoogleIdToken,
 } from "../shared/auth.mjs";
 import { createLogging, createMetadataAuth, createMonitoring, createStorage } from "../shared/gcp.mjs";
+import { createCloudflareAnalytics } from "../shared/cloudflare.mjs";
 import { cleanName, createBetaStore } from "../shared/betaStore.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { STAGE_FAILED, STAGE_KILLED, STAGE_OUTCOMES, stageStarted } from "../shared/stageReport.mjs";
@@ -548,6 +549,8 @@ export function createAdminHandler({
   /** the Live Grand Prix's bucket (../shared/gpStore.mjs), and its service's address (GP_URL) */
   gp = null,
   gpUrl = "",
+  /** the assets' traffic on Cloudflare and R2 (../shared/cloudflare.mjs), or null where no analytics token is set */
+  cloudflare = null,
   fetchImpl = globalThis.fetch,
   previewUrl = "",
   devLogin = false,
@@ -565,7 +568,7 @@ export function createAdminHandler({
   };
 
   const overview = cached(120_000, async (days) => {
-    const [openEntries, requests, latency, instances, storage] = await Promise.all([
+    const [openEntries, requests, latency, instances, storage, cf] = await Promise.all([
       settle(
         logEntries(
           `${signerLogs} AND logName="projects/${project}/logs/run.googleapis.com%2Frequests" AND httpRequest.requestUrl=~"/live/[^/?]+/index\\.json" AND timestamp>="${since(days)}"`,
@@ -584,6 +587,8 @@ export function createAdminHandler({
       settle(series('metric.type="storage.googleapis.com/storage/total_bytes"', {
         hours: 72, alignSec: 86_400, aligner: "ALIGN_MEAN", groupBy: ["resource.label.bucket_name"],
       })),
+      // the assets on R2 since the switch (2026-12-30, #753): what the Cloud CDN's numbers were
+      cloudflare ? settle(cloudflare.traffic({ from: clock() - days * 86_400_000, to: clock() })) : null,
     ]);
     const now = clock();
     return {
@@ -596,6 +601,7 @@ export function createAdminHandler({
       storage: Array.isArray(storage)
         ? Object.fromEntries(storage.map((s) => [s.labels.bucket_name, s.points.at(-1)?.[1] ?? null]))
         : storage,
+      cf,
     };
   });
 
@@ -870,6 +876,18 @@ export function createAdminHandler({
   };
 }
 
+/** The Overview's R2 part, or null: a missing or unusable token loses that part, never the whole site. */
+function cloudflareFromEnv(env = process.env) {
+  const token = (env.CF_ANALYTICS_TOKEN || "").trim();
+  if (!token) return null;
+  try {
+    return createCloudflareAnalytics({ token });
+  } catch (e) {
+    log("WARNING", `no Cloudflare analytics: ${e.message}`, { event: "admin-read" });
+    return null;
+  }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const project = process.env.PROJECT_ID || "hasu-archive";
   const getAccessToken = createMetadataAuth();
@@ -906,6 +924,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     fixes: fixesStorage ? createFixStore(fixesStorage) : null,
     gp: gpStorage ? createGpStore(gpStorage) : null,
     gpUrl: (process.env.GP_URL || "").replace(/\/+$/, ""),
+    cloudflare: cloudflareFromEnv(),
     previewUrl: process.env.KARAOKE_PREVIEW_URL || process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });

@@ -1,0 +1,9 @@
+description: >-
+  Runs of the GCS to R2 mirror (Cloud Run job hasu-r2-sync, services/r2-sync/sync.py, #753) that ended with errors:
+  its one summary line per run at severity ERROR (copies or deletes that failed, or deletes over --max-deletes)
+filter: >-
+  resource.type="cloud_run_job" AND resource.labels.job_name="hasu-r2-sync"
+  AND jsonPayload.event="r2-sync" AND severity="ERROR"
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
