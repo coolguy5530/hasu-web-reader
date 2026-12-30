@@ -9,7 +9,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | Piece | What it is |
 | --- | --- |
 | `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL for `<path>` in the bucket: on the Cloud CDN for versioned requests (since 2026-12-18), a GCS V4 URL otherwise (up to 7 days for versioned links, 1 hour otherwise). |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (`SIGNING_MODE=r2`, since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; `SIGNING_MODE=cdn` is the rollback. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. From 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) to the switch to R2 on 2026-12-30 08:40 UTC the signer sent versioned requests here; it's now the rollback (`SIGNING_MODE=cdn`), kept about two weeks. See "Cloud CDN" below. |
 | Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | A public mirror of the served folders (53 GB) on Cloudflare, which charges nothing for downloads (#753, since 2026-12-29). Filled from the bucket by the Cloud Run job `hasu-r2-sync` (`services/r2-sync/`). Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, signer `00024-8xw`) the signer sends every request there, and pages build their links to it. See "Cloudflare R2" below. |
@@ -19,26 +19,20 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 | `hasu-gp` and `gs://hasu-archive-gp` | The Live Grand Prix service (`services/gp/`, `https://hasu-gp-396219585185.us-central1.run.app`, `docs/grand-prix.md`): Discord sign-in, counted runs replayed on the stage engine, rankings. Its private bucket holds players, runs and the days' boards; its service account (`hasu-gp`) has `objectUser` on it, and so does `hasu-admin`. It never touches this bucket. |
 
-```
-browser (Pages or localhost)
-   │ GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb   (Origin: coolguy5530.github.io)
-   ▼
-Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBlob
-   │ 302 Location: https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&Signature=…  (Cloud CDN, below;
-   │               unversioned requests: https://storage.googleapis.com/hasu-archive-assets/…?X-Goog-Signature=…)
-   ▼
-the CDN (or GCS) serves the bytes (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
-```
-
-Since the prefix signatures (2026-12-20, "Prefix signatures" below) a page that has them skips the signer for
-versioned files and asks the CDN directly:
+Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, "Cloudflare R2" below):
 
 ```
-browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base, expires, prefixes }
-browser ── GET https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&URLPrefix=…&Expires=…&KeyName=…&Signature=…
+browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base: https://assets.hasu-archive.com, prefixes: { "3d/": "", … } }
+browser ── GET https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…        (a page with that answer: no signer hop)
+browser ── GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb?v=…     (the first load, unversioned files, live/<id>/index.json)
+   │ 302 Location: https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…
    ▼
-the CDN serves the bytes (the same cache entry as a per-file link: its cache key is path + v)
+Cloudflare's cache, filled from the R2 bucket (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
 ```
+
+Until then (and on a rollback to `SIGNING_MODE=cdn`) the 302 went to a signed Cloud CDN link for versioned requests
+(`https://249.242.233.8.bc.googleusercontent.com/…?v=…&Signature=…`) and to a 1-hour GCS V4 link otherwise, and pages built
+prefix-signed CDN links themselves ("Prefix signatures" below).
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
 (`gs://hasu-web-reader-assets`, `gs://hasu-web-reader-docs`, `https://hasu-asset-signer-278890546984.us-central1.run.app`).

@@ -126,8 +126,10 @@ balancer in front could), so for the signer → GCS redirect Chrome reports `tra
 wraps `fetch` and adds each cross-origin response's `Content-Length` (CORS-safelisted). That counts browser-cache
 hits too (a response can't tell), counts a download when its headers arrive (finished or not), and misses what
 doesn't use fetch: `TextureLoader` images and `<audio>` (the live's `audio.m4a`, the story's voices and BGM). The
-Since the CDN cutover (`SIGNING_MODE=cdn`, #204) the files come from the CDN's load balancer, and since 2026-12-18
-its backend bucket adds `Timing-Allow-Origin: *` (`services/cdn/setup.sh`, `--custom-response-header`); the signer's
+Since the switch to R2 (2026-12-30 08:40 UTC, `SIGNING_MODE=r2`, #753) the files come from `assets.hasu-archive.com`,
+where a Cloudflare Transform Rule adds `Timing-Allow-Origin: *` (`docs/asset-server.md`, "Cloudflare R2"); from the CDN
+cutover (#204) until then they came from the CDN's load balancer, whose backend bucket adds it (`services/cdn/setup.sh`,
+`--custom-response-header`, since 2026-12-18). The signer's
 302 sends it too, since every hop of a redirect must. So the bucket's entries carry real sizes and the report uses
 them instead of the tap (`bytesFrom: "timing"`: cache hits 0, everything counted, `<audio>` included). Reports still
 say `length` for a while from browsers holding a day-cached 302 to storage.googleapis.com (2026-12-18 03–04 UTC:
@@ -331,7 +333,7 @@ tab (above) leaves a player off the rankings.
 | Alert | Fires when |
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
-| hasu CDN: 403s | the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
+| hasu CDN: 403s | (serves nothing since the switch to R2 on 2026-12-30, so quiet unless rolled back) the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
 | hasu assets: over 500 GiB sent in 24 h | the bucket's sent bytes or the CDN's response bytes pass 500 GiB over a rolling 24 hours (about $45–60). 2026-12-12 sent about 790 GiB ($85); Dec 13–15 340–500 GiB a day. Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
