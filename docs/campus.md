@@ -308,10 +308,14 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   `_SecondaryColor.a` on the face, which the game's own shaders don't draw, so nothing shows, as in the game; back to
   the material's own when the talk ends.
 - **Seated, walking, running and lying motions aren't played** (`standing.ts`): a cued motion the game's motion list
-  (`3d/metadata/motions.json`, fetched as the walk comes up, 49 kB compressed) describes with 着座, 歩, 走, 座る or 寝.
-  On the walk everyone stands, and a seated motion sat her on air. She stays in the motion she's in, or standing; her
-  expression, voice, blush and tears go on. In the site's talk files that's 1,140 of the 6,012 cued motions, in 319 of
-  1,232 talks. Until the list is in, every motion plays (as the Unity walk without its file).
+  (`3d/metadata/motions.json`, fetched as the walk comes up, 49 kB compressed) describes as seated (着座, 座る, 座り,
+  に座って: not 座っている人に…, where someone else sits), walking (歩, but not 一歩 or 二歩, a step taken in place),
+  running (走) or lying (寝). On the walk everyone stands, and a seated motion sat her on air. She stays in the motion
+  she's in, or standing; her expression, voice, blush and tears go on. In the site's talk files that's 1,123 of the
+  6,012 cued motions, in 313 of 1,232 talks. Until the list is in, every motion plays (as the Unity walk without its
+  file). The words were the Unity walk's (着座, 歩, 走, 座る, 寝) until the user's change on 2026-12-30: they missed
+  体育座り, 女の子座り and 座席に座って, and left out 25 standing gestures with a step (一歩近づいて抱き着く…); 698 of
+  the list's 2,522 motions now, 720 before.
 
 Both composed, approved for the Unity walk and the browser alike (rows in `docs/data-not-from-the-dump.md`). Still to
 come in item 9: the members' own chats staged the same way, their voices from the speaker (needs the living campus,
