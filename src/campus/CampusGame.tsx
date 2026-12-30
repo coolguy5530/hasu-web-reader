@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { CampusStage, npcWhere, unbuildable, type Npc } from "./campusStage";
+import { CAMPUS_PLACE, CampusStage, npcWhere, unbuildable, type Npc } from "./campusStage";
 import { startPlaceOf } from "./walkState";
 import { Joystick } from "./Joystick";
 import { Dialogue } from "./Dialogue";
@@ -70,6 +70,8 @@ export default function CampusGame() {
   // a show playing (shows.ts): its concert bar instead of the walk's HUD and map; the joystick while she walks in its crowd
   const session = shows.current?.session ?? null;
   const performing = !!session?.active;
+  // (the minimap and the crowd are the campus's: `CampusHud.OnCampus`)
+  const onCampus = stage.current?.place === CAMPUS_PLACE;
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
   const [fallbackNote, setFallbackNote] = useState(!full);
@@ -300,7 +302,7 @@ export default function CampusGame() {
           <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
         </div>
       )}
-      {!game && !performing && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} />}
+      {!game && !performing && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} />}
       {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
@@ -322,8 +324,8 @@ export default function CampusGame() {
           // (a side list open counts: the HUD's own menu, on the same layer, closes and can't open over it)
           talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null || places}
           prompt={hudPrompt}
-          clock={stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
-          crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
+          clock={onCampus && stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
+          crowd={status === "ready" && onCampus && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
           overheard={null}
           signs={signs}
           members={data?.npcs ?? []}

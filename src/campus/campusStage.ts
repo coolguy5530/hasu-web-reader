@@ -30,7 +30,8 @@ import { MinigamePlace, isMinigame } from "./minigames/frame";
 import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
-import { CAMPUS } from "./places";
+import { CAMPUS, placeOf, sceneOf, type Place } from "./places";
+import { disposeReferenceRoom, eyeOf, facingOf, loadReferenceRoom, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { moodOf } from "./daylightLook";
 
@@ -86,10 +87,18 @@ export const TALK_DISTANCE = 2.4;
 /** The campus as a place (`CampusBootstrap.Campus`; places.ts has every place). */
 export const CAMPUS_PLACE = CAMPUS;
 /**
- * Whether she can go to place `id` (places.ts has every place): the campus and the minigames registered so far, until
- * the others load (port plan item 20).
+ * Whether she can go to place `id` (places.ts has every place): the campus, the reference's rooms (by a room's id or one
+ * of its light versions') and the minigames registered so far; the game's places come with the port's item 22.
  */
-const canGo = (id: string) => id === CAMPUS_PLACE || isMinigame(id);
+const canGo = (id: string) => id === CAMPUS_PLACE || isMinigame(id) || placeOf(id)?.kind === "room";
+/** The campus's background while it loads and behind it. */
+const CAMPUS_BACKGROUND = "#10131b";
+
+/** Where she arrives in a place, and facing which way (a door's own spot: the port's item 21). */
+export interface Arrival {
+  at: THREE.Vector3;
+  yaw: number;
+}
 /** The keys that move her (walkState.ts: only while the walk has the keys). */
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 /** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
@@ -151,8 +160,13 @@ export class CampusStage {
   offerFor: ((n: Npc) => TalkOffer | null) | null = null;
   /** Loading, ready or failed; busy; what E does; who has the keys (walkState.ts). */
   readonly walk = new WalkState();
-  /** Where she is (a place's id). */
+  /** Where she is (a place's id), and the scene of it that's loaded (a reference room's light version; else null). */
   place = CAMPUS;
+  roomScene: string | null = null;
+  /** The reference room she's in, as loaded (null on the campus). */
+  private indoor: LoadedRoom | null = null;
+  /** Where she left the campus, to come back to there by Places or a link (`CampusBootstrap.returnAt`). */
+  private returnAt: Arrival | null = null;
   /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
   private startAt: string | null = null;
   /** Closes the talk's layer over the walk's keys. */
@@ -245,7 +259,7 @@ export class CampusStage {
     this.scene.add(this.ground);
     this.scene.add(this.camera);
     this.scene.add(this.staging.tears.fx);
-    this.scene.background = new THREE.Color("#10131b");
+    this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     this.setting = new LiveSetting({
       renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
       invalidate: () => {},
@@ -416,13 +430,132 @@ export class CampusStage {
     return true;
   }
 
-  /** Go to a place (port plan item 20 loads the others, held "moving" meanwhile; the campus is the only one so far). */
-  private goTo(id: string) {
+  /** Go to a place: a minigame's (enterMinigame), or another place loaded in place of this one (changePlace). */
+  private goTo(id: string, arrive?: Arrival) {
     if (isMinigame(id)) {
       void this.enterMinigame(id);
       return;
     }
-    this.place = id;
+    const place = placeOf(id);
+    // (a light version named: that one; the room's own id: the scene it shows now, sceneOf)
+    if (place) void this.changePlace(place, id !== place.id && place.scenes?.includes(id) ? id : null, arrive);
+  }
+
+  /**
+   * Into another place (`CampusBootstrap.Go`; port plan item 20), the walk held "moving" meanwhile: the talk ends, the
+   * members go with the campus (built again near her when she's back), the place she's in is freed and the next one
+   * loaded, with its own floor (Ground), and she arrives: at `arrive` (a door's spot), else where she left the campus,
+   * else at the room's own spawn. A place that doesn't load takes her back to the campus; a campus that doesn't load
+   * fails the walk. `scene`: a reference room's light version (else the one the room shows now: sceneOf).
+   */
+  private async changePlace(place: Place, scene: string | null, arrive?: Arrival) {
+    const p = this.player;
+    if (!p) return;
+    const done = this.walk.hold("moving");
+    this.setTalking(null);
+    p.wantSpeed = 0;
+    if (this.place === CAMPUS_PLACE) {
+      this.returnAt = { at: p.position.clone(), yaw: p.yaw };
+      for (const n of this.npcs) this.freeNpc(n);
+    }
+    p.stand.visible = p.shadow.visible = false; // (nowhere to stand till the next place is in)
+    try {
+      try {
+        await this.loadPlace(place, scene);
+      } catch (e) {
+        if (this.disposed || place.id === CAMPUS_PLACE) throw e;
+        console.warn(`[campus] ${place.id} didn't load; back to the campus`, e);
+        await this.loadPlace(placeOf(CAMPUS_PLACE)!, null);
+        arrive = undefined;
+      }
+      if (this.disposed) return;
+      this.arrive(arrive);
+    } catch (e) {
+      console.warn("[campus]", e);
+      if (!this.disposed) this.walk.setStatus("failed");
+    } finally {
+      if (!this.disposed) p.stand.visible = p.shadow.visible = true;
+      done();
+    }
+  }
+
+  /** The place she's in freed, and `place` loaded instead (its scene `scene`, or the one it shows now). */
+  private async loadPlace(place: Place, scene: string | null) {
+    this.unloadPlace();
+    if (place.kind === "campus") {
+      const venue = await this.loadCampus();
+      if (this.disposed) {
+        this.daylight?.dispose();
+        this.daylight = null;
+        venue.release();
+        return;
+      }
+      this.venue = venue;
+      this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+      this.place = CAMPUS_PLACE;
+      this.applyCrowd();
+      return;
+    }
+    const id = scene ?? sceneOf(place);
+    if (!id) throw new Error(`${place.id} has no scene to load`);
+    const room = await loadReferenceRoom(this.loader, id);
+    if (this.disposed) {
+      disposeReferenceRoom(room.group);
+      return;
+    }
+    this.indoor = room;
+    this.ground.add(room.group);
+    this.walkable = new Ground(room.group);
+    this.scene.background = room.background;
+    // (the members in the site's own light for rooms, the character viewer's; the campus's tracks set theirs again)
+    applyLight(DEFAULT_LIGHT);
+    this.place = place.id;
+    this.roomScene = id;
+  }
+
+  /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
+  private unloadPlace() {
+    // (the day goes with the campus: the toon shaders' light is the page's again)
+    this.daylight?.dispose();
+    this.daylight = null;
+    if (this.venue) {
+      this.venue.release();
+      this.venue = null;
+      this.setting.releaseBloom();
+    }
+    if (this.room) {
+      disposeRoom(this.room);
+      this.room.removeFromParent();
+      this.room = null;
+    }
+    if (this.indoor) {
+      this.indoor.group.removeFromParent();
+      disposeReferenceRoom(this.indoor.group);
+      this.indoor = null;
+    }
+    this.walkable?.dispose();
+    this.walkable = null;
+    this.roomScene = null;
+  }
+
+  /** She arrives where `at` says, else where she left the campus (on it), else at the room's own spawn. */
+  private arrive(at?: Arrival) {
+    const p = this.player;
+    if (!p) return;
+    let to = at;
+    if (!to && this.place === CAMPUS_PLACE) to = this.returnAt ?? undefined;
+    if (!to && this.indoor) {
+      const { meta } = this.indoor;
+      const [x, eye, z] = meta.spawn.pos;
+      to = { at: new THREE.Vector3(x, eye - eyeOf(meta), z), yaw: facingOf(meta.spawn.yaw) };
+    }
+    if (!to) return;
+    const g = this.walkable;
+    const y = g?.floorAt(to.at.x, to.at.z, to.at.y);
+    const spot = y != null ? new THREE.Vector3(to.at.x, y, to.at.z) : g?.openSpotNear(to.at.x, to.at.z, to.at.y) ?? to.at;
+    p.placeAt(spot, to.yaw);
+    this.camYaw = to.yaw;
+    this.camPitch = FOLLOW.pitch;
   }
 
   /**
@@ -537,8 +670,8 @@ export class CampusStage {
    */
   private keepNpcs() {
     const p = this.player;
-    // (not while you switch who you walk as: who's met is known after it)
-    if (!p || this.walk.isHeld("switching")) return;
+    // (not while you switch who you walk as: who's met is known after it; on the campus only, where their spots are)
+    if (!p || this.walk.isHeld("switching") || this.place !== CAMPUS_PLACE) return;
     const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
     const far = this.lowMemory ? FAR.phone : FAR.desktop;
     for (const n of toFree(this.npcs, PLACING, p.position, far, this.talking)) this.freeNpc(n);
@@ -552,7 +685,8 @@ export class CampusStage {
     let m: CampusMember | null = null;
     // (a costume that didn't load is tried again; one that loaded but can't stand isn't: CampusBootstrap.Build)
     let outcome: "built" | "retry" | "give up" | "gone" = "retry";
-    const gone = () => this.disposed || !this.npcs.includes(n); // (the page is gone, or she's who you walk as now)
+    // (the page is gone, she's who you walk as now, or you've left the campus, where her spot is)
+    const gone = () => this.disposed || !this.npcs.includes(n) || this.place !== CAMPUS_PLACE;
     try {
       m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
       if (gone()) outcome = "gone";
@@ -1030,7 +1164,8 @@ export class CampusStage {
     );
     let d = this.camDistance;
     const eye = target.clone().addScaledVector(back, d);
-    const hit = this.walkable?.sightline(target, eye);
+    // (indoors only what faces her stops it: a shell seen from behind, a room's open side, lets it through)
+    const hit = this.walkable?.sightline(target, eye, this.place !== CAMPUS_PLACE);
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     this.camera.position.copy(target).addScaledVector(back, d);
     // (its own up and lens, which a show's camera may have tilted or zoomed)
@@ -1071,11 +1206,7 @@ export class CampusStage {
     for (const m of this.everyone()) m.dispose();
     this.members = [];
     this.player = null;
-    this.daylight?.dispose(); // (the members' light as the page found it)
-    this.daylight = null;
-    this.venue?.release();
-    if (this.room) disposeRoom(this.room);
-    this.walkable?.dispose();
+    this.unloadPlace();
     this.setting.dispose();
     this.kit.dispose();
     this.ktx2.dispose();
