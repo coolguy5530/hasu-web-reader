@@ -34,7 +34,7 @@ import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, pro
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
-import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { Audience, AudienceTimeline, dumpOnlyAudience, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
 import type { LiveIndex } from "./motion";
 import type { Vec3 } from "./humanoid";
@@ -119,6 +119,13 @@ export interface VenueHost {
   loaded?(venue: THREE.Object3D): void;
   /** Renderers to leave out of the venue's batches (the campus walk's day colours each of its outfield's by name). */
   keepApart?(mesh: THREE.Mesh): boolean;
+  /**
+   * The crowd plays only what the dump gives (the campus walk's concerts, as its Unity walk does: the user, 2026-12-25):
+   * the live's own tracks and the operator's reactions over them, else the venue's own penlight colours; not the
+   * exports' stand-ins (timelines copied from another live, penlights derived from the roster or a unit's singers, the
+   * stand-in clip over a reaction where the timeline isn't in the dump: dumpOnlyAudience).
+   */
+  crowdFromDumpOnly?: boolean;
   /** Loading ended (in or failed): the stage shows or hides its own floor. */
   settled?(): void;
 }
@@ -1221,12 +1228,15 @@ export class LiveVenue {
       this.index.timelines?.length ? this.liveFile<AudienceJson>("audience.json").then((r) => r.json) : Promise.resolve(null),
     ]);
     if (!gltf || this.disposed) return;
-    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
-    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    // (the walk's crowds: the live's own tracks only, and no stand-in clip over a reaction where the dump has no timeline)
+    const dumpOnly = !!this.host.crowdFromDumpOnly;
+    const own = tracks && dumpOnly ? dumpOnlyAudience(tracks) : tracks;
+    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), own?.penlights);
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions (on the stand-in clip)
     const reactions = this.index.audienceReactions ?? [];
-    if (tracks || (reactions.length && this.index.timelines?.length)) {
-      const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
-      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions);
+    if (own || (!dumpOnly && reactions.length && this.index.timelines?.length)) {
+      const data: AudienceJson = own ?? { stage: this.index.stage ?? null, timelines: {} };
+      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions, !dumpOnly);
     }
     this.host.parent.add(this.crowdModel.group);
     this.invalidate();
