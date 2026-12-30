@@ -87,6 +87,15 @@ export class Ground {
     return null;
   }
 
+  /** The heights of every level surface under (x, z) between `top` and `bottom` (m), from the top down. */
+  floorsUnder(x: number, z: number, top: number, bottom: number): number[] {
+    this.caster.set(new THREE.Vector3(x, top, z), DOWN);
+    this.caster.far = top - bottom;
+    return this.caster.intersectObject(this.mesh, false)
+      .filter((h) => h.face && Math.abs(h.face.normal.y) >= LEVEL)
+      .map((h) => h.point.y);
+  }
+
   /**
    * How far she can go from `from` (feet) along the level direction `dir` (unit) before a wall, up to `far` (m), her
    * radius kept clear: rays at knee and chest height, and one each side of her, meet no steep surface sooner.
