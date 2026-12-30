@@ -20,6 +20,7 @@ import { campusCostume, type CampusData, type CampusNpc, type CampusTalk } from 
 import { TalkStaging } from "./talkStaging";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
+import type { TalkOffer } from "./Dialogue";
 
 export type { CampusStatus };
 
@@ -103,6 +104,10 @@ export class CampusStage {
   readonly signs: CampusSign[] = [];
   /** The HUD's keys while the walk has them (C, K, B, Q: hud/CampusHud.tsx), after moving and E. */
   hudKeys: KeyHandler | null = null;
+  /** The message window's keys while a talk is up (its next line, a host's Start, Esc: Dialogue.tsx). */
+  talkKeys: KeyHandler | null = null;
+  /** What a member offers on her talk's last line (a minigame's host: the port's item 31 sets it), or none. */
+  offerFor: ((n: Npc) => TalkOffer | null) | null = null;
   /** Loading, ready or failed; busy; what E does; who has the keys (walkState.ts). */
   readonly walk = new WalkState();
   /** Where she is (a place's id). */
@@ -405,9 +410,9 @@ export class CampusStage {
     this.talking = n;
     this.stick = { x: 0, y: 0 };
     this.staging.end();
-    // (the talk has the keys: its own window takes them, Dialogue.tsx)
+    // (the talk has the keys: its window's, Dialogue.tsx)
     this.closeTalk?.();
-    this.closeTalk = n ? this.walk.openLayer("talk") : null;
+    this.closeTalk = n ? this.walk.openLayer("talk", (e) => this.talkKeys?.(e) ?? false) : null;
     if (n && talk) {
       this.staging.begin(talk, n.data.cid, n.member, this.player);
       this.staging.line(0);

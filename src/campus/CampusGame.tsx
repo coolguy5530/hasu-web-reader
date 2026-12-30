@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import { CampusStage, type Npc } from "./campusStage";
 import { startPlaceOf } from "./walkState";
 import { Joystick } from "./Joystick";
-import { Dialogue } from "./Dialogue";
+import { Dialogue, type TalkOffer } from "./Dialogue";
 import { Minimap } from "./Minimap";
 import { CampusHud, type HudPrompt } from "./hud/CampusHud";
 import { SIGN_REACH } from "./hud/doorNames";
@@ -33,7 +33,7 @@ export default function CampusGame() {
   const [data, setData] = useState<CampusData | null>(null);
   const [map, setMap] = useState<ReturnType<CampusStage["renderMap"]>>(null);
   const [prompt, setPrompt] = useState<string | null>(null);
-  const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk } | null>(null);
+  const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk; offer: TalkOffer | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const touch = isTouch();
   const full = playsFullCampus();
@@ -86,8 +86,12 @@ export default function CampusGame() {
   const startTalk = useCallback((n: Npc): boolean => {
     const t = nextTalk(n.data, data?.as);
     if (!t || !stage.current) return false;
-    stage.current.setTalking(n, t);
-    setTalk({ npc: n, talk: t });
+    const s = stage.current;
+    s.setTalking(n, t);
+    // (her Start ends the talk, then does what she offered)
+    const o = s.offerFor?.(n) ?? null;
+    const offer = o && { label: o.label, accept: () => (s.setTalking(null), setTalk(null), o.accept()) };
+    setTalk({ npc: n, talk: t, offer });
     setPrompt(null);
     return true;
   }, [data?.as]);
@@ -142,6 +146,9 @@ export default function CampusGame() {
   }, [status]);
   const setWalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.hudKeys = keys;
+  }, []);
+  const setTalkKeys = useCallback((keys: KeyHandler | null) => {
+    if (stage.current) stage.current.talkKeys = keys;
   }, []);
 
   // E's first act: talking to the member near her (walkState.ts ACTS)
@@ -210,7 +217,16 @@ export default function CampusGame() {
         />
       )}
       {talk && data && (
-        <Dialogue data={data} npc={talk.npc.data} talk={talk.talk} onLine={(i) => stage.current?.talkLine(i)} onClose={endTalk} />
+        <Dialogue
+          data={data}
+          npc={talk.npc.data}
+          talk={talk.talk}
+          offer={talk.offer}
+          touch={touch}
+          onLine={(i) => stage.current?.talkLine(i)}
+          onClose={endTalk}
+          setKeys={setTalkKeys}
+        />
       )}
     </div>
   );
