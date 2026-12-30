@@ -528,6 +528,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   `pjsk/ui/`). Options: CDN links for unversioned requests with `v` = the object's generation, version those paths in
   the client, a per-IP rate limit in the signer. December's estimated spend and how it was measured: `docs/monitoring.md`,
   "Not covered yet".
+- **Serve the assets from Cloudflare R2** (#753) (2026-12-29) **(ask)**: sized in the issue. Only the 53 GB the site
+  serves (160k objects, largest 137 MiB) would move; `archive/` and `dump/` stay on GCS. R2 has no egress fees, so about
+  $550–650 a month comes down to ~$18–22 (public behind a custom domain), ~$45 (signed with WAF HMAC on Pro) or ~$25–33 (a
+  Worker). Needs a Cloudflare account and a domain, and the user's pick of access model. Check Brotli `Content-Length`
+  (`no-transform`), Range and CORS on a few files first. Settles #752 too.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.
