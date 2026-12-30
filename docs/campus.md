@@ -148,9 +148,15 @@ Kaho's and then Ginko's mouth flapping on their voices, Ginko's 2.0 s command st
 back on their gaits with the live face.
 
 Each line keeps the reader's English, its story motion and the talk's starting line number (`?line=`); the stage puts
-her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones),
-freeing her past 70 (48). The minimap is the campus drawn once from straight above, the members as the story's little
-face icons (`charamini_icon_face_sd_<id>_01`).
+her on the open floor nearest her spot (`Ground.openSpotNear`) and builds her when you come within 48 m (32 on phones) of
+where she is now (her body once built, else her spot), freeing her past 70 (48) unless you're talking to her; since
+2026-12-30 (the port's item 3, the Unity walk's `CampusBootstrap.KeepMembers`, `keepMembers.ts`) the nearest first, three
+at a time (one at a time left those nearby missing while each costume came in), and one whose costume doesn't load is
+tried again 20 s later, three times in all, then left out for the walk (one that loads but has no standing motion isn't tried again); building pauses while you switch who you walk as. Checked 2026-12-30 in headless Chrome with five
+members within 48 m: three builds at once, four of them in within 0.3 s, and Kosuzu's costume, blocked for its first 25 s,
+failed, was tried again 20 s later and came in. The minimap is the campus drawn once from straight above, the members as
+the story's little face icons (`charamini_icon_face_sd_<id>_01`) where each one is now, none for someone whose costume
+didn't load (no pin till she's built).
 
 Phones: not run on an iPhone. The choreo viewer already draws stage 38 with all eight members on phones (The Buds);
 the walk draws the same venue with less of the show (no moving lights or screens; the crowd only when switched on) and at most the members within

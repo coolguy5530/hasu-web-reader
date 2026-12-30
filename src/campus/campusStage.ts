@@ -19,6 +19,7 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
+import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
@@ -68,12 +69,6 @@ const DRAG_TURN = Math.PI * 1.4;
 const WALK_PUSH = 0.6;
 
 /**
- * Members you meet are built when you come within NEAR (m) of where they stand and freed past FAR, one at a time (a
- * costume is 5-30 MB): the campus's parts are 40-150 m apart, so two or three are in memory at once. Closer on phones.
- */
-const NEAR = { phone: 32, desktop: 48 };
-const FAR = { phone: 48, desktop: 70 };
-/**
  * The map's square (m, the stage's space): the walkable campus from the gate (z 57) to the outdoor stage (z 136), the
  * track (x −200) to the 2nd music hall (x 200), seen from above the tallest roof (52 m).
  */
@@ -104,13 +99,24 @@ export interface WalkSnapshot {
   camera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number };
 }
 
-/** A member to meet: her data, where she stands (found at load), and her model once it's built. */
-export interface Npc {
+/**
+ * A member to meet: her data, where she is when she isn't built (her spot, the open floor nearest the data's, found at
+ * load), her model once it's built, and its build's state (keepMembers.ts).
+ */
+export interface Npc extends Kept {
   data: CampusNpc;
   spot: THREE.Vector3 | null;
   member: CampusMember | null;
-  building: boolean;
 }
+
+/** Where a member is now (built: her body; else her spot), for keeping her (keepMembers.ts) and the minimap. */
+const PLACING: Placing<Npc> = {
+  where: (n) => n.member?.position ?? n.spot,
+  built: (n) => n.member !== null,
+};
+export const npcWhere = PLACING.where;
+/** Whether she's off the map: her costume didn't load and she isn't built (keepMembers.ts). */
+export const unbuildable = (n: Npc) => offMap(n, PLACING);
 
 export class CampusStage {
   readonly renderer: THREE.WebGLRenderer;
@@ -152,7 +158,8 @@ export class CampusStage {
   private placeBefore = CAMPUS_PLACE;
   /** The talk's lines played as the story plays them (motions, faces, voices). */
   private staging = new TalkStaging();
-  private building = false;
+  /** Builds of members under way (counted here: one goes on for someone no longer met, after a switch of who you walk as). */
+  private builds = 0;
   private npcCheck = 0;
   private raf = 0;
   private last = performance.now();
@@ -429,7 +436,7 @@ export class CampusStage {
       // her spot: on open floor nearest the one the data gives, at its floor's height (not in a flower bed or a
       // hedge, nor on a roof over it)
       const [x, y, z] = d.at;
-      next.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false });
+      next.push({ data: d, spot: this.walkable?.openSpotNear(x, z, y) ?? null, member: null, building: false, tries: 0, retryAt: 0, failed: false });
     }
     for (const n of had.values()) this.freeNpc(n);
     this.npcs.splice(0, this.npcs.length, ...next);
@@ -474,51 +481,59 @@ export class CampusStage {
     }
   }
 
-  /** Build the members near her (one at a time) and free those far behind. */
+  /**
+   * Build the members near her (nearest first, three at a time) and free those far behind (CampusBootstrap.KeepMembers:
+   * keepMembers.ts), from where each one is now.
+   */
   private keepNpcs() {
     const p = this.player;
-    if (!p) return;
+    // (not while you switch who you walk as: who's met is known after it)
+    if (!p || this.walk.isHeld("switching")) return;
     const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
     const far = this.lowMemory ? FAR.phone : FAR.desktop;
-    for (const n of this.npcs) {
-      if (!n.spot) continue;
-      const d = n.spot.distanceTo(p.position);
-      if (n.member && d > far && n !== this.talking) this.freeNpc(n);
-    }
-    if (this.building) return;
-    const next = this.npcs
-      .filter((n) => n.spot && !n.member && !n.building && n.spot.distanceTo(p.position) < near)
-      .sort((a, b) => a.spot!.distanceTo(p.position) - b.spot!.distanceTo(p.position))[0];
-    if (next) void this.buildNpc(next);
+    for (const n of toFree(this.npcs, PLACING, p.position, far, this.talking)) this.freeNpc(n);
+    for (const n of toBuild(this.npcs, PLACING, p.position, near, performance.now() / 1000, this.builds)) void this.buildNpc(n);
   }
 
+  /** Her, in her uniform and her standing motion, at her spot; a build that fails is tried again later (keepMembers.ts). */
   private async buildNpc(n: Npc) {
-    this.building = n.building = true;
+    n.building = true;
+    this.builds++;
+    let m: CampusMember | null = null;
+    // (a costume that didn't load is tried again; one that loaded but can't stand isn't: CampusBootstrap.Build)
+    let outcome: "built" | "retry" | "give up" | "gone" = "retry";
+    const gone = () => this.disposed || !this.npcs.includes(n); // (the page is gone, or she's who you walk as now)
     try {
-      const m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
-      if (!m) return;
-      // (no longer met: she's who you walk as now)
-      if (this.disposed || !this.npcs.includes(n)) {
-        m.dispose();
-        return;
+      m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
+      if (gone()) outcome = "gone";
+      else if (m) {
+        // (her standing motion, else the usual standing: without one she'd be hidden, yet offered a talk)
+        const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
+        if (gone()) outcome = "gone";
+        else if (!standing) outcome = "give up";
+        else {
+          m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
+          m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
+          this.ground.add(m.stand, m.shadow);
+          void loadEmotionData(n.data.cid); // (her story face in talks)
+          n.member = m;
+          this.members.push(m);
+          m = null;
+          buildDone(n);
+          outcome = "built";
+        }
       }
-      const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
-      if (this.disposed || !standing || !this.npcs.includes(n)) {
-        // (no standing motion: she'd be hidden, yet offered a talk; tried again when you next come near. Or she's who
-        // you walk as now)
-        m.dispose();
-        return;
-      }
-      m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
-      m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
-      this.ground.add(m.stand, m.shadow);
-      void loadEmotionData(n.data.cid); // (her story face in talks)
-      n.member = m;
-      this.members.push(m);
     } catch (e) {
       console.warn(`[campus] ${n.data.name}:`, e);
     } finally {
-      this.building = n.building = false;
+      m?.dispose();
+      n.building = false;
+      this.builds--;
+      if (outcome === "give up" || (outcome === "retry" && !gone())) {
+        const again = outcome === "retry" && buildFailed(n, performance.now() / 1000);
+        if (!again) n.failed = true;
+        console.warn(`[campus] ${n.data.name} didn't ${outcome === "retry" ? "load" : "stand"}; ${again ? "tried again in 20 s" : "not tried again"}`);
+      }
     }
   }
 

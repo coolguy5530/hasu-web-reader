@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { CampusStage } from "./campusStage";
+import { npcWhere, unbuildable, type CampusStage } from "./campusStage";
 import { faceIconUrl } from "./npcs";
 import { MEMBER_COLORS } from "../live/memberColors";
 
@@ -37,7 +37,11 @@ export function Minimap({ stage, map }: { stage: CampusStage; map: { url: string
   const size = full ? Math.min(window.innerWidth, window.innerHeight) * 0.86 : SIZE;
   const scale = full ? size : size / (SPAN * unitPerM); // px per map unit
   const ox = full ? 0 : size / 2 - mx * scale, oy = full ? 0 : size / 2 - my * scale;
-  const pins = stage.npcs.filter((n) => n.spot);
+  // (where each one is now; none for someone whose costume didn't load)
+  const pins = stage.npcs.flatMap((n) => {
+    const at = npcWhere(n);
+    return at && !unbuildable(n) ? [{ n, at }] : [];
+  });
   // her arrow: her facing on the map (the gate, +z, is down; +x is to the right)
   const arrow = Math.atan2(Math.sin(me.yaw), Math.cos(me.yaw)); // 0 = +z = down
   return (
@@ -60,8 +64,8 @@ export function Minimap({ stage, map }: { stage: CampusStage; map: { url: string
           className="absolute max-w-none"
           style={{ left: ox, top: oy, width: scale, height: scale, filter: "brightness(1.25) saturate(0.85)" }}
         />
-        {pins.map((n) => {
-          const [u, v] = map.toMap(n.spot!.x, n.spot!.z);
+        {pins.map(({ n, at }) => {
+          const [u, v] = map.toMap(at.x, at.z);
           const x = ox + u * scale, y = oy + v * scale;
           if (x < -12 || y < -12 || x > size + 12 || y > size + 12) return null;
           return (
