@@ -195,14 +195,37 @@ story's.
   (104-ep13-part11, turn 4) in the tests: the set, the cup on the table, the five hand props, where Kaho pours and serves,
   the 2.5 s from the pour to its stream and from the serve to the cup's sound, the overview's shot and the night sky.
 - **The frame** (`frame.ts`, the Unity walk's `CampusMinigame`): a minigame is a place entered by its id
-  (`registerMinigame`; keys, best scores and coordinates in `frameParts.ts`); `MinigamePlace` builds it in a scene of its own with its own camera, moves her stand and shadow in
-  and back, steps it with its keys (`MinigameKeys`: held and went-down-this-frame, from the keyboard or a HUD button's
+  (`registerMinigame`; keys, best scores and coordinates in `frameParts.ts`); `MinigamePlace` builds it in a scene of
+  its own with its own camera, moves her stand and shadow in and back, steps it with its keys (`MinigameKeys`: held and went-down-this-frame, from the keyboard or a HUD button's
   tap; off while a menu is open and on the frame it closes), leaves on Esc, and draws it instead of the campus. Unity
   took the walk's camera and gave it back; here the walk's is left alone. A game's `cleanup` frees its cast (the costume
   kit shares their textures) and the frame frees the rest of its scene with `disposeRoom`, also after a build that
   failed or was left behind. The best score is kept in localStorage (`campus.<game>.best`, Unity's PlayerPrefs keys; none
   kept is a best of 0, as Unity's). The story's coordinates go onto the page as the reader puts them
   (`storyPosition`, `storyYaw`: a member's yaw is π − ry, `placeAsStory`, `storyShot`).
+- **The HUD** (`hud/`, the Unity walk's `MinigameHud` and `HudKit`): the game's rhythm-game HUD and result screen (the
+  user's pick for the Unity walk, 2026-12-25; served here by D6). A game sets `HudStore` through the Unity class's own
+  calls (`score`, `counter`, `clock`, `hint`, `judge`, `shout`, `callout`, `tip`, `showResult`), which tells React only of
+  a change, and `MinigameHud.tsx` draws it with the game's own parts as its children: the score in the game's digits and
+  the combo, the clock pill with Leave under it, the judgement word popping in and fading over 1.6 s, the speech-bubble
+  callout, one-time tips (remembered in localStorage, `campus.tip.<id>`, a second waiting for the first), the prompt, and
+  the result card (RESULT in the game's letters, the rank on its hexagon in the rank's colour, NEW RECORD!!, the rows,
+  Again and Back). `hudKit.tsx` has the parts the games build theirs from: outlined text, the pills, the bar (zone,
+  band, fill, marker, warning cap), the ring gauge filling clockwise, the digits.
+  - **Sprites**: 40 of the rhythm game's (`scripts/make_campus_hud.py` from the APK's built-in data → the bucket's
+    `live/campus-hud/` and `hud.json`, 205 KB, uploaded 2026-12-30; under `live/` because the signer serves that prefix,
+    and on the beta's version table), the key caps' glossy button among them (the walk's `hud/KeyCap.tsx` draws it from
+    `gacha/ui/`, which the bucket hasn't got on 2026-12-30, so it keeps its own copy). A sprite the manifest lacks is
+    drawn as the Unity walk drew it without its sprites: in words and the HUD's colours. Rodin is Noto Sans JP 700 and
+    800 (D6).
+  - **Phones**: the Unity HUD is laid out at 1920 × 1080 and scaled to fit (ScaleWithScreenSize, Expand), which is 0.2
+    on a phone held upright: here never under 0.44, where its smallest words are 12 px. Narrower than 1300 reference px,
+    the result card fits the width and `--hud-top` moves a game's own top-middle parts (Tea's order), the judgement and
+    the callout down under the score; on a 16:9 screen or narrower (under 2100) the combo goes under the score, clear of
+    them. On a touch screen, which has no keys (the walk draws no caps there), a prompt's keys are white
+    buttons with their words, at least 44 px: "Hold [Space] Pour" is Hold and a Pour button held down to pour, "[A] [D]
+    Guest" is ‹ › and Guest; the result's buttons lose their caps. With a mouse a key cap is clicked to press its key.
+  - Tests: `node --experimental-strip-types --test src/campus/minigames/hud/hud.test.mjs` (the store and the words).
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 
