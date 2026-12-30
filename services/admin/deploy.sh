@@ -22,6 +22,12 @@ if ! gcloud secrets describe "$SECRET_NAME" --project="$PROJECT" >/dev/null 2>&1
 fi
 gcloud secrets add-iam-policy-binding "$SECRET_NAME" --project="$PROJECT" \
   --member="serviceAccount:${SA_EMAIL}" --role="roles/secretmanager.secretAccessor" >/dev/null
+# the read-only Cloudflare analytics token (the Overview's R2 panels; services/cf-watch/deploy.sh makes the secret)
+CF_SECRET="hasu-cf-analytics-token"
+gcloud secrets describe "$CF_SECRET" --project="$PROJECT" >/dev/null 2>&1 \
+  || { echo "no secret $CF_SECRET: run services/cf-watch/deploy.sh first" >&2; exit 1; }
+gcloud secrets add-iam-policy-binding "$CF_SECRET" --project="$PROJECT" \
+  --member="serviceAccount:${SA_EMAIL}" --role="roles/secretmanager.secretAccessor" >/dev/null
 
 for role in roles/logging.viewer roles/monitoring.viewer; do
   gcloud projects add-iam-policy-binding "$PROJECT" --member="serviceAccount:${SA_EMAIL}" --role="$role" --condition=None >/dev/null
@@ -71,4 +77,4 @@ gcloud run deploy "$SERVICE" \
   --concurrency=40 \
   --max-instances=1 \
   --env-vars-file="$ENV_FILE" \
-  --set-secrets="SESSION_SECRET=${SECRET_NAME}:latest"
+  --set-secrets="SESSION_SECRET=${SECRET_NAME}:latest,CF_ANALYTICS_TOKEN=${CF_SECRET}:latest"

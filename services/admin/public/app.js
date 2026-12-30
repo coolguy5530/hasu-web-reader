@@ -170,10 +170,39 @@ async function renderOverview() {
     failed(o.storage) ? partError(o.storage)
       : `<table>${Object.entries(o.storage).filter(([b]) => b.startsWith("hasu-")).sort().map(([b, n]) => `<tr><td>${esc(b)}</td><td class="num">${fmtBytes(n)}</td></tr>`).join("")}</table><p class="dim">Measured once a day by Cloud Storage.</p>`
   }</div>`);
+  if (o.cf) panels.push(...r2Panels(o.cf));
   el.innerHTML = el.querySelector(".toolbar").outerHTML + `<div class="grid">${panels.join("")}</div>`;
   drawCharts(el);
   $("#days").onchange = (e) => ((overviewDays = Number(e.target.value)), renderOverview());
   $("#reload").onclick = renderOverview;
+}
+
+/** The assets on R2 behind Cloudflare (since the switch, 2026-12-30, #753): what the Cloud CDN's numbers were. */
+function r2Panels(cf) {
+  if (failed(cf)) return [`<div class="panel wide"><h2>Assets on R2</h2>${partError(cf)}</div>`];
+  const sum = (k) => Object.values(cf.byCache).reduce((n, c) => n + c[k], 0);
+  const requests = sum("n");
+  const bytes = sum("bytes");
+  const hitBytes = cf.byCache.hit?.bytes ?? 0;
+  return [
+    `<div class="panel wide"><h2>Assets on R2 (assets.hasu-archive.com)</h2><div class="stats">
+      <div class="stat"><b>${fmtInt(requests)}</b><span>requests</span></div>
+      <div class="stat"><b>${fmtBytes(bytes)}</b><span>sent</span></div>
+      <div class="stat"><b>${bytes ? `${Math.round((100 * hitBytes) / bytes)}%` : "–"}</b><span>of it from Cloudflare's cache</span></div>
+      <div class="stat"><b>${fmtInt(cf.errors5xx)}</b><span>5xx errors</span></div>
+      <div class="stat"><b>${fmtInt(cf.blocks.total)}</b><span>blocked (${fmtInt(cf.blocks.browsers)} browsers)</span></div>
+      <div class="stat"><b>${fmtInt(cf.r2.classB)} / ${fmtInt(cf.r2.classA)}</b><span>R2 reads / writes</span></div>
+    </div><p class="dim">From ${fmtTime(cf.from)}. Cloudflare's numbers; R2 bills reads and writes past its free tier, not bytes. Writes are mostly the mirror's copies.</p></div>`,
+    `<div class="panel"><h2>Requests per day</h2>${chart((width) => barChart(
+      cf.daily.map((d) => ({ day: d.day, cached: d.cached, rest: d.requests - d.cached })),
+      [{ key: "cached", label: "from cache", color: "ok" }, { key: "rest", label: "from R2, or refused", color: "info" }],
+      { width, height: 120 }
+    ))}</div>`,
+    `<div class="panel"><h2>Downloading with</h2>${rankTable(cf.agents, { empty: "No requests." })}</div>`,
+    `<div class="panel"><h2>Blocked</h2>${rankTable(cf.blocks.byRule, { empty: "Nothing blocked." })}${
+      cf.blocks.total ? rankTable(cf.blocks.agents, { head: "user agent", limit: 8 }) : ""
+    }</div>`,
+  ];
 }
 
 // ---- Loads ----
