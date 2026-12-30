@@ -99,7 +99,11 @@ interface DayUniforms {
   uDayRecolor: THREE.IUniform<number>;
 }
 
-/** The baked maps' 90th percentiles, by texture source, kept for the walk's next visit (they're the game's). */
+/** Whether a relit lightbake material has a baked map of its own (`_Default_LightMap`; unassigned, the shader's white). */
+const baked = (m: THREE.Material): boolean =>
+  !!(m as THREE.ShaderMaterial).isShaderMaterial && (m.userData.unity?.textures ?? {})._Default_LightMap !== undefined;
+
+/** The baked maps' 90th percentiles, by texture name, kept for the walk's next visit (they're the game's). */
 const P90 = new Map<string, number>();
 
 export class CampusDaylight {
@@ -130,8 +134,11 @@ export class CampusDaylight {
     const root = venue.object!;
     this.sorted = sortCampus(venue.meshes, root);
     for (const mesh of this.sorted.relit) {
-      this.prepare(materialOf(mesh)!);
+      const m = materialOf(mesh)!;
+      this.prepare(m);
       this.leaves.set(mesh, scenePath(mesh, root).pop() ?? "");
+      // (the baked maps' brightness read now, while the campus loads, not in the frame the day first comes)
+      if (baked(m)) this.p90((m as THREE.ShaderMaterial).uniforms.uDlm.value as THREE.Texture);
     }
     const s = this.sorted;
     const sky = s.nightSky.find((m) => materialOf(m)?.name.startsWith("Sc_bg036_sky"));
@@ -153,7 +160,15 @@ export class CampusDaylight {
     const src = gltf.scene.getObjectByProperty("isMesh", true) as THREE.Mesh | undefined;
     const map = (src?.material as THREE.MeshStandardMaterial | undefined)?.map ?? null;
     if (!src || !map || !this.venue.object) {
-      console.warn("[campus] daylight: no sky dome in", url);
+      if (!src || !map) console.warn("[campus] daylight: no sky dome in", url);
+      gltf.scene.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        const mat = mesh.material as THREE.MeshStandardMaterial;
+        mat.map?.dispose();
+        mat.dispose();
+      });
       return;
     }
     (src.material as THREE.Material).dispose();
@@ -255,6 +270,8 @@ export class CampusDaylight {
   /** The look the walk wants (the clock's and the month's, or the game's own during a show), applied if it changed. */
   update(mood: Mood, dressing: Dressing) {
     if (mood !== this.look.mood || dressing !== this.look.dressing) this.apply(mood, dressing);
+    // (the members' light is the page's: something else may have set it meanwhile, a minigame's own on its way out)
+    else if (mood !== "Night") this.sun(mood);
   }
 
   private hide(meshes: THREE.Mesh[]) {
@@ -284,12 +301,12 @@ export class CampusDaylight {
     if (sm.isShaderMaterial) {
       const u = sm.uniforms;
       const dlm = u.uDlm.value as THREE.Texture;
-      const baked = (m.userData.unity?.textures ?? {})._Default_LightMap !== undefined;
-      day.uDayEven.value = baked ? this.p90(dlm) : 0;
+      const hasMap = baked(m);
+      day.uDayEven.value = hasMap ? this.p90(dlm) : 0;
       const night = u.uBaseColor.value as THREE.Vector4;
       const c = dayColour(leaf, m.name, night.toArray());
       night.set(c[0] * tint[0], c[1] * tint[1], c[2] * tint[2], c[3]);
-      u.uBaseIntensity.value = (u.uBaseIntensity.value as number) * bright * (baked ? DAY_INTENSITY : 1);
+      u.uBaseIntensity.value = (u.uBaseIntensity.value as number) * bright * (hasMap ? DAY_INTENSITY : 1);
     } else {
       // (URP Unlit reads no intensity: the colour alone)
       const c = dayColour(leaf, m.name, [...basic.color.clone().convertLinearToSRGB().toArray(), 1]);
@@ -333,10 +350,10 @@ export class CampusDaylight {
 
   /**
    * A baked map's 90th percentile (daylightLook.ts percentile90), read once from the GPU at its own size (stage 38's are
-   * 512 or 1024 px) and kept by its source.
+   * 512 or 1024 px) and kept by its name.
    */
   private p90(t: THREE.Texture): number {
-    const key = t.source.uuid;
+    const key = `${t.name || t.source.uuid}:${(t.image as { width?: number } | null)?.width ?? 0}`;
     const known = P90.get(key);
     if (known !== undefined) return known;
     const img = t.image as { width?: number; height?: number } | null;
@@ -363,7 +380,8 @@ export class CampusDaylight {
       quad.geometry.dispose();
       quad.material.dispose();
     }
-    P90.set(key, p);
+    // (nothing read, an image not in yet: not kept, so the next look reads it again)
+    if (p < 1) P90.set(key, p);
     return p;
   }
 

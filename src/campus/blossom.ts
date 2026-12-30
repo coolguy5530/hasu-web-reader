@@ -26,7 +26,7 @@ export class CampusBlossom {
     this.group.visible = false;
   }
 
-  /** Plant the trees on the ground (`Ground`: the lowest level surface under each), and their petals. */
+  /** Plant the trees on the ground (`Ground.groundUnder`: the lowest upward-facing surface under each), and their petals. */
   async load(loader: GLTFLoader, ground: Ground, assetBase: string, invalidate: () => void) {
     const [gltf, fx] = await Promise.all([
       loader.loadAsync(`${assetBase}/campus-day/sakura.glb`),
@@ -49,8 +49,8 @@ export class CampusBlossom {
       // (stage 38's Unity x is the page's -x)
       // (each tree's turns drawn whether it's planted or not, so a tree left out doesn't turn the rest)
       const sprays = crown(random);
-      const y = ground.levelsUnder(-x, z, 30, 60)[0];
-      if (y === undefined) continue;
+      const y = ground.groundUnder(-x, z, 30, 60);
+      if (y === null) continue;
       roots.push([x, y + CROWN.up, z]);
       for (const s of sprays) {
         // glTF's mirrored frame (setUnityLocalTransform): the rotation (x, -y, -z, w)

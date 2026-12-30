@@ -331,8 +331,15 @@ export class CampusStage {
     }
     // the hour's light and the month's dressing from the first frame, their programs compiled while it loads
     if (!this.disposed) {
-      this.daylight = new CampusDaylight(r, venue);
-      this.applyDaylight();
+      try {
+        this.daylight = new CampusDaylight(r, venue);
+        this.applyDaylight();
+      } catch (e) {
+        // (the day is the walk's extra: without it the campus is the game's night, as before)
+        console.warn("[campus] daylight:", e);
+        this.daylight?.dispose();
+        this.daylight = null;
+      }
       await warmUp(r, venue.object!, this.camera, this.scene);
       // (the day's sky comes in after: the walk doesn't wait for it)
       void this.daylight?.loadSky(this.loader, assetUrl("/assets/live/campus-day/sky.glb")).catch((e) => console.warn("[campus] the day's sky:", e));

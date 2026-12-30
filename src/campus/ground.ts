@@ -90,17 +90,19 @@ export class Ground {
   }
 
   /**
-   * Every level surface (|normal y| over `level`, as floorAt: the export's winding doesn't say which side is up) a ray
-   * straight down from (x, top, z) meets within `far` (m), as heights, lowest first: the ground under roofs and canopies
-   * (the cherry trees' roots, blossom.ts).
+   * The lowest upward-facing surface (normal y over 0.7) a ray straight down from (x, top, z) meets within `far` (m): the
+   * ground, not a roof or a canopy over it, as Unity's RaycastAll on the collision meshes finds it (its raycasts don't hit
+   * back faces, so the undersides of slabs and steps don't count; the export's winding is the game's). The cherry trees'
+   * roots (blossom.ts); null where there's none.
    */
-  levelsUnder(x: number, z: number, top: number, far: number, level = 0.7): number[] {
+  groundUnder(x: number, z: number, top: number, far: number): number | null {
     this.caster.set(new THREE.Vector3(x, top, z), DOWN);
     this.caster.far = far;
-    return this.caster.intersectObject(this.mesh, false)
-      .filter((h) => h.face && Math.abs(h.face.normal.y) > level)
-      .map((h) => h.point.y)
-      .sort((a, b) => a - b);
+    let low: number | null = null;
+    for (const h of this.caster.intersectObject(this.mesh, false)) {
+      if (h.face && h.face.normal.y > 0.7 && (low === null || h.point.y < low)) low = h.point.y;
+    }
+    return low;
   }
 
   /**

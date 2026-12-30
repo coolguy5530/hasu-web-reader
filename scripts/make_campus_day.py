@@ -49,6 +49,7 @@ def subset(src: pygltflib.GLTF2, nodes: list[tuple[int, bool]]) -> pygltflib.GLT
     blob = src.binary_blob()
     out = pygltflib.GLTF2(asset=pygltflib.Asset(generator="make_campus_day.py", version="2.0"))
     out.extensionsUsed = list(src.extensionsUsed or [])
+    out.extensionsRequired = list(src.extensionsRequired or [])
     data = bytearray()
     done: dict[tuple[str, int], int] = {}
 
@@ -56,6 +57,8 @@ def subset(src: pygltflib.GLTF2, nodes: list[tuple[int, bool]]) -> pygltflib.GLT
         if ("view", i) in done:
             return done["view", i]
         v = src.bufferViews[i]
+        if v.extensions:
+            raise ValueError(f"bufferView {i} has extensions {list(v.extensions)} (compressed?): not copied as bytes")
         while len(data) % 4:
             data.append(0)
         start = v.byteOffset or 0
@@ -133,6 +136,8 @@ def subset(src: pygltflib.GLTF2, nodes: list[tuple[int, bool]]) -> pygltflib.GLT
         n = src.nodes[i]
         mesh = copy.deepcopy(src.meshes[n.mesh])
         for p in mesh.primitives:
+            if p.targets:
+                raise ValueError(f"{n.name}: morph targets aren't copied")
             p.attributes = pygltflib.Attributes(**{k: accessor(v) for k, v in p.attributes.__dict__.items() if v is not None})
             if p.indices is not None:
                 p.indices = accessor(p.indices)
