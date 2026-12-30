@@ -109,3 +109,14 @@ test("versions: the 2nd hall under Bloom Garden Party, the halls' concert stages
   assert.deepEqual(months.map((m) => hallStage("music_hall_2", m, false)), ["33", "35", "37", "37", "26", "26", "26"]);
   assert.deepEqual(new Set(months.map((m) => hallStage("music_hall_2", m, true))), new Set(["39"]));
 });
+
+test("every member's room has her wardrobe; the named ones' meshes are in the reference's rooms", () => {
+  for (const p of PLACES.filter((p) => p.owner)) assert.ok(p.wardrobe, `${p.id}'s wardrobe`);
+  if (!manifest) return;
+  const dir = MANIFEST.replace(/manifest\.json$/, "");
+  for (const p of PLACES.filter((p) => p.kind === "room" && p.wardrobe && "named" in p.wardrobe)) {
+    const b = readFileSync(`${dir}${p.id}.glb`);
+    const json = JSON.parse(b.subarray(20, 20 + b.readUInt32LE(12)).toString());
+    for (const n of p.wardrobe.named) assert.ok(json.nodes.some((x) => x.name === n), `${p.id}: ${n}`);
+  }
+});

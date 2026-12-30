@@ -207,6 +207,15 @@ export default function CampusGame() {
       setNote("Couldn't load the wardrobe.");
     });
   }, []);
+  // (E by her wardrobe opens it too: the stage's `wardrobe` act)
+  useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    s.openWardrobe = showWardrobe;
+    return () => {
+      s.openWardrobe = undefined;
+    };
+  }, [showWardrobe]);
   /** Put an outfit of hers on her where she stands (CampusBootstrap.Wear): her talks stay hers; the link says what she wears. */
   const wear = useCallback(async (id: string) => {
     const s = stage.current;
@@ -248,7 +257,8 @@ export default function CampusGame() {
     if (!stage.current) return;
     stage.current.hudKeys = (e) => {
       if (keys?.(e)) return true;
-      if (e.code === "KeyF" && !e.repeat && !stage.current?.walk.taken) {
+      // (in her own room: CampusBootstrap's `mine`)
+      if (e.code === "KeyF" && !e.repeat && !stage.current?.walk.taken && stage.current?.inOwnRoom) {
         showWardrobe();
         return true;
       }
@@ -341,7 +351,7 @@ export default function CampusGame() {
           setWalkKeys={setWalkKeys}
           corner={
             <>
-              {status === "ready" && !walk.taken && (
+              {status === "ready" && !walk.taken && stage.current?.inOwnRoom && (
                 <button type="button" onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
                   {/* (an icon alone on touch screens, as Characters is: the row beside the minimap is full at 390 px) */}
                   {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}

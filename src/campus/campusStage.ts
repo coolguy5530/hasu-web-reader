@@ -34,7 +34,7 @@ import { MinigamePlace, isMinigame } from "./minigames/frame";
 import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
-import { CAMPUS, placeOf, sceneOf, type Place } from "./places";
+import { CAMPUS, WARDROBE_REACH, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
@@ -216,6 +216,10 @@ export class CampusStage {
   private doors: Door[] = [];
   /** Counts the places freed, so a door search for one that's gone is dropped (findDoors). */
   private placeLoads = 0;
+  /** The wardrobe of the room she's in, where it has one (findWardrobe): its footprint and how near she opens it. */
+  private wardrobe: { box: THREE.Box3; reach: number } | null = null;
+  /** Opens her wardrobe (the page's list: CampusGame), for E by it. */
+  openWardrobe?: () => void;
   /** Where she left the campus, to come back to there by Places or a link (`CampusBootstrap.returnAt`). */
   private returnAt: Arrival | null = null;
   /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
@@ -344,6 +348,15 @@ export class CampusStage {
       leave: () => self.leaveMinigame(),
     });
     // E at a door: into the place behind it, or back out onto the campus (walkState.ts ACTS: door, exit)
+    // E by her wardrobe in her own room (`CampusBootstrap.Act.Wardrobe`)
+    this.walk.setAct("wardrobe", {
+      prompt: () => (this.atWardrobe() && this.openWardrobe ? "Open the wardrobe" : null),
+      run: () => {
+        if (!this.atWardrobe() || !this.openWardrobe) return false;
+        this.openWardrobe();
+        return true;
+      },
+    });
     for (const act of ["door", "exit"] as const) {
       const mine = (d: Door | null) => (d && (d.to === CAMPUS_PLACE) === (act === "exit") ? d : null);
       this.walk.setAct(act, {
@@ -574,6 +587,45 @@ export class CampusStage {
     return true;
   }
 
+  /** Whether she's in her own room (a member's room whose owner she is): F and the Wardrobe button open her wardrobe there. */
+  get inOwnRoom(): boolean {
+    return !!this.player && placeOf(this.place)?.owner === this.player.cid;
+  }
+
+  /** Whether she's in reach of her wardrobe in her own room (`CampusRooms.Reaches`: from its footprint, on the flat). */
+  atWardrobe(): boolean {
+    const p = this.player, w = this.wardrobe;
+    if (!p || !w || !this.inOwnRoom) return false;
+    const b = w.box, x = THREE.MathUtils.clamp(p.position.x, b.min.x, b.max.x), z = THREE.MathUtils.clamp(p.position.z, b.min.z, b.max.z);
+    return Math.hypot(p.position.x - x, p.position.z - z) < w.reach;
+  }
+
+  /**
+   * The wardrobe of the room just loaded (`CampusRooms.Wardrobe`): its named meshes' bounds (the outermost of each name),
+   * or 0.4 m round its spot.
+   */
+  private findWardrobe(place: Place, root: THREE.Object3D) {
+    const w = place.wardrobe;
+    this.wardrobe = null;
+    if (!w) return;
+    const reach = w.reach ?? WARDROBE_REACH;
+    if ("spot" in w) {
+      const [x, z] = w.spot;
+      this.wardrobe = { box: new THREE.Box3(new THREE.Vector3(x - 0.2, 0, z - 0.2), new THREE.Vector3(x + 0.2, 1.6, z + 0.2)), reach };
+      return;
+    }
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const taken = new Set<THREE.Object3D>();
+    root.traverse((o) => {
+      if (!w.named.includes(o.name) || [...taken].some((t) => isWithin(o, t))) return;
+      taken.add(o);
+      box.expandByObject(o);
+    });
+    if (!box.isEmpty()) this.wardrobe = { box, reach };
+    else console.warn(`[campus] ${place.id}: no ${w.named.join(" or ")} for its wardrobe`);
+  }
+
   /** The door she's at (doors.ts doorAt), or null (none, or in a minigame). */
   doorHere(): Door | null {
     const p = this.player;
@@ -712,6 +764,7 @@ export class CampusStage {
     applyLight(DEFAULT_LIGHT);
     this.place = place.id;
     this.roomScene = id;
+    this.findWardrobe(place, room.group);
     void this.findDoors();
   }
 
@@ -728,7 +781,13 @@ export class CampusStage {
       group.name = `stage_${place.stage}`;
       const index = { stage: `3d_stage_${place.stage}`, timelines: [], members: [] } as unknown as LiveIndex;
       let ground: Ground | null = null;
-      const venue = this.setting.makeVenue(index, null, group, { loaded: (scene) => (ground = new Ground(scene)) });
+      // (its floor and its wardrobe's meshes found as it comes in, before the venue batches its renderers)
+      const venue = this.setting.makeVenue(index, null, group, {
+        loaded: (scene) => {
+          ground = new Ground(scene);
+          this.findWardrobe(place, scene);
+        },
+      });
       group.userData.venue = venue;
       venue.show(true);
       if (!(await venue.whenSettled) || !ground) {
@@ -756,6 +815,7 @@ export class CampusStage {
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as the character viewer draws them)
     this.place = place.id;
+    if (place.kind === "storySet") this.findWardrobe(place, group);
     this.gameSpawn = await this.gameSpawnOf(place);
     void this.findDoors();
   }
@@ -816,6 +876,7 @@ export class CampusStage {
     this.roomScene = null;
     this.doors = [];
     this.signs.splice(0);
+    this.wardrobe = null;
   }
 
   /** She arrives where `at` says, else where she left the campus (on it), else at the room's own spawn. */
@@ -1544,4 +1605,10 @@ export class CampusStage {
     this.renderer.dispose();
     canvas.remove();
   }
+}
+
+/** Whether `o` is `parent` or under it. */
+function isWithin(o: THREE.Object3D, parent: THREE.Object3D): boolean {
+  for (let n: THREE.Object3D | null = o; n; n = n.parent) if (n === parent) return true;
+  return false;
 }

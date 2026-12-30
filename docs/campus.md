@@ -472,8 +472,14 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
 - A stage is drawn still as the character viewer draws a room (`LiveSetting.makeVenue` without a live, its venue
   updated at 0) but in the stage's own space, where its concerts play (item 23): `loadVenueRoom` moves a concert stage's
   floor to the origin for the viewer's framing, which the walk doesn't. Members are in the site's light for rooms.
-- Their wardrobes (part 2) wait for the spots: the reference's nine rooms are the story's own-room sets
-  (`Sc_bg006_Ownroom_Kah…`), not the With×MEETS rooms the Unity walk picked its spots in.
+- **Wardrobes** (part 2; Unity's `CampusRooms`): in her own room F and the Wardrobe button open her wardrobe (the side
+  list), and E by it ("Open the wardrobe", within 0.8 m of its footprint, Kozue's 1.1, Kosuzu's 1.2). The reference's
+  nine rooms are the story's own-room sets (`Sc_bg006_Ownroom_Kah…`) laid out as the With×MEETS rooms, so the Unity
+  walk's spots (picked by eye with the user, 2026-12-23), x mirrored, land by the same furniture; Sayaka's and Izumi's
+  clothes are named in the reference (`SayB_cloth`, `ClothA`/`ClothB`), so theirs are those meshes (the user,
+  2026-12-30); Kozue's and Megumi's are the Unity walk's own (Megumi's `cloth_stand` found as the venue comes in, before
+  it batches). Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
+  button and F did nothing.
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
@@ -704,8 +710,8 @@ white. The cards are the character viewer's own (`characters/OutfitCard.tsx`, sh
 - **The wardrobe** (F, or the Wardrobe button; `lists/wardrobe.ts`, Unity's `ShowWardrobe`): every outfit of hers the
   site can build (the catalog's `exported`), series then hairstyle, named as the viewer names them; a pick puts it on her
   where she stands (`CampusStage.wear`, the walk held "switching"), the link's `?as=` follows, and the list stays open
-  on the outfit she's in now. Unity opens it in her own room only (`CampusRooms`); with no rooms on the page yet it opens
-  anywhere on the campus, until the rooms (port plan item 22) give it its place.
+  on the outfit she's in now. It opens in her own room only, as Unity's (`CampusRooms`; since item 22: F and the button
+  there, and E by her wardrobe, "The game's places" above).
 - **The month** (T, or Places' Season / Date button; `season.ts`, Unity's `CampusSeason` and `CampusDaylight.DressingOf`,
   its months places.ts's `Season`; `lists/pickers.ts`): April, June, October, Halloween, December (the start), February,
   March, each with what it shows, and the Bloom Garden Party switch under them (on at the start); not changed while the
