@@ -61,6 +61,8 @@ class Text:
     # an owner hole's names one by one, each with what it is (who_as()): "one" a member or unit, "group" a unit's
     # members, "card" a kind of card ("Dress Card", said "Dress Cards" for them all), "named" one card
     who: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    # a card's own skill text (table(): its patterns' third column)
+    card: bool = False
 
     def hole(self, kind: str, en: str) -> str:
         t = f"⟨{len(self.values)}⟩" if kind == "v" else f"⟦{len(self.values)}⟧"
@@ -210,8 +212,10 @@ EFFECT = "|".join(re.escape(k) for k in sorted(EFFECTS, key=len, reverse=True))
 NOUN = "|".join(re.escape(k) for k in sorted([*TERMS, *EFFECTS], key=len, reverse=True) if not k.startswith("この"))
 
 
-def table(kind: str) -> list[tuple[re.Pattern, str, str]]:
-    return [(compile_pattern(ja), en, ja) for ja, en in CLAUSES[kind]]
+def table(kind: str) -> list[tuple[re.Pattern, str, str, str]]:
+    """(regex, English, Japanese, English in a card's own text): a pattern's third column is how a card says it of itself
+    ("when you use this card" for スキル使用時), where a section effect or a grade skill says it of every skill."""
+    return [(compile_pattern(ja), en, ja, card[0] if card else en) for ja, en, *card in CLAUSES[kind]]
 
 
 PATTERNS = {k: table(k) for k in ("conditions", "scopes", "items", "notes")}
@@ -248,11 +252,11 @@ def fill(en: str, m: re.Match, t: Text) -> str:
 
 
 def match(kind: str, seg: str, t: Text) -> str | None:
-    for p, en, _ in PATTERNS[kind]:
+    for p, en, _, own in PATTERNS[kind]:
         m = p.fullmatch(seg)
         if m:
             used[kind, p.pattern] += 1
-            return fill(en, m, t)
+            return fill(own if t.card else en, m, t)
     return None
 
 
@@ -287,13 +291,13 @@ def plain_segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
     if en is not None:
         return [("items", en)]
     for kind in ("conditions", "scopes"):
-        for p, en, _ in PATTERNS[kind]:
+        for p, en, _, own in PATTERNS[kind]:
             m = re.match(p.pattern, seg)
             if m and m.end() < len(seg):
                 rest = segment(re.sub(r"^さらに", "", seg[m.end():]), t)
                 if rest is not None:
                     used[kind, p.pattern] += 1
-                    return [(kind, fill(en, m, t)), *rest]
+                    return [(kind, fill(own if t.card else en, m, t)), *rest]
     return None
 
 
@@ -330,6 +334,8 @@ def items_list(items: list[str]) -> str:
             continue
         if prev.startswith(SELF) and x.startswith(SELF):  # "this card is set on the stage and absorbs …"
             x = x.removeprefix(SELF)
+        elif "this card" in prev and x.startswith("this card's "):  # "decrease this card's AP cost and its effect grows"
+            x = "its " + x.removeprefix("this card's ")
         verb = next((v for v in SHARED if x.startswith(v)), None)
         groups[-1].append(x.removeprefix(verb) if verb and prev.startswith(verb) and " worth " not in prev else x)
     out = [join(g) for g in groups]
@@ -396,8 +402,11 @@ class Result:
 
 
 @lru_cache(maxsize=None)  # the card pages ask for each level text many times over
-def translate(text: str) -> Result:
+def translate(text: str, card: bool = False) -> Result:
+    """A text in English; `card` for a card's own skill text, which says "this card" where a section effect or a grade
+    skill speaks of every skill (table())."""
     t = shape(text)
+    t.card = card
     missing: list[str] = []
     sentences = []
     for raw in re.split(r"。", re.sub(r"。(\([^)]*\))", r"\1。", t.shaped)):
@@ -460,7 +469,7 @@ def translate(text: str) -> Result:
         if t.kinds[tok] == "v":
             v = grouped(v)
         if form == "every":  # for each card, for every 3 cards
-            return "each" if v == "1" else f"every {v}"
+            return "each" if v.lstrip("+-") == "1" else f"every {v.lstrip('+')}"
         return v.lstrip("+-") if form == "abs" else v + (form or "")
 
     en = re.sub(r"(⟨\d+⟩|⟦\d+⟧)(?:\x01(\w+))?", value, en)
@@ -492,7 +501,7 @@ def card_template(levels: list[str]) -> str | None:
     English, or there's no template (None). Numbers are compared without their thousands separators (grouped())."""
     ens = []
     for ja in levels:
-        r = translate(ja)
+        r = translate(ja, True)
         if r.en is None:
             return None
         ens.append(r.en)
@@ -703,7 +712,7 @@ def main() -> None:
     for cat, ts in texts().items():
         done = 0
         for ja in ts.values():
-            r = translate(ja)
+            r = translate(ja, cat == "skills")
             if r.en is None:
                 unmatched.update(r.missing)
             else:
@@ -739,7 +748,7 @@ def main() -> None:
         for seg, n in unmatched.most_common(args.show):
             print(f"  {n:4}  {seg}")
     if args.report:
-        dead = [ja for kind in PATTERNS for p, _, ja in PATTERNS[kind] if not used[kind, p.pattern]]
+        dead = [ja for kind in PATTERNS for p, _, ja, _ in PATTERNS[kind] if not used[kind, p.pattern]]
         print(f"\n{len(dead)} patterns nothing used:", *dead[:20], sep="\n  ")
     if unmatched:
         sys.exit(1)
