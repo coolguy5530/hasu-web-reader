@@ -1057,6 +1057,8 @@ export class LiveCast {
 
         const built = await this.buildModel(costume, av, m.name, MEMBER_COLORS[m.cid] ?? "#ffffff", s);
         if (this.disposed) {
+          // (let go of while it loaded: freed, for a host whose renderer stays, release)
+          if (built) this.freeParts([built.model], built.looks);
           rig.loading = false;
           return rig;
         }
@@ -1078,6 +1080,7 @@ export class LiveCast {
           this.setLook(rig, this.plain);
           await this.host.warm(model);
           if (this.disposed) {
+            this.freeParts([model], built.looks); // (and what the warm-up uploaded)
             rig.loading = false;
             return rig;
           }
@@ -1586,7 +1589,7 @@ export class LiveCast {
         .then(prepareItem)
         .then(async (model) => (await this.host.warm(model), model))
         .then((model) => {
-          if (this.disposed) return;
+          if (this.disposed) return this.freeParts([model], []);
           // its bounds in the holder's space, for cullMembers (memberBounds)
           model.updateMatrixWorld(true);
           h.userData.sphere = new THREE.Box3().setFromObject(model).getBoundingSphere(new THREE.Sphere());

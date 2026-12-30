@@ -51,6 +51,8 @@ const CAMPUS_PARTS: VenueParts = {
 };
 /** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
 const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
+/** The walk's camera's vertical field of view (degrees). */
+const WALK_FOV = 45;
 /** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
 const PINCH_STEP = 40;
 /** How far a drag across the whole canvas turns the camera (rad). */
@@ -102,7 +104,7 @@ export interface Npc {
 
 export class CampusStage {
   readonly renderer: THREE.WebGLRenderer;
-  readonly camera = new THREE.PerspectiveCamera(45, 1, 0.05, 900);
+  readonly camera = new THREE.PerspectiveCamera(WALK_FOV, 1, 0.05, 900);
   private scene = new THREE.Scene();
   private ground = new THREE.Group();
   private loader = new GLTFLoader();
@@ -173,6 +175,8 @@ export class CampusStage {
   onFrame?: (dt: number) => void;
   /** A drag (degrees: yaw, pitch) or the wheel (notches) while the follow camera doesn't have the view (a show's camera). */
   onViewInput?: (yaw: number, pitch: number, zoom: number) => void;
+  /** The live whose light the campus is drawn under (CAMPUS_LIGHT), its index as loaded (a show of it uses it again). */
+  liveIndex: { id: string; index: LiveIndex } | null = null;
   /** A show's performers on the campus while it plays (liveShow.ts), and the venue's clock then (its live's time). */
   performers: LiveCast | null = null;
   showTime: number | null = null;
@@ -260,6 +264,7 @@ export class CampusStage {
     const res = await fetch(`${base}/index.json`);
     if (!res.ok) throw new Error(`${CAMPUS_LIGHT.live}/index.json: ${res.status}`);
     const index = (await res.json()) as LiveIndex;
+    this.liveIndex = { id: CAMPUS_LIGHT.live, index };
     if (index.stage !== `3d_stage_${CAMPUS_STAGE}`) throw new Error(`${CAMPUS_LIGHT.live} isn't on stage ${CAMPUS_STAGE}`);
     this.room = new THREE.Group();
     this.room.name = `campus_${CAMPUS_STAGE}`;
@@ -668,6 +673,7 @@ export class CampusStage {
   restoreWalk(s: WalkSnapshot, opts: { place: boolean }) {
     this.camera.position.copy(s.camera.position);
     this.camera.quaternion.copy(s.camera.quaternion);
+    this.camera.up.set(0, 1, 0);
     this.camera.fov = s.camera.fov;
     this.camera.updateProjectionMatrix();
     if (!opts.place) return;
@@ -895,6 +901,12 @@ export class CampusStage {
     const hit = this.walkable?.sightline(target, eye);
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     this.camera.position.copy(target).addScaledVector(back, d);
+    // (its own up and lens, which a show's camera may have tilted or zoomed)
+    this.camera.up.set(0, 1, 0);
+    if (this.camera.fov !== WALK_FOV) {
+      this.camera.fov = WALK_FOV;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.lookAt(target);
     void dt;
   }

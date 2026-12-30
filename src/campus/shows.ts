@@ -2,6 +2,9 @@ import { PerformanceSession, type PerformanceHost, type PickerItem } from "./per
 import { CAMPUS_PLACE, type CampusStage, type WalkSnapshot } from "./campusStage";
 import { BUDS, budsShow } from "./liveShow";
 
+/** A venue that couldn't be set up (its index or layout didn't load) is tried again after this long. */
+const REGISTER_RETRY_MS = 30_000;
+
 /** A list the session asks the page to show (a venue's shows, a show's songs). */
 export interface ShowPickerState {
   title: string;
@@ -27,6 +30,8 @@ export class CampusShows {
   private letGo: (() => void) | null = null;
   private stopListening: () => void;
   private registered = false;
+  /** A registration that failed (a fetch) is tried again from then (performance.now()). */
+  private retryAt = 0;
   private disposed = false;
 
   constructor(private stage: CampusStage) {
@@ -76,7 +81,7 @@ export class CampusShows {
     });
     stage.onFrame = () => {
       // the campus's venues once the walk is in (The Buds' stage; the halls' concerts come with the places)
-      if (!this.registered && stage.walk.status === "ready") {
+      if (!this.registered && stage.walk.status === "ready" && performance.now() >= this.retryAt) {
         this.registered = true;
         void this.registerCampus();
       }
@@ -119,7 +124,12 @@ export class CampusShows {
   /** The Buds after Snowmelt at its stage (liveShow.ts), started from the gate road's front block of the crowd. */
   private async registerCampus() {
     const show = await budsShow(this.stage);
-    if (!show || this.disposed) return;
+    if (this.disposed) return;
+    if (!show) {
+      this.registered = false;
+      this.retryAt = performance.now() + REGISTER_RETRY_MS;
+      return;
+    }
     this.session.venues.add({ id: "buds", place: CAMPUS_PLACE, name: BUDS.venue, inReach: (p) => show.inReach(p), shows: [show] });
   }
 

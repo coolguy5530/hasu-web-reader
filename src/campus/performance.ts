@@ -100,6 +100,9 @@ export interface PerformanceShow {
   unload(): void;
   /** The words shown for 4 s when it fails. */
   describe(error: unknown): string;
+  /** Its audio hasn't started for a while (a slow link), and playing on without sound: the bar offers it. */
+  readonly slowAudio?: boolean;
+  withoutSound?(): void;
 }
 
 /** A show or song in the picker (CampusMenu.Item). */
@@ -305,6 +308,15 @@ export class PerformanceSession<P = unknown> {
 
   get viewName(): string | null {
     return this.active && this.show!.views.length > 0 ? this.show!.views[this.viewIndex] : null;
+  }
+
+  /** The song's audio is slow to start: the bar offers to play on without sound (playWithoutSound). */
+  get slowAudio(): boolean {
+    return this.active && !!this.show!.slowAudio;
+  }
+
+  playWithoutSound() {
+    if (this.active) this.show!.withoutSound?.();
   }
 
   get offersViews(): boolean {

@@ -105,8 +105,14 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
       </div>
 
       {waiting && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center">
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center">
           <p className="rounded-full bg-black/50 px-4 py-2 text-sm">{waiting}</p>
+          {/* (the song's audio slow to start: the choreo viewer's offer) */}
+          {session.slowAudio && (
+            <button className="pointer-events-auto min-h-11 rounded-full bg-white px-5 text-sm text-ink" onPointerDown={stop} onClick={press(() => session.playWithoutSound())}>
+              Play without sound
+            </button>
+          )}
         </div>
       )}
 
