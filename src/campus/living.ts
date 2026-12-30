@@ -1,4 +1,6 @@
 import type { CampusSchedule, DaySlot } from "./schedule";
+import type { CampusLine, CampusPlace, CampusTalk } from "./npcs";
+import type { PairExchange } from "./pairTalks";
 
 /**
  * The living campus (the Unity walk's CampusLiving, the port's item 6): the members you meet go where the school day
@@ -23,7 +25,23 @@ export interface Walker {
   readonly walkSpeed: number;
 }
 
-export type AgentState = "idle" | "walking";
+export type AgentState = "idle" | "walking" | "chatting";
+
+/** Two members' chat (CampusBootstrap.Slot's chat fields, kept on the pair's lower id's member and shared with her partner). */
+export interface Chat {
+  a: Resident;
+  b: Resident;
+  talk: CampusTalk;
+  /** The file its lines' parts and speakers come from (pairTalks.ts). */
+  exchange: PairExchange;
+  /** The campus place they met at (null: none), and whether the exchange is from there. */
+  place: CampusPlace | null;
+  atPlace: boolean;
+  line: number;
+  /** How long the line has been up, and how long it stays (s). */
+  timer: number;
+  lineSeconds: number;
+}
 
 /** A member's plan (CampusBootstrap.Slot's M6 fields). */
 export interface Agent {
@@ -37,6 +55,9 @@ export interface Agent {
   stuckTimer: number;
   stuckFrom: Point;
   stuckCount: number;
+  /** Her chat with another member (null: none), and when she may chat again (s, the host's clock). */
+  chat: Chat | null;
+  chatCooldownUntil: number;
 }
 
 /** A member to move (campusStage.ts Npc): her cid, where she is when she isn't built, her facing then, her body once built. */
@@ -49,7 +70,10 @@ export interface Resident {
 }
 
 export function newAgent(): Agent {
-  return { slot: null, path: [], corner: 0, goal: { x: 0, y: 0, z: 0 }, goalYaw: 0, state: "idle", stuckTimer: 0, stuckFrom: { x: 0, y: 0, z: 0 }, stuckCount: 0 };
+  return {
+    slot: null, path: [], corner: 0, goal: { x: 0, y: 0, z: 0 }, goalYaw: 0, state: "idle",
+    stuckTimer: 0, stuckFrom: { x: 0, y: 0, z: 0 }, stuckCount: 0, chat: null, chatCooldownUntil: 0,
+  };
 }
 
 /** What the living campus needs from the stage. */
@@ -63,6 +87,23 @@ export interface LivingHost {
   sampleFloor(at: Point, maxDist: number): Point | null;
   /** Open floor near a point, or the point (CampusBootstrap.OpenSpot). */
   openSpot(at: Point): Point;
+  /** The time (s), for the chats' cooldowns. */
+  now(): number;
+  /** Two members' next exchange for meeting at `place` (pairTalks.ts; null: none, or not loaded yet), and a nudge to load it. */
+  pairExchange(a: number, b: number, place: CampusPlace | null): PairExchange | null;
+  wantPair(a: number, b: number): void;
+  /** The campus place a point is at (CampusSchedule.PlaceAt). */
+  placeAt(at: Point): CampusPlace | null;
+  /** Whether an overheard chat may show (on the walk, no talk, list or map open). */
+  overhearing(): boolean;
+}
+
+/** An overheard line of a nearby chat (CampusLiving.AmbientBubble): who says it, what, and how far off (m). */
+export interface Overheard {
+  chat: Chat;
+  line: CampusLine;
+  speakerCid: number;
+  distance: number;
 }
 
 /** The speed she's moved at while not built (m/s): Kaho's walk loop as the Unity walk measured it (CampusLiving.VirtualWalkSpeed). */
@@ -73,6 +114,18 @@ export const ARRIVE_RADIUS = 0.75;
 /** Every STUCK_S she's checked: under STUCK_MOVE m moved since is stuck. */
 export const STUCK_S = 2.5;
 export const STUCK_MOVE = 0.25;
+/** Two built members this close (m, on the level) stop to chat, and then wait this long (s) before either chats again. */
+export const MEETING_DISTANCE = 2.6;
+export const CHAT_COOLDOWN_S = 45;
+/** Talked to mid-chat, a pair waits this long (s) before chatting again (OnPlayerStartTalk). */
+export const TALK_COOLDOWN_S = 15;
+/**
+ * How long a chat's line stays up (s): CampusLiving.ChatLineSeconds, its pace where a line's voice isn't played (the chats'
+ * staging, with their voices, is track B's item 9).
+ */
+export const CHAT_LINE_S = 3.2;
+/** A chat this close to you (m) is overheard (the chip); its members' files are fetched once two built ones are this near each other. */
+export const AMBIENT_RANGE = 10;
 
 const flat = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 const copy = (p: Point): Point => ({ x: p.x, y: p.y, z: p.z });
@@ -85,6 +138,8 @@ const put = (into: Point, p: Point) => {
 const toRad = (deg: number) => (deg * Math.PI) / 180;
 
 export class CampusLiving {
+  /** The nearest chat within AMBIENT_RANGE of you, its line now (the overheard chip), or null. */
+  overheard: Overheard | null = null;
   private host: LivingHost;
   private schedule: CampusSchedule;
 
@@ -100,7 +155,21 @@ export class CampusLiving {
 
   /** Every member's goal and path again (a slot held or the day let run again: CampusLiving.ReplanAll). */
   replanAll() {
-    for (const s of this.host.residents()) this.assignGoal(s, this.schedule.slot);
+    for (const s of this.host.residents()) {
+      if (s.agent.chat) this.endChat(s.agent.chat, false, false, true);
+      this.assignGoal(s, this.schedule.slot);
+    }
+    this.overheard = null;
+  }
+
+  /** The chats going on now (each once). */
+  chats(): Chat[] {
+    return this.host.residents().flatMap((s) => (s.agent.chat && s.agent.chat.a === s ? [s.agent.chat] : []));
+  }
+
+  /** She's freed (far off): her chat ends (OnMemberFreed). */
+  freed(s: Resident) {
+    if (s.agent.chat) this.endChat(s.agent.chat, false);
   }
 
   /** The talk with her is over: on to her goal (OnPlayerEndTalk). */
@@ -115,23 +184,130 @@ export class CampusLiving {
   tick(dt: number) {
     this.schedule.advance(dt);
     const now = this.schedule.slot;
-    for (const s of this.host.residents()) if (s.agent.slot !== now) this.assignGoal(s, now);
-    // the one you talk to: stopped, facing you, where she stands kept
+    for (const s of this.host.residents()) {
+      if (s.agent.slot === now) continue;
+      // (a new slot: her chat ends where it is, and she goes)
+      if (s.agent.chat) this.endChat(s.agent.chat, false, false, true);
+      this.assignGoal(s, now);
+    }
+    // the one you talk to: out of her chat (both wait a little before chatting again), stopped, facing you
     const talking = this.host.talking(), you = this.host.player();
+    if (talking?.agent.chat) {
+      const c = talking.agent.chat;
+      this.endChat(c, false);
+      const until = this.host.now() + TALK_COOLDOWN_S;
+      for (const r of [c.a, c.b]) r.agent.chatCooldownUntil = Math.max(r.agent.chatCooldownUntil, until);
+    }
     if (talking?.member && you) {
       const m = talking.member;
       m.wantSpeed = 0;
       m.wantYaw = Math.atan2(you.x - m.position.x, you.z - m.position.z);
     }
+    this.updateChats(dt, talking);
     for (const s of this.host.residents()) {
-      if (s === talking) continue;
+      if (s === talking || s.agent.chat) continue;
       if (s.member) this.tickBuilt(s, s.member, dt);
       else this.tickVirtual(s, dt);
+    }
+    this.updateOverheard();
+  }
+
+  /** The chats under way moved on a line at a time, and two built members who've come together starting one (UpdatePairChats). */
+  private updateChats(dt: number, talking: Resident | null) {
+    for (const c of this.chats()) {
+      if (!c.a.member || !c.b.member) {
+        this.endChat(c, false);
+        continue;
+      }
+      // facing each other, standing
+      for (const [s, o] of [[c.a, c.b], [c.b, c.a]] as const) {
+        const m = s.member!, p = o.member!.position;
+        m.wantSpeed = 0;
+        m.wantYaw = Math.atan2(p.x - m.position.x, p.z - m.position.z);
+        if (s.spot) put(s.spot, m.position);
+        s.yaw = m.wantYaw;
+      }
+      c.timer += dt;
+      if (c.timer < c.lineSeconds) continue;
+      c.timer = 0;
+      c.line++;
+      if (c.line >= c.talk.lines.length) this.endChat(c, true);
+      else c.lineSeconds = CHAT_LINE_S;
+    }
+    const now = this.host.now();
+    const free = this.host.residents().filter((s) => s.member && s !== talking && !s.agent.chat);
+    for (let i = 0; i < free.length; i++) {
+      const a = free[i];
+      if (a.agent.chat) continue;
+      for (let j = i + 1; j < free.length; j++) {
+        const b = free[j];
+        if (b.agent.chat) continue;
+        const d = flat(a.member!.position, b.member!.position);
+        // (their file fetched as they come near, so a meeting has its words)
+        if (d <= AMBIENT_RANGE) this.host.wantPair(a.data.cid, b.data.cid);
+        if (d > MEETING_DISTANCE || now < a.agent.chatCooldownUntil || now < b.agent.chatCooldownUntil) continue;
+        // an exchange the story has between them where they are (the campus place), else one from elsewhere at school
+        const pa = a.member!.position, pb = b.member!.position;
+        const place = this.host.placeAt({ x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2, z: (pa.z + pb.z) / 2 });
+        const exchange = this.host.pairExchange(a.data.cid, b.data.cid, place);
+        if (!exchange?.talk.lines.length) continue;
+        this.startChat(a, b, exchange, place);
+        break;
+      }
+    }
+  }
+
+  private startChat(x: Resident, y: Resident, exchange: PairExchange, place: CampusPlace | null) {
+    // (the chat is kept on the pair's lower id's member, as CampusLiving processes each pair from it)
+    const [a, b] = x.data.cid < y.data.cid ? [x, y] : [y, x];
+    const chat: Chat = { a, b, talk: exchange.talk, exchange, place, atPlace: exchange.atPlace, line: 0, timer: 0, lineSeconds: CHAT_LINE_S };
+    for (const [s, o] of [[a, b], [b, a]] as const) {
+      s.agent.chat = chat;
+      s.agent.state = "chatting";
+      if (!s.member || !o.member) continue;
+      s.member.wantSpeed = 0;
+      s.member.wantYaw = Math.atan2(o.member.position.x - s.member.position.x, o.member.position.z - s.member.position.z);
+    }
+    console.info(`[campus] ${a.data.cid} and ${b.data.cid} met${place ? ` at the ${place}` : ""}: a ${chat.talk.lines.length}-line exchange ${chat.atPlace ? "the story has there" : "from elsewhere at school"}`);
+  }
+
+  /**
+   * A chat over: both wait CHAT_COOLDOWN_S before chatting again where it ran to its end (`cooled`), and with `resume`
+   * go on to their goals (EndPairChat); without, the caller gives them new goals. Cut short by a new slot (`leaving`),
+   * TALK_COOLDOWN_S, so they set off rather than start another exchange where they stand.
+   */
+  private endChat(c: Chat, cooled: boolean, resume = true, leaving = false) {
+    const until = this.host.now() + (cooled ? CHAT_COOLDOWN_S : TALK_COOLDOWN_S);
+    for (const s of [c.a, c.b]) {
+      if (s.agent.chat !== c) continue;
+      s.agent.chat = null;
+      if (cooled || leaving) s.agent.chatCooldownUntil = Math.max(s.agent.chatCooldownUntil, until);
+      s.agent.state = "idle";
+      if (resume && s !== this.host.talking()) this.endTalk(s);
+    }
+    if (this.overheard?.chat === c) this.overheard = null;
+  }
+
+  /** The nearest chat within AMBIENT_RANGE of you, while one may show (UpdateAmbient). */
+  private updateOverheard() {
+    this.overheard = null;
+    const you = this.host.player();
+    if (!you || !this.host.overhearing()) return;
+    let best = AMBIENT_RANGE;
+    for (const c of this.chats()) {
+      const pa = c.a.member?.position ?? c.a.spot, pb = c.b.member?.position ?? c.b.spot;
+      if (!pa || !pb || c.line >= c.talk.lines.length) continue;
+      const d = Math.hypot((pa.x + pb.x) / 2 - you.x, (pa.y + pb.y) / 2 - you.y, (pa.z + pb.z) / 2 - you.z);
+      if (d >= best) continue;
+      best = d;
+      const line = c.talk.lines[c.line];
+      this.overheard = { chat: c, line, speakerCid: line[3] ?? c.a.data.cid, distance: d };
     }
   }
 
   /** Off the campus's clock (a list open, a show, a room): built members stand where they are, not counted as stuck. */
   hold() {
+    this.overheard = null;
     for (const s of this.host.residents()) {
       s.agent.stuckTimer = 0;
       const at = this.where(s);
