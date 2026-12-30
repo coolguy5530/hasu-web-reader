@@ -1,0 +1,11 @@
+/**
+ * The words a motion's description (3d/metadata/motions.json) leaves it out of the campus walk's talks by (standing.ts).
+ *
+ * Seated: 着座, 座る, 座り (体育座り), 座ったまま, に座って, but not に座っている人 (someone else sits; she stands). Walking:
+ * 歩, but not 一歩 or 二歩 (a step or two: she stays standing, maybe a step off her spot). Running: 走, 駆け. Lying: 寝,
+ * 仰向け, うつぶせ. (No lookbehind: Safari before 16.4 can't parse one, and the walk is for phones.)
+ */
+const NOT_STANDING_WORDS = /着座|座る|座り|座ったまま|に座って(?!いる人|る人)|(?:^|[^一二])歩|走|駆け|寝|仰向け|うつ伏せ|うつぶせ/;
+
+/** Whether a motion's description says she isn't standing in it. */
+export const describesNotStanding = (description: string) => NOT_STANDING_WORDS.test(description);
