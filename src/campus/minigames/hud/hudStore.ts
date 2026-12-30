@@ -224,3 +224,28 @@ export class HudStore {
     return [r.grade, `${r.label} ${r.score}`, r.note, ...rows].filter((w) => w).join("  ");
   }
 }
+
+/** A game's own HUD parts' state (Tea's order and cup): set each frame, React told only of a change. */
+export class Watched<T> {
+  private v: T;
+  private json: string;
+  private listeners = new Set<() => void>();
+
+  constructor(v: T) {
+    this.v = v;
+    this.json = JSON.stringify(v);
+  }
+
+  subscribe = (f: () => void) => {
+    this.listeners.add(f);
+    return () => this.listeners.delete(f);
+  };
+  get = () => this.v;
+
+  set(v: T) {
+    const json = JSON.stringify(v);
+    if (json === this.json) return;
+    [this.v, this.json] = [v, json];
+    for (const f of this.listeners) f();
+  }
+}

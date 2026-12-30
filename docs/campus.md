@@ -226,6 +226,20 @@ story's.
     buttons with their words, at least 44 px: "Hold [Space] Pour" is Hold and a Pour button held down to pour, "[A] [D]
     Guest" is ‹ › and Guest; the result's buttons lose their caps. With a mouse a key cap is clicked to press its key.
   - Tests: `node --experimental-strip-types --test src/campus/minigames/hud/hud.test.mjs` (the store and the words).
+- **Tea** (`tea/teaParty.ts`, `tea/TeaHud.tsx`; the Unity walk's `TeaParty`, `TeaHud`; port plan item 17): the club room
+  as 104-ep13-part11's turn 4 leaves it (its set and props loaded as the reader loads them, `storyProps.ts`: ASTC where
+  WebGL takes it, room.ts `loadSetGltf`), the story's night-sky picture behind it, the story's cameras and light (the
+  toon shaders' light turned with each shot, the story's ambient probe, the world mirrored as the reader mirrors it:
+  z), her at Kaho's spot with the teapot, swapped for the pouring one when the stream shows (0.35 s into the pour: the
+  motion joined at the scene's 2.5 s less that), the pour's sound as an ambience bed (0.7 volume, 0.7 s in, 1 s out),
+  the saucer to serve, the cup's sound 2.5 s into the serve, and the guest who gets the cup drinking it with Kozue's cup
+  and saucer in her hands (the drink's length and a second), back to sitting after. The guests: Kozue and Ginko in
+  their seats, then the two chairs across from them (whoever you aren't, in Kozue, Ginko, then The Buds' order), each in
+  her campus uniform seated in `mot_00_20011`. Reached by `campus.html?place=tea` until its door comes (the club room,
+  phase 2) or its host (item 31); leaving puts her back where she was. On a screen narrower than 16:9 the frame draws a
+  story game in a 16:9 band across the middle (`CampusMinigame.minAspect`, the reader's stage box: the scene's 10° shots
+  were framed for it, and a phone held upright would see a sliver of them), the HUD in the black above and below. Her yaw follows Unity's (`Mathf.MoveTowardsAngle`
+  at 240°/s, past her guest by the scene's 27°). The walk's own light and the live viewer's x mirror come back on leaving.
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 

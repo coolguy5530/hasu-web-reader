@@ -12,6 +12,7 @@ import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTa
 import { isTouch } from "../live/touch";
 import { playsFullCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
+import MinigameOverlay from "./minigames/MinigameOverlay";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
 const DEFAULT_PLAYER = "3d_costume_1006103101";
@@ -40,6 +41,8 @@ export default function CampusGame() {
   const walk = stage.current?.walk;
   const status = walk?.status ?? "loading";
   const loading = walk?.loading ?? true;
+  // a minigame's place (minigames/frame.ts): its own HUD instead of the walk's
+  const game = stage.current?.minigames.game ?? null;
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
   const [fallbackNote, setFallbackNote] = useState(!full);
@@ -172,18 +175,21 @@ export default function CampusGame() {
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
-      {fallbackNote && (
+      {fallbackNote && !game && (
         <div className="pointer-events-none absolute inset-x-0 bottom-1/3 flex justify-center p-6 text-center">
           <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
         </div>
       )}
-      {status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
+      {!game && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
       {touch && status === "ready" && walk?.top === "walk" && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
         }} />
       )}
-      {walk && (
+      {game && stage.current && (
+        <MinigameOverlay game={game} place={stage.current.minigames} onBack={() => stage.current?.leaveMinigame()} />
+      )}
+      {walk && !game && (
         <CampusHud
           status={status}
           walk={walk}

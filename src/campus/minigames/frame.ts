@@ -27,6 +27,8 @@ export interface MinigameHost {
   readonly kit: CostumeKit;
   /** Her, the member you walk as. */
   readonly player: CampusMember;
+  /** A member's names (English, and as the story's message window writes them), from the walk's data; null if it hasn't her. */
+  member?(cid: number): { en: string; ja: string | null } | null;
   /** Whether something over the game has the keys (a menu or list open, a talk): the game's are off. */
   menuOpen(): boolean;
   /** Back to the campus (Esc, or Back on the result). */
@@ -39,6 +41,12 @@ export abstract class CampusMinigame {
   /** The game's camera (the story's are 10° shots, CameraState.fov). */
   readonly camera = new THREE.PerspectiveCamera(10, 1, 0.05, 500);
   protected host!: MinigameHost;
+  /**
+   * The narrowest picture it's drawn in (width over height): a screen narrower draws it in a band of that shape across
+   * the middle, black above and below (the story reader's 16:9 stage box, where the story's 10° shots were framed; a
+   * phone held upright would otherwise see a sliver of them). Wider screens show more at the sides.
+   */
+  readonly minAspect: number = 16 / 9;
 
   /** Whether a round is under way (or its result is shown). */
   abstract get running(): boolean;
@@ -163,17 +171,35 @@ export class MinigamePlace {
     this.keys.endFrame();
   }
 
-  /** Draw the game, its camera fitted to the canvas. */
+  /** Draw the game, its camera fitted to the canvas (in a band across the middle where it's narrower than the game's minAspect). */
   render() {
     const game = this.game;
     if (!game) return;
-    const canvas = this.host.renderer.domElement;
-    const aspect = (canvas.clientWidth || 1) / (canvas.clientHeight || 1);
+    const r = this.host.renderer;
+    const w = r.domElement.clientWidth || 1, h = r.domElement.clientHeight || 1;
+    const band = w / h < game.minAspect ? Math.round(w / game.minAspect) : h;
+    const aspect = w / band;
     if (game.camera.aspect !== aspect) {
       game.camera.aspect = aspect;
       game.camera.updateProjectionMatrix();
     }
-    game.render(this.host.renderer);
+    if (band === h) {
+      game.render(r);
+      return;
+    }
+    r.setScissorTest(false);
+    r.setClearColor(0x000000, 1);
+    r.clear();
+    const y = Math.round((h - band) / 2);
+    r.setViewport(0, y, w, band);
+    r.setScissor(0, y, w, band);
+    r.setScissorTest(true);
+    try {
+      game.render(r);
+    } finally {
+      r.setScissorTest(false);
+      r.setViewport(0, 0, w, h);
+    }
   }
 
   /** Leave the game (nothing if none): it tidies, and she's back where she was on the walk. */
