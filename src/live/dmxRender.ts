@@ -1200,6 +1200,19 @@ export class DmxRenderer {
     this.depthKey = null; // redraw the depth with the batch
   }
 
+  /** A batch is undone (venueBatch.ts unbatchVenue): its receivers draw their own depth again. */
+  restoreReceivers(batch: THREE.Mesh, meshes: THREE.Mesh[]) {
+    const before = this.alphaReceivers.length;
+    this.alphaReceivers = this.alphaReceivers.filter((m) => m !== batch);
+    if (this.alphaReceivers.length < before) {
+      for (const m of meshes) {
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        if (this.receivers.has(m) && mats.some((x) => this.alphaTested(x))) this.alphaReceivers.push(m);
+      }
+    }
+    this.depthKey = null;
+  }
+
   /** The venue's geometry changed under a still camera (venueSets.ts): redraw the depth the pools test. */
   venueChanged() {
     this.depthKey = null;
