@@ -1120,8 +1120,11 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
   is in `.inspect-tmp/live-backups/`). 竜胆祭 has them too (exported 2026-12-10: 7 songs, Dream Believers
   `3d_timeline_0050048371`, 13 rigs; its `camera.json` since 2026-12-28, before which On air followed the song cameras
-  only). The Buds
-  still has timeline bundles too.
+  only). The Buds after Snowmelt (fes-20251228) has them since 2026-12-30 (the campus walk's show, hasu-campus's port
+  item 13): the overture and its five songs, 9–13 rigs each, 557 kB–1.3 MB; its `camera.json`'s Timeline cuts had
+  held the last view before. Checked with `compare_archive.py` on air at 870, 1150, 1350, 1600, 2650 and (an MC)
+  1800 s: 1150–2650 s match the broadcast shot for shot; 870 s (Otome Anthology) is a damped shot on Ginko joined cold
+  (the capture seeks in), as above.
 
 ## Idol camera and the broadcast's Target camera (`src/live/idolCamera.ts`)
 
@@ -3432,7 +3435,8 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
 - **Live camera** (View, while a performance of a live with one plays; 2026-12-21): Stream is the broadcast's own camera,
   as the choreo viewer's On air plays it (`OnAirCamera`, src/live/onAirCamera.ts, moved out of LiveStage for it: the
   switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
-  member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330);
+  member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330, and
+  fes-20251228 since 2026-12-30);
   With×MEETS and seven Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131,
   since 2026-12-28).
   The song cameras' base points and the Target shots read the
