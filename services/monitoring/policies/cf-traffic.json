@@ -1,18 +1,55 @@
 {
   "displayName": "hasu R2: traffic alert",
-  "documentation": { "content": "The hourly hasu-cf-watch job found a limit crossed on the assets' traffic at assets.hasu-archive.com (Cloudflare + R2). The reason label says which: errors5xx (Cloudflare or R2 failing, pages break; check R2's status and the Cache Rules), browserBlocks (the WAF blocking real browsers; check the two rules in the zone's Security events), r2ClassB / r2ClassA (R2 reads or writes surging, which bills past the free tier; check the admin's Overview for who), readFailed (the job couldn't read Cloudflare's analytics; check the token, secret hasu-cf-analytics-token). Its log line has the numbers (jsonPayload.event=\"cf-watch-alert\"). docs/monitoring.md, \"Cloudflare\". Rollback to the Cloud CDN if R2 itself is failing: SIGNING_MODE=cdn (docs/asset-server.md, \"Cloudflare R2\").", "mimeType": "text/markdown" },
+  "documentation": {
+    "content": "The hourly hasu-cf-watch job found a limit crossed on the assets' traffic at assets.hasu-archive.com (Cloudflare + R2). The reason label says which: errors5xx (Cloudflare or R2 failing, pages break; check R2's status and the Cache Rules), browserBlocks (the WAF blocking browsers from 5 or more addresses in an hour: real visitors; check the two rules in the zone's Security events), r2ClassB / r2ClassA (R2 reads or writes surging, which bills past the free tier; check the admin's Overview for who), readFailed (the job couldn't read Cloudflare's analytics; check the token, secret hasu-cf-analytics-token). Or no run logged for 3 hours: the job or its Cloud Scheduler trigger (hasu-cf-watch-hourly) is broken. Its log line has the numbers (jsonPayload.event=\"cf-watch-alert\"). docs/monitoring.md, \"Cloudflare\". Rollback to the Cloud CDN if R2 itself is failing: SIGNING_MODE=cdn (docs/asset-server.md, \"Cloudflare R2\").",
+    "mimeType": "text/markdown"
+  },
   "combiner": "OR",
-  "conditions": [{
-    "displayName": "any hasu-cf-watch alert in an hour",
-    "conditionThreshold": {
-      "filter": "metric.type=\"logging.googleapis.com/user/hasu_cf_alerts\" AND resource.type=\"cloud_run_job\"",
-      "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA", "crossSeriesReducer": "REDUCE_SUM", "groupByFields": ["metric.label.reason"] }],
-      "comparison": "COMPARISON_GT",
-      "thresholdValue": 0,
-      "duration": "0s",
-      "trigger": { "count": 1 }
+  "conditions": [
+    {
+      "displayName": "any hasu-cf-watch alert in an hour",
+      "conditionThreshold": {
+        "filter": "metric.type=\"logging.googleapis.com/user/hasu_cf_alerts\" AND resource.type=\"cloud_run_job\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "3600s",
+            "perSeriesAligner": "ALIGN_DELTA",
+            "crossSeriesReducer": "REDUCE_SUM",
+            "groupByFields": [
+              "metric.label.reason"
+            ]
+          }
+        ],
+        "comparison": "COMPARISON_GT",
+        "thresholdValue": 0,
+        "duration": "0s",
+        "trigger": {
+          "count": 1
+        }
+      }
+    },
+    {
+      "displayName": "no hasu-cf-watch run in 3 hours",
+      "conditionAbsent": {
+        "filter": "metric.type=\"logging.googleapis.com/user/hasu_cf_watch_runs\" AND resource.type=\"cloud_run_job\"",
+        "aggregations": [
+          {
+            "alignmentPeriod": "3600s",
+            "perSeriesAligner": "ALIGN_DELTA",
+            "crossSeriesReducer": "REDUCE_SUM"
+          }
+        ],
+        "duration": "10800s",
+        "trigger": {
+          "count": 1
+        }
+      }
     }
-  }],
-  "alertStrategy": { "autoClose": "7200s" },
-  "notificationChannels": ["${CHANNEL}"]
+  ],
+  "alertStrategy": {
+    "autoClose": "7200s"
+  },
+  "notificationChannels": [
+    "${CHANNEL}"
+  ]
 }

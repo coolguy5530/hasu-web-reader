@@ -319,8 +319,9 @@ tab (above) leaves a player off the rankings.
   `outcome`, `device`, `net`).
 - The log-based counter `hasu_tab_ends` (the `tab-end` events, "Tab ends"; labels `how`, `page`, `device`, `os`,
   `browser`), on the dashboard per day by `how` and `browser`.
-- The log-based counter `hasu_cf_alerts` (hasu-cf-watch's `cf-watch-alert` lines, "Cloudflare" below; label `reason`),
-  on the dashboard per hour.
+- The log-based counters `hasu_cf_alerts` (hasu-cf-watch's `cf-watch-alert` lines, "Cloudflare" below; label
+  `reason`; on the dashboard per hour), `hasu_cf_watch_runs` (its `cf-watch` lines, one per run that read Cloudflare)
+  and `hasu_r2_sync_errors` (the R2 mirror's runs that ended with errors).
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`,
   `POST /read-report`, `POST /viewer-report` (since 2026-12-20), `POST /gacha-report` (since 2026-12-21; the gacha's
   reports had been arriving since 2026-12-19 without it, so their request lines from then are in `_Default` until it
@@ -337,7 +338,8 @@ tab (above) leaves a player off the rankings.
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
 | hasu CDN: 403s | (serves nothing since the switch to R2 on 2026-12-30, so quiet unless rolled back) the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
-| hasu R2: traffic alert | hasu-cf-watch flagged the last hour (since 2026-12-30, "Cloudflare" below): 20 or more 5xx from Cloudflare or R2, 50 or more requests from browsers (`Mozilla/` user agents) blocked by the WAF, R2 reads (Class B) at 300,000 or more, writes and lists (Class A) at 100,000 or more (a full mirror copy is 160k), or the job couldn't read Cloudflare. Blocks of non-browsers are the rules working and never alert |
+| hasu R2: traffic alert | hasu-cf-watch flagged the last hour (since 2026-12-30, "Cloudflare" below): 20 or more 5xx from Cloudflare or R2, browsers (`Mozilla/` user agents) blocked by the WAF from 5 or more addresses (one crawler faking a browser into the rate limit is one), R2 reads (Class B) at 300,000 or more, writes and lists (Class A) at 100,000 or more (a full mirror copy is 160k), or the job couldn't read Cloudflare (a blank token included); or no run logged for 3 hours. Blocks of non-browsers are the rules working and never alert |
+| hasu R2: mirror run failed | a run of `hasu-r2-sync` (hourly, or from `update_asset_versions.py`) ended with errors: files that didn't reach R2, or deletes over `--max-deletes` |
 | hasu assets: over 500 GiB sent in 24 h | the bucket's sent bytes or the CDN's response bytes pass 500 GiB over a rolling 24 hours (about $45–60). 2026-12-12 sent about 790 GiB ($85); Dec 13–15 340–500 GiB a day. Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
@@ -365,9 +367,12 @@ requests: cache status, status, user agent, country, the WAF's `securityAction` 
 30 per query), `httpRequests1dGroups` (daily totals, a year), `httpRequests1hGroups` (hourly, 3 days),
 `firewallEventsAdaptive` (each security event, 31 days; its grouped form is off on Free), and per account
 `r2OperationsAdaptiveGroups` / `r2StorageAdaptiveGroups` (90 days). So nothing has to be stored here. Blocks are counted
-from the request dataset (`securityAction: "block"`), exactly, by source: `firewallCustom` (the not-a-browser rule),
+from the request dataset (`securityAction: "block"`), grouped only by source so no row limit cuts them (and browsers'
+by the same with `userAgent_like: "Mozilla/%"`; their distinct addresses are counted, never returned), by source: `firewallCustom` (the not-a-browser rule),
 `ratelimit`, `firewallManaged` (Cloudflare's own free managed rules). The adaptive datasets sample big windows; the
-daily totals don't.
+daily totals don't. The user agent rankings keep their top 500 (blocked: 50) rows; the totals beside them don't depend
+on that. "From Cloudflare's cache" counts `hit`, `stale`, `updating` and `revalidated`, as the daily totals'
+`cachedRequests` do.
 
 For a one-off crawler check like the Cloud CDN's request logs allowed: the same API grouped by `clientIP`, `userAgent`
 and `clientCountryName` (all on the Free plan, checked 2026-12-30; `clientAsn` isn't), or the zone's Security events
@@ -387,5 +392,3 @@ page. Keep IPs out of issues and the repo (they're public).
   CDN; the CDN served 1.7 TiB from Dec 18. In late December the CDN served 80–380 GB a day, about $15–20 a day. The
   bucket's sent bytes include the CDN's fills (free); what it sends beyond them is GCS-link egress, about 30 GB a day
   since the CDN (#752).
-- **The R2 mirror**: its runs log one JSON line each (`"event": "r2-sync"`, ERROR when something failed) under the
-  Cloud Run job `hasu-r2-sync`, with no alert on them yet.

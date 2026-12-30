@@ -183,14 +183,13 @@ function r2Panels(cf) {
   const sum = (k) => Object.values(cf.byCache).reduce((n, c) => n + c[k], 0);
   const requests = sum("n");
   const bytes = sum("bytes");
-  const hitBytes = cf.byCache.hit?.bytes ?? 0;
   return [
     `<div class="panel wide"><h2>Assets on R2 (assets.hasu-archive.com)</h2><div class="stats">
       <div class="stat"><b>${fmtInt(requests)}</b><span>requests</span></div>
       <div class="stat"><b>${fmtBytes(bytes)}</b><span>sent</span></div>
-      <div class="stat"><b>${bytes ? `${Math.round((100 * hitBytes) / bytes)}%` : "–"}</b><span>of it from Cloudflare's cache</span></div>
+      <div class="stat"><b>${cf.cachedShare == null ? "–" : `${Math.round(100 * cf.cachedShare)}%`}</b><span>of it from Cloudflare's cache</span></div>
       <div class="stat"><b>${fmtInt(cf.errors5xx)}</b><span>5xx errors</span></div>
-      <div class="stat"><b>${fmtInt(cf.blocks.total)}</b><span>blocked (${fmtInt(cf.blocks.browsers)} browsers)</span></div>
+      <div class="stat"><b>${fmtInt(cf.blocks.total)}</b><span>blocked (${fmtInt(cf.blocks.browsers)} from browsers, ${fmtInt(cf.blocks.browserIps)}${cf.blocks.browserIpsFloor ? "+" : ""} addresses)</span></div>
       <div class="stat"><b>${fmtInt(cf.r2.classB)} / ${fmtInt(cf.r2.classA)}</b><span>R2 reads / writes</span></div>
     </div><p class="dim">From ${fmtTime(cf.from)}. Cloudflare's numbers; R2 bills reads and writes past its free tier, not bytes. Writes are mostly the mirror's copies.</p></div>`,
     `<div class="panel"><h2>Requests per day</h2>${chart((width) => barChart(

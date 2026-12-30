@@ -876,6 +876,18 @@ export function createAdminHandler({
   };
 }
 
+/** The Overview's R2 part, or null: a missing or unusable token loses that part, never the whole site. */
+function cloudflareFromEnv(env = process.env) {
+  const token = (env.CF_ANALYTICS_TOKEN || "").trim();
+  if (!token) return null;
+  try {
+    return createCloudflareAnalytics({ token });
+  } catch (e) {
+    log("WARNING", `no Cloudflare analytics: ${e.message}`, { event: "admin-read" });
+    return null;
+  }
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const project = process.env.PROJECT_ID || "hasu-archive";
   const getAccessToken = createMetadataAuth();
@@ -912,9 +924,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     fixes: fixesStorage ? createFixStore(fixesStorage) : null,
     gp: gpStorage ? createGpStore(gpStorage) : null,
     gpUrl: (process.env.GP_URL || "").replace(/\/+$/, ""),
-    cloudflare: process.env.CF_ANALYTICS_TOKEN
-      ? createCloudflareAnalytics({ token: process.env.CF_ANALYTICS_TOKEN.trim(), zoneId: process.env.CF_ZONE_ID, accountId: process.env.CF_ACCOUNT_ID })
-      : null,
+    cloudflare: cloudflareFromEnv(),
     previewUrl: process.env.KARAOKE_PREVIEW_URL || process.env.BETA_SITE_URL || "",
     devLogin: process.env.NODE_ENV !== "production" && process.env.ADMIN_DEV_LOGIN === "1",
   });

@@ -33,8 +33,16 @@ export function agentFamily(ua) {
   return browser === "other" && platform === "other" ? "other browser" : `${browser} on ${platform}`;
 }
 
-export function createCloudflareAnalytics({ token, zoneId, accountId, bucket = "hasu-archive-assets", fetchImpl = globalThis.fetch, clock = () => Date.now() }) {
-  if (!token || !zoneId || !accountId) throw new Error("Cloudflare analytics needs a token, a zone id and an account id");
+/** The assets' zone (hasu-archive.com) and account: the one place they're written (docs/asset-server.md, "Cloudflare R2"). */
+export const ZONE_ID = "a6aa40772cd23375cdcda0c3866defaa";
+export const ACCOUNT_ID = "657159fc022e92ebe71bbdd3cb483b8c";
+/** cache statuses Cloudflare answered from its own copy (what httpRequests1dGroups' cachedRequests counts) */
+export const CACHED = new Set(["hit", "stale", "updating", "revalidated"]);
+/** more distinct browser IPs blocked than this many groups and the count is a floor */
+const IP_GROUPS = 1000;
+
+export function createCloudflareAnalytics({ token, zoneId = ZONE_ID, accountId = ACCOUNT_ID, bucket = "hasu-archive-assets", fetchImpl = globalThis.fetch, clock = () => Date.now() }) {
+  if (!token) throw new Error("Cloudflare analytics needs a token");
 
   async function gql(query, variables) {
     const res = await fetchImpl(API, {
@@ -49,30 +57,39 @@ export function createCloudflareAnalytics({ token, zoneId, accountId, bucket = "
     return body.data.viewer;
   }
 
-  const zoneQuery = `query($zone: string!, $from: Time!, $to: Time!, $fromDate: Date!) { viewer { zones(filter: { zoneTag: $zone }) {
-    daily: httpRequests1dGroups(limit: 400, filter: { date_geq: $fromDate }, orderBy: [date_ASC]) {
+  // Totals come from groupings with few rows (cache status × status, the WAF's sources), so no limit cuts them; the
+  // user agent rankings are for display and keep only their top rows. `light` (the hourly watch) leaves out what only
+  // the admin shows.
+  const win = "datetime_geq: $from, datetime_lt: $to";
+  const zoneQuery = (light) => `query($zone: string!, $from: Time!, $to: Time!, $fromDate: Date!) { viewer { zones(filter: { zoneTag: $zone }) {
+    ${light ? "" : `daily: httpRequests1dGroups(limit: 400, filter: { date_geq: $fromDate }, orderBy: [date_ASC]) {
       dimensions { date } sum { requests bytes cachedRequests cachedBytes } }
-    cache: httpRequestsAdaptiveGroups(limit: 100, filter: { datetime_geq: $from, datetime_lt: $to }) {
+    agents: httpRequestsAdaptiveGroups(limit: 500, filter: { ${win} }, orderBy: [count_DESC]) { count dimensions { userAgent } }
+    blockAgents: httpRequestsAdaptiveGroups(limit: 50, filter: { ${win}, securityAction: "block" }, orderBy: [count_DESC]) { count dimensions { userAgent } }`}
+    cache: httpRequestsAdaptiveGroups(limit: 1000, filter: { ${win} }, orderBy: [count_DESC]) {
       count sum { edgeResponseBytes } dimensions { cacheStatus edgeResponseStatus } }
-    agents: httpRequestsAdaptiveGroups(limit: 500, filter: { datetime_geq: $from, datetime_lt: $to }, orderBy: [count_DESC]) {
-      count dimensions { userAgent } }
-    blocks: httpRequestsAdaptiveGroups(limit: 500, filter: { datetime_geq: $from, datetime_lt: $to, securityAction: "block" }, orderBy: [count_DESC]) {
-      count dimensions { securitySource userAgent } } } } }`;
+    blocks: httpRequestsAdaptiveGroups(limit: 50, filter: { ${win}, securityAction: "block" }) { count dimensions { securitySource } }
+    browserBlocks: httpRequestsAdaptiveGroups(limit: 50, filter: { ${win}, securityAction: "block", userAgent_like: "Mozilla/%" }) {
+      count dimensions { securitySource } }
+    browserBlockIps: httpRequestsAdaptiveGroups(limit: ${IP_GROUPS}, filter: { ${win}, securityAction: "block", userAgent_like: "Mozilla/%" }) {
+      count dimensions { clientIP } } } } }`;
   const r2Query = `query($account: string!, $bucket: string!, $from: Time!, $to: Time!) { viewer { accounts(filter: { accountTag: $account }) {
     r2OperationsAdaptiveGroups(limit: 100, filter: { datetime_geq: $from, datetime_lt: $to, bucketName: $bucket }) {
       sum { requests } dimensions { actionType } } } } }`;
 
+  const add = (o, k, n) => (o[k] = (o[k] ?? 0) + n);
   /**
    * Traffic over [from, to) (at most 30 days back: the adaptive datasets' window) and daily totals from `fromDate`:
-   * { daily: [{ day, requests, cached, bytes, cachedBytes }], byCache: { status: { n, bytes } }, errors5xx,
-   *   agents: { family: n }, blocks: { total, byRule: { label: n }, browsers, agents: { family: n } },
-   *   r2: { classA, classB, byAction: { action: n } } }
+   * { daily: [{ day, requests, cached, bytes, cachedBytes }], byCache: { status: { n, bytes } }, cachedShare (of bytes),
+   *   errors5xx, agents: { family: n }, blocks: { total, byRule: { label: n }, browsers, browserIps, browserIpsFloor,
+   *   agents: { family: n } }, r2: { classA, classB, byAction: { action: n } } }. `light`: no daily, agents or blocks.agents.
+   * Client IPs are only counted, never returned.
    */
-  async function traffic({ from, to = clock(), fromDate = from }) {
+  async function traffic({ from, to = clock(), fromDate = from, light = false }) {
     const iso = (ms) => new Date(ms).toISOString();
     const start = Math.max(from, to - 30 * DAY + 60_000);
     const [zones, accounts] = await Promise.all([
-      gql(zoneQuery, { zone: zoneId, from: iso(start), to: iso(to), fromDate: iso(fromDate).slice(0, 10) }).then((v) => v.zones[0]),
+      gql(zoneQuery(light), { zone: zoneId, from: iso(start), to: iso(to), fromDate: iso(fromDate).slice(0, 10) }).then((v) => v.zones[0]),
       gql(r2Query, { account: accountId, bucket, from: iso(start), to: iso(to) }).then((v) => v.accounts[0]),
     ]);
     const byCache = {};
@@ -84,29 +101,28 @@ export function createCloudflareAnalytics({ token, zoneId, accountId, bucket = "
       byCache[k].bytes += g.sum.edgeResponseBytes;
       if (g.dimensions.edgeResponseStatus >= 500) errors5xx += g.count;
     }
+    const allBytes = Object.values(byCache).reduce((n, c) => n + c.bytes, 0);
+    const cachedBytes = Object.entries(byCache).reduce((n, [k, c]) => n + (CACHED.has(k) ? c.bytes : 0), 0);
+    const rule = (src) => BLOCK_RULE[src] ?? src;
+    const blocks = { total: 0, browsers: 0, byRule: {}, browserIps: zones.browserBlockIps.length, browserIpsFloor: zones.browserBlockIps.length >= IP_GROUPS, agents: {} };
+    for (const g of zones.blocks) (blocks.total += g.count), add(blocks.byRule, rule(g.dimensions.securitySource), g.count);
+    for (const g of zones.browserBlocks) blocks.browsers += g.count;
+    for (const g of zones.blockAgents ?? []) add(blocks.agents, agentFamily(g.dimensions.userAgent), g.count);
     const agents = {};
-    for (const g of zones.agents) agents[agentFamily(g.dimensions.userAgent)] = (agents[agentFamily(g.dimensions.userAgent)] ?? 0) + g.count;
-    const blocks = { total: 0, browsers: 0, byRule: {}, agents: {} };
-    for (const g of zones.blocks) {
-      const rule = BLOCK_RULE[g.dimensions.securitySource] ?? g.dimensions.securitySource;
-      blocks.total += g.count;
-      blocks.byRule[rule] = (blocks.byRule[rule] ?? 0) + g.count;
-      const fam = agentFamily(g.dimensions.userAgent);
-      blocks.agents[fam] = (blocks.agents[fam] ?? 0) + g.count;
-      if (isBrowser(g.dimensions.userAgent)) blocks.browsers += g.count;
-    }
+    for (const g of zones.agents ?? []) add(agents, agentFamily(g.dimensions.userAgent), g.count);
     const r2 = { classA: 0, classB: 0, byAction: {} };
     for (const g of accounts.r2OperationsAdaptiveGroups) {
       const a = g.dimensions.actionType;
-      r2.byAction[a] = (r2.byAction[a] ?? 0) + g.sum.requests;
+      add(r2.byAction, a, g.sum.requests);
       if (R2_CLASS_A.has(a)) r2.classA += g.sum.requests;
       else if (R2_CLASS_B.has(a)) r2.classB += g.sum.requests;
     }
     return {
       from: iso(start),
       to: iso(to),
-      daily: zones.daily.map((d) => ({ day: d.dimensions.date, requests: d.sum.requests, cached: d.sum.cachedRequests, bytes: d.sum.bytes, cachedBytes: d.sum.cachedBytes })),
+      daily: (zones.daily ?? []).map((d) => ({ day: d.dimensions.date, requests: d.sum.requests, cached: d.sum.cachedRequests, bytes: d.sum.bytes, cachedBytes: d.sum.cachedBytes })),
       byCache,
+      cachedShare: allBytes ? cachedBytes / allBytes : null,
       errors5xx,
       agents,
       blocks,
@@ -123,14 +139,16 @@ export function createCloudflareAnalytics({ token, zoneId, accountId, bucket = "
  */
 export const WATCH_LIMITS = {
   errors5xx: 20, // Cloudflare or R2 failing: pages break
-  browserBlocks: 50, // the WAF catching real visitors (a rule too tight)
+  // the WAF blocking browsers from this many addresses: real visitors (a rule too tight). One crawler that fakes a
+  // browser and trips the rate limit is one address, or a few: the rules working
+  browserBlockIps: 5,
   r2ClassB: 300_000, // R2 reads: ~100× a normal hour, $0.36 per million past the 10M a month free
   r2ClassA: 100_000, // R2 writes and lists: a runaway sync, $4.50 per million past the 1M free
 };
 export function watchAlerts(t, limits = WATCH_LIMITS) {
   const out = [];
   if (t.errors5xx >= limits.errors5xx) out.push({ reason: "errors5xx", value: t.errors5xx, limit: limits.errors5xx });
-  if (t.blocks.browsers >= limits.browserBlocks) out.push({ reason: "browserBlocks", value: t.blocks.browsers, limit: limits.browserBlocks });
+  if (t.blocks.browserIps >= limits.browserBlockIps) out.push({ reason: "browserBlocks", value: t.blocks.browserIps, limit: limits.browserBlockIps });
   if (t.r2.classB >= limits.r2ClassB) out.push({ reason: "r2ClassB", value: t.r2.classB, limit: limits.r2ClassB });
   if (t.r2.classA >= limits.r2ClassA) out.push({ reason: "r2ClassA", value: t.r2.classA, limit: limits.r2ClassA });
   return out;

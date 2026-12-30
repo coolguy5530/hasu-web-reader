@@ -44,7 +44,6 @@ gcloud run jobs deploy "$JOB" \
   --tasks=1 \
   --max-retries=0 \
   --task-timeout=5m \
-  --set-env-vars="CF_ZONE_ID=a6aa40772cd23375cdcda0c3866defaa,CF_ACCOUNT_ID=657159fc022e92ebe71bbdd3cb483b8c" \
   --set-secrets="CF_ANALYTICS_TOKEN=${SECRET}:latest"
 
 gcloud services enable cloudscheduler.googleapis.com --project="$PROJECT"

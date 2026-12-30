@@ -1,0 +1,9 @@
+description: >-
+  hasu-cf-watch's hourly summary lines (services/cf-watch/watch.mjs, `cf-watch`): one per run that read Cloudflare;
+  their absence for hours means the job is broken or isn't being run (policy "hasu R2: traffic alert")
+filter: >-
+  resource.type="cloud_run_job" AND resource.labels.job_name="hasu-cf-watch"
+  AND jsonPayload.event="cf-watch"
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64

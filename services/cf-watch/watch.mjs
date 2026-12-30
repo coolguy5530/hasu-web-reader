@@ -5,28 +5,25 @@
  * those, and the policy "hasu R2: traffic alert" emails on any (services/monitoring/). Cloud Monitoring can't read
  * Cloudflare itself; this stands in for the Cloud CDN's metrics and its 403 alert.
  *
- * Env: CF_ANALYTICS_TOKEN (secret hasu-cf-analytics-token), CF_ZONE_ID, CF_ACCOUNT_ID.
+ * Env: CF_ANALYTICS_TOKEN (secret hasu-cf-analytics-token); the zone and account are cloudflare.mjs's. The policy also
+ * alerts when no `cf-watch` line arrives for 3 hours (the job broken or never run).
  * Locally: CF_ANALYTICS_TOKEN=$(cat ~/.config/hasu/cloudflare-analytics-token) NODE_USE_ENV_PROXY=1 node services/cf-watch/watch.mjs
  */
 import { createCloudflareAnalytics, watchAlerts } from "../shared/cloudflare.mjs";
 
 const HOUR = 3_600_000;
-const cf = createCloudflareAnalytics({
-  token: (process.env.CF_ANALYTICS_TOKEN || "").trim(),
-  zoneId: process.env.CF_ZONE_ID || "a6aa40772cd23375cdcda0c3866defaa",
-  accountId: process.env.CF_ACCOUNT_ID || "657159fc022e92ebe71bbdd3cb483b8c",
-});
-
 const to = Math.floor(Date.now() / HOUR) * HOUR;
 const from = to - HOUR;
 try {
-  const t = await cf.traffic({ from, to, fromDate: from });
-  const hit = t.byCache.hit?.n ?? 0;
-  const requests = Object.values(t.byCache).reduce((n, c) => n + c.n, 0);
+  // inside the try: a missing or blank token alerts like any failed read
+  const cf = createCloudflareAnalytics({ token: (process.env.CF_ANALYTICS_TOKEN || "").trim() });
+  const t = await cf.traffic({ from, to, light: true });
   console.log(JSON.stringify({
-    severity: "INFO", event: "cf-watch", from: t.from, to: t.to, requests, hit, miss: t.byCache.miss?.n ?? 0,
-    bytes: Object.values(t.byCache).reduce((n, c) => n + c.bytes, 0), errors5xx: t.errors5xx,
-    blocks: t.blocks.total, browserBlocks: t.blocks.browsers, blocksByRule: t.blocks.byRule, r2ClassA: t.r2.classA, r2ClassB: t.r2.classB,
+    severity: "INFO", event: "cf-watch", from: t.from, to: t.to,
+    requests: Object.values(t.byCache).reduce((n, c) => n + c.n, 0), hit: t.byCache.hit?.n ?? 0, miss: t.byCache.miss?.n ?? 0,
+    bytes: Object.values(t.byCache).reduce((n, c) => n + c.bytes, 0), cachedShare: t.cachedShare, errors5xx: t.errors5xx,
+    blocks: t.blocks.total, blocksByRule: t.blocks.byRule, browserBlocks: t.blocks.browsers, browserBlockIps: t.blocks.browserIps,
+    r2ClassA: t.r2.classA, r2ClassB: t.r2.classB,
   }));
   for (const a of watchAlerts(t)) {
     console.log(JSON.stringify({
