@@ -327,8 +327,21 @@ show or in a room they stand where they are, and the clock waits too (it's ticke
   on their way, built or not, about 0.6 m/s along their paths (Sayaka 7.9 m of her 104 m from the courtyard to the gate
   in 13 s, Hime out of reach 7.7 m), none stuck. `living.test.mjs` (straight lines, no navmesh) covers goals by slot, the
   walk while out of reach, corners, being stuck, talks and the clock.
-- **Still to come** (part two): the members' own chats when two meet (2.6 m, 45 s apart), the overheard line's chip
-  (Q), and their staging (track B's item 9).
+- **The members' chats** (part two, `pairTalks.ts`; the Unity walk's `UpdatePairChats`, `LoadPairExchange`): two built
+  members within 2.6 m of each other, neither talking to you nor cooling down, stop, face each other and play one of
+  their exchanges: one the story has at the campus place they're at (`placeAt`: their `meet`, then their talks marked
+  there), else one of their school exchanges from anywhere, each pool taken in turn; then 45 s before either chats again.
+  A pair's exchanges are in either one's `npcs-<cid>.json` (the lower id's first): the player's own is in already, the
+  others' (about 40 kB gzipped each) fetched once two built members come within 10 m of each other. A line moves on every
+  3.2 s, the Unity walk's pace where a line's voice isn't played: the chats' staging (their motions, faces and voices from
+  the speaker) is track B's item 9, which can read them from `CampusLiving.chats()`. Talked to mid-chat, the pair stops
+  chatting and waits 15 s before chatting again; a new slot ends a chat where it is. The nearest chat within 10 m of you
+  (on the walk, nothing open) shows its line on the HUD's overheard chip, `[セラス] 先輩。 / Senpai.`; watching one through
+  the story's cameras (Q) is the port's talk cameras, phase 3.
+- Checked 2026-12-30 in headless Chrome at Morning by the school front: Ceras walked there (about 26 m on her route) and
+  met Kosuzu, a 4-line exchange the story has at the school front, its first line on the chip; `living.test.mjs` and
+  `pairTalks.test.mjs` cover the meeting, the lines' pace, the cooldowns, being talked to, the overheard range and the
+  pools.
 
 ## States, E and the keys (`walkState.ts`, since 2026-12-30)
 

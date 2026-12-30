@@ -47,6 +47,8 @@ export default function CampusGame() {
   const [picker, setPicker] = useState<ShowPickerState | null>(null);
   /** The school day's clock chip (schedule.ts): its words, each tick, so it moves on while nothing else redraws. */
   const [clockText, setClockText] = useState("");
+  /** The nearest members' chat's line (living.ts), for the overheard chip. */
+  const [overheard, setOverheard] = useState<{ speakerJa: string; ja: string; en: string | null } | null>(null);
   // (the walk's state lives in the stage, walkState.ts: drawn again when it changes)
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [data, setData] = useState<CampusData | null>(null);
@@ -106,6 +108,9 @@ export default function CampusGame() {
       last = now;
       setPrompt(s.walk.here()?.prompt ?? null);
       setClockText(s.schedule.chipText);
+      // (the same line keeps its object, so the chip only draws again when it changes)
+      const o = s.overheardLine();
+      setOverheard((was) => (was?.ja === o?.ja && was?.speakerJa === o?.speakerJa ? was : o));
     };
     const params = new URLSearchParams(location.search);
     const playerKey = params.get("as") ?? DEFAULT_PLAYER;
@@ -327,7 +332,8 @@ export default function CampusGame() {
           prompt={hudPrompt}
           clock={onCampus && stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
           crowd={status === "ready" && onCampus && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
-          overheard={null}
+          // (watching a chat through the story's cameras is the port's talk cameras, phase 3: Q has nothing to do yet)
+          overheard={overheard ? { ...overheard, watch: null, toggleWatch: () => {} } : null}
           signs={signs}
           members={data?.npcs ?? []}
           playing={playing}

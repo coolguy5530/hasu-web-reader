@@ -17,12 +17,13 @@ import { warmUp } from "../engine/gpuWarmup";
 import { Ground, STEP_UP } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel } from "./member";
-import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
+import { campusCostume, loadCampusData, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
 import { CampusPaths } from "./paths";
 import { CampusLiving, newAgent, type Agent, type LivingHost } from "./living";
+import { PairTalks } from "./pairTalks";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
@@ -152,6 +153,12 @@ export const npcWhere = PLACING.where;
 /** Whether she's off the map: her costume didn't load and she isn't built (keepMembers.ts). */
 export const unbuildable = (n: Npc) => offMap(n, PLACING);
 
+/** A member's own talks file (npcs-<cid>.json), for the pairs she's in (null: none). */
+async function perPlayerFile(cid: number): Promise<CampusData | null> {
+  const d = await loadCampusData(cid);
+  return d.as === cid ? d : null;
+}
+
 export class CampusStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(WALK_FOV, 1, 0.05, 900);
@@ -264,6 +271,8 @@ export class CampusStage {
   private crowdForShow = false;
   /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
   private metWith: CampusData | null = null;
+  /** What two members say when they meet (pairTalks.ts): the player's own file, others' fetched as they're wanted. */
+  private pairTalks = new PairTalks(perPlayerFile);
   /** Stage 38 lit and dressed for the hour and month (daylight.ts), once it's in. */
   private daylight: CampusDaylight | null = null;
 
@@ -803,6 +812,7 @@ export class CampusStage {
    */
   private meet(data: CampusData) {
     this.metWith = data;
+    this.pairTalks = new PairTalks(perPlayerFile, data);
     const cid = this.player?.cid;
     const had = new Map(this.npcs.map((n) => [n.data.cid, n]));
     const next: Npc[] = [];
@@ -831,6 +841,7 @@ export class CampusStage {
 
   private freeNpc(n: Npc) {
     if (!n.member) return;
+    this.living.freed(n);
     this.members = this.members.filter((m) => m !== n.member);
     n.member.dispose();
     n.member = null;
@@ -877,7 +888,21 @@ export class CampusStage {
       findPath: (from, to) => this.paths?.findPath(from, to) ?? null,
       sampleFloor: (at, maxDist) => this.paths?.sampleFloor(at, maxDist) ?? null,
       openSpot: (at) => this.walkable?.openSpotNear(at.x, at.z, at.y) ?? { x: at.x, y: at.y, z: at.z },
+      now: () => performance.now() / 1000,
+      pairExchange: (a, b, place) => this.pairTalks.next(a, b, place),
+      wantPair: (a, b) => this.pairTalks.want(a, b),
+      placeAt: (at) => this.schedule.placeAt(at.x, at.z),
+      overhearing: () => this.walk.top === "walk",
     };
+  }
+
+  /** The line of the nearest members' chat within 10 m (living.ts), for the HUD's overheard chip, or null. */
+  overheardLine(): { speakerJa: string; ja: string; en: string | null } | null {
+    const o = this.living.overheard;
+    if (!o) return null;
+    const d = o.chat.exchange.data;
+    const speakerJa = d.npcs.find((n) => n.cid === o.speakerCid)?.ja ?? (d.as === o.speakerCid ? d.asJa : undefined) ?? "";
+    return { speakerJa, ja: o.line[0], en: o.line[1] };
   }
 
   /**
