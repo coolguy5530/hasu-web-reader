@@ -390,7 +390,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778); left: With×MEETS streams in their rooms; other recordings
   on campus spots **(ask)** per case.
-- **The follow camera in small rooms** (#793) (2026-12-30, from the port's item 20, PR #789): in a reference room's
+- **The follow camera in small rooms** (#798) (2026-12-30, from the port's item 20, PR #789): in a reference room's
   tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
   walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
