@@ -68,6 +68,8 @@ const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, 
  * time (0 s) on, looped over this many seconds (up to 600 s, inside it).
  */
 const CROWD_LOOP_S = 600;
+/** A story ground that didn't load is tried again after this long (ms). */
+const STORY_RETRY_MS = 60_000;
 /** The walk's camera's vertical field of view (degrees). */
 const WALK_FOV = 45;
 /** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
@@ -157,6 +159,7 @@ export class CampusStage {
   /** The story's courtyard and gate laid on the campus (port plan item 27), and the versions being laid now. */
   private story: CampusStoryGround | null = null;
   private storyLaying: string | null = null;
+  private storyFailed: { key: string; until: number } | null = null;
   private player: CampusMember | null = null;
   private members: CampusMember[] = [];
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
@@ -386,11 +389,12 @@ export class CampusStage {
     const venue = this.venue;
     if (!venue?.object || this.place !== CAMPUS_PLACE || this.walk.status !== "ready") return;
     const want = CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot);
-    if (this.story?.key !== want && this.storyLaying === null) {
+    if (this.story?.key !== want && this.storyLaying === null && !(this.storyFailed?.key === want && performance.now() < this.storyFailed.until)) {
       this.storyLaying = want;
       void CampusStoryGround.lay(this.loader, venue, this.calendar.season, this.schedule.slot, this.ground).then((laid) => {
         this.storyLaying = null;
-        if (!laid) return;
+        // (a set that didn't load: tried again a minute on, not every frame)
+        if (!laid) return void (this.storyFailed = { key: want, until: performance.now() + STORY_RETRY_MS });
         // (gone meanwhile: the page, the campus for a room, or the hour or month moved on)
         if (this.disposed || this.venue !== venue || laid.key !== CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot)) return laid.dispose();
         this.story?.dispose();

@@ -118,7 +118,8 @@ export function coverOf(tris: ArrayLike<number>): Cover {
   const w = Math.floor((xMax + 1 - x0) / CELL) + 1, h = Math.floor((zMax + 1 - z0) / CELL) + 1;
   const grid = new Float64Array(w * h).fill(NaN);
   for (let t = 0; t < tris.length; t += 9) {
-    const [ax, ay, az, bx, by, bz, cx, cy, cz] = Array.from({ length: 9 }, (_, k) => tris[t + k]);
+    const ax = tris[t], ay = tris[t + 1], az = tris[t + 2], bx = tris[t + 3], by = tris[t + 4], bz = tris[t + 5];
+    const cx = tris[t + 6], cy = tris[t + 7], cz = tris[t + 8];
     const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
     if (Math.abs(d) < 1e-12) continue;
     const lo = [Math.floor((Math.min(ax, bx, cx) - x0) / CELL), Math.floor((Math.min(az, bz, cz) - z0) / CELL)];

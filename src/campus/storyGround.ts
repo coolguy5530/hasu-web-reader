@@ -99,8 +99,8 @@ export class CampusStoryGround {
   readonly group = new THREE.Group();
   readonly key: string;
   readonly daySky: boolean;
-  /** The walk's ground with the sets laid (stage 38's pieces under them left out). */
-  walkable: Ground | null = null;
+  /** The walk's ground with the sets laid (stage 38's pieces under them left out), built the first time they show. */
+  private ground: Ground | null = null;
   private sets: THREE.Group[] = [];
   private cut: THREE.Mesh[] = [];
   /** Each laid mesh's path under its set's scene root (what's walked into goes by it). */
@@ -132,8 +132,12 @@ export class CampusStoryGround {
     const v = versionsOf(season, slot);
     const ground = new CampusStoryGround(v.courtyard, v.gate, slot, venue);
     try {
-      const [courtyard, gate] = await Promise.all([loadSet(loader, v.courtyard), v.gate ? loadSet(loader, v.gate) : Promise.resolve(null)]);
-      ground.sets.push(courtyard, ...(gate ? [gate] : []));
+      // (both at once; one that loads when the other doesn't is freed with the ground)
+      const loads = await Promise.allSettled([loadSet(loader, v.courtyard), v.gate ? loadSet(loader, v.gate) : Promise.resolve(null)]);
+      for (const l of loads) if (l.status === "fulfilled" && l.value) ground.sets.push(l.value);
+      const failed = loads.find((l) => l.status === "rejected");
+      if (failed) throw (failed as PromiseRejectedResult).reason;
+      const courtyard = ground.sets[0], gate = v.gate ? ground.sets[1] : null;
       parent.add(ground.group);
       ground.group.visible = false;
       const top = (set: THREE.Group, frame: (typeof FRAMES)[keyof typeof FRAMES]) => {
@@ -178,12 +182,12 @@ export class CampusStoryGround {
         if (listed(pieceOf(path), under) || roots.includes(path[0])) ground.stage38.push(mesh);
       }
       // the sets' own cherries (their sakura materials)
+      const shows = (o: THREE.Object3D | null): boolean => !o || o === ground.group || (o.visible && shows(o.parent));
       ground.group.traverse((o) => {
         const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
-        if (!(o as THREE.Mesh).isMesh || !o.visible || !(Array.isArray(m) ? m : [m]).some((x) => x && /sakura/i.test(x.name))) return;
+        if (!(o as THREE.Mesh).isMesh || !shows(o) || !(Array.isArray(m) ? m : [m]).some((x) => x && /sakura/i.test(x.name))) return;
         ground.cherries.push(new THREE.Box3().setFromObject(o).expandByVector(new THREE.Vector3(4, 0, 4)));
       });
-      ground.walkable = ground.buildGround();
       for (const set of ground.sets) void (set.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.();
       console.info(`[campus] story ground: ${v.courtyard} and ${v.gate ?? "stage 38's gate"} (${ground.daySky ? "their sky" : "stage 38's night"}), ` +
         `${ground.stage38.length} of stage 38's renderers under them`);
@@ -236,25 +240,29 @@ export class CampusStoryGround {
     console.info(`[campus] story ground: ${this.gateId}'s ground cut off the courtyard's, ${kept} triangles`);
   }
 
-  /** The walk's ground from what shows with the sets up: stage 38 without its pieces under them, the sets without their skies and leaves. */
+  /**
+   * The walk's ground with the sets up (built the first time it's asked for while they show, once a story ground laid
+   * before has gone: what it hid would be missing): stage 38's own renderers without its pieces under them (not what else
+   * hangs under the venue: the day's sky and trees), the sets without their skies and leaves.
+   */
+  get walkable(): Ground | null {
+    if (!this.on) return null;
+    this.ground ??= this.buildGround();
+    return this.ground;
+  }
+
   private buildGround(): Ground {
-    const wasOn = this.on;
-    this.apply(true);
-    try {
-      return new Ground([this.venue.object!, this.group], undefined, (mesh) => {
-        const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
-        if (path === undefined) return false;
-        const m = mesh.material as THREE.Material;
-        return unwalked(path, m?.name ?? "");
-      }, (mesh) => {
-        const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
-        return path === BOLLARDS.piece || path?.startsWith(`${BOLLARDS.piece}/`)
-          ? (x, _y, z) => z >= BOLLARDS.zFrom && z <= BOLLARDS.zTo && Math.abs(x) < BOLLARDS.x
-          : null;
-      });
-    } finally {
-      this.apply(wasOn);
-    }
+    return new Ground([...this.venue.meshes, this.group], undefined, (mesh) => {
+      const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
+      if (path === undefined) return false;
+      const m = mesh.material as THREE.Material;
+      return unwalked(path, m?.name ?? "");
+    }, (mesh) => {
+      const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
+      return path === BOLLARDS.piece || path?.startsWith(`${BOLLARDS.piece}/`)
+        ? (x, _y, z) => z >= BOLLARDS.zFrom && z <= BOLLARDS.zTo && Math.abs(x) < BOLLARDS.x
+        : null;
+    });
   }
 
   /** Whether the sets are up, or stage 38 as it was (its pieces and night back): a show on the campus steps them aside. */
@@ -280,7 +288,7 @@ export class CampusStoryGround {
     this.group.removeFromParent();
     for (const set of this.sets) disposeRoom(set);
     for (const c of this.cut) c.geometry.dispose();
-    this.walkable?.dispose();
-    this.walkable = null;
+    this.ground?.dispose();
+    this.ground = null;
   }
 }
