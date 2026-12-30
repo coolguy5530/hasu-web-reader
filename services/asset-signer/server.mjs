@@ -28,9 +28,12 @@ import { createStorage } from "../shared/gcp.mjs";
  * - `cdn`: a Cloud CDN signed URL on the load balancer in front of the same bucket,
  *   `<CDN_BASE_URL>/<path>?v=...&Expires=...&KeyName=...&Signature=...` (docs/asset-server.md).
  *   Switching back to `gcs` is the rollback.
+ * - `r2`: a plain link to the R2 bucket's public domain, `<R2_BASE_URL>/<path>[?v=...]` (#753, docs/asset-server.md),
+ *   unversioned requests too; nothing is signed. Switching back to `cdn` is the rollback.
  * In `cdn` mode `GET /sign-prefixes` also hands out one Cloud CDN URL-prefix signature per allowed prefix
  * (`URLPrefix=...&Expires=...&KeyName=...&Signature=...`), so a page can build its versioned links to the CDN itself
- * instead of asking here for each file (src/assetSigning.ts).
+ * instead of asking here for each file (src/assetSigning.ts); in `r2` mode the same answer names R2's domain with an
+ * empty signature per prefix.
  */
 
 const PORT = Number(process.env.PORT || 8080);
@@ -426,17 +429,36 @@ export function createCdnSigner({ baseUrl, keyName, key }) {
 }
 
 /**
+ * Links to the R2 bucket's public custom domain (SIGNING_MODE=r2, #753), with the same contract as the signers above:
+ * nothing to sign, the object path encoded as for GCS and the CDN (so a page's own link and this redirect are one URL),
+ * `v` kept. The domain caches a URL without `v` for an hour only (its Cache Rules, docs/asset-server.md), so unversioned
+ * requests go there too. Throws on a missing or malformed R2_BASE_URL, so a bad deploy fails to start.
+ */
+export function createR2Linker({ baseUrl }) {
+  const base = String(baseUrl || "").replace(/\/+$/, "");
+  if (!/^https:\/\/[^/?#]+$/.test(base)) throw new Error("R2_BASE_URL must be an origin like https://host");
+  const signUrl = async function signUrl({ objectKey, extraQuery = [] }) {
+    const query = extraQuery.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join("&");
+    return `${base}/${encodeGcsPath(objectKey)}${query ? `?${query}` : ""}`;
+  };
+  // the "signature" GET /sign-prefixes hands out per prefix: none (src/assetSigningCore.ts parseSignatures)
+  signUrl.prefixes = { base, sign: () => "" };
+  return signUrl;
+}
+
+/**
  * The signer SIGNING_MODE asks for (`gcs` when unset). In `cdn` mode only versioned requests (`v` in
  * extraQuery) get CDN links: the CDN caches path + v for 7 days, and nothing would bust that for an
- * unversioned file, so those keep their short GCS links.
+ * unversioned file, so those keep their short GCS links. In `r2` mode every request gets an R2 link.
  */
 export function createUrlSigner(
   env = process.env,
   { gcs = createIamBlobSigner({ auth: createMetadataAuth({ serviceAccountEmail: env.SERVICE_ACCOUNT_EMAIL || "" }) }) } = {}
 ) {
   const mode = env.SIGNING_MODE || "gcs";
-  if (mode !== "gcs" && mode !== "cdn") throw new Error(`SIGNING_MODE must be gcs or cdn, not ${mode}`);
+  if (mode !== "gcs" && mode !== "cdn" && mode !== "r2") throw new Error(`SIGNING_MODE must be gcs, cdn or r2, not ${mode}`);
   if (mode === "gcs") return gcs;
+  if (mode === "r2") return createR2Linker({ baseUrl: env.R2_BASE_URL });
   const cdn = createCdnSigner({ baseUrl: env.CDN_BASE_URL, keyName: env.CDN_KEY_NAME, key: env.CDN_SIGNING_KEY });
   const signUrl = (request) => (request.extraQuery?.some(([k]) => k === "v") ? cdn : gcs)(request);
   signUrl.prefixes = cdn.prefixes;
@@ -669,9 +691,10 @@ export function createSignerHandler({
     if (prefix) {
       const nowMs = clock();
       const answer = prefixSignatures(nowMs);
+      const sig = answer.prefixes[prefix];
       res.writeHead(302, {
         ...CORS_HEADERS,
-        Location: `${prefixSigner.base}/${encodeGcsPath(validated.key)}?v=${version}&${answer.prefixes[prefix]}`,
+        Location: `${prefixSigner.base}/${encodeGcsPath(validated.key)}?v=${version}${sig ? `&${sig}` : ""}`,
         "Cache-Control": `private, max-age=${Math.max(0, Math.min(STABLE_REDIRECT_MAX_AGE_SEC, Math.floor((answer.expiresMs - nowMs) / 1000) - 3600))}`,
       });
       res.end();
@@ -728,7 +751,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const karaokeFix = await karaokeFixFromEnv(allowedHosts);
   const server = http.createServer(createSignerHandler({ signUrl, allowedHosts, karaokeFix }));
   server.listen(PORT, () => {
-    const via = process.env.SIGNING_MODE === "cdn" ? ` via ${process.env.CDN_BASE_URL}` : "";
+    const mode = process.env.SIGNING_MODE;
+    const via = mode === "cdn" ? ` via ${process.env.CDN_BASE_URL}` : mode === "r2" ? ` via ${process.env.R2_BASE_URL}` : "";
     console.log(`[asset-signer] listening on :${PORT} for gs://${BUCKET}${via}`);
   });
 }

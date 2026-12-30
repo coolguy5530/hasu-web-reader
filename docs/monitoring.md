@@ -352,3 +352,6 @@ is replaced, policies are patched. The share metric and alerts went with the sha
   CDN; the CDN served 1.7 TiB from Dec 18. In late December the CDN served 80–380 GB a day, about $15–20 a day. The
   bucket's sent bytes include the CDN's fills (free); what it sends beyond them is GCS-link egress, about 30 GB a day
   since the CDN (#752).
+- **Cloudflare R2** (#753, `docs/asset-server.md`, "Cloudflare R2"): neither the admin site nor the dashboard reads
+  Cloudflare's analytics yet. The R2 mirror's runs log one JSON line each (`"event": "r2-sync"`, ERROR when something
+  failed) under the Cloud Run job `hasu-r2-sync`.
