@@ -112,6 +112,8 @@ export class CampusDaylight {
   private hidden: THREE.Object3D[] = [];
   /** The members' light as the night has it, while the day has changed it. */
   private light: THREE.Vector4[] | null = null;
+  /** Each relit material's day uniforms (`prepare`; not on its userData, which a venue's per-renderer copies share). */
+  private days = new WeakMap<THREE.Material, DayUniforms>();
   /** Each relit renderer's last name (the outfield's day colour goes by it). */
   private leaves = new Map<THREE.Mesh, string>();
   /** The day's sky (`loadSky`), and where the night's dome is (its bounds, measured once). */
@@ -207,9 +209,9 @@ export class CampusDaylight {
 
   /** A relit renderer's material made ready for the day: DAY_GLSL in its shader, its uniforms at the night's values. */
   private prepare(m: THREE.Material) {
-    if (m.userData.day) return;
+    if (this.days.has(m)) return;
     const day: DayUniforms = { uDayEven: { value: 0 }, uDayRecolor: { value: RECOLOR.none } };
-    m.userData.day = day;
+    this.days.set(m, day);
     const sm = m as THREE.ShaderMaterial;
     if (sm.isShaderMaterial) {
       Object.assign(sm.uniforms, day);
@@ -268,7 +270,7 @@ export class CampusDaylight {
     const m = materialOf(mesh)!;
     if (this.touched.has(m) || !relit(m.name, mood, dressing)) return;
     this.touched.add(m);
-    const day = m.userData.day as DayUniforms;
+    const day = this.days.get(m)!;
     day.uDayRecolor.value = recolorOf(m.name, mood, dressing);
     // (at night only the trees' and lawns' textures: their colours stay the house lights')
     if (mood === "Night") return;
@@ -313,7 +315,7 @@ export class CampusDaylight {
     }
     this.saved.clear();
     for (const m of this.touched) {
-      const day = m.userData.day as DayUniforms;
+      const day = this.days.get(m)!;
       day.uDayEven.value = 0;
       day.uDayRecolor.value = RECOLOR.none;
     }
