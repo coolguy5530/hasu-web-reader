@@ -272,13 +272,12 @@ at (within 12 m of one of its points).
   nearest walkable point within 8 m stood in for by the floors under each candidate, the nearest height first, then the
   open floor round it, with the NavMesh agent's 0.3 m of room); Night's, the school's dorm door's step on its stairs
   (`CampusHallway.Entrance`'s Dorm door, 1.18 m out), as it is (the living campus puts each one on the floor).
-- **The clock** runs on the walk, in talks and under the map (not under a list or in a minigame), in the walk's own time
-  (a frame counts at most 0.1 s). The HUD's clock chip shows it ("Morning  08:15", "· Pinned", "· Paused"); **K** or a
-  tap opens the time-of-day list (the side lists' `lists/pickers.ts` `clockItems`, item 25: `CampusSchedule` is its
-  `ClockModel`): the day on its own (64 min/day), a slot held, or the clock paused. Nobody walks to their spots yet:
-  that's the living campus (the port's item 6), which a slot held or the day run again tells to plan again
-  (`onReplan`, the stage's `onScheduleChange`).
-## The members' paths (`paths.ts`, `navmeshWorker.ts`; the port's item 5, 2026-12-30)
+- **The clock** runs with the living campus (`living.ts`): on the campus, on the walk, in talks and under the map (not
+  under a list, in a show, in a minigame or in a room), in the walk's own time (a frame counts at most 0.1 s). The HUD's
+  clock chip shows it ("Morning  08:15", "· Pinned", "· Paused"); **K** or a tap opens the time-of-day list (the side
+  lists' `lists/pickers.ts` `clockItems`, item 25: `CampusSchedule` is its `ClockModel`): the day on its own
+  (64 min/day), a slot held, or the clock paused; a slot held or the day run again plans everyone's way again
+  (`onReplan`; from a room, on the first frame back on the campus).
 
 The Unity walk's `CampusNavMesh`: a navmesh over the campus that the members walk along (the living campus, item 6).
 recast-navigation-js (npm `recast-navigation`, MIT; releases 2025-09-24 and 2026-10-30) is Recast and Detour compiled to
@@ -306,6 +305,30 @@ WebAssembly, the library family Unity's NavMesh is built on, so it was chosen ov
   (`schedule.ts`, 32 trips) finds a path; the longest is 207 m, where the Unity walk measured 196 m on stage 38 before it
   laid the story's courtyard on the campus (`CampusSchedule.LongestTripMetres`); four end 1–2.3 m short of a spot that
   stands nearer a wall than the agent's radius. `paths.test.mjs` builds a navmesh with these settings round a wall.
+
+## The living campus (`living.ts`; the port's item 6, since 2026-12-30)
+
+The Unity walk's `CampusLiving`: the members you meet go where the school day sends them (`schedule.ts`) along the
+navmesh's paths (`paths.ts`), on the campus (not in a room), on the walk, in talks and under the map; under a list, in a
+show or in a room they stand where they are, and the clock waits too (it's ticked with them now).
+
+- **Goals**: at each slot (and when a slot is held, or the day let run again: the time-of-day list) each member's goal
+  is her slot's target put on the navmesh (within 8 m; else open floor there), facing her partner, and her path there;
+  until the navmesh is in (about a second) a straight line, and everyone's route is planned again once it is.
+- **Built members** walk the path's corners (reached within 0.65 m, the goal within 0.75 m) on their own walk (the
+  members you meet only walk: `loadGaits(false)`), the stage moving them against the walls as it moves her; every 2.5 s
+  one that moved under 0.25 m is stuck: a new path, and after two tries near her spot (within 3.5 m) or four anywhere she
+  stands rather than walk in place, till her next goal. The one you talk to stops and faces you, and goes on after the
+  talk. Built, a member stands where she is now (her spot as the living campus moved it, on the floor there), facing her
+  way.
+- **Members out of reach** (not built) are moved along their paths at 0.58 m/s (Kaho's walk loop as the Unity walk
+  measured it), so the minimap's faces and building follow where they are.
+- Checked 2026-12-30 in headless Chrome, at Morning from the start: Ginko and Kosuzu already at their spots, the others
+  on their way, built or not, about 0.6 m/s along their paths (Sayaka 7.9 m of her 104 m from the courtyard to the gate
+  in 13 s, Hime out of reach 7.7 m), none stuck. `living.test.mjs` (straight lines, no navmesh) covers goals by slot, the
+  walk while out of reach, corners, being stuck, talks and the clock.
+- **Still to come** (part two): the members' own chats when two meet (2.6 m, 45 s apart), the overheard line's chip
+  (Q), and their staging (track B's item 9).
 
 ## States, E and the keys (`walkState.ts`, since 2026-12-30)
 

@@ -22,6 +22,7 @@ import { TalkStaging } from "./talkStaging";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
 import { CampusPaths } from "./paths";
+import { CampusLiving, newAgent, type Agent, type LivingHost } from "./living";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
 import { crowdShown } from "./performance";
@@ -135,7 +136,11 @@ export interface WalkSnapshot {
 export interface Npc extends Kept {
   data: CampusNpc;
   spot: THREE.Vector3 | null;
+  /** Her facing while not built (rad; the living campus turns it as it moves her). */
+  yaw: number;
   member: CampusMember | null;
+  /** Where the school day sends her and her path there (living.ts). */
+  agent: Agent;
 }
 
 /** Where a member is now (built: her body; else her spot), for keeping her (keepMembers.ts) and the minimap. */
@@ -200,8 +205,10 @@ export class CampusStage {
   private closeTalk: (() => void) | null = null;
   /** The month and the Bloom Garden Party switch (season.ts): the places and the day listen to it. */
   readonly calendar = new CampusCalendar();
-  /** The school day's clock and who goes where in it (schedule.ts): it runs on the walk, in talks and under the map. */
+  /** The school day's clock and who goes where in it (schedule.ts): the living campus runs it, on the campus. */
   readonly schedule = new CampusSchedule();
+  /** The members going where the school day sends them (living.ts), on the campus. */
+  private living = new CampusLiving(this.livingHost(), this.schedule);
   /** The school day's clock for the time-of-day list (the schedule, once the walk is ready; null: no clock, no list). */
   clock: ClockModel | null = null;
   /** The minigames' place (minigames/frame.ts): while one runs it's stepped and drawn instead of the walk. */
@@ -376,8 +383,8 @@ export class CampusStage {
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
         console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
         // the members' paths (paths.ts): built in a worker from the same floor over the minimap's square; straight
-        // lines until it's in (none for a stage already gone)
-        if (!this.disposed) this.paths = new CampusPaths(this.walkable, PATHS_AREA);
+        // lines until it's in, then everyone's route planned again (none for a stage already gone)
+        if (!this.disposed) this.buildPaths(this.walkable);
       },
       // (the outfield's renderers each take a colour of their own by day)
       keepApart: keepApartByDay,
@@ -432,6 +439,14 @@ export class CampusStage {
     if (story && story.shown === this.walk.isHeld("performing")) this.showStoryGround(!story.shown);
   }
 
+  /** The members' paths over `g` (paths.ts), the last ones freed; once it's in, everyone's route planned again over it. */
+  private buildPaths(g: Ground) {
+    this.paths?.dispose();
+    const paths = new CampusPaths(g, PATHS_AREA);
+    this.paths = paths;
+    void paths.ready.then((ok) => ok && this.paths === paths && this.place === CAMPUS_PLACE && this.living.replanAll());
+  }
+
   /** The story ground up or stepped aside: the walk's ground follows, everyone put on its floor, the day's sky and trees told. */
   private showStoryGround(on: boolean) {
     const story = this.story;
@@ -440,10 +455,7 @@ export class CampusStage {
     this.walkable = (on ? story.walkable : null) ?? this.stage38Ground;
     const g = this.walkable;
     // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders)
-    if (g) {
-      this.paths?.dispose();
-      this.paths = new CampusPaths(g, PATHS_AREA);
-    }
+    if (g) this.buildPaths(g);
     // (the courtyard's ground lies up to 0.8 m from stage 38's: on the floor under where each stands, or the nearest open floor)
     if (g) {
       for (const m of this.everyone()) {
@@ -510,7 +522,12 @@ export class CampusStage {
       } else this.arrive();
       this.meet(data);
       // the time-of-day list holds the schedule; a slot held or the day run again plans the living campus again
-      this.schedule.onReplan = () => this.onScheduleChange?.();
+      this.schedule.onReplan = () => {
+        // (off the campus, on its first frame back: the room's floor isn't the campus's)
+        if (this.place === CAMPUS_PLACE) this.living.replanAll();
+        else this.living.forget();
+        this.onScheduleChange?.();
+      };
       this.clock = this.schedule;
       this.walk.setStatus("ready");
       void loadStandingRule(); // (before the first talk: which motions she can play standing)
@@ -803,7 +820,10 @@ export class CampusStage {
       const [x, y, z] = d.at;
       // (met elsewhere: found when she's back on the campus, loadPlace)
       const spot = this.place === CAMPUS_PLACE ? this.walkable?.openSpotNear(x, z, y) ?? null : null;
-      next.push({ data: d, spot, member: null, building: false, tries: 0, retryAt: 0, failed: false });
+      next.push({
+        data: d, spot, yaw: THREE.MathUtils.degToRad(d.yaw), member: null, agent: newAgent(),
+        building: false, tries: 0, retryAt: 0, failed: false,
+      });
     }
     for (const n of had.values()) this.freeNpc(n);
     this.npcs.splice(0, this.npcs.length, ...next);
@@ -848,6 +868,18 @@ export class CampusStage {
     }
   }
 
+  /** What the living campus asks of the stage (living.ts): its members, the talk, where you are, the paths. */
+  private livingHost(): LivingHost {
+    return {
+      residents: () => this.npcs,
+      talking: () => this.talking,
+      player: () => this.player?.position ?? null,
+      findPath: (from, to) => this.paths?.findPath(from, to) ?? null,
+      sampleFloor: (at, maxDist) => this.paths?.sampleFloor(at, maxDist) ?? null,
+      openSpot: (at) => this.walkable?.openSpotNear(at.x, at.z, at.y) ?? { x: at.x, y: at.y, z: at.z },
+    };
+  }
+
   /**
    * Build the members near her (nearest first, three at a time) and free those far behind (CampusBootstrap.KeepMembers:
    * keepMembers.ts), from where each one is now.
@@ -875,12 +907,17 @@ export class CampusStage {
       m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
       if (gone()) outcome = "gone";
       else if (m) {
-        // (her standing motion, else the usual standing: without one she'd be hidden, yet offered a talk)
-        const standing = (await m.setIdle(n.data.idle)) || (await m.setIdle("mot_00_00010"));
+        // (her standing motion, else the usual standing: without one she'd be hidden, yet offered a talk; and her walk,
+        // no run: CampusBootstrap gives the members you meet none)
+        const [own] = await Promise.all([m.setIdle(n.data.idle), m.loadGaits(false)]);
+        const standing = own || (await m.setIdle("mot_00_00010"));
         if (gone()) outcome = "gone";
         else if (!standing) outcome = "give up";
+        else if (m.walkSpeed <= 0) outcome = "retry"; // (her walk didn't come in: she'd stand frozen on her way)
         else {
-          m.placeAt(n.spot!, THREE.MathUtils.degToRad(n.data.yaw));
+          // (where she is now, on the floor there, facing her way: the living campus moved her spot)
+          const at = n.spot!;
+          m.placeAt(new THREE.Vector3(at.x, this.walkable?.floorAt(at.x, at.z, at.y) ?? at.y, at.z), n.yaw);
           m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
           this.ground.add(m.stand, m.shadow);
           void loadEmotionData(n.data.cid); // (her story face in talks)
@@ -911,6 +948,8 @@ export class CampusStage {
    * play). The talk's over: everyone back to standing and their live faces.
    */
   setTalking(n: Npc | null, talk?: CampusTalk) {
+    // (the one talked to before goes on to where she's headed)
+    if (this.talking && this.talking !== n) this.living.endTalk(this.talking);
     this.talking = n;
     this.stick = { x: 0, y: 0 };
     this.staging.end();
@@ -1284,10 +1323,11 @@ export class CampusStage {
       } else p.wantSpeed = 0;
       this.moveMember(p, dt);
     }
-    // the school day's clock: on the walk, in talks and under the map (CampusBootstrap: the living campus ticks there), not
-    // under a list or in a minigame
+    // the living campus and its clock: on the campus, on the walk, in talks and under the map (CampusBootstrap ticks it
+    // there); under a list, in a show or in a room the members stand where they are
     const top = this.walk.top;
-    if (this.walk.status === "ready" && (top === "walk" || top === "talk" || top === "map")) this.schedule.advance(dt);
+    if (this.walk.status === "ready" && this.place === CAMPUS_PLACE && (top === "walk" || top === "talk" || top === "map")) this.living.tick(dt);
+    else this.living.hold();
     // the link's place, once the walk is free (`CampusBootstrap.GoToStartAt`: tried once)
     if (this.startAt && this.walk.status === "ready" && !this.walk.busy) {
       const id = this.startAt;
@@ -1302,11 +1342,7 @@ export class CampusStage {
     for (const n of this.npcs) {
       const m = n.member;
       if (!m) continue;
-      m.wantSpeed = 0;
-      // the one you talk to turns to you; the others back to where they face
-      m.wantYaw = n === this.talking && p
-        ? Math.atan2(p.position.x - m.position.x, p.position.z - m.position.z)
-        : THREE.MathUtils.degToRad(n.data.yaw);
+      // (where she heads, and how fast, is the living campus's: living.ts)
       // her cloth and rig thinned out with distance (member.ts lodLevel)
       if (p) m.setLod(lodLevel(m.lodLevel, m.position.distanceTo(p.position), this.lowMemory));
     }
