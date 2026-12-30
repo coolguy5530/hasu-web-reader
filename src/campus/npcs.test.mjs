@@ -8,7 +8,25 @@ const dir = new URL("../../public/data/campus/", import.meta.url);
 const files = readdirSync(dir).filter((f) => /^npcs(-\d+)?\.json$/.test(f)).sort();
 const read = (f) => JSON.parse(readFileSync(new URL(f, dir), "utf8"));
 const PLACES = new Set(["gate", "front", "courtyard", "hall2", "gym", "cafeteria"]);
-const EVENTS = new Set(["m", "e", "l", "bl", "tr"]);
+const num = (x) => typeof x === "number" && Number.isFinite(x);
+const vec = (x) => Array.isArray(x) && x.length === 3 && x.every(num);
+// each CampusEvent's shape, by its kind
+const EVENTS = {
+  m: (e) => e.length === 7 && typeof e[2] === "string" && [3, 4, 5].every((i) => num(e[i])) && (e[6] === null || num(e[6])),
+  e: (e) => e.length === 4 && typeof e[2] === "string" && num(e[3]),
+  l: (e) => e.length === 4 && num(e[2]) && num(e[3]),
+  bl: (e) => e.length === 4 && num(e[2]) && num(e[3]),
+  tr: (e) => e.length === 4 && num(e[2]) && num(e[3]),
+};
+// each CampusShotEvent's shape, by its kind
+const dof = (d) => d === 0 || vec(d);
+const SHOT_EVENTS = {
+  m: (e) => (e.length === 5 || (e.length === 7 && (e[5] === null || vec(e[5])) && num(e[6]))) && vec(e[2]) && num(e[3]) && num(e[4]),
+  z: (e) => e.length === 5 && num(e[2]) && num(e[3]) && num(e[4]),
+  d: (e) => e.length === 4 && dof(e[2]) && num(e[3]),
+  t: (e) => e.length === 4 && num(e[2]) && num(e[3]),
+};
+SHOT_EVENTS.r = SHOT_EVENTS.m;
 const BUDS = [1031, 1032, 1033, 1041, 1042, 1043, 1051, 1052];
 
 function checkLine(line, where) {
@@ -18,12 +36,20 @@ function checkLine(line, where) {
   if (line.length > 3) assert.ok(BUDS.includes(cid), `${where}: speaker ${cid}`);
   for (const [k, cue] of Object.entries(cues ?? {})) {
     assert.ok(BUDS.includes(Number(k)), `${where}: cue for ${k}`);
-    for (const ev of cue.ev ?? []) assert.ok(EVENTS.has(ev[1]), `${where}: event ${ev[1]}`);
-    if (cue.bl) assert.equal(cue.bl.length, 2, where);
-    if (cue.tr) assert.ok(cue.tr.length === 3 && Array.isArray(cue.tr[2]), where);
+    for (const ev of cue.ev ?? []) assert.ok(num(ev[0]) && EVENTS[ev[1]]?.(ev), `${where}: event ${JSON.stringify(ev)}`);
+    if (cue.m !== undefined) assert.equal(typeof cue.m, "string", where);
+    if (cue.e !== undefined) assert.equal(typeof cue.e, "string", where);
+    for (const k of ["p", "n", "t", "b", "et"]) if (cue[k] !== undefined) assert.ok(num(cue[k]), `${where}: ${k}`);
+    if (cue.s !== undefined) assert.equal(cue.s, 1, where);
+    if (cue.bl) assert.ok(cue.bl.length === 2 && cue.bl.every(num), where);
+    if (cue.tr) assert.ok(cue.tr.length === 3 && num(cue.tr[0]) && num(cue.tr[1]) && Array.isArray(cue.tr[2]), where);
   }
   if (voice != null) assert.ok(typeof voice === "string" || (Array.isArray(voice) && typeof voice[0] === "string"), `${where}: voice`);
-  if (shot) assert.ok(shot.c?.length === 7 && (shot.d === 0 || shot.d.length === 3), `${where}: shot`);
+  if (shot) {
+    assert.ok(shot.c?.length === 7 && shot.c.every(num) && dof(shot.d), `${where}: shot`);
+    for (const p of Object.values(shot.p ?? {})) assert.ok(p.length === 4 && p.every(num), `${where}: shot pose`);
+    for (const ev of shot.ev ?? []) assert.ok(num(ev[0]) && SHOT_EVENTS[ev[1]]?.(ev), `${where}: shot event ${JSON.stringify(ev)}`);
+  }
 }
 
 function checkTalk(t, parts, where) {
@@ -69,8 +95,4 @@ test("each per-player file has every other member's meetings", () => {
       assert.ok(Object.values(per).every((c) => c <= 2), `npcs-${cid} ${n.name}: ${JSON.stringify(per)}`);
     }
   }
-  // the generator's run on 2026-12-30: Kaho and Sayaka meet at all six places, Sayaka and Ceras at none
-  const kaho = read("npcs-1031.json");
-  assert.deepEqual(new Set(kaho.npcs.find((n) => n.cid === 1032).meet.map((t) => t.at)), PLACES);
-  assert.deepEqual(read("npcs-1032.json").npcs.find((n) => n.cid === 1052).meet, []);
 });

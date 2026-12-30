@@ -96,9 +96,12 @@ story's lip flap commands `[t, "l", sec, interval]`; the full list is in the too
 line's voice: the clip's id, or `[id, start, end]` in seconds for the part of a recording shared by several lines (end
 null: to the clip's end), with `{}` as the 5th on a voiced line without cues. Every line is voiced: across the nine
 files, 2,775 talk lines with 1,994 clips (3,447 lines and 2,117 clips counting the `meet` exchanges). About half of each
-per-player file is these. Since 2026-12-29 (hasu-campus #128, #155) a cue can carry `bl` (blush) and `tr` (tears), its
-`ev` `[t, "bl", level, fade]` and `[t, "tr", store, flow]` (none does on 2026-12-30; not played yet), and a line a 7th, its
-story camera (`CampusShot`, in the story's space; not read yet), with the voice `null` where a shot follows a line without one.
+per-player file is these. Since 2026-12-29 (hasu-campus #128, #155) a cue can carry `bl` (blush, `[level, fade]`) and
+`tr` (tears, `[store, flow, expressions]`), and its `ev` `[t, "bl", level, fade]` and `[t, "tr", store, flow]`: on
+2026-12-30, 15 cues have a blush and 22 tears across the nine files, and no `ev` has either. The walk doesn't play them
+yet (the port's item 9, `storyTears.ts`, `faceFlush.ts`): those lines show their expressions without the blush or tears.
+A line also has a 7th, its story camera (`CampusShot`, in the story's space; not read yet: the port's talk cameras),
+with the voice `null` where a shot follows a line without one.
 
 The files were last copied on 2026-12-30 from hasu-campus 3ba4411 (its committed `data/campus/`, byte for byte), by a
 copy of the generator run outside hasu-campus with `HASU_WEB_READER` at this repo's worktree and `--site`, so that

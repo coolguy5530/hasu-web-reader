@@ -40,17 +40,32 @@ export interface CampusCue {
   tr?: [number, number, string[]];
   ev?: CampusEvent[];
 }
+type Vec3 = [number, number, number];
+/** A depth of field: [focus m, focal length mm, aperture], or 0 where it's off. */
+type CampusDof = Vec3 | 0;
+/**
+ * A shot's command during a line, at t s from its start: a camera move [t, "m", position, s, easing] or turn
+ * [t, "r", Euler degrees, s, easing] (easing 1 Linear, else OutQuad), each followed by [from or null, elapsed s] where
+ * the game seeks into it; a zoom [t, "z", fov, s, linear 0/1]; a depth-of-field change [t, "d", dof, s]; a walk
+ * character turning [t, "t", cid, yaw degrees] (キャラ向き変更).
+ */
+export type CampusShotEvent =
+  | [number, "m" | "r", Vec3, number, number]
+  | [number, "m" | "r", Vec3, number, number, Vec3 | null, number]
+  | [number, "z", number, number, number]
+  | [number, "d", CampusDof, number]
+  | [number, "t", number, number];
 /**
  * A line's story camera (make_campus_npcs.py line_shot), in the story's own space (Unity's, as the scripts give it, not
  * the stage's): `c` the camera as the message appears [x, y, z, Euler x, y, z (degrees), vertical fov], `p` where each
- * walk character shown stands and faces by cid [x, y, z, yaw degrees], `d` the depth of field [focus m, focal length mm,
- * aperture] or 0 (off), `ev` its camera and turn commands during the line (the generator's line_shot lists them).
+ * walk character shown stands and faces by cid [x, y, z, yaw degrees], `d` the depth of field, `ev` its commands during
+ * the line.
  */
 export interface CampusShot {
   c: [number, number, number, number, number, number, number];
   p?: Record<string, [number, number, number, number]>;
-  d: [number, number, number] | 0;
-  ev?: (string | number | number[] | null)[][];
+  d: CampusDof;
+  ev?: CampusShotEvent[];
 }
 /**
  * A line: Japanese, English (the reader's, or null), the story motion on it (or null), the speaker's cid (absent in
