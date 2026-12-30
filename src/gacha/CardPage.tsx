@@ -656,7 +656,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                     return <SkillRow key={i} kind={kind} skill={s} skey={k} level={sLv} detail={detail!} lang={lang} none={p.none} />;
                   })}
                 </ul>
-                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} ai={keys.some((k) => !!k && !!detail!.en?.skills[k]?.a)} />}
+                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} ai={keys.some((k) => !!k && !!detail!.en?.skills[k]?.a && !!englishAt(detail!, k, sLv))} />}
               </Section>
             </>
           )}

@@ -101,7 +101,8 @@ def who_as(people: list[tuple[str, str]], form: str) -> str:
         rest = [pl(n, k) for n, k in people if k not in ("one", "group")]
         return join(([f"{join(own)}'s {form}"] if own else []) + rest)
     if form == "either":
-        return join([f"a {n.removesuffix(' members')} member's" if k == "group" else f"{n}'s" for n, k in people], "or")
+        return join([f"a {n.removesuffix(' members')} member's" if k == "group" else f"a {n}'s" if k == "card" else f"{n}'s"
+                     for n, k in people], "or")
     raise ValueError(form)
 
 
@@ -144,8 +145,8 @@ def shape(text: str) -> Text:
     def owner_list(m: re.Match) -> str:
         parts = re.findall(rf"(?:{OWNER})(?:のメンバー)?", m.group(0))
         people = [owner(p) for p in parts]
-        if "/" in m.group(0):  # all of A/B/C: said as the game writes it
-            return t.hole("who", "/".join(n for n, _ in people))
+        if "/" in re.sub(rf"(?:{OWNER})(?:のメンバー)?", "", m.group(0)):  # all of A/B/C: said as the game writes it
+            people = [("/".join(n for n, _ in people), "one")]
         tok = t.hole("who", join([n for n, _ in people]))
         t.who[tok] = people
         return tok
@@ -163,8 +164,7 @@ def shape(text: str) -> Text:
     while (m := re.search(r"(⟦\d+⟧)、(⟦\d+⟧)", s)) and t.kinds[m.group(1)] == t.kinds[m.group(2)] == "who":
         a, b = m.group(1), m.group(2)
         tok = t.hole("who", join([t.values[a], t.values[b]]))
-        if a in t.who and b in t.who:
-            t.who[tok] = t.who[a] + t.who[b]
+        t.who[tok] = t.who[a] + t.who[b]
         s = s[:m.start()] + tok + s[m.end():]
     mood = "|".join(MOODS)
     s = re.sub(rf"((?:{mood})(?:、(?:{mood}))+)(?:いずれか)?",
@@ -430,7 +430,7 @@ def translate(text: str) -> Result:
             if nouns and head and got[0][0] == "items":
                 last = {**TERMS, **EFFECTS}[head.group(2)]
                 # all from the item's own owner: "A, B and C from Dress Cards", not "from Dress Cards" after each
-                same = head.group(1) and all(w == head.group(1) for _, w in nouns)
+                same = head.group(1) and all(w and t.values[w] == t.values[head.group(1)] for _, w in nouns)
                 words = [n if same or not w else f"{n} from {w}\x01pl" for n, w in nouns]
                 got[0] = ("items", got[0][1].replace(last, join(words + [last]), 1))
                 nouns = []
@@ -452,7 +452,7 @@ def translate(text: str) -> Result:
         tok, form = m.group(1), m.group(2)
         v = t.values[tok]
         if t.kinds[tok] == "who" and form:
-            return who_as(t.who[tok], form) if tok in t.who else v + {"cards": "'s cards", "skills": "'s skills", "either": "'s"}.get(form, "")
+            return who_as(t.who[tok], form)
         if t.kinds[tok] == "v":
             v = grouped(v)
         return v.lstrip("+-") if form == "abs" else v + (form or "")
@@ -470,6 +470,7 @@ def readable(seg: str, t: Text) -> str:
 # --- the card pages: one template for every level -----------------------------------------------------------------
 
 DIGITS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+PLAIN = re.compile(r"\d+(?:\.\d+)?")  # a number in the Japanese, as englishAt reads it
 
 
 def grouped(v: str) -> str:
@@ -489,7 +490,7 @@ def card_template(levels: list[str]) -> str | None:
         if r.en is None:
             return None
         ens.append(r.en)
-    values = [[(DIGITS.search(v) or [v])[0] for v in re.findall(r"\$([^$]*)\$", ja.translate(WIDE))] for ja in levels]
+    values = [[(PLAIN.search(v) or [v])[0] for v in re.findall(r"\$([^$]*)\$", ja.translate(WIDE))] for ja in levels]
     numbers = [DIGITS.findall(en) for en in ens]
     if len({len(n) for n in numbers}) != 1 or len({len(v) for v in values}) != 1:
         return None

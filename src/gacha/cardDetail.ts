@@ -121,7 +121,7 @@ export function englishAt(detail: CardDetail, key: string, level: number): { nam
   // separators, as its grouped() gives the numbers in the template
   const nums = (textAt(skill, level).normalize("NFKC").match(/\$[^$]*\$/g) ?? [])
     .map((n) => n.match(/\d+(?:\.\d+)?/)?.[0] ?? n.slice(1, -1))
-    .map((n) => n.replace(/(?<![.\d])\d{5,}/, (d) => Number(d).toLocaleString("en-US")));
+    .map((n) => (/^\d{5,}$/.test(n) ? Number(n).toLocaleString("en-US") : n));
   let t = typeof en.t === "string" ? en.t : en.t[0][1];
   if (typeof en.t !== "string") for (const [from, run] of en.t) if (level >= from) t = run;
   const parts: { text: string; num: boolean }[] = [];
