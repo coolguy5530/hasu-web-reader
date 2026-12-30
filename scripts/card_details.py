@@ -26,7 +26,8 @@ MASTER = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
 DUMP = DATA / "data-inspect" / "client-dump-5.1.0" / "dump.cs"
 RES_CATALOG = DATA / "data-inspect" / "mega-metadata" / "ios" / "R2606002" / "manifest.sqlite"
 OUT = ROOT / "public" / "data" / "cards"
-# English skill text (kachagain + linkura-master-translation + curated EOS fills), English titles, and JP voice transcripts
+# English card titles (kachagain), select ticket names (linkura-master-translation + a curated fill), and JP voice
+# transcripts; the skill text is the site's own (scripts/translate_stage_text.py)
 GACHA_VOICE = ROOT / "public" / "assets" / "gacha" / "voice"
 SKILLS_EN = ROOT / "data_cache" / "kachagain_skills_en.json"
 LINKURA_EN = ROOT / "data_cache" / "linkura_skills_en.json"
@@ -35,8 +36,6 @@ TITLES_EN = ROOT / "data_cache" / "card_titles_en.json"
 VOICES_JA = ROOT / "data_cache" / "card_voices_ja.json"
 # the Japanese lines' timings (scripts/align_card_voices.py --ja-only); beta's build pairs them with English instead
 VOICE_SUBS = ROOT / "data_cache" / "card_voice_subs_ja.json"
-JP_NUM_RE = re.compile(r"\$([^$]*)\$")
-HAS_JP_RE = re.compile(r"[\u3040-\u30ff\u4e00-\u9fff]")
 
 # The voice cues in a card's bank (vo_card_<series>.acb), in the order the page lists them. stylevoices names the
 # three a live plays (ライブ開始, スキル発動, スペシャルアピール発動); the rest are named by where the game plays them:
@@ -153,6 +152,7 @@ class CardDetails:
         tickets = {r["Id"]: r for r in table("SelectTicketSeries")}
         tk_en = {**self.linkura_en.get("tickets", {}), **self.extra_en.get("tickets", {})}
         self.tickets: dict[int, list[dict]] = defaultdict(list)
+        self.linkura_tickets: set[str] = set()  # ticket names whose English is linkura's (credited 'l')
         for r in table("SelectTicketExchangeRate"):
             if r["ExchangeItemType"] != "2":
                 continue
@@ -160,6 +160,8 @@ class CardDetails:
             entry = {"name": t["ExchangeTicketName"], "from": t["StartTime"][:10]}
             if en_t := tk_en.get(t["ExchangeTicketName"]):
                 entry["en"] = en_t
+                if t["ExchangeTicketName"] in self.linkura_en.get("tickets", {}):
+                    self.linkura_tickets.add(t["ExchangeTicketName"])
             # tickets that never expired end in 2035 or 2038 (placeholders, as GachaSeriesRecord's 2035)
             if int(t["EndTime"][:4]) < 2035:
                 entry["to"] = t["EndTime"][:10]
@@ -201,16 +203,26 @@ class CardDetails:
         skills.setdefault(key, {"n": rows[0]["CenterAttributeName"], "t": [rows[0]["Description"]]})
         return key
 
+    @staticmethod
+    def _own_english(sid: str, skill: dict, rhythm: bool) -> dict:
+        """A skill's English (translate_stage_text.py), or the build stops, naming what no pattern covers: a card is never
+        written without it."""
+        name, tpl = stage_text.name(skill["n"]), stage_text.card_templates(skill["t"], rhythm=rhythm)
+        if name.en is None or tpl is None:
+            missing = name.missing + [m for ja in skill["t"] for m in stage_text.translate(ja, True, rhythm).missing]
+            raise SystemExit(f"no English for skill {sid} ({skill['n']}): {sorted(set(missing)) or 'its levels give no template'}"
+                             " (data_cache/stage_text_en/)")
+        return {"n": name.en, "t": tpl, "a": 1}
+
     def _english(self, series: int, jp_name: str, stages: list[dict], skills: dict[str, dict]) -> dict:
         """English card title and skill text for both game modes.
 
-        Priority for each skill:
-        0. School Idol Stage skills: the site's own English, built from the game's Japanese with one wording per effect
-           (scripts/translate_stage_text.py, 's'; #547, the user's call 2026-12-25), the same the card game shows.
-           Nothing else stands in for them (kachagain's skill text, 'k', is no longer used; its card names still are).
-        1. linkura-master-translation (credited 'l'): template-matched across all levels of RG, Center, CenterAttr.
-        2. card_skills_en_extra.json (credited 'e'): curated fills for the final EOS cards.
-        The site's own English (0 and 2) was written with AI: those skills carry "a": 1, and the page labels them.
+        Every skill, both games, is the site's own English, built from the game's Japanese with one wording per effect
+        (scripts/translate_stage_text.py, 's'): School Idol Stage's since #547 (the user's call 2026-12-25), the same the
+        card game shows, and the rhythm game's since 2026-12-30 (rhythm=True, data_cache/stage_text_en/rhythm.json; the
+        user's call: linkura-master-translation's skill text is no longer used, its select ticket names still are, 'l').
+        It was written with AI: every skill carries "a": 1, and the page labels them. Nothing else stands in for a skill
+        with no English (kachagain's skill text, 'k', isn't used either; its card names are).
         """
         out: dict[str, dict] = {}
         sources: set[str] = set()
@@ -218,35 +230,16 @@ class CardDetails:
         # every School Idol Stage skill is the site's own, or has no English: never a fan source's, so the credits stay exact
         sis = {k for st in stages for k in st["sis"] if k}
         for sid in sorted(sis):
-            name, tpl = stage_text.name(skills[sid]["n"]).en, stage_text.card_templates(skills[sid]["t"])
-            if name and tpl is not None:
-                out[sid] = {"n": name, "t": tpl, "a": 1}
-                sources.add("s")
+            out[sid] = self._own_english(sid, skills[sid], rhythm=False)
+            sources.add("s")
 
         raw = self.skills_en.get(str(series))
 
-        l_names = self.linkura_en["names"]
-        l_tpls = self.linkura_en["templates"]
-        e_names = self.extra_en["names"]
-        e_tpls = self.extra_en["templates"]
-
-        for sid, sk in skills.items():
-            if sid in out or sid in sis:
-                continue
-            jp_n = sk["n"]
-            norm_t = JP_NUM_RE.sub("{#}", sk["t"][0])
-            en_n = l_names.get(jp_n) or e_names.get(jp_n) or (jp_n if not HAS_JP_RE.search(jp_n) else None)
-            en_t = l_tpls.get(norm_t)
-            ai = False
-            if en_t is not None:
-                sources.add("l")
-            else:
-                en_t = e_tpls.get(norm_t)
-                if en_t is not None:
-                    sources.add("e")
-                    ai = True
-            if en_n and en_t is not None:
-                out[sid] = {"n": en_n, "t": en_t, **({"a": 1} if ai else {})}
+        # the rhythm game's: センタースキル, スキル, センター特性
+        rg = {k for st in stages for k in st["rg"] if k}
+        for sid in sorted(rg - sis):
+            out[sid] = self._own_english(sid, skills[sid], rhythm=True)
+            sources.add("s")
 
         en_name = self.titles_en.get(jp_name) or (raw["name"] if raw else jp_name)
         en_block: dict = {"name": en_name, "skills": dict(sorted(out.items()))}
@@ -289,6 +282,8 @@ class CardDetails:
         movies = [m["Name"] for m in sorted(self.style_movies.get(series, []), key=lambda m: int(m["MovieType"]))]
         gacha_dates = sorted(d for g in entry.get("pool", []) + entry.get("fb", []) if (d := self.banner_dates.get(g)))
         en_data = self._english(series, entry["name"], stages, skills)
+        if any(tk["name"] in self.linkura_tickets for tk in self.tickets.get(series, [])):
+            en_data["en"]["src"] = sorted({*en_data["en"].get("src", []), "l"})
         vtext = self.voices_ja.get(str(series))
         vsubs = self.voice_subs.get(str(series))
         out = {

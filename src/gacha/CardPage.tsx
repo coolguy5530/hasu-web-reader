@@ -656,7 +656,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                     return <SkillRow key={i} kind={kind} skill={s} skey={k} level={sLv} detail={detail!} lang={lang} none={p.none} />;
                   })}
                 </ul>
-                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} ai={keys.some((k) => !!k && !!detail!.en?.skills[k]?.a && !!englishAt(detail!, k, sLv))} />}
+                {lang === "en" && detail?.en && <SkillCredit ai={keys.some((k) => !!k && !!detail!.en?.skills[k]?.a && !!englishAt(detail!, k, sLv))} />}
               </Section>
             </>
           )}
@@ -681,6 +681,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             <BannerList label={p.featured} ids={fb} titles={titles} href={gachaHref} lang={lang} />
             {pool.length > 0 && <PoolList label={p.pool} more={p.morePool} ids={pool} titles={titles} href={gachaHref} lang={lang} />}
             {!!detail?.tickets?.length && <Tickets label={p.tickets} more={p.moreTickets} tickets={detail.tickets} lang={lang} />}
+            {lang === "en" && !!detail?.tickets?.length && !!detail.en?.src?.includes("l") && (
+              <p className="mt-2 text-[11px] text-muted">
+                English ticket names from{" "}
+                <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">linkura-master-translation</a>.
+              </p>
+            )}
             {detail && !fb.length && !pool.length && !detail.gp && !detail.tickets && <p className="font-jp text-sm text-muted">{p.noSource}</p>}
           </Section>
 
@@ -1271,11 +1277,10 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
   );
 }
 
-function SkillCredit({ mode, src, ai }: { mode: "sis" | "rg"; src?: string[]; ai: boolean }) {
-  // School Idol Stage skills are the site's own English ("s", #547); the rhythm game's are linkura's; card titles kachagain's
-  // and Idol Story's (data_cache/card_titles_en.json). The site's own English, and its fills ("e"), were written with AI:
-  // those skills say AI next to their name
-  const hasLinkura = mode === "rg" && !!src?.includes("l");
+function SkillCredit({ ai }: { ai: boolean }) {
+  // both games' skills are the site's own English ("s", #547 and 2026-12-30), written with AI: they say AI next to their
+  // name. Card titles are kachagain's and Idol Story's (data_cache/card_titles_en.json); select ticket names are credited
+  // by the tickets
   const link = "text-action underline underline-offset-2";
   return (
     <p className="mt-2 text-[11px] text-muted">
@@ -1283,13 +1288,6 @@ function SkillCredit({ mode, src, ai }: { mode: "sis" | "rg"; src?: string[]; ai
       <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className={link}>kachagain</a>
       {" and "}
       <a href="https://idol.st/LinkLike/cards/" target="_blank" rel="noreferrer" className={link}>Idol Story</a>
-      {hasLinkura && (
-        <>
-          ; skill text from{" "}
-          <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className={link}>linkura-master-translation</a>
-          , with the game's numbers
-        </>
-      )}
       .{ai && " Skills marked AI were translated with AI and may have mistakes."}
     </p>
   );

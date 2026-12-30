@@ -1,6 +1,10 @@
 {
  "_": "School Idol Stage names in English (#528, scripts/translate_stage_text.py): skill, grade-skill, stage, group, deck, song and venue names. A katakana run is split into the words below (longest first, it must be covered exactly) and they are joined with spaces; titles, full names and given names come from glossary.json; patterns are the clauses.json syntax. エクステ is the game's short エクステンド: all 39 names with it raise the hand limit, as all 20 with エクステンド do (2026-12-25).",
  "words": {
+    "ダメージ": "Damage",
+    "リセット": "Reset",
+    "アピール": "Appeal",
+    "スコア": "Score",
   "ドロー": "Draw",
   "レデュース": "Reduce",
   "ゲイン": "Gain",
@@ -566,6 +570,14 @@
  },
  "patterns": [],
  "replace": [
+    ["^三連華【想造】$", "Triple Bloom [Creation]"],
+    ["^三連華【眺望】$", "Triple Bloom [Vista]"],
+    ["^三連華【醒悟】$", "Triple Bloom [Awakening]"],
+    ["スコア獲得量アップ", " Score Gain Up "],
+    ["ボルテージ獲得量アップ", " Voltage Gain Up "],
+    ["AP減少", " AP Loss "],
+    ["メンタル減少(?!速度)", " Mental Loss "],
+    ["メンタル回復(?!効果)", " Mental Recovery "],
   [
    "^さざなみ$",
    "Ripple"
