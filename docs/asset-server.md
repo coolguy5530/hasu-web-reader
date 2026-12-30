@@ -201,7 +201,7 @@ live/
       `scripts/webp_live_textures.py`; the PNGs before stay for older pages and JSON), the 3D noise textures `vlb_noise3d.bin` and
       `Laser3Dtex2510.bin`),
       camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
-      index.json timelineCameras; so far fes-20260330)
+      index.json timelineCameras; fes-20260330, fes-20251031, fes-20251228 since 2026-12-30)
       effects.json + effects/ (the timelines' particle effects and light patterns on the members:
       <timeline>.json and their .webp textures (lossless; .png before 2026-12-21, kept),
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)

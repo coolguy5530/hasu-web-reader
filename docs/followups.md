@@ -525,6 +525,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
+- **The campus port's shared code checked on main: its tests in CI, the thumbnails re-recorded for LiveCast** (#774)
+  (2026-12-30): the shared slice's `ci.yml` and `data_cache/costume_thumbs.json` are older than main's, so the steps for
+  `src/live/venueBatch.test.mjs` (#763) and `src/campus/*.test.mjs` (#773) and the record of the 474 thumbnails re-rendered
+  through `liveCast.ts` (#772, 0 changed) were left out of the landings; add them, and rename `live-viewer.md`'s
+  `LiveStage.stageRoot` / `placeItems` / `applyPose` to `LiveCast`'s, when that code reaches main.
 - **Serve the assets from Cloudflare R2** (#753) (2026-12-29): switched 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`;
   `docs/asset-server.md`, "Cloudflare R2"). Monitoring moved to Cloudflare's analytics (the admin's Overview, the hourly
   hasu-cf-watch and its alerts; `docs/monitoring.md`, "Cloudflare"). Left: an iPhone Safari playback check,
