@@ -302,15 +302,15 @@ export function decide({ me, holders, needGb, headroom: getHeadroom, env = proce
   if (h.pressure === 2) {
     if (!Number.isFinite(h.freePct)) return no("memory pressure is 2 and the free memory % can't be read");
     pressure = `memory pressure is 2 with ${h.freePct}% free (needs ${s.minFreeMemPct}%)`;
-    if (h.freePct < s.minFreeMemPct) return no(pressure);
+    if (!(h.freePct >= s.minFreeMemPct)) return no(pressure); // (a floor that isn't a number refuses too)
   } else if (h.pressure !== 1) return no(h.pressure == null ? "can't read memory pressure" : `memory pressure is ${h.pressure}`);
   if (h.discharging !== false) return no(h.discharging == null ? "can't read the battery" : "the battery is discharging");
   if (h.thermal !== "") return no(h.thermal == null ? "can't read the thermal state" : `thermal: ${h.thermal}`);
   if (!Number.isFinite(h.availableGb)) return no("can't read the free memory");
   const growth = holders.reduce((sum, x) => sum + Math.max(0, (x.gb ?? 0) - (h.rss?.[x.pid] ?? 0)), 0);
   const spare = h.availableGb - growth - s.reserveGb;
-  const fits = `${me.key} needs ~${fmt(needGb)} GB, ${fmt(Math.max(0, spare))} GB free beyond the reserve and what the running ones may still take${pressure ? `; ${pressure}` : ""}`;
-  return needGb > spare ? no(fits) : { ok: true, why: fits };
+  const fits = `${me.key} needs ~${fmt(needGb)} GB, ${fmt(Math.max(0, spare))} GB free beyond the reserve and what the running ones may still take`;
+  return needGb > spare ? no(fits) : { ok: true, why: pressure ? `${fits}; ${pressure}` : fits };
 }
 
 /** Leaving (this process at exit, or the watchdog after a SIGKILL): drops `pid`'s slot, and hands the lock file to a
@@ -562,8 +562,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const growth = holders.reduce((sum, h) => sum + Math.max(0, h.gb - (sys.rss[h.pid] ?? 0)), 0);
     console.log(
       `headroom: ${sys.availableGb === null ? "?" : fmt(sys.availableGb)} GB available, the running ones may still take ` +
-        `${fmt(growth)} (reserve ${settings(process.env).reserveGb}), memory pressure ${sys.pressure ?? "?"} with ${sys.freePct ?? "?"}% free ` +
-        `(pressure 2 needs ${settings(process.env).minFreeMemPct}%), ` +
+        `${fmt(growth)} (reserve ${settings(process.env).reserveGb}), memory pressure ${sys.pressure ?? "?"} (${sys.freePct ?? "?"}% free` +
+        `${sys.pressure === 2 ? `, needs ${settings(process.env).minFreeMemPct}%` : ""}), ` +
         `battery ${sys.discharging === null ? "?" : sys.discharging ? "discharging" : "not discharging"}, thermal ${sys.thermal === null ? "?" : sys.thermal || "no warning"}`,
     );
   }

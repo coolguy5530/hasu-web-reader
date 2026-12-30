@@ -1,8 +1,9 @@
 // heavy_lock.mjs with dummy holders that sleep (no Chrome), each in a HOME of its own so the Mac's real lock is never
 // touched: first come first served, a SIGKILLed waiter's ticket cleared, a SIGKILLed holder's lock taken over, runs
 // sharing the Mac when the (injected) memory fits, a Unity waiting for a Unity passed but nobody passing an exclusive or
-// a waiter short of memory, memory pressure 2 admitting only above the free memory floor, an exclusive run alone, the lock file handed between holders, the memory history,
-// decide()'s rules, and nobody holding it at once with a copy from before the queue or the slots (lock file only).
+// a waiter short of memory, memory pressure 2 admitting only at the free memory floor or above, an exclusive run
+// alone, the lock file handed between holders, the memory history, decide()'s rules, and nobody holding it at once with
+// a copy from before the queue or the slots (lock file only).
 // node --test scripts/heavy_lock.test.mjs
 import { spawn } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
@@ -225,7 +226,7 @@ test("short of memory the first in line says why and waits, and nobody passes it
   }
 });
 
-test("at memory pressure 2 runs share the Mac only above the free memory floor", async () => {
+test("at memory pressure 2 runs share the Mac only at the free memory floor or above", async () => {
   const ctx = setup();
   try {
     const env = sharing(ctx, { pressure: 2, freePct: 18 });
@@ -376,6 +377,9 @@ test("decide(): who takes a slot beside the holders", () => {
   assert.match(why({}, { pressure: 2, freePct: null }), /can't be read/);
   assert.equal(ask({ headroom: () => ({ ...plenty, pressure: 2, freePct: 18 }), env: { HEAVY_MIN_FREE_MEM_PCT: "15" } }).ok, true);
   assert.match(why({ env: { HEAVY_MIN_FREE_MEM_PCT: "50" } }, { pressure: 2, freePct: 46 }), /46% free \(needs 50%\)/);
+  assert.equal(ask({ headroom: () => ({ ...plenty, pressure: 2, freePct: 46 }), env: { HEAVY_MIN_FREE_MEM_PCT: "25%" } }).ok, false);
+  // short of memory at pressure 2 says only that
+  assert.doesNotMatch(why({ needGb: 14 }, { pressure: 2, freePct: 46 }), /pressure/);
   // pressure 4 (critical) or an unreadable one refuses, whatever is free; pressure 1 doesn't look at it
   assert.match(why({}, { pressure: 4, freePct: 60 }), /^memory pressure is 4$/);
   assert.match(why({}, { pressure: null, freePct: 60 }), /can't read memory pressure/);

@@ -130,8 +130,9 @@ Chrome a killed capture had left running for 15 hours (~36%). Killing that Chrom
     expected memory and whether it's being passed, and the headroom.
   - `scripts/heavy_lock.test.mjs` (CI) runs dummies in a temporary `HOME`, with the headroom injected
     (`HEAVY_TEST_HEADROOM`). It checks: the order, a killed waiter and holder, runs sharing the Mac, a waiter short of
-    memory not passed, memory pressure 2 admitting only above the free memory floor, a Unity waiting for a Unity passed but an exclusive not, an exclusive one alone, the lock file's
-    handover, the memory history, and `decide()`'s rules.
+    memory not passed, memory pressure 2 admitting only at the free memory floor or above, a Unity waiting for a Unity
+    passed but an exclusive not, an exclusive one alone, the lock file's handover, the memory history, and `decide()`'s
+    rules.
   - Copies from before the slots (other worktrees until they rebase, and hasu-campus while the main checkout is behind)
     only know `~/.cache/hasu-web-reader/heavy-browser.lock`. So it exists while any slot is held, handed from holder to
     holder, and they wait for it to be free. One of them holding it runs alone (`[lock file only, alone]` in the
