@@ -90,7 +90,8 @@ export default function CampusGame() {
     const stopShows = sh.session.subscribe(redraw);
     let mapped = false;
     s.walk.onChange = () => {
-      if (s.walk.status === "ready" && !mapped) {
+      // (drawn the first time she's on the campus: a link to a room starts there)
+      if (s.walk.status === "ready" && !mapped && s.place === CAMPUS_PLACE) {
         mapped = true;
         setMap(s.renderMap());
       }

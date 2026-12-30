@@ -184,13 +184,13 @@ export function startPlaceOf(search: string): string | null {
 
 /**
  * Why the walk wouldn't go to place `id` now, or null if it would (`CampusBootstrap.CantGo`). `known` says whether the
- * place table has it; `here` is where she is.
+ * place table has it; `here` is where she is (or says whether going to an id would load what's loaded now).
  */
-export function cantGo(walk: WalkState, id: string | null, known: (id: string) => boolean, here: string): string | null {
+export function cantGo(walk: WalkState, id: string | null, known: (id: string) => boolean, here: string | ((id: string) => boolean)): string | null {
   if (walk.status === "failed") return "the walk didn't load";
   if (walk.busy || walk.status !== "ready") return "the walk is busy";
   if (!id) return "no place given";
   if (!known(id)) return "no such place";
-  if (id === here) return "she's there";
+  if (typeof here === "string" ? id === here : here(id)) return "she's there";
   return null;
 }

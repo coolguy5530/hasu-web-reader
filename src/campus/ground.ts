@@ -26,10 +26,18 @@ export class Ground {
   private geometry: THREE.BufferGeometry;
   private mesh: THREE.Mesh;
   private caster = new THREE.Raycaster();
+  /**
+   * Per vertex: its mesh is drawn from both sides (a double-sided material), for sightline's frontOnly (per vertex, as the
+   * tree reorders the triangles but not the vertices).
+   */
+  private twoSided: Uint8Array;
   readonly box = new THREE.Box3();
 
-  /** From the venue's scene as loaded (its world matrices up to date). */
-  constructor(scene: THREE.Object3D) {
+  /**
+   * From the venue's scene as loaded (its world matrices up to date). `skip`: meshes left out by their path's names
+   * (SKIP, the venue's lights and effects; null for a room, whose names are its own).
+   */
+  constructor(scene: THREE.Object3D, skip: RegExp | null = SKIP) {
     scene.updateMatrixWorld(true);
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
     const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
@@ -40,7 +48,7 @@ export class Ground {
       if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || !shown(mesh)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
-      if (SKIP.test(path(mesh))) return;
+      if (skip?.test(path(mesh))) return;
       const pos = mesh.geometry.getAttribute("position");
       if (!pos) return;
       meshes.push(mesh);
@@ -50,6 +58,7 @@ export class Ground {
     // counted first, filled into typed arrays (one copy, in world space)
     const positions = new Float32Array(vertices * 3);
     const indices = new Uint32Array(corners);
+    this.twoSided = new Uint8Array(vertices);
     const v = new THREE.Vector3();
     let base = 0, at = 0;
     for (const mesh of meshes) {
@@ -63,6 +72,8 @@ export class Ground {
       const flip = mesh.matrixWorld.determinant() < 0;
       const corner = (i: number) => (index ? index.getX(i) : i);
       const n = index ? index.count : pos.count;
+      const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
+      this.twoSided.fill(both, base, base + pos.count);
       for (let i = 0; i + 2 < n; i += 3) {
         indices[at++] = base + corner(i);
         indices[at++] = base + corner(flip ? i + 2 : i + 1);
@@ -166,7 +177,7 @@ export class Ground {
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
     for (const hit of this.caster.intersectObject(this.mesh, false)) {
-      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0) continue;
+      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0 && !this.twoSided[hit.face.a]) continue;
       return hit.distance;
     }
     return null;

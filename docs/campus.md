@@ -328,7 +328,11 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
 - **Members in the reference's rooms** are drawn in the site's default light for rooms (`unshaded`, the character
   viewer's); the campus's tracks set the campus's again when she's back. The minimap and the crowd's pill show on the
   campus only (`CampusHud.OnCampus`).
-- `campus.html?place=<room>` starts in a room (a room's id, or one of its light versions': `?place=lounge_night`).
+- `campus.html?place=<room>` starts in a room (a room's id, or one of its light versions': `?place=lounge_night`),
+  loading only the room: the campus comes when she first goes out, coming out by the gate road (a shared link on a phone
+  loads what it shows). Members met indoors get their campus spots then.
+- **The camera indoors** counts a double-sided surface from both sides (`Ground` keeps the flag per vertex: the tree
+  reorders triangles, not vertices). `Ground`'s skip list (lights, effects) is the campus venue's; rooms skip nothing.
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 

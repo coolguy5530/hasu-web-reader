@@ -104,7 +104,8 @@ interface LightmapExtras {
  * for see-through glass that carries a render queue.
  */
 async function bakeMaterials(root: THREE.Object3D, parser: GLTFParser) {
-  const made = new Map<THREE.Material, Promise<THREE.Material>>();
+  const made = new Map<string, Promise<THREE.Material>>();
+  const sources = new Set<THREE.Material>();
   const meshes: THREE.Mesh[] = [];
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh);
@@ -113,12 +114,16 @@ async function bakeMaterials(root: THREE.Object3D, parser: GLTFParser) {
   for (const mesh of meshes) {
     order++;
     const from = mesh.material as THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
-    if (!made.has(from)) made.set(from, remake(from, mesh.geometry, parser));
-    const mat = await made.get(from)!;
+    // (one per material and the attributes it's made for: the lightmap's UV set, normals)
+    const g = mesh.geometry;
+    const key = [from.uuid, ...["uv", "uv1", "uv2", "normal"].map((a) => !!g.getAttribute(a))].join("|");
+    if (!made.has(key)) made.set(key, remake(from, g, parser));
+    sources.add(from);
+    const mat = await made.get(key)!;
     mesh.material = mat;
     if (mat.transparent && from.userData.renderQueue !== undefined) mesh.renderOrder = order;
   }
-  for (const m of made.keys()) m.dispose();
+  for (const m of sources) m.dispose();
 }
 
 async function remake(from: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial, geometry: THREE.BufferGeometry, parser: GLTFParser): Promise<THREE.Material> {
