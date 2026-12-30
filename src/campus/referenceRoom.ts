@@ -3,6 +3,7 @@ import type { GLTFLoader, GLTFParser } from "three/examples/jsm/loaders/GLTFLoad
 import { assetUrl } from "../remoteAssets";
 import type { InteriorManifest } from "./suiteLayout";
 
+
 /**
  * The reference's rooms (port plan item 20, docs/campus.md "Places"): hoo-knows' campus archive's room GLBs and their
  * manifest, served from `live/campus-mirror/interiors/` (D2). Loaded with three's GLTFLoader, then drawn as the
@@ -23,11 +24,13 @@ export interface RoomMeta {
   lighting: "day" | "evening" | "night";
   floorY: number;
   spawn: { pos: [number, number, number]; yaw: number; pitch: number };
-  portals: { id: string; label: string; pos: [number, number, number]; target?: string; arrive?: { pos: [number, number, number]; yaw: number; pitch: number } }[];
+  portals: { id: string; label: string; pos: [number, number, number]; radius: number; target?: string; arrive?: { pos: [number, number, number]; yaw: number; pitch: number } }[];
 }
 
 export interface RoomManifest extends InteriorManifest {
   scenes: RoomMeta[];
+  /** The campus's doors: where each stands and how near she must be (doors.ts campusDoors). */
+  entrances: { id: string; label: string; pos: [number, number, number]; radius: number }[];
 }
 
 let manifest: Promise<RoomManifest> | null = null;
@@ -49,14 +52,6 @@ const LIGHTING: Record<RoomMeta["lighting"], [string, string, string, number, nu
   night: ["#0d1730", "#8fa6dc", "#2b3048", 1.2, 0.9],
 };
 
-/** The camera yaw of a manifest pose as the walk's facing (the walk's 0 faces +z; a three.js camera at 0 looks −z). */
-export const facingOf = (cameraYaw: number) => cameraYaw + Math.PI;
-
-/** How high the eye is over the floor in a room's poses (suite-manager.js eyeOf). */
-export const eyeOf = (meta: RoomMeta) => {
-  const h = meta.spawn.pos[1] - meta.floorY;
-  return h > 0.8 && h < 2.2 ? h : 1.55;
-};
 
 export interface LoadedRoom {
   group: THREE.Group;
