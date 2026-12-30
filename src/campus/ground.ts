@@ -34,21 +34,29 @@ export class Ground {
   readonly box = new THREE.Box3();
 
   /**
-   * From the venue's scene as loaded (its world matrices up to date). `skip`: meshes left out by their path's names
-   * (SKIP, the venue's lights and effects; null for a room, whose names are its own).
+   * From the venue's scene as loaded (its world matrices up to date), and anything else laid on it (the story ground's
+   * sets, storyGround.ts). `skip`: meshes left out by their path's names (SKIP, the venue's lights and effects; null for a
+   * room, whose names are its own); `leaveOut`: others left out (the story ground's skies and leaves); `drop`: for a mesh,
+   * which of its triangles to leave out by their centre in world space (the gate's bollards), or null: all kept.
    */
-  constructor(scene: THREE.Object3D, skip: RegExp | null = SKIP) {
-    scene.updateMatrixWorld(true);
+  constructor(
+    scenes: THREE.Object3D | THREE.Object3D[],
+    skip: RegExp | null = SKIP,
+    leaveOut?: (mesh: THREE.Mesh) => boolean,
+    drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null,
+  ) {
+    const roots = Array.isArray(scenes) ? scenes : [scenes];
+    for (const r of roots) r.updateMatrixWorld(true);
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
     const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
     const meshes: THREE.Mesh[] = [];
     let vertices = 0, corners = 0;
-    scene.traverse((o) => {
+    for (const root of roots) root.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || !shown(mesh)) return;
+      if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || (mesh as THREE.BatchedMesh).isBatchedMesh || !shown(mesh)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
-      if (skip?.test(path(mesh))) return;
+      if (skip?.test(path(mesh)) || leaveOut?.(mesh)) return;
       const pos = mesh.geometry.getAttribute("position");
       if (!pos) return;
       meshes.push(mesh);
@@ -74,16 +82,20 @@ export class Ground {
       const n = index ? index.count : pos.count;
       const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
       this.twoSided.fill(both, base, base + pos.count);
+      const out = drop?.(mesh) ?? null;
+      const at3 = (k: number, j: number) => positions[(base + k) * 3 + j];
       for (let i = 0; i + 2 < n; i += 3) {
-        indices[at++] = base + corner(i);
-        indices[at++] = base + corner(flip ? i + 2 : i + 1);
-        indices[at++] = base + corner(flip ? i + 1 : i + 2);
+        const a = corner(i), b = corner(flip ? i + 2 : i + 1), c = corner(flip ? i + 1 : i + 2);
+        if (out && out((at3(a, 0) + at3(b, 0) + at3(c, 0)) / 3, (at3(a, 1) + at3(b, 1) + at3(c, 1)) / 3, (at3(a, 2) + at3(b, 2) + at3(c, 2)) / 3)) continue;
+        indices[at++] = base + a;
+        indices[at++] = base + b;
+        indices[at++] = base + c;
       }
       base += pos.count;
     }
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    this.geometry.setIndex(new THREE.BufferAttribute(at < indices.length ? indices.slice(0, at) : indices, 1));
     this.bvh = new MeshBVH(this.geometry);
     this.geometry.boundsTree = this.bvh;
     this.geometry.computeBoundingBox();

@@ -84,8 +84,46 @@ months on the campus"). The game has no campus by day: stage 38 is its December 
   walk's emitters (a 2.2 m sphere, 2.5 a second, a slow fall, a little noise), its force, orbit and limit modules left out.
 - **The two pieces** come from small files copied out of our exports (`scripts/make_campus_day.py` → `live/campus-day/`:
   `sky.glb`, 0.06 MB, and `sakura.glb`, 2.1 MB, instead of the 13 MB set and the 21 MB stage; the user, 2026-12-30).
-- **Left for item 27**: where a story set is laid on the campus, its own sky by day and no cherry trees under its own
-  (the spring gate's); the Unity walk's `CampusDaylight` reads `CampusStoryGround` for both.
+- **With the story ground** (below): a laid courtyard's own day or evening sky stands in for the dome, and no cherry trees
+  of ours stand under a laid set's own (the spring gate's).
+
+## The story ground (`storyGround.ts`, `storyGroundLook.ts`; the port's item 27, since 2026-12-30)
+
+The Unity walk's `CampusStoryGround` ported (its row in `docs/data-not-from-the-dump.md`: "The story's courtyard and gate
+laid on the campus walk"): one campus, no separate story areas.
+
+- **What's laid**: the story's courtyard (ppadv139 by day, 153 at After school, 154 at Night) and its gate (164 in spring,
+  165 the normal one; by day in December and February, and at night but in February's snow (166), the gate is stage 38's
+  own: the story's December gate, 167, is stage 38's geometry). `versionsOf`, as the Unity walk's `VersionsOf`.
+- **Where**: the Unity walk's fitted frames (ICP on our exports of the same GLBs: hasu-campus's `make_collision.py`
+  reads this repo's store), in glTF space (x mirrored, the turn reversed): the courtyard's root at (−35.532, −4.497,
+  35.865) turned −77.351°, the gate's at (0.057, −1.268, 6.174). The sets load as the story reader loads them
+  (`loadSetGltf`: ASTC and its half-size first on phones, the top mips after; `prepareRawProp`'s materials), once the walk
+  is up (phones too, after the walk starts: the user, 2026-12-30), and again when the clock or the month changes the
+  versions (the old one goes once the new one is in).
+- **Stage 38 under them** is hidden by name (`UNDER_COURTYARD`, `UNDER_GATE`: whole pieces, as the game's meshes can't be
+  cut), with the gate road's December dressing under a gate set and the night sky (its moon, clouds and snow: the venue
+  particles under `pt_Snow` and `SkyEffectSet2512`) and far scenery under a day or evening courtyard, whose own sky dome
+  is scaled 3× round the walk (the day's dome, "By day and through the year", steps aside for it). Each set hides its own
+  pieces that are the other's. Hides are shared with the day's (`hides.ts`): a renderer shows once neither holds it.
+- **The gate's ground** lies over the courtyard's, up to 0.8 m above its banks and steps, so it's drawn from copies cut at
+  run time (`cutPiece`, as `make_collision.py` cuts them ahead for the Unity walk): split to 1 m, then only the triangles
+  with a corner off the courtyard's ground kept (its cover: the highest of its ground per 0.5 m cell), and paving also
+  where it lies within 0.15 m of it; the pieces' own materials and vertex colours.
+- **The walk's ground** (`Ground`, now from several roots, a skip rule and a triangle drop) is built again from what shows:
+  stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
+  `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
+  6: a person passes between them). Everyone is put on its floor when it changes.
+- **Shows** play on stage 38 as it was: the sets step aside (`shown`) while the walk is held "performing", and stage 38's
+  ground comes back.
+- **The day's trees** step aside where a laid set has cherries of its own (the spring gate's: its sakura materials' areas,
+  grown 4 m round).
+- **Checked against the reference** (D1; 2026-12-30, the campus from above with the reference's outdoor doors on it, and
+  rays from the gate road): the laid courtyard's school stands where stage 38's does (the Unity walk's fit), and the
+  roof-stairs door (O8) is on both schools' roof. The school entrance disagrees with both: the reference's O1a/O1b (x
+  ±1.46, z −16.98, floor y 0.61) are under the front arcade, about 12 m in front of the ground floor's wall (z −29.4 on
+  stage 38) and 1.9 m above the floor there (−1.27; the reference's heights may be its own terrain's). The sets follow the
+  game; where those doors go on the game's school is item 21's (the doors).
 
 ## Walking (`ground.ts`, `gait.ts`, `member.ts`)
 

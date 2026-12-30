@@ -1,0 +1,247 @@
+/**
+ * The story ground's rules and numbers (the Unity walk's `CampusStoryGround` and hasu-campus's `tools/make_collision.py`
+ * cut; storyGround.ts lays it). Pure: tested in node (storyGround.test.mjs).
+ *
+ * The story's courtyard sets (ppadv139/153/154) are stage 38's lit main ground in front of the school in far more detail,
+ * and its gate sets (ppadv164/165/166) the gate road. Where they stand on stage 38 was fitted by the Unity walk from our
+ * exports (ICP; docs/data-not-from-the-dump.md). Spaces here are glTF's (the site's: Unity's x mirrored).
+ */
+import type { DaySlot } from "./schedule";
+import type { Season } from "./season";
+
+/** The versions a month lays at an hour (`CampusStoryGround.VersionsOf`): the courtyard's, and the gate's (null: stage 38's own). */
+export function versionsOf(season: Season, slot: DaySlot): { courtyard: string; gate: string | null } {
+  const courtyard = slot === "Night" ? "ppadv154_courtyard_night" : slot === "AfterSchool" ? "ppadv153_courtyard_evening" : "ppadv139_courtyard";
+  const gate = slot === "Night"
+    ? (season === "winterFeb" ? "ppadv166_schoolgate_snow_night" : null)
+    : season === "spring" || season === "springMar" ? "ppadv164_schoolgate_spring"
+    : season === "winterDec" || season === "winterFeb" ? null
+    : "ppadv165_schoolgate_normal";
+  return { courtyard, gate };
+}
+
+/** Which versions are laid, as one key ("ppadv139_courtyard/38": the gate stage 38's own). */
+export const keyOf = (v: { courtyard: string; gate: string | null }) => `${v.courtyard}/${v.gate ?? "38"}`;
+
+/** Whether the courtyard's sky is up (day or evening) instead of stage 38's night. */
+export const daySkyAt = (slot: DaySlot) => slot !== "Night";
+
+/**
+ * Where a set's root stands on stage 38, in glTF space (`CampusStoryGround`'s frames, x mirrored and the turn reversed,
+ * as make_collision.py's FRAMES), and its own pieces the walk hides (paths under its scene root: the gate set models the
+ * courtyard side coarsely and rings it with far trees; the courtyard set has a row of the avenue's trees).
+ */
+export const FRAMES = {
+  courtyard: { at: [-35.532, -4.497, 35.865] as const, yaw: -77.351, hide: ["trees/tree_big"] },
+  gate: { at: [0.057, -1.268, 6.174] as const, yaw: 0, hide: ["shcool", "watari", "trees/tree", "trees/tree_far"] },
+};
+
+/** Stage 38's pieces the courtyard set stands in for: [group under Sc_bg038_Gakuen_all_00, name; null for the whole group]. */
+export const UNDER_COURTYARD: readonly [string, string | null][] = [
+  ["ground", "Ground_main"], ["ground", "Ground_main_kaidan"], ["ground", "Ground_main_nakaniwa"], ["ground", "Ground_main_Snow"],
+  ["kousya", null], ["snow_kousya", null],
+  ["prop", "bush"], ["prop", "polelight_plane"], ["prop", "tesuri"], ["prop", "tree_cross"], ["prop", "ueki_plane"],
+  ["tyuukei", "06_watarirouka"], ["enkei", "tree_flat"],
+];
+/** And the gate set's: the gate road, its trees, lights and snow, and the ground out to the gate. */
+export const UNDER_GATE: readonly [string, string | null][] = [
+  ["seimon", null], ["snow_seimon", null], ["prop", "seimon_bush"], ["ground", "Ground_outfield_seimon"],
+];
+/** Under a day or evening sky, stage 38's far scenery too (a group). */
+export const FAR_SCENERY = "enkei";
+
+/**
+ * Stage 38's roots a laid set puts away: the December event's dressing on the gate road (under a gate set) and its night
+ * sky (under a day or evening courtyard). Their venue particle systems by the paths' first part (the effects file leaves
+ * the root out: pt_Snow holds Particle Snow, Overture, Yukimau and Garand; SkyEffectSet2512 FX_Drop and FX_Cloud;
+ * VFX_pale_light_Gakuen the pale light's mesh). Densyoku_2512's string lights are drawn only during shows (dmx).
+ */
+export const GATE_DRESSING = { roots: ["Densyoku_2512", "VFX_pale_light_Gakuen"], fx: ["Syuriken_pale_light_mesh"] };
+export const NIGHT_SKY = { roots: ["Sky_Moon", "SkyEffectSet2512", "pt_Snow"], fx: ["Particle Snow", "Overture", "Yukimau", "Garand", "FX_Drop", "FX_Cloud"] };
+
+/** How much the courtyard's sky dome (147.5 m across, round the set) is scaled to take in the whole walk. */
+export const SKY_SCALE = 3;
+
+/**
+ * A stage 38 node's [group, name] under Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00 (`CampusStoryGround.PieceOf`; a
+ * renderer on the group itself is [group, group]), or null. `path`: its names from the stage's root down.
+ */
+export function pieceOf(path: readonly string[], root = "Sc_bg038_Gakuen_all_00"): [string, string] | null {
+  for (let i = 0; i + 2 < path.length; i++) {
+    if (path[i] === root && path[i + 1].startsWith(root)) return [path[i + 2], path[i + 3] ?? path[i + 2]];
+  }
+  return null;
+}
+
+/** Whether a piece is one of a list's. */
+export const listed = (piece: [string, string] | null, list: readonly [string, string | null][]) =>
+  !!piece && list.some(([g, n]) => g === piece[0] && (n === null || n === piece[1]));
+
+// ------------------------------------------------------------------ the gate sets' ground, cut off the courtyard's
+
+/**
+ * The gate sets' ground pieces (paths under the scene root) and whether each is paving (make_collision.py's GATE_GROUND):
+ * they lie over the courtyard set's ground, up to 0.8 m above its banks and steps, which walls the courtyard off, so the
+ * walk draws them cut.
+ */
+export const GATE_GROUND: Record<string, boolean> = {
+  "ground/grass": false, "ground/road1": false, "ground/polySurface1694": false, "Snow/snow_ground2": false,
+  "ground/brick": true, "ground/asphalt1": true, "Snow/brick_snow": true,
+};
+/** The courtyard set's ground pieces (the cover the gate's is cut against). */
+export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground"];
+/** The cover's cell (m), the longest edge a cut piece keeps (m), and how near the courtyard's ground paving lies on it (m). */
+export const CELL = 0.5, SEAM = 1.0, ON_IT = 0.15;
+/**
+ * The gate sets' row of low bollards across the avenue's south end (`objexts`: 0.35 to 0.45 m tall, 1.2 m apart), left
+ * out of what's walked into: world z 10 to 11, |x| under 6. A person passes between them; the members' paths went round.
+ */
+export const BOLLARDS = { piece: "objexts", zFrom: 10, zTo: 11, x: 6 };
+
+/** The courtyard's ground from above: its height in each CELL (NaN off it), and the grid's corner and size. */
+export interface Cover {
+  grid: Float64Array;
+  x0: number;
+  z0: number;
+  w: number;
+  h: number;
+}
+
+/** The cover of triangles in world space (9 numbers each: three corners' x, y, z), as make_collision.py's courtyard_cover. */
+export function coverOf(tris: ArrayLike<number>): Cover {
+  let xMin = Infinity, xMax = -Infinity, zMin = Infinity, zMax = -Infinity;
+  for (let i = 0; i < tris.length; i += 3) {
+    xMin = Math.min(xMin, tris[i]); xMax = Math.max(xMax, tris[i]);
+    zMin = Math.min(zMin, tris[i + 2]); zMax = Math.max(zMax, tris[i + 2]);
+  }
+  const x0 = xMin - 1, z0 = zMin - 1;
+  const w = Math.floor((xMax + 1 - x0) / CELL) + 1, h = Math.floor((zMax + 1 - z0) / CELL) + 1;
+  const grid = new Float64Array(w * h).fill(NaN);
+  for (let t = 0; t < tris.length; t += 9) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = Array.from({ length: 9 }, (_, k) => tris[t + k]);
+    const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+    if (Math.abs(d) < 1e-12) continue;
+    const lo = [Math.floor((Math.min(ax, bx, cx) - x0) / CELL), Math.floor((Math.min(az, bz, cz) - z0) / CELL)];
+    const hi = [Math.ceil((Math.max(ax, bx, cx) - x0) / CELL), Math.ceil((Math.max(az, bz, cz) - z0) / CELL)];
+    for (let gz = Math.max(0, lo[1]); gz <= Math.min(h - 1, hi[1]); gz++) {
+      for (let gx = Math.max(0, lo[0]); gx <= Math.min(w - 1, hi[0]); gx++) {
+        const px = x0 + (gx + 0.5) * CELL, pz = z0 + (gz + 0.5) * CELL;
+        const l1 = ((bz - cz) * (px - cx) + (cx - bx) * (pz - cz)) / d;
+        const l2 = ((cz - az) * (px - cx) + (ax - cx) * (pz - cz)) / d;
+        const l3 = 1 - l1 - l2;
+        if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+        const y = l1 * ay + l2 * by + l3 * cy;
+        const k = gz * w + gx;
+        // (np.fmax: the higher of two, NaN losing)
+        if (!(grid[k] >= y)) grid[k] = y;
+      }
+    }
+  }
+  return { grid, x0, z0, w, h };
+}
+
+/** The courtyard's ground height under a point (NaN off it). */
+export function coverAt(c: Cover, x: number, z: number): number {
+  if (x < c.x0 || z < c.z0 || x >= c.x0 + c.w * CELL || z >= c.z0 + c.h * CELL) return NaN;
+  const gx = Math.min(c.w - 1, Math.max(0, Math.floor((x - c.x0) / CELL)));
+  const gz = Math.min(c.h - 1, Math.max(0, Math.floor((z - c.z0) / CELL)));
+  return c.grid[gz * c.w + gx];
+}
+
+/** A mesh's vertices (world space: positions; with the normals and two UV sets that go with them) and its triangles. */
+export interface Piece {
+  pos: number[];
+  nrm: number[];
+  uv0: number[];
+  uv1: number[];
+  /** Vertex colours (rgba), where the mesh has them: the lightbake shader multiplies by them. */
+  col?: number[];
+  ind: number[];
+}
+
+/**
+ * Triangles split at their longest edge's middle until none is longer than `longest` (make_collision.py's split: a
+ * shared edge splits at the same point from both sides, so no cracks; the winding kept). New vertices are appended; a
+ * split edge's middle is made once.
+ */
+export function split(p: Piece, longest: number): Piece {
+  const pos = [...p.pos], nrm = [...p.nrm], uv0 = [...p.uv0], uv1 = [...p.uv1], col = p.col ? [...p.col] : undefined;
+  const mids = new Map<string, number>();
+  const len = (a: number, b: number) => Math.hypot(pos[a * 3] - pos[b * 3], pos[a * 3 + 1] - pos[b * 3 + 1], pos[a * 3 + 2] - pos[b * 3 + 2]);
+  const mid = (a: number, b: number) => {
+    const key = a < b ? `${a},${b}` : `${b},${a}`;
+    let k = mids.get(key);
+    if (k !== undefined) return k;
+    k = pos.length / 3;
+    for (let i = 0; i < 3; i++) pos.push((pos[a * 3 + i] + pos[b * 3 + i]) / 2);
+    const n = [0, 1, 2].map((i) => nrm[a * 3 + i] + nrm[b * 3 + i]);
+    const l = Math.max(Math.hypot(...n), 1e-9);
+    nrm.push(n[0] / l, n[1] / l, n[2] / l);
+    uv0.push((uv0[a * 2] + uv0[b * 2]) / 2, (uv0[a * 2 + 1] + uv0[b * 2 + 1]) / 2);
+    uv1.push((uv1[a * 2] + uv1[b * 2]) / 2, (uv1[a * 2 + 1] + uv1[b * 2 + 1]) / 2);
+    if (col) for (let i = 0; i < 4; i++) col.push((col[a * 4 + i] + col[b * 4 + i]) / 2);
+    mids.set(key, k);
+    return k;
+  };
+  const todo: [number, number, number][] = [];
+  for (let i = 0; i < p.ind.length; i += 3) todo.push([p.ind[i], p.ind[i + 1], p.ind[i + 2]]);
+  const done: number[] = [];
+  while (todo.length) {
+    const [a, b, c] = todo.pop()!;
+    const edges: [number, number, number, number][] = [[len(a, b), a, b, c], [len(b, c), b, c, a], [len(c, a), c, a, b]];
+    const [l, q, r, s] = edges.reduce((m, e) => (e[0] > m[0] ? e : m));
+    if (l <= longest) {
+      done.push(a, b, c);
+      continue;
+    }
+    const k = mid(q, r);
+    todo.push([q, k, s], [k, r, s]);
+  }
+  return { pos, nrm, uv0, uv1, ...(col ? { col } : {}), ind: done };
+}
+
+/**
+ * A gate set's ground piece cut off the courtyard's ground (make_collision.py's cut_ground): split to SEAM, then only the
+ * triangles with a corner off the courtyard's ground kept, and paving also where all its corners lie within ON_IT of it.
+ * The vertices no triangle uses are dropped.
+ */
+export function cutPiece(p: Piece, paving: boolean, cover: Cover): Piece {
+  const s = split(p, SEAM);
+  const n = s.pos.length / 3;
+  const under = new Float64Array(n);
+  for (let i = 0; i < n; i++) under[i] = coverAt(cover, s.pos[i * 3], s.pos[i * 3 + 2]);
+  const keep: number[] = [];
+  for (let t = 0; t < s.ind.length; t += 3) {
+    const tri = [s.ind[t], s.ind[t + 1], s.ind[t + 2]];
+    let ok = tri.some((v) => Number.isNaN(under[v]));
+    if (!ok && paving) ok = tri.every((v) => Math.abs(s.pos[v * 3 + 1] - under[v]) <= ON_IT);
+    if (ok) keep.push(...tri);
+  }
+  const remap = new Map<number, number>();
+  const out: Piece = { pos: [], nrm: [], uv0: [], uv1: [], ...(s.col ? { col: [] } : {}), ind: [] };
+  for (const v of keep) {
+    let k = remap.get(v);
+    if (k === undefined) {
+      k = remap.size;
+      remap.set(v, k);
+      out.pos.push(s.pos[v * 3], s.pos[v * 3 + 1], s.pos[v * 3 + 2]);
+      out.nrm.push(s.nrm[v * 3], s.nrm[v * 3 + 1], s.nrm[v * 3 + 2]);
+      out.uv0.push(s.uv0[v * 2], s.uv0[v * 2 + 1]);
+      out.uv1.push(s.uv1[v * 2], s.uv1[v * 2 + 1]);
+      if (s.col) out.col!.push(s.col[v * 4], s.col[v * 4 + 1], s.col[v * 4 + 2], s.col[v * 4 + 3]);
+    }
+    out.ind.push(k);
+  }
+  return out;
+}
+
+/**
+ * What a laid set's piece leaves out of what's walked into (make_collision.py's `_campus` cuts): its sky dome, and its
+ * trees' leaves and the snow on them (under trees/ only the trunks, a "Wood" material, and the low groves stay).
+ * `path`: under the scene root.
+ */
+export function unwalked(path: string, material: string): boolean {
+  if (/(^|\/)sky(\/|$)/.test(path)) return true;
+  if (/(^|\/)Snow\/(Snow|L02)(\/|$)/.test(path)) return true;
+  return /(^|\/)trees\//.test(path) && !/(^|\/)groves/.test(path) && !/Wood/i.test(material);
+}
