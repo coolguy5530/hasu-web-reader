@@ -187,6 +187,12 @@ live/
                            the clock icon, the rank hexagon, the RESULT letters, the speech bubble, the glossy key-cap
                            button) as lossless WebP, 205 KB, and hud.json (each one's size and nine-slice border). Under
                            live/ for the same reason. (The key-cap button isn't in the bucket's gacha/ui/, 2026-12-30.)
+  campus-mirror/           the campus walk's places from its reference (a side quest on the beta only: its code and
+                           docs/campus.md "Places" are on beta-slice/campus-walk; 2026-12-30, the user's OK, the port plan's D2):
+                           hoo-knows' campus archive of 蓮を散歩, its `?seamless` preview's files, from the private backup
+                           (~/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/). interiors/: its
+                           manifest.json (57 KB) and its 33 room GLBs (47.6 MB: KHR_mesh_quantization, WebP textures, unlit,
+                           lightmaps in material extras). Under live/ for the same reason.
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
