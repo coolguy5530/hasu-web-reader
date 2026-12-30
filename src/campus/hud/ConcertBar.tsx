@@ -1,20 +1,19 @@
 import { useEffect, useState } from "react";
 import { KeyCap } from "./KeyCap";
+import { fmtClock } from "../../live/format";
 import type { PerformanceSession, PickerItem } from "../performance";
 
 const KEY_CAP = 28;
 /** The bar's box and pills (CampusHud.cs's `song` box: rgba(6, 9, 23, 0.74)). */
 const BOX = "bg-[#060917]/75";
 
-const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
-
-/** Re-render on the session's changes, and while it plays (its clock), a few times a second. */
+/** Re-render on the session's changes, and while it plays (its clock) or its failure's words are up, a few times a second. */
 function useSession(session: PerformanceSession) {
   const [, setTick] = useState(0);
   useEffect(() => {
     const bump = () => setTick((n) => n + 1);
     const stop = session.subscribe(bump);
-    const t = setInterval(() => session.active && bump(), 250);
+    const t = setInterval(() => (session.active || session.error) && bump(), 250);
     return () => {
       clearInterval(t);
       stop();
@@ -34,6 +33,11 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
   const cap = (k: string) => (touch ? null : <KeyCap k={k} height={KEY_CAP} />);
   // (taps on the bar aren't drags of the camera)
   const stop = (e: React.PointerEvent) => e.stopPropagation();
+  // (a button let go of focus, so Space doesn't press it again: Space isn't a show key)
+  const press = (fn: () => unknown) => (e: React.MouseEvent<HTMLElement>) => {
+    e.currentTarget.blur();
+    fn();
+  };
   const active = session.active;
   const second = active && session.duration > 0 ? Math.floor(session.seconds) : -1;
   useEffect(() => {
@@ -63,36 +67,36 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
         <div className={`max-w-[60%] rounded-2xl ${BOX} px-4 py-2.5 text-white`}>
           <p className="text-base sm:text-lg">{session.title}</p>
           {session.subtitle && <p className="text-sm text-white/75">{session.subtitle}</p>}
-          {second >= 0 && <p className="text-sm text-[#d9e6ff]">{clock(second)}  /  {clock(session.duration)}</p>}
+          {second >= 0 && <p className="text-sm text-[#d9e6ff]">{fmtClock(second, session.duration)}  /  {fmtClock(session.duration, session.duration)}</p>}
           <div className="mt-1.5 h-1 bg-game-grad" style={{ width: `${second < 0 ? 0 : (100 * second) / session.duration}%` }} />
           {session.note && <p className="mt-2 inline-block rounded-xl border border-white/40 bg-white/15 px-3 py-0.5 text-xs">{session.note}</p>}
         </div>
         <div className="pointer-events-auto flex max-w-[55%] flex-wrap justify-end gap-2">
           {viewWords && (
-            <button className={pill} onPointerDown={stop} onClick={() => session.nextView()}>
+            <button className={pill} onPointerDown={stop} onClick={press(() => session.nextView())}>
               {cap("V")}
               {viewWords}
             </button>
           )}
           {walkWords && (
-            <button className={pill} onPointerDown={stop} onClick={() => session.setWalking(!session.walking)}>
+            <button className={pill} onPointerDown={stop} onClick={press(() => session.setWalking(!session.walking))}>
               {cap("G")}
               {walkWords}
             </button>
           )}
           {session.offersSongs && (
-            <button className={pill} onPointerDown={stop} onClick={() => session.replay()}>
+            <button className={pill} onPointerDown={stop} onClick={press(() => session.replay())}>
               {cap("R")}
               Replay
             </button>
           )}
           {session.hasNextSong && (
-            <button className={pill} onPointerDown={stop} onClick={() => session.nextSong()}>
+            <button className={pill} onPointerDown={stop} onClick={press(() => session.nextSong())}>
               {cap("N")}
               Next song
             </button>
           )}
-          <button className={pill} onPointerDown={stop} onClick={() => session.askLeave()}>
+          <button className={pill} onPointerDown={stop} onClick={press(() => session.askLeave())}>
             {cap("Esc")}
             Leave
           </button>
@@ -110,7 +114,7 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
           <div className={`flex flex-col items-center rounded-3xl ${BOX} px-8 py-6 text-white`} onClick={(e) => e.stopPropagation()}>
             <p className="mb-5 text-xl">Leave the performance?</p>
             <div className="flex gap-3">
-              <button className="flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-ink" onClick={() => session.stayOn()}>
+              <button className="flex min-h-11 items-center gap-2 rounded-full bg-white px-5 text-ink" onClick={press(() => session.stayOn())}>
                 {cap("Esc")}
                 Stay
               </button>

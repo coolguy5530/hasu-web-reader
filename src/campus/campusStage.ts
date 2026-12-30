@@ -50,6 +50,8 @@ const CAMPUS_PARTS: VenueParts = {
 };
 /** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
 const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
+/** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
+const PINCH_STEP = 40;
 /** How far a drag across the whole canvas turns the camera (rad). */
 const DRAG_TURN = Math.PI * 1.4;
 /** A joystick pushed this far (0-1) walks at full walking speed; beyond, she runs. */
@@ -79,7 +81,6 @@ const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown
 /** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
 const MINIGAME_KEYS = new Set(["Space", "Enter", "Escape", "KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
-/** A member to meet: her data, where she stands (found at load), and her model once it's built. */
 /** The walk as a show found it (CampusStage.saveWalk), to put back when it's left. */
 export interface WalkSnapshot {
   at: THREE.Vector3 | null;
@@ -90,6 +91,7 @@ export interface WalkSnapshot {
   camera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number };
 }
 
+/** A member to meet: her data, where she stands (found at load), and her model once it's built. */
 export interface Npc {
   data: CampusNpc;
   spot: THREE.Vector3 | null;
@@ -153,6 +155,8 @@ export class CampusStage {
   private drag: { id: number; x: number; y: number } | null = null;
   private pinch: Map<number, { x: number; y: number }> = new Map();
   private pinchFrom: number | null = null;
+  /** The fingers' distance at the last move of a pinch on a show's camera (px). */
+  private pinchLast: number | null = null;
   /** Movement asked for: the joystick's push (x right, y forward, length 0-1), and the keys held. */
   stick = { x: 0, y: 0 };
   private keys = new Set<string>();
@@ -674,6 +678,13 @@ export class CampusStage {
     if (this.pinch.size === 2 && this.pinchFrom) {
       const [a, b] = [...this.pinch.values()];
       const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      if (!this.followEnabled) {
+        // a show's camera: spreading the fingers zooms its view in, a step every PINCH_STEP px
+        const last = this.pinchLast ?? d;
+        this.onViewInput?.(0, 0, (last - d) / PINCH_STEP);
+        this.pinchLast = d;
+        return;
+      }
       this.camDistance = THREE.MathUtils.clamp(this.pinchFrom / d, FOLLOW.minDistance, FOLLOW.distance * 2);
       return;
     }
@@ -695,15 +706,16 @@ export class CampusStage {
 
   private up = (e: PointerEvent) => {
     this.pinch.delete(e.pointerId);
-    if (this.pinch.size < 2) this.pinchFrom = null;
+    if (this.pinch.size < 2) this.pinchFrom = this.pinchLast = null;
     if (this.drag?.id === e.pointerId) this.drag = null;
   };
 
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
     if (this.minigames.active) return;
-    // (a show's camera: a notch a step of its zoom, down zooming out)
-    if (!this.followEnabled) return this.onViewInput?.(0, 0, Math.sign(e.deltaY));
+    // (a show's camera: a wheel notch, 100 px or 3 lines, a step of its zoom, down zooming out; a trackpad's small deltas
+    // a share of one)
+    if (!this.followEnabled) return this.onViewInput?.(0, 0, e.deltaMode === 1 ? e.deltaY / 3 : e.deltaY / 100);
     this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
   };
 

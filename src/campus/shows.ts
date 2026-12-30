@@ -116,6 +116,8 @@ export class CampusShows {
   }
 
   dispose() {
+    const w = window as unknown as { __campusShows?: CampusShows };
+    if (w.__campusShows === this) delete w.__campusShows;
     this.session.leave();
     this.openPicker(null);
     this.stopListening();
