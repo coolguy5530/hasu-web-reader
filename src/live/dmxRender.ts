@@ -1037,6 +1037,8 @@ export class DmxRenderer {
   );
   /** Alpha-tested receivers (their materials are swapped for depth ones during the pass). */
   private alphaReceivers: THREE.Mesh[] = [];
+  /** The alpha-tested receivers each batch took over (replaceReceivers), given back when it's undone. */
+  private batchedAlpha = new Map<THREE.Mesh, THREE.Mesh[]>();
   /** Camera and size the depth was drawn with: the receivers never move, so it is redrawn only when the
    *  view changes (null: redraw). */
   private depthKey: Float64Array | null = null;
@@ -1194,21 +1196,21 @@ export class DmxRenderer {
    */
   replaceReceivers(batch: THREE.Mesh, meshes: THREE.Mesh[]) {
     const gone = new Set(meshes);
-    const before = this.alphaReceivers.length;
+    const taken = this.alphaReceivers.filter((m) => gone.has(m));
     this.alphaReceivers = this.alphaReceivers.filter((m) => !gone.has(m));
-    if (this.alphaReceivers.length < before) this.alphaReceivers.push(batch);
+    if (taken.length) {
+      this.alphaReceivers.push(batch);
+      this.batchedAlpha.set(batch, taken);
+    }
     this.depthKey = null; // redraw the depth with the batch
   }
 
-  /** A batch is undone (venueBatch.ts unbatchVenue): its receivers draw their own depth again. */
-  restoreReceivers(batch: THREE.Mesh, meshes: THREE.Mesh[]) {
-    const before = this.alphaReceivers.length;
-    this.alphaReceivers = this.alphaReceivers.filter((m) => m !== batch);
-    if (this.alphaReceivers.length < before) {
-      for (const m of meshes) {
-        const mats = Array.isArray(m.material) ? m.material : [m.material];
-        if (this.receivers.has(m) && mats.some((x) => this.alphaTested(x))) this.alphaReceivers.push(m);
-      }
+  /** A batch is undone (venueBatch.ts unbatchVenue): the alpha-tested receivers it drew draw their own depth again. */
+  restoreReceivers(batch: THREE.Mesh) {
+    const taken = this.batchedAlpha.get(batch);
+    if (taken) {
+      this.alphaReceivers = this.alphaReceivers.filter((m) => m !== batch).concat(taken);
+      this.batchedAlpha.delete(batch);
     }
     this.depthKey = null;
   }

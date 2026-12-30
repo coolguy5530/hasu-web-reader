@@ -411,7 +411,8 @@ export class LiveVenue {
    * the lighting or the moving lights on batches the venue again: both decide which renderers share a batch.
    */
   async enableParts(parts: Partial<VenueParts>): Promise<void> {
-    this.parts = { ...this.parts, ...parts, lighting: this.loads.lighting ? true : (parts.lighting ?? this.parts.lighting) };
+    const asked = Object.fromEntries(Object.entries(parts).filter(([, on]) => on !== undefined)) as Partial<VenueParts>;
+    this.parts = { ...this.parts, ...asked, lighting: this.loads.lighting ? true : (asked.lighting ?? this.parts.lighting) };
     this.invalidate();
     if (this.venue && !this.disposed) await this.loadParts(this.venue, this.index.stage!);
   }
@@ -439,28 +440,41 @@ export class LiveVenue {
   /**
    * The lighting tracks and the moving lights as they're switched on, then the venue batched: once they're in (which
    * materials the tracks drive stay apart, the moving lights put their receivers on layers), and again whenever one is
-   * switched on later; then its activations and the batches' programs.
+   * switched on later; then its activations (again: the moving lights' fixtures switch their own parts) and the
+   * batches' programs.
    */
   private relight(venue: THREE.Object3D): Promise<void> {
     const before = this.lit;
     return (this.lit = (async () => {
+      let batched = false;
       if (before) {
         await before;
         if (this.disposed || (["lighting", "dmx"] as const).every((k) => !this.parts[k] || this.loads[k])) return;
-        // (before the moving lights set up their receivers, which are the batches' renderers)
-        unbatchVenue(venue, (batch, meshes) => this.dmxRender?.restoreReceivers(batch, meshes));
-        this.venueBatched = { batched: 0, batches: 0 };
+        batched = true;
+        this.venueLit = false;
       }
+      // the batches undone, once what decides them is about to change (the moving lights set up their receivers on the
+      // batches' renderers as they arrive: just before that, so the venue isn't drawn unbatched while they download)
+      const unbatch = () => {
+        if (!batched) return;
+        batched = false;
+        unbatchVenue(venue, (batch) => this.dmxRender?.restoreReceivers(batch));
+        this.venueBatched = { batched: 0, batches: 0 };
+      };
       const loads = await Promise.allSettled([
         this.loadPart("lighting", () => this.loadStageLighting()),
-        this.loadPart("dmx", () => this.loadDmx(venue)),
+        this.loadPart("dmx", () => this.loadDmx(venue, unbatch)),
       ]);
       for (const l of loads) if (l.status === "rejected") console.warn(`[live] stage ${this.index.stage}:`, l.reason);
       if (this.disposed) return;
+      unbatch();
+      // every switched object in its scene state, as the batches and the activations built again need it
+      this.venueActs?.restore();
+      this.venueActs = null;
       // every set goes into the batches (they leave hidden renderers out), which then follow the switch
       if (this.venueSets) this.venueSets.withAllShown(() => this.batchVenue(venue));
       else this.batchVenue(venue);
-      if (!this.venueActs) this.setupActivations(venue);
+      this.setupActivations(venue);
       await this.warm(venue); // the batches' programs are another variant (USE_BATCHING)
       this.venueLit = true;
       this.invalidate();
@@ -653,7 +667,8 @@ export class LiveVenue {
 
   /** The moving lights' depth and pools for this view, before it's drawn (DmxRenderer.beforeRender). */
   beforeRender(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, viewport: THREE.Vector4) {
-    if (this.on("dmx")) this.dmxRender?.beforeRender(renderer, scene, camera, viewport);
+    // (with the moving lights off too: the mirror ball's dots read its depth)
+    if (this.venue?.visible) this.dmxRender?.beforeRender(renderer, scene, camera, viewport);
   }
 
   /**
@@ -1082,7 +1097,7 @@ export class LiveVenue {
    * the fixtures (dmx.ts), drawn as beam cones, floor pools and string lights on the venue's own
    * nodes (dmxRender.ts). Absent for lives exported before it.
    */
-  private async loadDmx(venue: THREE.Object3D) {
+  private async loadDmx(venue: THREE.Object3D, beforeSetup?: () => void) {
     const base = this.liveBase;
     if (!base) return;
     const { json: data } = await this.liveFile<DmxJson>("dmx.json");
@@ -1092,6 +1107,7 @@ export class LiveVenue {
       fetch(`${base}/${path}`)
         .then((r) => (r.ok ? r.json() : null))
         .finally(() => this.invalidate());
+    beforeSetup?.();
     this.dmxFixturePaths = data.fixtures.map((f) => f.path);
     this.dmx = new DmxEngine(data, this.index.timelines, load);
     this.dmxRender = new DmxRenderer(this.dmx, venue, base, () => this.invalidate());
