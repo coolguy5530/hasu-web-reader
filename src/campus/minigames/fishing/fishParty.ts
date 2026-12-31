@@ -171,7 +171,7 @@ export class FishParty extends CampusMinigame {
     if (!r) return;
     this.clock += dt;
     this.hud.tick(dt);
-    this.lake?.update(this.camera, this.host.renderer.domElement.height);
+    this.lake?.update(this.camera);
     this.twitch(dt);
     // (the round waits while a menu has the keys)
     if (!keys) return;

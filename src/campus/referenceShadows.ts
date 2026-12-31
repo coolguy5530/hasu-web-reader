@@ -12,6 +12,10 @@ import { warmUp } from "../engine/gpuWarmup";
  * Its programs take positions as the reference's world and their vertex stage moves them into the walk's
  * (`viewMatrix * uRefShiftM`), so the maps are drawn by cameras in the walk's space, at the reference's centres moved
  * by the shift, and their matrices take the reference's points: projection × view × the shift.
+ *
+ * Its pieces stream in and out (referenceStream.ts): the casters follow (refresh), those that came are added to the far
+ * map as they come (pipeline.js addFar) and the near one is drawn again (its refresh); its trees and props, drawn many
+ * times, are chosen for each map's camera before it's drawn (`choose`: campus.js flora.choose).
  */
 
 /** pipeline.js O6 (its depthFragment): only cut-outs discard, the rest writes depth alone. */
@@ -57,16 +61,13 @@ function depthMaterial(mat: THREE.ShaderMaterial): THREE.ShaderMaterial | null {
   return d;
 }
 
-interface Caster {
-  mesh: THREE.Mesh;
-  /** Its stand-in in the maps' scene: its model with the depth material, where it stands. */
-  standIn: THREE.Mesh;
-}
+/** Its stand-in for a caster in the maps' scene: its model (an instanced one's placements too) with the depth material, where it stands. */
+type StandIn = THREE.Mesh | THREE.InstancedMesh;
 
 export class ReferenceShadows {
   /** What the maps are drawn from: a stand-in for every piece that casts (the pieces stay in the walk's scene). */
   private scene = new THREE.Scene();
-  private casters: Caster[] = [];
+  private casters = new Map<THREE.Mesh, StandIn>();
   private depths = new Map<THREE.ShaderMaterial, THREE.ShaderMaterial>();
   private far: THREE.WebGLRenderTarget;
   private near = shadowTarget(NEAR_SIZE);
@@ -76,31 +77,25 @@ export class ReferenceShadows {
   /** Where the near map was drawn from (the walk's space); far off: drawn at the next update(). */
   private nearAt = new THREE.Vector3(1e9, 0, 0);
   private at = new THREE.Vector3();
+  /** What the near map's camera saw when last drawn (the walk's space). */
+  private nearFrustum = new THREE.Frustum();
+  private sphere = new THREE.Sphere();
   /** A context lost and back: three makes the maps again, empty. */
   private restored = () => this.sunMoved();
 
   /**
    * `shared`: the uniforms all its programs share (the maps', the sun's, the shift's); `group`: its pieces, at the shift,
-   * those that cast with a ShaderMaterial of theirs and no `userData.noShadow`.
+   * those that cast with a ShaderMaterial of theirs and no `userData.noShadow`; `choose`: its trees and props chosen for a
+   * map's camera (the walk's space) before it's drawn.
    */
-  constructor(private renderer: THREE.WebGLRenderer, coarse: boolean, private shared: Record<string, { value: unknown }>, group: THREE.Object3D) {
+  constructor(
+    private renderer: THREE.WebGLRenderer, coarse: boolean, private shared: Record<string, { value: unknown }>, private group: THREE.Object3D,
+    private choose: (mode: "near" | "far", camera: THREE.Camera) => void = () => {},
+  ) {
     for (const k of ["uNear", "uFar", "uNearM", "uFarM", "uSunDir", "uLod", "uRefShiftM"]) if (!shared[k]) throw new Error(`campus-mirror's programs have no ${k}`);
     this.far = shadowTarget(coarse ? FAR_SIZE.coarse : FAR_SIZE.fine);
     this.scene.matrixWorldAutoUpdate = false;
-    group.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || mesh.userData.noShadow || !(mesh.material instanceof THREE.ShaderMaterial)) return;
-      let depth = this.depths.get(mesh.material);
-      if (depth === undefined) {
-        const made = depthMaterial(mesh.material);
-        if (!made) return;
-        this.depths.set(mesh.material, (depth = made));
-      }
-      const standIn = new THREE.Mesh(mesh.geometry, depth);
-      standIn.matrixAutoUpdate = standIn.matrixWorldAutoUpdate = false;
-      this.scene.add(standIn);
-      this.casters.push({ mesh, standIn });
-    });
+    this.collect();
     shared.uNear.value = this.near.depthTexture;
     shared.uFar.value = this.far.depthTexture;
     // (until each is drawn its matrix puts every point outside it: in the sun; one matrix each from here)
@@ -109,13 +104,104 @@ export class ReferenceShadows {
     renderer.domElement.addEventListener("webglcontextrestored", this.restored);
   }
 
-  /** Compiles the depth programs for drawing into a map, as the walk warms its others (the renderer's target counts). */
-  warm(camera: THREE.Camera, stop: () => boolean): Promise<void> {
+  /** The casters as the group has them now: stand-ins for those that came, those that went let go; returns those that came. */
+  private collect(): StandIn[] {
+    const came: StandIn[] = [], here = new Set<THREE.Mesh>();
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || mesh.userData.noShadow || !(mesh.material instanceof THREE.ShaderMaterial)) return;
+      here.add(mesh);
+      if (this.casters.has(mesh)) return;
+      let depth = this.depths.get(mesh.material);
+      if (depth === undefined) {
+        const made = depthMaterial(mesh.material);
+        if (!made) return;
+        this.depths.set(mesh.material, (depth = made));
+      }
+      const many = mesh as THREE.InstancedMesh;
+      let standIn: StandIn;
+      if (many.isInstancedMesh) {
+        const s = new THREE.InstancedMesh(mesh.geometry, depth, 0);
+        s.instanceMatrix = many.instanceMatrix;
+        s.frustumCulled = many.frustumCulled;
+        s.boundingSphere = many.boundingSphere;
+        standIn = s;
+      } else standIn = new THREE.Mesh(mesh.geometry, depth);
+      standIn.matrixAutoUpdate = standIn.matrixWorldAutoUpdate = false;
+      this.scene.add(standIn);
+      this.casters.set(mesh, standIn);
+      came.push(standIn);
+    });
+    for (const [mesh, standIn] of this.casters) {
+      if (here.has(mesh)) continue;
+      this.scene.remove(standIn);
+      this.casters.delete(mesh);
+    }
+    return came;
+  }
+
+  /**
+   * Pieces came, went or changed their level of detail (`changed`; pipeline.js refresh, addFar): the casters follow, those
+   * that came are added to the far map (drawn over it, as it was drawn for the whole campus) and the near one is drawn
+   * again if one of them is in it.
+   */
+  refresh(changed: readonly THREE.Object3D[]) {
+    const came = this.collect();
+    if (changed.some((o) => this.inNear(o))) this.nearAt.set(1e9, 0, 0);
+    if (!came.length || this.farDue) return;
+    const u = this.shared;
+    u.uLod.value = 1;
+    try {
+      this.draw(this.far, this.farCam, null, 0, u.uFarM.value as THREE.Matrix4, false, new Set(came));
+    } finally {
+      u.uLod.value = 0;
+    }
+  }
+
+  /** Whether a piece stands in what the near map's camera saw when last drawn (pipeline.js castsNear). */
+  private inNear(o: THREE.Object3D): boolean {
+    const mesh = o as THREE.Mesh, s = mesh.geometry?.boundingSphere;
+    if (!s) return true;
+    return this.nearFrustum.intersectsSphere(this.sphere.copy(s).applyMatrix4(mesh.matrixWorld));
+  }
+
+  /**
+   * Compiles the depth programs for drawing into a map, as the walk warms its others (the renderer's target counts): those
+   * of the casters in now, and of every material of `also` (pieces that stream in later), on stand-ins drawn singly and as
+   * instances, with normals where its programs read them (referenceOutdoor.ts: `userData.normals`).
+   */
+  async warm(camera: THREE.Camera, stop: () => boolean, also: THREE.ShaderMaterial[] = []): Promise<void> {
+    const stand = new THREE.BufferGeometry(), standN = new THREE.BufferGeometry(), ins = new THREE.Group();
+    stand.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    standN.setAttribute("position", stand.getAttribute("position"));
+    standN.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(9), 3));
+    for (const mat of also) {
+      let depth = this.depths.get(mat);
+      if (depth === undefined) {
+        const made = depthMaterial(mat);
+        if (!made) continue;
+        this.depths.set(mat, (depth = made));
+      }
+      const geo = mat.userData.normals ? standN : stand;
+      for (const o of [new THREE.Mesh(geo, depth), new THREE.InstancedMesh(geo, depth, 1)]) {
+        o.frustumCulled = false;
+        ins.add(o);
+      }
+    }
+    this.scene.add(ins);
+    ins.updateMatrixWorld(true);
     const was = this.renderer.getRenderTarget();
     this.renderer.setRenderTarget(this.far);
     const done = warmUp(this.renderer, this.scene, camera, this.scene, { stop }); // (it compiles before its first wait)
     this.renderer.setRenderTarget(was);
-    return done;
+    try {
+      await done;
+    } finally {
+      this.scene.remove(ins);
+      for (const o of ins.children) (o as THREE.InstancedMesh).dispose?.();
+      stand.dispose();
+      standN.dispose();
+    }
   }
 
   /** The sun moved (pipeline.js setMood: both maps drawn anew). */
@@ -147,19 +233,30 @@ export class ReferenceShadows {
     }
   }
 
-  /** Vb g(): the casters into `target` by `cam`, `away` m up the sun from `centre` (the walk's space); `matrix` takes the reference's points into it. */
-  private draw(target: THREE.WebGLRenderTarget, cam: THREE.OrthographicCamera, centre: THREE.Vector3, away: number, matrix: THREE.Matrix4, near: boolean) {
-    cam.position.copy(centre).addScaledVector(this.shared.uSunDir.value as THREE.Vector3, away);
-    cam.up.set(0, 1, 0);
-    cam.lookAt(centre);
-    cam.updateMatrixWorld();
-    for (const { mesh, standIn } of this.casters) {
+  /**
+   * Vb g(): the casters into `target` by `cam`, `away` m up the sun from `centre` (the walk's space; null: where it last
+   * stood); `matrix` takes the reference's points into it. `only`: just those, drawn over what's there (addFar).
+   */
+  private draw(target: THREE.WebGLRenderTarget, cam: THREE.OrthographicCamera, centre: THREE.Vector3 | null, away: number, matrix: THREE.Matrix4, near: boolean, only: Set<StandIn> | null = null) {
+    if (centre) {
+      cam.position.copy(centre).addScaledVector(this.shared.uSunDir.value as THREE.Vector3, away);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(centre);
+      cam.updateMatrixWorld();
+    }
+    // (its trees and props for this camera, in the reference's space; then the view's again at the next update)
+    if (!only) this.choose(near ? "near" : "far", cam);
+    for (const [mesh, standIn] of this.casters) {
       standIn.matrixWorld.copy(mesh.matrixWorld);
-      standIn.visible = !near || mesh.visible; // (the near map: details hidden as far or small stay out)
+      standIn.geometry = mesh.geometry; // (its level of detail now)
+      const many = mesh as THREE.InstancedMesh;
+      if (many.isInstancedMesh) (standIn as THREE.InstancedMesh).count = many.count;
+      // (the near map: details hidden as far or small stay out)
+      standIn.visible = (!only || only.has(standIn)) && (!near || mesh.visible) && (!many.isInstancedMesh || many.count > 0);
     }
     const r = this.renderer, was = r.getRenderTarget(), clears = r.autoClear;
     r.setRenderTarget(target);
-    r.clear();
+    if (!only) r.clear();
     r.autoClear = false;
     try {
       r.render(this.scene, cam);
@@ -167,7 +264,10 @@ export class ReferenceShadows {
       r.autoClear = clears;
       r.setRenderTarget(was);
     }
-    matrix.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(this.shared.uRefShiftM.value as THREE.Matrix4);
+    if (only) return;
+    const pv = new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+    if (near) this.nearFrustum.setFromProjectionMatrix(pv);
+    matrix.copy(pv).multiply(this.shared.uRefShiftM.value as THREE.Matrix4);
   }
 
   dispose() {

@@ -58,7 +58,9 @@ export class CampusPaths {
     const t0 = performance.now();
     try {
       const box = { minX: area.minX - MARGIN, maxX: area.maxX + MARGIN, minZ: area.minZ - MARGIN, maxZ: area.maxZ + MARGIN };
-      const { positions, indices } = ground.triangles(box);
+      const tris = await ground.trianglesInSlices(box, () => !this.disposed);
+      if (!tris || this.disposed) return false;
+      const { positions, indices } = tris;
       const triangles = indices.length / 3; // (the arrays go to the worker)
       // (the heightfield's box: the crop, from the floor's lowest to its highest within it)
       let minY = Infinity, maxY = -Infinity;

@@ -209,7 +209,7 @@ export class RaftParty extends CampusMinigame {
     const r = this.round;
     if (!r) return;
     this.hud.tick(dt);
-    this.lake?.update(this.camera, this.host.renderer.domElement.height);
+    this.lake?.update(this.camera);
     this.updateSplashes(dt);
     // (the round waits while a menu has the keys)
     if (!keys) return;
