@@ -389,6 +389,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
   motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
   near). Part 1 (tears, blush, seated motions left out: #770) and part 2 (#846, 2026-12-30) are in.
+- **The standing words in make_campus_npcs.py, and the motions not decided** (#925) (2026-12-31, left from #781): hasu-campus
+  #207 matched `src/campus/standingWords.ts` as of #780; the site's words since, #878 (倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕,
+  膝上) and #881 (転倒, 転ぶ, 転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち, 膝をつ; Kosuzu's idol-step fall plays anyway,
+  #898), go into `make_campus_npcs.py` once it moves here (hasu-campus is frozen since 2026-12-31, its docs/wind-down.md
+  step 1), then `public/data/campus/` regenerated. Not decided **(ask)**: 尻もち (04571, 04652, 07163), the plank
+  (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226, 07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
