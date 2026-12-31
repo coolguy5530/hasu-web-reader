@@ -1,4 +1,5 @@
-// Page side of recon_render_server.mjs: evaluated in the viewer once window.__liveStage and its screens are up.
+// Page side of recon_render_server.mjs: evaluated in the viewer once window.__liveStage is up, and its venue's screens
+// where it has any (none in the MRS concerts: the uv pass then finds no screen).
 // Sets window.__recon = { describe, info, render(request) } (request and passes: recon_render_server.mjs).
 (async () => {
   const s = window.__liveStage;
