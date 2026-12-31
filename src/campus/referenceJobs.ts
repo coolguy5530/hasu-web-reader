@@ -1,4 +1,4 @@
-import { floor, unpack, unpackLeaf, type FloorData, type Mip } from "./referenceUnpack";
+import { floor, storyCuts as cutHere, unpack, unpackLeaf, type FloorData, type Mip, type TypedPiece } from "./referenceUnpack";
 import type { PackPart } from "./packCodec";
 
 /**
@@ -17,9 +17,11 @@ interface Waiting {
   fail: (e: Error) => void;
   job: string;
   args: unknown[];
+  /** Its arguments' buffers moved to the worker: it can't be run on the page after all (it fails instead). */
+  moved?: boolean;
 }
 
-const HERE: Record<string, (...a: never[]) => unknown> = { unpack, unpackLeaf, floor };
+const HERE: Record<string, (...a: never[]) => unknown> = { unpack, unpackLeaf, floor, storyCuts: cutHere };
 let broken = false;
 let next = 0;
 
@@ -42,7 +44,10 @@ function makeHelper() {
     worker?.terminate();
     worker = null;
     waiting.clear();
-    for (const w of left) void here(w);
+    for (const w of left) {
+      if (w.moved) w.fail(new Error("the campus's worker failed with its arrays"));
+      else void here(w);
+    }
   }
   function expectAnswer() {
     clearTimeout(silent);
@@ -81,6 +86,7 @@ function makeHelper() {
     if (broken || !worker) return void here(w);
     waiting.set(++next, w);
     if (waiting.size === 1) expectAnswer();
+    w.moved = transfer.length > 0;
     worker.postMessage({ id: next, job: w.job, args: w.args }, transfer);
   }
   return {
@@ -104,6 +110,16 @@ function run<T>(job: string, args: unknown[], transfer: Transferable[] = []): Pr
 export const unpackParts = (buffer: ArrayBuffer, ids: readonly string[]) => run<Map<string, PackPart>>("unpack", [buffer, ids], [buffer]);
 /** A leaf cut-out of width × height from its pack (moved): it and all its mipmaps. */
 export const unpackLeafMips = (buffer: ArrayBuffer, id: string, width: number, height: number) => run<Mip[]>("unpackLeaf", [buffer, id, width, height], [buffer]);
-/** A piece's floor in the walk's space with its tree (referenceUnpack.ts floor); `position` and `corners` are copied. */
-export const floorOf = (position: Float32Array, corners: ArrayLike<number>, matrix: number[] | null, shift: [number, number, number], twoSided: boolean) =>
-  run<FloorData>("floor", [position, corners, matrix, shift, twoSided]);
+/**
+ * A floor in the walk's space with its tree (referenceUnpack.ts floor); `position` and `corners` are copied, unless `move`
+ * (they're then the worker's: ground.ts buildOffPage's own merged arrays).
+ */
+export const floorOf = (position: Float32Array, corners: ArrayLike<number>, matrix: number[] | null, shift: [number, number, number], twoSided: boolean | Uint8Array, move = false) =>
+  run<FloorData>("floor", [position, corners, matrix, shift, twoSided], move ? [position.buffer, ...(ArrayBuffer.isView(corners) ? [corners.buffer] : []), ...(typeof twoSided === "boolean" ? [] : [twoSided.buffer])] : []);
+
+/** The story ground's cuts (storyGroundLook.ts cutGrounds) over typed pieces, which move to the worker. */
+export function storyCuts(ask: { courtyard: Float64Array; steps: Float64Array; gate: { piece: TypedPiece; paving: boolean }[]; grass: TypedPiece[] }) {
+  const buffers = new Set<ArrayBuffer>([ask.courtyard.buffer as ArrayBuffer, ask.steps.buffer as ArrayBuffer]);
+  for (const p of [...ask.gate.map((g) => g.piece), ...ask.grass]) for (const a of [p.pos, p.nrm, p.uv0, p.uv1, p.col, p.ind]) if (a) buffers.add(a.buffer as ArrayBuffer);
+  return run<ReturnType<typeof cutHere>>("storyCuts", [ask], [...buffers]);
+}

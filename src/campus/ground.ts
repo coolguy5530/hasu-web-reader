@@ -94,53 +94,13 @@ export class Ground {
       return;
     }
     const roots = Array.isArray(scenes) ? scenes : [scenes];
-    for (const r of roots) r.updateMatrixWorld(true);
-    const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
-    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
-    const meshes: THREE.Mesh[] = [];
-    let vertices = 0, corners = 0;
-    for (const root of roots) root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || (mesh as THREE.BatchedMesh).isBatchedMesh || !shown(mesh)) return;
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
-      if (skip?.test(path(mesh)) || leaveOut?.(mesh)) return;
-      const pos = mesh.geometry.getAttribute("position");
-      if (!pos) return;
-      meshes.push(mesh);
-      vertices += pos.count;
-      corners += mesh.geometry.getIndex()?.count ?? pos.count;
-    });
+    const { meshes, vertices, corners } = Ground.pick(roots, skip, leaveOut);
     // counted first, filled into typed arrays (one copy, in world space)
     const positions = new Float32Array(vertices * 3);
     const indices = new Uint32Array(corners);
     const twoSided = new Uint8Array(vertices);
-    const v = new THREE.Vector3();
     let base = 0, at = 0;
-    for (const mesh of meshes) {
-      const pos = mesh.geometry.getAttribute("position");
-      for (let i = 0; i < pos.count; i++) {
-        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
-        positions.set([v.x, v.y, v.z], (base + i) * 3);
-      }
-      // (a mirrored mesh's triangles turned back round, so each faces the way it's drawn: sightline's camerasSide)
-      const index = mesh.geometry.getIndex();
-      const flip = mesh.matrixWorld.determinant() < 0;
-      const corner = (i: number) => (index ? index.getX(i) : i);
-      const n = index ? index.count : pos.count;
-      const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
-      twoSided.fill(both, base, base + pos.count);
-      const out = drop?.(mesh) ?? null;
-      const at3 = (k: number, j: number) => positions[(base + k) * 3 + j];
-      for (let i = 0; i + 2 < n; i += 3) {
-        const a = corner(i), b = corner(flip ? i + 2 : i + 1), c = corner(flip ? i + 1 : i + 2);
-        if (out && out((at3(a, 0) + at3(b, 0) + at3(c, 0)) / 3, (at3(a, 1) + at3(b, 1) + at3(c, 1)) / 3, (at3(a, 2) + at3(b, 2) + at3(c, 2)) / 3)) continue;
-        indices[at++] = base + a;
-        indices[at++] = base + b;
-        indices[at++] = base + c;
-      }
-      base += pos.count;
-    }
+    for (const mesh of meshes) [base, at] = Ground.fill(mesh, positions, indices, twoSided, base, at, drop);
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     geometry.setIndex(new THREE.BufferAttribute(at < indices.length ? indices.slice(0, at) : indices, 1));
@@ -187,6 +147,98 @@ export class Ground {
    */
   static join(grounds: readonly Ground[]): Ground {
     return new Ground({ joined: grounds });
+  }
+
+  /**
+   * The meshes of `roots` that are floor or wall (the constructor's rule), their world matrices brought up to date, and
+   * their vertices and corners counted. `ownVisibility`: a root's own `visible` and its parents' are left out of the
+   * reckoning (a story ground's sets, hidden until they show: buildOffPage), its children's still count; `visible`: what
+   * counts as shown (`visible`, or more: hides.ts hiddenOnlyByStory).
+   */
+  private static pick(roots: THREE.Object3D[], skip: RegExp | null, leaveOut?: (mesh: THREE.Mesh) => boolean, ownVisibility = true, visible = (o: THREE.Object3D) => o.visible) {
+    for (const r of roots) r.updateMatrixWorld(true);
+    const top = new Set(ownVisibility ? [] : roots);
+    const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
+    const shown = (o: THREE.Object3D | null): boolean => !o || top.has(o) || (visible(o) && shown(o.parent));
+    const meshes: THREE.Mesh[] = [];
+    let vertices = 0, corners = 0;
+    for (const root of roots) root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || (mesh as THREE.BatchedMesh).isBatchedMesh || !shown(mesh)) return;
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
+      if (skip?.test(path(mesh)) || leaveOut?.(mesh)) return;
+      const pos = mesh.geometry.getAttribute("position");
+      if (!pos) return;
+      meshes.push(mesh);
+      vertices += pos.count;
+      corners += mesh.geometry.getIndex()?.count ?? pos.count;
+    });
+    return { meshes, vertices, corners };
+  }
+
+  /**
+   * One mesh's vertices into `positions` (world space) from `base`, its triangles into `indices` from `at` (a mirrored
+   * mesh's turned back round, so each faces the way it's drawn: sightline's camerasSide; `drop`'s left out), whether it's
+   * drawn from both sides into `twoSided`. Returns the next base and at.
+   */
+  private static fill(mesh: THREE.Mesh, positions: Float32Array, indices: Uint32Array, twoSided: Uint8Array, base: number, at: number, drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null): [number, number] {
+    const v = new THREE.Vector3();
+    const pos = mesh.geometry.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      positions[(base + i) * 3] = v.x;
+      positions[(base + i) * 3 + 1] = v.y;
+      positions[(base + i) * 3 + 2] = v.z;
+    }
+    const index = mesh.geometry.getIndex();
+    const flip = mesh.matrixWorld.determinant() < 0;
+    const corner = (i: number) => (index ? index.getX(i) : i);
+    const n = index ? index.count : pos.count;
+    const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
+    twoSided.fill(both, base, base + pos.count);
+    const out = drop?.(mesh) ?? null;
+    const at3 = (k: number, j: number) => positions[(base + k) * 3 + j];
+    for (let i = 0; i + 2 < n; i += 3) {
+      const a = corner(i), b = corner(flip ? i + 2 : i + 1), c = corner(flip ? i + 1 : i + 2);
+      if (out && out((at3(a, 0) + at3(b, 0) + at3(c, 0)) / 3, (at3(a, 1) + at3(b, 1) + at3(c, 1)) / 3, (at3(a, 2) + at3(b, 2) + at3(c, 2)) / 3)) continue;
+      indices[at++] = base + a;
+      indices[at++] = base + b;
+      indices[at++] = base + c;
+    }
+    return [base + pos.count, at];
+  }
+
+  /**
+   * The constructor's Ground built with the page free to draw: its triangles gathered a mesh at a time (referenceTasks.ts
+   * slices), its tree in a worker (referenceJobs.ts floorOf, as the reference's streamed floors). `ownVisibility`,
+   * `visible`: see pick. Null once `wanted` says no; rejects if the worker failed with its arrays (build it here then).
+   */
+  static async buildOffPage(
+    roots: THREE.Object3D[], { skip = SKIP, leaveOut, drop, ownVisibility = true, visible, wanted = () => true }: {
+      skip?: RegExp | null;
+      leaveOut?: (mesh: THREE.Mesh) => boolean;
+      drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null;
+      ownVisibility?: boolean;
+      visible?: (o: THREE.Object3D) => boolean;
+      wanted?: () => boolean;
+    } = {},
+  ): Promise<Ground | null> {
+    const { meshes, vertices, corners } = Ground.pick(roots, skip, leaveOut, ownVisibility, visible);
+    const positions = new Float32Array(vertices * 3), indices = new Uint32Array(corners), twoSided = new Uint8Array(vertices);
+    const rest = slices();
+    let base = 0, at = 0;
+    for (const mesh of meshes) {
+      [base, at] = Ground.fill(mesh, positions, indices, twoSided, base, at, drop);
+      if (rest.due()) {
+        await rest.pause();
+        if (!wanted()) return null;
+      }
+    }
+    // (imported here: node's tests import this file, and the worker's module chain isn't theirs)
+    const { floorOf } = await import("./referenceJobs");
+    const built = await floorOf(positions, at < indices.length ? indices.slice(0, at) : indices, null, [0, 0, 0], twoSided, true);
+    return wanted() ? Ground.built(built) : null;
   }
 
   /** One piece's floor built off the page's thread (referenceUnpack.ts floor: its triangles in world space and their tree). */

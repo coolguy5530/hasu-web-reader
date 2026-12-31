@@ -2,12 +2,13 @@ import { BufferAttribute, BufferGeometry, Matrix4, Vector3 } from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { gunzip, readPack, type PackPart } from "./packCodec";
 import type { BuiltFloor } from "./ground";
+import { cutGrounds, type Piece } from "./storyGroundLook";
 
 /**
- * Work on the reference's outdoor files that would hold up the page (referenceJobs.ts runs it in workers,
- * referenceWorker.ts): unpacking its packs and making its leaf cut-outs' smaller versions, as its viewer's
- * `image-worker.js` does (ported line for line), and, the walk's own, a piece's floor (ground.ts) in the walk's space
- * with its bounding volume tree, which took up to tens of milliseconds a piece on the page.
+ * The campus walk's work that would hold up the page (referenceJobs.ts runs it in workers, referenceWorker.ts): unpacking
+ * the reference's packs and making its leaf cut-outs' smaller versions, as its viewer's `image-worker.js` does (ported
+ * line for line), and, the walk's own, a floor (ground.ts) with its bounding volume tree (the reference's pieces, the
+ * story ground's), and the story ground's cuts (storyGroundLook.ts cutGrounds), which held up the page for 300 ms (#964).
  */
 
 /** The alpha from which its shaders draw a leaf. */
@@ -112,22 +113,53 @@ export type FloorData = BuiltFloor;
  * shift into the walk's space, its triangles turned so each faces the way it's drawn (a mirrored placement's turned
  * back), and its tree built.
  */
-export function floor(position: Float32Array, corners: ArrayLike<number>, matrix: number[] | null, shift: [number, number, number], twoSided: boolean): FloorData {
+export function floor(position: Float32Array, corners: ArrayLike<number>, matrix: number[] | null, shift: [number, number, number], twoSided: boolean | Uint8Array): FloorData {
   const m = new Matrix4().makeTranslation(shift[0], shift[1], shift[2]);
   if (matrix) m.multiply(new Matrix4().fromArray(matrix));
-  const n = position.length / 3, positions = new Float32Array(n * 3), v = new Vector3();
+  // (nothing to move it by: what's handed over is used as it is, ground.ts buildOffPage's own arrays)
+  const still = !matrix && !shift[0] && !shift[1] && !shift[2];
+  const n = position.length / 3, positions = still ? position : new Float32Array(n * 3), v = new Vector3();
   const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
   for (let i = 0; i < n; i++) {
-    v.set(position[i * 3], position[i * 3 + 1], position[i * 3 + 2]).applyMatrix4(m);
-    positions[i * 3] = v.x; positions[i * 3 + 1] = v.y; positions[i * 3 + 2] = v.z;
+    v.set(position[i * 3], position[i * 3 + 1], position[i * 3 + 2]);
+    if (!still) {
+      v.applyMatrix4(m);
+      positions[i * 3] = v.x; positions[i * 3 + 1] = v.y; positions[i * 3 + 2] = v.z;
+    }
     min[0] = Math.min(min[0], v.x); min[1] = Math.min(min[1], v.y); min[2] = Math.min(min[2], v.z);
     max[0] = Math.max(max[0], v.x); max[1] = Math.max(max[1], v.y); max[2] = Math.max(max[2], v.z);
   }
-  const index = Uint32Array.from(corners);
+  const index = still && corners instanceof Uint32Array ? corners : Uint32Array.from(corners);
   if (m.determinant() < 0) for (let i = 0; i + 2 < index.length; i += 3) [index[i + 1], index[i + 2]] = [index[i + 2], index[i + 1]];
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(positions, 3));
   geometry.setIndex(new BufferAttribute(index, 1));
   const { roots, index: reordered } = MeshBVH.serialize(new MeshBVH(geometry), { cloneBuffers: false });
-  return { positions, index: reordered as Uint32Array, twoSided: new Uint8Array(n).fill(twoSided ? 1 : 0), roots, box: [...min, ...max] };
+  return { positions, index: reordered as Uint32Array, twoSided: typeof twoSided === "boolean" ? new Uint8Array(n).fill(twoSided ? 1 : 0) : twoSided, roots, box: [...min, ...max] };
+}
+
+// ---- the story ground's cuts (the walk's) ------------------------------------------------------------------------------
+
+/** A Piece as typed arrays, to move between the page and a worker (its positions in doubles going in, as the page's sums were). */
+export interface TypedPiece {
+  pos: Float32Array | Float64Array;
+  nrm: Float32Array | Float64Array;
+  uv0: Float32Array;
+  uv1: Float32Array;
+  col?: Float32Array;
+  ind: Uint32Array;
+}
+const toPiece = (p: TypedPiece): Piece => ({
+  pos: Array.from(p.pos), nrm: Array.from(p.nrm), uv0: Array.from(p.uv0), uv1: Array.from(p.uv1),
+  ...(p.col ? { col: Array.from(p.col) } : {}), ind: Array.from(p.ind),
+});
+const toTyped = (p: Piece): TypedPiece => ({
+  pos: Float32Array.from(p.pos), nrm: Float32Array.from(p.nrm), uv0: Float32Array.from(p.uv0), uv1: Float32Array.from(p.uv1),
+  ...(p.col ? { col: Float32Array.from(p.col) } : {}), ind: Uint32Array.from(p.ind),
+});
+
+/** storyGroundLook.ts cutGrounds over typed pieces. */
+export function storyCuts(ask: { courtyard: Float64Array; steps: Float64Array; gate: { piece: TypedPiece; paving: boolean }[]; grass: TypedPiece[] }) {
+  const r = cutGrounds({ courtyard: ask.courtyard, steps: ask.steps, gate: ask.gate.map((g) => ({ piece: toPiece(g.piece), paving: g.paving })), grass: ask.grass.map(toPiece) });
+  return { gate: r.gate.map(toTyped), grass: r.grass.map((g) => ({ off: toTyped(g.off), edge: toTyped(g.edge) })), kept: r.kept, grassKept: r.grassKept };
 }

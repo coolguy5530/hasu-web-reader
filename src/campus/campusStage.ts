@@ -743,7 +743,8 @@ export class CampusStage {
     const want = CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot);
     if (this.story?.key !== want && this.storyLaying === null && !(this.storyFailed?.key === want && performance.now() < this.storyFailed.until)) {
       this.storyLaying = want;
-      void CampusStoryGround.lay(this.loader, venue, this.calendar.season, this.schedule.slot, this.ground).then((laid) => {
+      const given = () => this.disposed || this.venue !== venue || CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot) !== want;
+      void CampusStoryGround.lay(this.loader, venue, this.calendar.season, this.schedule.slot, this.ground, given).then((laid) => {
         this.storyLaying = null;
         // (a set that didn't load: tried again a minute on, not every frame)
         if (!laid) return void (this.storyFailed = { key: want, until: performance.now() + STORY_RETRY_MS });
