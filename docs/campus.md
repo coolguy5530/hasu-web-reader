@@ -820,8 +820,8 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   一歩踏み出す…). Now seated is 着座, 座る, 座り, 座ったまま or に座って (not 座っている人に…, where someone else sits), walking 歩
   but not 一歩 or 二歩 (she stays standing, though 一歩後ろ待機 and the like leave her a step off her spot until the next
   motion), running 走 or 駆け, lying 寝, 仰向け or うつぶせ (none of the last three's new words is cued in today's talks).
-  Then (hasu-campus #208, the user's OK 2026-12-30) falling or lying down, 倒れ込, 倒れこ (ゴールして倒れこむ), 倒れる and
-  ゴロゴロ, and seated with a lap, 膝枕 and 膝上: seven more motions (50330, 50331, 07220, 50305, 50231, 22420, 22523),
+  Then (hasu-campus #208, the user's OK 2026-12-30) falling or lying down, 倒れ込, 倒れこ (ゴールして倒れこむ), 倒れる,
+  ゴロゴロ and 膝枕 (her head on someone's lap), and seated with something on her lap, 膝上: seven more motions (50330, 50331, 07220, 50305, 50231, 22420, 22523),
   none cued in today's talks, so the counts above are the same with or without them. 膝に手を当ててかがむ (a crouch) and
   机に倒れた人を心配する (someone else fell) still play; the two kneeling ones (04441 膝立ち, 06830 膝をついて) too.
 
