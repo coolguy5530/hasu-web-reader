@@ -381,7 +381,10 @@ keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the ot
   has its own bar instead.
 - **E** (and the prompt's button) does the first act that's here, in `CampusBootstrap.Here`'s order: `talk`, `perform`,
   `curtain`, `door`, `exit`, `wardrobe`. Each part sets its own with `walk.setAct(act, { prompt, run })`; the button
-  shows the first one's words. Nothing happens while the walk is busy, not ready, or under a layer.
+  shows the first one's words. An act can give way to later ones that are here too (`yields`): a talk gives way to a
+  door or the way out in its reach (hasu-campus #196: in the Unity walk Kozue stood 0.5 m from the club room's way out,
+  and a host took E whenever she was nearer than the nearest door). Nothing happens while the walk is busy, not
+  ready, or under a layer.
 - **Who has the keys**, first to last: `show`, `menu`, `map`, `minigame`, `talk`, `walk`. `walk.openLayer(layer, keys?)`
   opens one (its keys, or none to take them for its own listeners) and returns the close; a key a layer uses doesn't
   do the page's default. Opening one over the walk lets go of the keys and joystick she was walking with. The talk's
@@ -629,8 +632,8 @@ story's.
   the saucer to serve, the cup's sound 2.5 s into the serve, and the guest who gets the cup drinking it with Kozue's cup
   and saucer in her hands (the drink's length and a second), back to sitting after. The guests: Kozue and Ginko in
   their seats, then the two chairs across from them (whoever you aren't, in Kozue, Ginko, then The Buds' order), each in
-  her campus uniform seated in `mot_00_20011`. Reached by `campus.html?place=tea` until its door comes (the club room,
-  phase 2) or its host (item 31); leaving puts her back where she was. On a screen narrower than 16:9 the frame draws a
+  her campus uniform seated in `mot_00_20011`. Reached from its host, Kozue in the club room (item 31, below), the
+  Places list or `campus.html?place=tea`; leaving puts her back where she was (in front of her host, if she offered it). On a screen narrower than 16:9 the frame draws a
   story game in a 16:9 band across the middle (`CampusMinigame.minAspect`, the reader's stage box: the scene's 10° shots
   were framed for it, and a phone held upright would see a sliver of them), the HUD in the black above and below. Her yaw follows Unity's (`Mathf.MoveTowardsAngle`
   at 240°/s, past her guest by the scene's 27°). The walk's own light and the live viewer's x mirror come back on leaving.
@@ -661,9 +664,30 @@ story's.
     the round can show (each height, across the sweep) against her body and the box she holds hits nothing, where the
     Unity walk's camera's does; and the sweep and both stacks' tops are inside a 3:4 picture.
   - The HUD: the box in hand and its stack on the plum pill, the lives as pips in the clock's place (`MinigameHud`'s
-    `corner`), each stack's wobble as a bar with the orange cap. Reached by `campus.html?place=boxes` until its host
-    comes (item 31). Tests: `node --experimental-strip-types --test src/campus/minigames/boxes/boxes.test.mjs` (the
-    staging, the camera).
+    `corner`), each stack's wobble as a bar with the orange cap. Reached from its host, Kaho by her door in the dorm
+    corridor (item 31, below), the Places list or `campus.html?place=boxes`. Tests: `node --experimental-strip-types
+    --test src/campus/minigames/boxes/boxes.test.mjs` (the staging, the camera).
+- **The hosts** (`hosts.ts`, the Unity walk's `MinigameHosts` and `CampusBootstrap`'s host slots; port plan item 31,
+  2026-12-31): a member by each minigame's way in asks you along: Kozue in the club room for the tea, Kaho beside her
+  door in the dorm corridor for the boxes (Rurino and Kosuzu by the lake come with the fishing and the rafting: a host
+  stands only for a minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
+  Kosuzu: Sayaka; Kozue has none, so walking as her nobody stands for the tea: the Places list still goes there). Each
+  is a member of her own in her uniform and standing motion, built near her as the members are (keepMembers.ts, their
+  builds counted together, one that didn't load tried again) and freed with her place, never one of the members met on
+  the campus (the living campus and the minimap leave her be; a show's hiding of its performers hides her too);
+  she faces where you come in and turns to you as you talk. Her lines are the Unity walk's, Japanese and English, with
+  her EmotionData's expressions, unvoiced, in the message window: her three the first time in a walk (met once her
+  last line shows), her one-line invitation after; the last line offers the minigame (Make tea, Help Kaho move in) or
+  Not now. Out of a minigame she offered, you come back out in front of her, facing her (1.4 m, or the nearest open floor
+  to it). Where they stand in the reference's rooms is ours (the Unity walk's were in its own rooms): out from a door
+  towards the room's spawn, Kozue 2.8 m from the club room's door to the 2F hallway, Kaho 1.6 m from hers (door 23),
+  then the nearest floor in a room level with that (within 0.1 m), 0.4 m clear (`Ground.openSpotNear`'s `level`: within a
+  step, a chair's seat counted as floor), so each stands, and you come back out, clear of every door's reach. E goes to
+  the nearest member with something to say (someone silent nearer doesn't hide a host). Checked in headless Chrome in
+  both places, desktop and a phone held upright: E at the door with her in talking range goes through it, in front of
+  her it talks; Start plays the minigame and Esc comes back out in front of her; the second talk is her invitation; as
+  Kaho (the walk's default) Sayaka hosts the boxes. Tests: `node --experimental-strip-types --test
+  src/campus/hosts.test.mjs src/campus/walkState.test.mjs`.
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 

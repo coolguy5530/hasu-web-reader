@@ -50,6 +50,24 @@ test("E does the first act that's here, in CampusBootstrap.Here's order", () => 
   assert.deepEqual(log, ["talk", "wardrobe"]);
 });
 
+test("a talk gives way to a door in its reach (hasu-campus #196)", () => {
+  const w = new WalkState(), log = [];
+  w.setStatus("ready");
+  let atDoor = true;
+  w.setAct("talk", { ...act("Talk to Kozue · Make tea", log, "talk"), yields: ["door", "exit"] });
+  w.setAct("door", { prompt: () => (atDoor ? "Enter 2F hallway" : null), run: () => (log.push("door"), true) });
+  // (the door it gives way to, not the next act in the order)
+  w.setAct("perform", act("Start performance", log, "perform"));
+  assert.deepEqual(w.here(), { act: "door", prompt: "Enter 2F hallway" });
+  assert.ok(w.interact());
+  // (out of the door's reach, still in hers: the talk)
+  atDoor = false;
+  w.setAct("perform", null);
+  assert.deepEqual(w.here(), { act: "talk", prompt: "Talk to Kozue · Make tea" });
+  assert.ok(w.interact());
+  assert.deepEqual(log, ["door", "talk"]);
+});
+
 test("E does nothing while the walk is taken", () => {
   const w = new WalkState(), log = [];
   w.setAct("talk", act("Talk to Ginko", log, "talk"));
