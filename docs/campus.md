@@ -655,7 +655,7 @@ blocks round the stairs, not the gap. Nothing puts her inside the box (she arriv
 restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
 closing the gap: the gap is the set's, and its cameras never look there.
 
-### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`; port item 26, parts 1–2, 2026-12-31)
+### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`; port item 26, parts 1–3, 2026-12-31)
 
 D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
 `portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
@@ -733,10 +733,29 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   flights of the club stairs into the hallway and down again, and from the classroom corridor up to the rooftop door's
   porch (y 3.47) and back, switching rooms once each way. Seen and left: going down a flight, the follow camera behind
   her at her head's height sits just above the floor she left, which hides her body at the landing (the 2F hallway's
-  own stairs, teleport doors, show the same); by the school stairs the corridor's model ends (no ceiling, a blank wall:
+  own stairs, teleport doors, show the same; #992); by the school stairs the corridor's model ends (no ceiling, a blank wall:
   the reference's closures, below).
-- **Not yet** (item 26's next parts): the dorm's stair hand-off between its two floors (the reference's guest suite),
-  the campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
+- **The dorm's stairs** (part 3, 2026-12-31; `stairs.ts`): its two floors are two suites (1F: the lounge, the entrance,
+  the stairs room; 2F: the corridor and the members' rooms), joined by `STAIR_HANDOFFS`, the reference's stair hand-off.
+  As its `suite-manager.js` has it: the room at the other end of the stairs, of the other suite, is a guest in the suite
+  she's in, placed sharing the stairs room's own x, z and turn, 3.5 m up (the corridor over the stairs room) or down,
+  and drawn with the room at the stairs as a flight's two rooms are. It's wanted by how soon she could be at the stairs'
+  end, at once while she's in the stairwell or within 3.5 m of it from the corridor (and 2 s later from a room behind a
+  door of the stairs room, as up a flight); it's never the room she's in by her floor, and it counts as floor only (the
+  reference counts only floors in every room): the corridor's own model of the stairwell ends in a wall across the
+  stairs room's L14 to the lounge, which stopped her there. On the stairs, in the hand-off
+  zone (going up, the landing's half by the upper flight; going down, its half by the lower one; or a metre short of
+  the other floor), with the room across here, the stream becomes the other suite's (`promote`): of the suite she's
+  leaving only the room at its stairs stays, as the new one's guest, the rest are freed, and she's turned onto the room
+  across's space (its own x and z: only 3.5 m up or down). The way back is armed again once she's left the zone and
+  0.6 s has gone by. The stairs room's painting of the 2F corridor at its top (part of a larger mesh, every corner on
+  x = −1.25 between y 3.4 and 6) is moved to the end of that mesh's index and left out of what's drawn while the corridor's
+  here, and out of her walls (a standing cap). The E prompt at the stairs' ends (`L14_stair`) is gone while the room
+  across is here; E while it isn't asks for it at once. Checked 2026-12-31 on a phone-sized page (390 × 844): from the
+  stairs room's foot up to the corridor and along it, handed over on the landing; from the corridor down to the stairs'
+  foot and on through L14 into the lounge, and back up. Seen and left: in a doorway's picture she's drawn paler than
+  in the room (since part 1; #991), and going down a flight the camera sits as on the open stairs (#992).
+- **Not yet** (item 26's next parts): the campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
   game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
   Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`.
 
