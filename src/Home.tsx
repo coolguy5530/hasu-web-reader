@@ -1,6 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type LazyExoticComponent } from "react";
 import { flushSync } from "react-dom";
-import { ChevronRight, ExternalLink, ListMusic, Moon, Sun } from "lucide-react";
+import { ChevronRight, ExternalLink, ListMusic, Moon, Sun, WifiOff } from "lucide-react";
 import { assetUrl } from "./remoteAssets";
 import { isMidPart, lastRead, useReaderLibrary, type PartProgress } from "./readerLibrary";
 import type { StoryIndex, StoryIndexPart, StoryIndexSeries } from "./types/storyIndex";
@@ -13,7 +13,7 @@ import { fmtClock, jstDate, liveLink } from "./live/format";
 import { PartThumb } from "./home/story";
 import { StorySelector } from "./components/StorySelector";
 import { cachedStoryIndex, loadStoryIndex } from "./storyTimeline";
-import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide } from "./home/HomeNav";
+import { BAR_PX, HEADER_PX, PAGE_X, PhoneTabBar, WideHeader, hasTabButton, panelId, tabId, tabName, useGameMenu, useHomeTab, useWide, type HomeTab } from "./home/HomeNav";
 import { loaded, useData } from "./home/useData";
 import { useHomeTheme } from "./home/theme";
 import { InstallButton } from "./app/install";
@@ -105,27 +105,30 @@ export default function Home() {
   // the installed app: the Downloads tab, and offline, a pointer to it from the other tabs
   const downloadsHere = useDownloadsAvailable();
   const online = useOnline();
+  // offline, every tab but Downloads is a blank page that points to it (as a phone's video app has it); their files
+  // wait for the connection
+  const view: HomeTab | "offline" = !online && tab !== "downloads" ? "offline" : tab;
   const [light, toggleLight] = useHomeTheme();
   // each file once its tab is first opened (useData)
   // story_index.json through the chapter menu's own loader (src/storyTimeline.ts), so the tab and the menu fetch it once
   const [storyData, setStoryData] = useState<StoryIndex | null | "failed">(cachedStoryIndex);
   useEffect(() => {
-    if (tab !== "story" || storyData) return;
+    if (view !== "story" || storyData) return;
     loadStoryIndex().then(setStoryData, (e) => {
       console.warn("story_index.json:", e);
       setStoryData("failed");
     });
-  }, [tab, storyData]);
-  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", tab === "lives");
-  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", tab === "lives");
+  }, [view, storyData]);
+  const liveData = useData<{ lives: LiveIndexEntry[] }>("live_index.json", view === "lives");
+  const clipData = useData<{ clips: HomeClip[] }>("home_clips.json", view === "lives");
   // every concert's setlist, length and story place, for the stage and the phone's sheet (scripts/build_home_lives.py)
   const homeLives = loaded(
-    useData<{ lives: Record<string, { duration: number; setlist: SetlistSong[]; after?: StageLive["after"] }> }>("home_lives.json", tab === "lives"),
+    useData<{ lives: Record<string, { duration: number; setlist: SetlistSong[]; after?: StageLive["after"] }> }>("home_lives.json", view === "lives"),
   );
-  const cal = loaded(useData<HomeCalendar>("home_calendar.json", tab === "lives"));
+  const cal = loaded(useData<HomeCalendar>("home_calendar.json", view === "lives"));
   // the banners for This week's mini calendar (the beta only while the calendar is)
-  const gachaData = useData<GachaCalendar>("gacha_calendar.json", !!WeekStrip && tab === "lives");
-  const demoData = useData<ViewerDemo>("home_viewer_demo.json", tab === "characters");
+  const gachaData = useData<GachaCalendar>("gacha_calendar.json", !!WeekStrip && view === "lives");
+  const demoData = useData<ViewerDemo>("home_viewer_demo.json", view === "characters");
   const demo = loaded(demoData);
   const story = loaded(storyData);
   const lives = loaded(liveData)?.lives ?? null;
@@ -147,7 +150,7 @@ export default function Home() {
    * Rendered first, so the top is measured in the new layout (the tagline is on Lives only).
    */
   // the site's tagline: on the home tab only (the other tabs need the room, the user 2026-12-28)
-  const tagline = tab === "lives";
+  const tagline = view === "lives";
   const openTab = (t: typeof tab) => {
     flushSync(() => {
       menu.close(false);
@@ -172,7 +175,7 @@ export default function Home() {
   const [today] = useState(jstToday);
   // `intro`: the entrance's timing for the page (the items' rise); `curtain`: its wallpaper over the page, gone first.
   // Only onto the Lives tab: the wallpaper settles into its montage
-  const [intro, setIntro] = useState(() => tab === "lives" && shouldPlayIntro());
+  const [intro, setIntro] = useState(() => view === "lives" && shouldPlayIntro());
   const [curtain, setCurtain] = useState(intro);
   // app mode's title screen (the installed beta: src/app/pwa.ts appMode), once a session
   const [title, setTitle] = useState(() => appMode() && titlePending());
@@ -209,7 +212,13 @@ export default function Home() {
       ro.disconnect();
       window.removeEventListener("resize", fit);
     };
-  }, [split, tab]);
+  }, [split, view]);
+  // the Lives panel gone offline: a setlist sheet or preview open then doesn't come back by itself with the connection
+  useEffect(() => {
+    if (view !== "offline") return;
+    setSheet(null);
+    setPreview(null);
+  }, [view]);
   useEffect(() => {
     if (!intro) return;
     try {
@@ -308,7 +317,7 @@ export default function Home() {
   const gachaCal = loaded(gachaData);
   const stripData = useMemo(() => (gachaCal && lives ? { cal: gachaCal, lives, home: cal } : null), [gachaCal, lives, cal]);
   // about the open tab's own lists only
-  const missing = (tab === "story" && storyData === "failed") || (tab === "lives" && liveData === "failed");
+  const missing = (view === "story" && storyData === "failed") || (view === "lives" && liveData === "failed");
 
   // light or dark (src/home/theme.ts): the sun to go light, the moon to go back. In the wide header before MENU; on a phone
   // at the right of the title (the bar at the foot has no slot for it)
@@ -447,15 +456,6 @@ export default function Home() {
           </p>
         )}
 
-        {!online && downloadsHere && tab !== "downloads" && (
-          <p role="status" className="mx-5 mt-6 border-l-2 border-action pl-3 text-sm text-muted md:mx-0">
-            You&apos;re offline.{" "}
-            <button type="button" onClick={() => openTab("downloads")} className={TEXT_LINK}>
-              Go to Downloads
-            </button>
-          </p>
-        )}
-
         {/* only the open tab's panel is mounted: the montage's videos and the members' cards load when their tab opens */}
         <div
           ref={panelRef}
@@ -466,7 +466,23 @@ export default function Home() {
           {...(hasTabButton(tab, wide, downloadsHere) ? { "aria-labelledby": tabId(tab) } : { "aria-label": tabName(tab) })}
           className="pt-6 md:pt-8"
         >
-          {tab === "lives" && (
+          {view === "offline" && (
+            <div className="flex min-h-[50vh] flex-col items-center justify-center px-5 text-center">
+              <WifiOff size={40} aria-hidden className="text-muted" />
+              <h2 className="mt-4 text-lg font-medium">You&apos;re offline</h2>
+              {downloadsHere ? (
+                <>
+                  <p className="mt-1 text-sm text-muted">Watch what you&apos;ve downloaded.</p>
+                  <button type="button" onClick={() => openTab("downloads")} className={`mt-6 ${PILL_LINK}`}>
+                    Go to Downloads
+                  </button>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-muted">Connect to the internet to watch.</p>
+              )}
+            </div>
+          )}
+          {view === "lives" && (
             // a phone: one column. Wide: the montage over the concerts, the rest beside them. From 1280 px the montage beside
             // the concerts, held in view while the concerts it shows scroll by, the rest in a band under them; from 1536 px
             // that band is a third column (the clips are 960 px wide: over the whole width they'd blur)
@@ -593,7 +609,7 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "story" && (
+          {view === "story" && (
             // Continue reading, then the reader's own chapter menu (its 活動記録 screen) in the page, full width: one design
             // with the reader's, the Fes×LIVEs among the chapters where they happened (the user, 2026-12-20; docs/ui.md
             // "Front page")
@@ -651,7 +667,7 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "characters" && (
+          {view === "characters" && (
             // from 1536 px the members beside the demo, two boxes a row (a box of three is 336 px), so the demo keeps
             // near its own 960 px and every member shows without paging
             <div className="space-y-10 px-5 md:px-0 2xl:grid 2xl:grid-cols-[minmax(0,1fr)_43rem] 2xl:items-start 2xl:gap-x-10 2xl:space-y-0">
@@ -688,7 +704,7 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "downloads" && (
+          {view === "downloads" && (
             <div className="max-w-2xl px-5 md:px-0">
               <h2 className="mb-4 text-lg font-medium">Downloads</h2>
               {downloadsHere ? (
@@ -699,7 +715,7 @@ export default function Home() {
             </div>
           )}
 
-          {tab === "sekai" && (
+          {view === "sekai" && (
             <div className="px-5 md:px-0">
               <Suspense fallback={null}>
                 <SekaiMvs linkClass={TEXT_LINK} />
@@ -707,34 +723,36 @@ export default function Home() {
             </div>
           )}
         </div>
-        <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(5).className}`} style={rise(5).style}>
-          <p className="max-w-5xl flex-1">
-            A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
-            English by Hasu-KO, Idol Story and Riimuda (machine translation where they have none).{" "}
-            <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
-              Credits and the projects behind this site
+        {view !== "offline" && (
+          <footer className={`mx-5 mt-12 flex items-start gap-4 border-t border-line pt-4 text-xs leading-relaxed text-muted md:mx-0 ${rise(5).className}`} style={rise(5).style}>
+            <p className="max-w-5xl flex-1">
+              A fan project, not affiliated with the game&apos;s makers. Everything shown comes from the game&apos;s own data, with
+              English by Hasu-KO, Idol Story and Riimuda (machine translation where they have none).{" "}
+              <a href={`${BASE}?credits=1`} className={TEXT_LINK}>
+                Credits and the projects behind this site
+              </a>
+              {/* non-breaking before the dot, so a wrapped line never starts with it */}
+              {"\u00a0· "}
+              <a href="https://github.com/coolguy5530/hasu-web-reader" target="_blank" rel="noreferrer" className={TEXT_LINK}>
+                Source code on GitHub
+              </a>
+            </p>
+            {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens Project
+                SEKAI's MVs (?tab=sekai, a view with no tab; the user, 2026-12-27), in place unless it's opened elsewhere */}
+            <a
+              href={`${BASE}?tab=sekai`}
+              onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                openTab("sekai");
+              }}
+              aria-label="Welcome to the SEKAI: Project SEKAI MVs"
+              className="w-16 shrink-0 rotate-6 opacity-70 transition duration-200 hover:rotate-0 hover:scale-110 hover:opacity-100 focus-visible:opacity-100"
+            >
+              <img src={assetUrl(`${HOME_UI}/sekai_stamp0488.webp`)} alt="" draggable={false} className="w-full" />
             </a>
-            {/* non-breaking before the dot, so a wrapped line never starts with it */}
-            {"\u00a0· "}
-            <a href="https://github.com/coolguy5530/hasu-web-reader" target="_blank" rel="noreferrer" className={TEXT_LINK}>
-              Source code on GitHub
-            </a>
-          </p>
-          {/* an easter egg: Project SEKAI's 「セカイにようこそ～」 stamp (stamp0488, Wonderlands×Showtime's Miku) opens Project
-              SEKAI's MVs (?tab=sekai, a view with no tab; the user, 2026-12-27), in place unless it's opened elsewhere */}
-          <a
-            href={`${BASE}?tab=sekai`}
-            onClick={(e) => {
-              if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-              e.preventDefault();
-              openTab("sekai");
-            }}
-            aria-label="Welcome to the SEKAI: Project SEKAI MVs"
-            className="w-16 shrink-0 rotate-6 opacity-70 transition duration-200 hover:rotate-0 hover:scale-110 hover:opacity-100 focus-visible:opacity-100"
-          >
-            <img src={assetUrl(`${HOME_UI}/sekai_stamp0488.webp`)} alt="" draggable={false} className="w-full" />
-          </a>
-        </footer>
+          </footer>
+        )}
       </div>
     </div>
   );

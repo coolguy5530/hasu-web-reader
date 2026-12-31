@@ -68,7 +68,19 @@ around them, the user's pick of two mockups).
 - **Daily Live:** its cells (`image_daily_quest_area_select_<id>_1`). **Grade Quest:** the ranks under each season's ticket
   (`image_grade_live_area_<season>`). **Learning Live:** a grid of the songs' jackets. **Live Grand Prix:** a calendar, each term's school
   year in months with each Grand Prix's logo where it began. Stage rows elsewhere have the game's stars and lock.
-- Still plain: Dream Live, Grade Challenge and the stage setup (#716).
+- **Dream Live** (#716, 2026-12-29; `scripts/export_stage_dream.py` → `live/idol-stage/dream/`): the series' pages as the stage select drew
+  them (`DreamLiveStageSelectPanel.Setup` 0x4B87F70). Each `DreamLiveSeriesList` record's prefab (`dream_member_<ImageId:D4>`) sits under
+  the panel's Card, on the panel's background (`top_background_<4:D9>`, `SetBackGround` 0x3FC069C) and title (`top_dream_title_logo`).
+  The BGs' `center_to_left` clip (x 4002) puts the panel's middle 94 left of the screen's. A child named for each member gets that
+  member's card: `image_card_noget_<series>` before the first clear, then `image_card_get_<series>_<limit break>`, one more limit break a
+  clear (`DreamLiveStageSelectMemberCell.Initialize` 0x4B8640C; `DreamLiveStageSelectMemberData`'s ctor 0x4B871F4: ready to get at
+  ClearTimes 1, a limit break while ClearTimes − 1 > LimitBreakTimes). On the page, by the clears in this browser. Oracle Étude's page
+  is a ScrollRect of 3840 and is drawn whole, its gradient backdrop stretched down it. The exporter draws the pages itself (simple and
+  sliced Images; anything else stops it): the scroll view has to be unrolled and level32's panel put around it, which `screen-view/bake.mjs`
+  doesn't do. The series button (RightTitlePanels' `DreamLiveSeriesPanel`) opens the three `dream_series_banner_*`
+  (`TPopupDreamLiveSeasonList`). The page opens on the open member's series, else the last (`OrderBy(DisplayPosition).Last()`). The
+  release conditions (missions) and the member popup (`TPopupDreamLiveDetail`) aren't drawn: a card opens its stage list.
+- Still plain: Grade Challenge and the stage setup (#716).
 
 ## How a live works
 
@@ -262,7 +274,26 @@ Japanese font.
   cut at its commas into conditions (〜とき, 〜たび, 〜場合: "when…", "if…"), scopes (このステージ中 "for the duration of the live",
   このセクション中, N回の間 "for the next N uses") and items, and each is matched against `clauses.json` (471 patterns). An item
   "<term>を<value>" whose term is in `glossary.json` needs no pattern of its own. Items in a row share their verb ("increase LOVE
-  earned by 40% and heart limit by 60"), a condition after items starts a new sentence and a scope after them follows a semicolon.
+  earned by 40% and heart limit by 60"), but not after "worth …" ("gain Skill Hearts worth 1020 Beat Hearts and gain 1020
+  Voltage Pt."); a condition after items starts a new sentence, a scope after them follows a semicolon, and a "the higher …,
+  the …" item is a sentence of its own.
+- **Lists of members and cards** (2026-12-30): a pattern says how its list reads. `{who|either}` is a skill of one of them,
+  "Kozue's, Tsuzuri's or Megumi's skill" ("Kozue, Tsuzuri and Megumi's skill" read as one skill they share);
+  `{who|cards}` / `{who|skills}` keep kinds of card apart from members, "Kaho and Ginko's cards and Dress Cards";
+  `{who|pl}` puts kinds of card in the plural ("used by Cerise Bouquet and Dress Cards"), and `{who|uses}` agrees with the
+  list ("the next Love Attract DOLLCHESTRA members use"). Numbers of five digits or more get thousands separators,
+  102,000 (the game writes 102000); the card pages group the numbers they fill in the same way.
+- **The rhythm game's skills too** (2026-12-30): `translate(…, rhythm=True)` and `card_templates(…, rhythm=True)` read the
+  rhythm game's layout (`rhythm_text()`: ／ a sentence break or a list of names, full names as given names; its 【…に発動】
+  leads the whole text, "When FEVER starts: …") and try `rhythm.json`'s patterns before `clauses.json`'s; the card pages use them for every rhythm-game skill
+  (`docs/card-viewer.md`). `{v|next}` is "the next score skill" for 1, "the next 3" otherwise.
+- **The card names itself "this card"** (2026-12-30, the user's call after a bare "It isn't drawn …" read as imprecise),
+  the way Yu-Gi-Oh!'s card text does (checked against its 14,764 cards, YGOPRODeck's database): "This card cannot be drawn
+  when you use a skill other than …", "When you draw this card, …", "While this card is in your hand, …", "decrease this
+  card's AP cost by 3", "send this card to the discard pile". Never a bare "it" for the card (the game's このスキル and
+  このカード both say "this card"); "it" only after "this card" in the same clause ("each time you use it"). Items in a row
+  say "this card" once ("This card is set on the stage and absorbs Love Attract"), and a count of 1 is "for each"
+  (`{v|every}`: "for each of Kozue and Kaho's skills", "for every 3 removed cards").
 - **The checks** (any of them fails the run): a segment no pattern matches, listed with how often it comes up; an English text
   that doesn't use every number of its Japanese exactly once (it stops at the first); two texts with the same key; and, when
   the store has the exported screens, a screen word with no English (without them it says so and skips that check). On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),

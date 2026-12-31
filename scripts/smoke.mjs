@@ -91,11 +91,18 @@ async function run(browser, check) {
     // (a costume without a lo GLB answers 404 and the viewers load its whole _astc.glb: deferredMip0.ts; a story prop
     // without an ASTC version, the sets with the venues' lightbake shaders, falls back to its plain GLB: export_astc.py)
     const optional = (u) => /_astc_lo(256)?\.glb(\?|$)/.test(u) || /\/3d\/ppadv\/[^?]*_astc\.glb(\?|$)/.test(u);
-    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && optional(u)));
+    const bad = [...glbs].filter(([u, s]) => s !== 200 && s !== 302 && !(s === 404 && optional(u)) && !(s === "pending" && isUpgrade(u)));
     const why = (u, s) => (s === "pending" ? `pending ${((Date.now() - requestedAt.get(u)) / 1000).toFixed(1)} s` : s);
     return bad.length ? `.glb not loaded: ${bad.map(([u, s]) => `${u.split("/").pop().split("?")[0]} (${why(u, s)})`).join(", ")}` : null;
   };
   const isGlb = (u) => /\.glb(\?|$)/.test(u);
+  /**
+   * A costume's or prop's top texture levels (deferredMip0.ts): an upgrade after the first frame, one texture an animation
+   * frame, that goes on as long as the page is open (22 costumes' are ~220 MB on fes-20260330). One still downloading
+   * isn't a failure; one that failed is. (How many start before the check follows the frame rate: with the cloth on WASM,
+   * CI's SwiftShader got through all 22 and failed on one still queued, 2026-12-29.)
+   */
+  const isUpgrade = (u) => /_astc_mip0\.glb(\?|$)/.test(u);
   page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
   page.on("console", (m) => isAppFailure(m.type(), m.text()) && problems.push(`console ${m.type()}: ${m.text().slice(0, 300)}`));
   page.on("request", (r) => {
@@ -117,7 +124,7 @@ async function run(browser, check) {
     const deadline = Date.now() + SETTLE;
     let quietSince = 0;
     while (Date.now() < deadline) {
-      const pending = [...glbs.values()].filter((s) => s === "pending").length;
+      const pending = [...glbs].filter(([u, s]) => s === "pending" && !isUpgrade(u)).length;
       const quiet = glbs.size > 0 && pending === 0;
       quietSince = quiet ? quietSince || Date.now() : 0;
       if (quietSince && Date.now() - quietSince > 2000) break;

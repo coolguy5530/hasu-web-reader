@@ -18,12 +18,15 @@
  * unversioned file. And `live/<id>/index.json` stays on the signer: its request log is how the admin site and the
  * hasu_live_opens metric count viewer loads (docs/monitoring.md).
  *
+ * In the signer's r2 mode (#753) the answer names R2's public domain with an empty query per prefix: the same links,
+ * with nothing signed on them.
+ *
  * `canonicalUrl` maps a direct link back to the signer URL it stands for: the site's own copies (assetCache.ts) are
  * keyed by that, so a new window's signatures don't miss them, and relative URLs resolved against a direct link (a
  * GLB's textures) come back through assetUrl to be signed.
  */
 
-import { parseSignatures, toCanonical, toDirect, usable, type Signatures } from "./assetSigningCore";
+import { isPublic, parseSignatures, toCanonical, toDirect, usable, type Signatures } from "./assetSigningCore";
 
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
 const STORE_KEY = "hasu-asset-sigs-v1";
@@ -40,6 +43,7 @@ let cdnOrigin: string | null = null;
 /** signatures the CDN refused (a revoked key), by their query, kept until they'd have expired: never used or stored again */
 const REFUSED_KEY = "hasu-asset-sigs-refused-v1";
 let refusedSignatures: Record<string, number> = {};
+const isRefused = (s: Signatures) => Object.values(s.prefixes).some((q) => q in refusedSignatures);
 try {
   const now = Date.now();
   refusedSignatures = Object.fromEntries(
@@ -47,7 +51,7 @@ try {
   );
   const stored = parseSignatures(JSON.parse(localStorage.getItem(STORE_KEY) ?? "null"));
   cdnOrigin = stored?.base ?? null;
-  if (usable(stored, now) && !Object.values(stored.prefixes).some((q) => q in refusedSignatures)) pageSigs = stored;
+  if (usable(stored, now) && !isRefused(stored)) pageSigs = stored;
 } catch {
   // storage blocked or garbled: asked for below
 }
@@ -65,9 +69,10 @@ function forgetStored(): void {
 /**
  * The CDN refused a direct link (a revoked key, a clock far off): the page's new links and fetches go through the
  * signer, and the set is never used or stored again. Links already in <img>/<audio> stay as they are until reloaded.
+ * A public origin's set (r2 mode) has nothing to revoke, and the signer would only send the page back to it: ignored.
  */
 export function directLinkRefused(): void {
-  if (refused) return;
+  if (refused || (pageSigs && isPublic(pageSigs))) return;
   refused = true;
   for (const q of Object.values(pageSigs?.prefixes ?? {})) refusedSignatures[q] = pageSigs!.expires;
   forgetStored();
@@ -91,7 +96,7 @@ export function startAssetSigning(): void {
     })
     .then((json) => {
       const next = parseSignatures(json);
-      if (!usable(next, Date.now()) || Object.values(next.prefixes).some((q) => q in refusedSignatures)) return;
+      if (!usable(next, Date.now()) || isRefused(next)) return;
       cdnOrigin = next.base;
       try {
         localStorage.setItem(STORE_KEY, JSON.stringify(next));

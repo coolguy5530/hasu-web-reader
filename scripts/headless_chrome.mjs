@@ -46,7 +46,9 @@ export async function launchChrome({ width, height, chrome = "/Applications/Goog
   let id = 0;
   let sessionId = null; // the page's, once attached; browser-level calls go without one
   const pending = new Map();
+  const listeners = new Set(); // onEvent's: each gets every event (a message with a method), e.g. Page.screencastFrame
   const onMessage = (m) => {
+    if (m.method) for (const fn of listeners) fn(m);
     if (m.method === "Runtime.exceptionThrown") console.warn("page exception:", m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     if (m.method === "Runtime.consoleAPICalled") {
       const text = m.params.args.map((x) => x.value ?? x.description ?? "").join(" ");
@@ -102,5 +104,5 @@ export async function launchChrome({ width, height, chrome = "/Applications/Goog
     cleanup();
     throw e;
   }
-  return { send, evaluate, cleanup, exited };
+  return { send, evaluate, cleanup, exited, onEvent: (fn) => listeners.add(fn), offEvent: (fn) => listeners.delete(fn) };
 }

@@ -1,0 +1,14 @@
+description: >-
+  Limits the hourly hasu-cf-watch job found crossed on the assets' Cloudflare traffic (services/cf-watch/watch.mjs,
+  shared/cloudflare.mjs WATCH_LIMITS): 5xx from Cloudflare or R2, browsers blocked by the WAF, R2 reads or writes
+  surging, or the read itself failing; by reason
+filter: >-
+  resource.type="cloud_run_job" AND resource.labels.job_name="hasu-cf-watch"
+  AND jsonPayload.event="cf-watch-alert"
+labelExtractors:
+  reason: EXTRACT(jsonPayload.reason)
+metricDescriptor:
+  metricKind: DELTA
+  valueType: INT64
+  labels:
+  - key: reason

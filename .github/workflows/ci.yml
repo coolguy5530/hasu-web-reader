@@ -14,6 +14,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  cloth-wasm:
+    name: Cloth WASM
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # rust/cloth-wasm/rust-toolchain.toml pins the toolchain; rustup (on the runner) installs it on first use
+      - name: Rust tests
+        working-directory: rust/cloth-wasm
+        run: cargo test --locked --release
+      - name: Build src/engine/clothWasm.wasm from source
+        run: |
+          cp src/engine/clothWasm.wasm /tmp/committed.wasm || : > /tmp/committed.wasm
+          scripts/build_cloth_wasm.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clothWasm.wasm
+          path: src/engine/clothWasm.wasm
+      - name: The committed clothWasm.wasm is what the source builds
+        run: |
+          if ! cmp -s /tmp/committed.wasm src/engine/clothWasm.wasm; then
+            echo "::error::src/engine/clothWasm.wasm isn't what rust/cloth-wasm builds: take this run's clothWasm.wasm artifact (gh run download <run> -n clothWasm.wasm -D src/engine) and commit it"
+            exit 1
+          fi
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -31,6 +56,7 @@ jobs:
         run: |
           node services/asset-signer/server.test.mjs
           node services/admin/server.test.mjs
+          node services/shared/cloudflare.test.mjs
           node services/beta/server.test.mjs
           node services/beta/feedbackIssue.test.mjs
 
@@ -45,6 +71,8 @@ jobs:
         run: node --experimental-strip-types --test src/live/faceTiming.test.mjs
       - name: Helper bone tests (Unity's Slerp, the arm and thigh rolls)
         run: node --experimental-strip-types --test src/engine/subBoneController.test.mjs
+      - name: Story face tests (the A/B flap)
+        run: node --experimental-transform-types --test src/engine/storyEmotion.test.mjs
       - name: Asset link tests (the CDN's prefix signatures)
         run: node --experimental-strip-types --test src/assetSigning.test.mjs
       # dummy holders in a temporary HOME, no Chrome (~11 s)
@@ -61,6 +89,10 @@ jobs:
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests
         run: python3 -I scripts/test_karaoke_fixes.py
+
+      # the GCS -> R2 mirror's plan (#753); its GCS and S3 clients are imported only when it runs, so stdlib is enough
+      - name: R2 mirror tests
+        run: python3 -I services/r2-sync/test_sync.py
 
       - name: Gacha draw tests
         run: node --experimental-strip-types --test src/gacha/rng.test.mjs src/gacha/anim/timeline.test.mjs
@@ -99,9 +131,18 @@ jobs:
       - name: Calendar tests
         run: node --experimental-strip-types --test src/calendar/model.test.mjs
 
-      # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148)
+      # no GPU to re-render them: fails when a change touches what a checked thumbnail is drawn from (#148). On beta
+      # PRs, what the PR changes from its base: the record is of main's code and beta's slices change the live stage (#774)
       - name: Costume thumbnails
-        run: node scripts/check_costume_thumbs.mjs
+        run: |
+          if [ "${{ github.base_ref }}" = beta ]; then
+            # the merge commit's first parent: the beta this run merged the PR into
+            git fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            git worktree add --detach "$RUNNER_TEMP/base" HEAD^1
+            node scripts/check_costume_thumbs.mjs --against "$RUNNER_TEMP/base"
+          else
+            node scripts/check_costume_thumbs.mjs
+          fi
 
       # the card collection and the calendar are built in the beta's build only (vite.config.ts): build that too
       - name: Build the beta

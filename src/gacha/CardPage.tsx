@@ -9,13 +9,14 @@ import { useEscape } from "./escape";
 import { MEMBER_ORDER, type GachaIndex } from "./catalog";
 import { NAMES_EN } from "./listState";
 import { CardCorner } from "./CardCorner";
-import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, listThumb, type CardEntry, type CardsFile } from "./cards";
+import { cardTitle, frameOf, fullArt, getMovie, homeFor, homeMovie, RARITY_ORDER, RARITY_TEXT, thumb, thumbTrained, listThumb, type CardEntry, type CardsFile } from "./cards";
 import { isVertical, Segmented } from "./CardViewer";
 import { gachaSound, loadSoundJson, useActiveVoice, type ActiveVoice } from "./sound";
 import { cueAt, HeroVoiceSubtitles, useActiveVoiceSub } from "./CardVoiceSubtitles";
 import { BAR_TEXT, fmtLength, LineDownload, VoiceBar, VoiceDock, VoicePicker } from "./VoiceBar";
 import { obtainedAt } from "./cardList";
 import { useMedia } from "../useMedia";
+import { useNowPlaying } from "../nowPlaying";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 import { canFullscreen, elementFullscreen, enterFullscreen, exitFullscreen, useIsFullscreen, type WebkitVideo } from "./fullscreen";
 import {
@@ -59,6 +60,8 @@ const keyboardFocus = (el: Element) => {
 /** the picture's controls (and the play bar itself): a tap on one isn't a tap on the picture, the mouse on one keeps
  *  the bar up */
 const CONTROLS = "button, [role=slider], [role=radiogroup], [data-voice-bar]";
+/** the play bar on the picture and in the art's full screen */
+const BAR_CLASS = "min-w-0 flex-1 rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur";
 type StagePointer = Pick<React.HTMLAttributes<HTMLDivElement>, "onPointerMove" | "onPointerLeave" | "onPointerDownCapture">;
 
 export const PAGE_TEXT = {
@@ -184,48 +187,16 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const pageVoice = voice?.series === series ? voice : null;
   const voiceRef = useRef(pageVoice);
   voiceRef.current = pageVoice;
-  // the bar shows for a new line and, while it plays, for 3 s after a touch or a mouse move over the picture (as on
-  // YouTube: held, ended or its file downloading, it stays; the mouse resting on a control keeps it); a tap on the
-  // picture shows or hides it, the mouse leaving it hides it
-  const [barShown, setBarShown] = useState(true);
-  const hideBar = useRef(0);
-  const overControls = useRef(false);
-  // a control on the picture has keyboard focus: that keeps it up too, as the mouse resting on one does
-  const focusInControls = useRef(false);
-  const bumpBar = useCallback(() => {
-    setBarShown(true);
-    clearTimeout(hideBar.current);
-    if (voiceRef.current?.playing && !overControls.current && !focusInControls.current) hideBar.current = window.setTimeout(() => setBarShown(false), 3000);
-  }, []);
-  // from 640 px the bar has its own row above the version switch (the user's call, 2026-12-25: the switch stays put for
-  // the mouse), the picture's buttons at its end; a phone keeps one row, the bar in the switch's place
-  const wideBar = useMedia("(min-width: 640px)");
-  /** the mouse over the picture brings the bar back from 640 px, as on YouTube (resting on a control keeps it up;
-   *  narrower, it would cover the switch it stands in for, so a click shows or hides it as a tap does) */
-  const stagePointer: StagePointer = {
-    onPointerMove: (e) => {
-      if (e.pointerType !== "mouse") return;
-      overControls.current = !!(e.target as Element).closest(CONTROLS);
-      if (wideBar && voiceRef.current) bumpBar();
-    },
-    onPointerLeave: (e) => {
-      if (e.pointerType !== "mouse") return;
-      overControls.current = false;
-      if (voiceRef.current?.playing && !focusInControls.current) {
-        clearTimeout(hideBar.current);
-        setBarShown(false);
-      }
-    },
-    // a touch: the mouse isn't resting on a control (a trackpad's last hover doesn't hold the bar up)
-    onPointerDownCapture: (e) => {
-      if (e.pointerType !== "mouse") overControls.current = false;
-    },
-  };
-  // (a new line, a start, a hold or an end shows it again; once a downloading line starts, its 3 s begin)
-  useEffect(() => bumpBar(), [pageVoice?.id, pageVoice?.playing, pageVoice?.paused, pageVoice?.ended, bumpBar]);
-  useEffect(() => () => clearTimeout(hideBar.current), []);
+  // the line list, open out of its button
   const [picker, setPicker] = useState(false);
   useEscape(() => setPicker(false), picker);
+  // a tap on the picture shows or hides the bar (useBarShown)
+  const { shown: barShown, bump: bumpBar, hide: hideBar, pointer: barPointer, focus: barFocus } = useBarShown(pageVoice, picker);
+  // from 640 px the picture's buttons are at the bar's end; a phone keeps them in place, the bar at their left
+  const wideBar = useMedia("(min-width: 640px)");
+  /** the mouse over the picture brings the bar back from 640 px, as on YouTube (narrower, a click shows or hides it as
+   *  a tap does) */
+  const stagePointer = barPointer(wideBar);
   // the bar docked at the bottom of the screen while the picture is scrolled away (and a line runs or is held)
   const stageBox = useRef<HTMLDivElement>(null);
   const [stageAway, setStageAway] = useState(false);
@@ -236,7 +207,14 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
     io.observe(el);
     return () => io.disconnect();
   }, [!!card]);
-  const docked = stageAway && !full && !!pageVoice && !pageVoice.ended;
+  const docked = stageAway && !full && !zoom && !!pageVoice && !pageVoice.ended;
+  // the line list closes as the art's full screen opens or closes (it's in the view on top: one reached past from the
+  // keyboard doesn't come along, nor does the full screen's come back over the picture) and as the picture's scrolled
+  // away
+  useEffect(() => setPicker(false), [zoom]);
+  useEffect(() => {
+    if (stageAway) setPicker(false);
+  }, [stageAway]);
   const dockSub = useActiveVoiceSub(series, detail, card?.m[0] ?? null, docked);
   const [stageIdx, setStageIdx] = useState(-1);
   const [level, setLevel] = useState(0);
@@ -309,15 +287,16 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey || (e.target as HTMLElement)?.closest("input, textarea, [role=slider]")) return;
-      if (zoom) return;
-      // Space or K plays and pauses the line, as on YouTube (a focused button takes its own Space)
+      // Space or K plays and pauses the line, as on YouTube (a focused button takes its own Space), the art's full screen
+      // too (its bar shows itself for the change)
       const v = voiceRef.current;
       if (v && (e.key === "k" || (e.key === " " && !(e.target as HTMLElement)?.closest("button, a")))) {
         e.preventDefault();
         gachaSound.toggle();
         bumpBar();
-      } else if (e.key === "ArrowLeft" && prev && !full) onOpen(prev); // (full screen, the arrows don't leave the movie)
-      else if (e.key === "ArrowRight" && next && !full) onOpen(next);
+      } else if (zoom || full) return; // (full screen, the arrows don't leave the picture)
+      else if (e.key === "ArrowLeft" && prev) onOpen(prev);
+      else if (e.key === "ArrowRight" && next) onOpen(next);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -338,6 +317,18 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
       .map((m) => ({ m, list: all.filter(([, c]) => c.m.includes(m)).map(([s]) => Number(s)) }))
       .filter((row) => row.list.length > 1);
   }, [cards, card]);
+  const memberName = (m: number) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""));
+  const title = !card ? "" : lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name;
+  // the lock screen's player, for a voice line or a movie: the card's name, its members and its picture as shown
+  useNowPlaying(
+    card
+      ? {
+          title,
+          artist: card.m.map(memberName).join(lang === "en" ? " & " : "・"),
+          artwork: after && card.art.length > 1 ? thumbTrained(series) : thumb(series),
+        }
+      : null
+  );
 
   if (!card) return null;
   const artId = after ? card.art[card.art.length - 1] : card.art[0];
@@ -346,7 +337,6 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const stage = stages[stageIdx < 0 ? stages.length - 1 : stageIdx];
   const lv = stage ? (level && level >= stage.lv[0] && level <= stage.lv[1] ? level : stage.lv[1]) : 0;
   // (an LR's first stage counts from level 0, GetLevelBoundaries; a card's lowest level is 1)
-  const memberName = (m: number) => (lang === "en" ? NAMES_EN[m] : (cards.members[m] ?? "").replace(/\s+/g, ""));
   const keys = stage ? (mode === "sis" ? stage.sis : stage.rg) : [];
   const shownSkills = keys.map((k) => (k ? detail?.skills[k] : undefined));
   const maxSkillLv = Math.max(1, ...shownSkills.map((s) => (s ? skillLevels(s) : 1)));
@@ -355,37 +345,80 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
   const titles = new Map(index?.banners.map((b) => [b.id, b]) ?? []);
   const fb = card.fb ?? [];
   const pool = (card.pool ?? []).filter((g) => !fb.includes(g));
-  const title = lang === "en" ? (detail?.en?.name ?? card.en ?? card.name) : card.name;
   const subTitle = lang === "en" && title !== card.name ? card.name : null;
-  // the play bar is up: on its own row from 640 px, else in the picture's bottom row, the version switch giving way
+  // the play bar is up, in the picture's bottom row
   const barUp = !!pageVoice && barShown;
   // before / after training (the popup's Training segment), where the art or home movie has both; or the training
-  // movie's two plays
+  // movie's two plays. Under the picture with the Show segment, not over it (the user, 2026-12-28: a row for it under
+  // the play bar left a gap)
   const versions = media === "art" ? hasAfter : media === "home" && (card.home?.length ?? 0) > 1;
   const trainSwitch = media === "training" && bothTrainVoices;
-  const hasSwitch = versions || trainSwitch;
+  const showsMore = !!(card.home?.length || card.movie || detail?.training);
+  const versionSwitch = versions ? (
+    <Segmented
+      label={p.version}
+      value={after ? "after" : "before"}
+      options={[
+        { value: "before", label: p.before },
+        { value: "after", label: p.after },
+      ]}
+      onChange={(x) => setAfter(x === "after")}
+    />
+  ) : trainSwitch ? (
+    <Segmented
+      label={p.training}
+      value={trainMode}
+      options={[
+        { value: "training" as const, label: p.train1 },
+        { value: "message" as const, label: p.trainMsg },
+      ]}
+      onChange={(m) => {
+        gachaSound.unlock(true);
+        if (m === trainMode) setReplayRun((n) => n + 1);
+        setTrainMode(m);
+      }}
+    />
+  ) : null;
   // from 640 px, while a line is on, the picture's buttons are at the right end of the bar's row, shown and hidden with
-  // it, as YouTube's are (the user, 2026-12-25: a row under the bar for the buttons alone looked unfinished); the row
-  // under it keeps the switch, and there's none without one. Hidden, the row only fades out: its buttons stay in the
-  // tab order (a key brings the row back) and keep their focus, and nothing moves
+  // it, as YouTube's are (the user, 2026-12-25: a row under the bar for the buttons alone looked unfinished). Hidden,
+  // the row only fades out: its buttons stay in the tab order (a key brings the row back) and keep their focus, and
+  // nothing moves
   const buttonsInBar = wideBar && !!pageVoice;
-  const bar = pageVoice && <VoiceBar voice={pageVoice} lang={lang} onInteract={bumpBar} className="min-w-0 flex-1 rounded-full bg-black/60 pl-0.5 pr-1.5 backdrop-blur" />;
+  const bar = pageVoice && <VoiceBar voice={pageVoice} lang={lang} onInteract={bumpBar} className={BAR_CLASS} />;
   /** the picture's buttons (the line list, subtitles, full screen), at the right of the bar's row or the bottom row;
    *  using one keeps the play bar up */
   const look = (on = true) => `flex h-10 w-10 items-center justify-center rounded-full backdrop-blur ${on ? "bg-black/55 text-white hover:bg-black/70" : "bg-black/40 text-white/45 hover:bg-black/60"} ${FOCUS}`;
-  const pictureButtons = (
+  /** the line list and subtitles buttons, on the picture and in the art's full screen (`bump`: its bar stays up); the
+   *  list opens out of its button (VoicePicker), in the one on top (`inZoom`: the full screen's) */
+  const voiceButtons = (bump: () => void, inZoom = false) => (
     <>
       {detail?.voices && (
-        <button type="button" onClick={() => setPicker(true)} aria-label={BAR_TEXT[lang].lines} title={BAR_TEXT[lang].lines} className={look()}>
-          <ListMusic size={16} />
-        </button>
+        <div className="relative">
+          <button type="button" onClick={() => setPicker((o) => !o)} aria-expanded={picker} aria-haspopup="dialog" aria-label={BAR_TEXT[lang].lines} title={BAR_TEXT[lang].lines} className={look()}>
+            <ListMusic size={16} />
+          </button>
+          {picker && inZoom === zoom && (
+            <VoicePicker
+              lines={detail.voices.map(([cue, name]) => ({ cue, name: p.voiceName(cue, name), length: detail.voiceLen?.[cue] }))}
+              current={pageVoice}
+              lang={lang}
+              onClose={() => setPicker(false)}
+              onPick={(cue) => {
+                const v = detail.voices!.find((x) => x[0] === cue)!;
+                if (pageVoice?.cue !== cue) gachaSound.playCardVoice(series, voiceUrl(series, v), cue);
+                else gachaSound.toggle();
+                setPicker(false);
+              }}
+            />
+          )}
+        </div>
       )}
       {detail?.voiceText && (
         <button
           type="button"
           onClick={() => {
             setSubsOn((on) => !on);
-            if (barUp) bumpBar();
+            bump();
           }}
           aria-pressed={subsOn}
           aria-label={p.subs}
@@ -395,6 +428,11 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           <Captions size={16} />
         </button>
       )}
+    </>
+  );
+  const pictureButtons = (
+    <>
+      {voiceButtons(() => barUp && bumpBar())}
       {full && (media === "get" || media === "training") && (
         <button
           type="button"
@@ -410,7 +448,10 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
         </button>
       )}
       {(media === "art" || canFullscreen()) && (
-        <button type="button" onClick={() => (media === "art" ? setZoom(true) : toggleFull())} aria-label={full ? p.unzoom : media === "art" ? p.zoom : p.full} title={full ? p.unzoom : media === "art" ? p.zoom : p.full} className={look()}>
+        <button type="button" onClick={() => {
+            if (media !== "art") return toggleFull();
+            setZoom(true);
+          }} aria-label={full ? p.unzoom : media === "art" ? p.zoom : p.full} title={full ? p.unzoom : media === "art" ? p.zoom : p.full} className={look()}>
           {full ? <Shrink size={16} /> : <Expand size={16} />}
         </button>
       )}
@@ -452,113 +493,64 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             replayRun={replayRun}
             trainingStartsLoop={trainingStartsLoop}
             detail={detail}
-            subsOn={subsOn}
+            // (the art's full screen has its own)
+            subsOn={subsOn && !zoom}
             // the movie on screen, when the line on the channel is its own: it follows the line's clock
             movieVoice={pageVoice?.movie && pageVoice.source === media ? pageVoice : null}
             // from 640 px a click only shows it (the next mouse move would bring it straight back)
-            onTap={pageVoice ? (mouse) => ((mouse && wideBar) || !barShown ? bumpBar() : setBarShown(false)) : undefined}
+            onTap={pageVoice ? (mouse) => ((mouse && wideBar) || !barShown ? bumpBar() : hideBar()) : undefined}
             pointer={stagePointer}
-            subLift={barUp && wideBar && hasSwitch ? 96 : 54}
           >
-            {/* the controls along the picture's bottom. On a phone one row always there: at its left the version switch
-                (the play bar while it's up, in its place), at its right the picture's buttons, which stay put (no jump
-                under a finger, focus kept). From 640 px, while a line is on, the play bar's own row with the buttons at
-                its end, the switch under it, staying put for the mouse */}
+            {/* the controls along the picture's bottom, one row. On a phone always there: the play bar at its left while
+                it's up, the picture's buttons at its right, which stay put (no jump under a finger, focus kept). From
+                640 px, while a line is on, the play bar with the buttons at its end */}
             <div
-              className={`absolute inset-x-2.5 z-30 flex flex-col gap-1.5 ${full ? "bottom-[max(0.625rem,env(safe-area-inset-bottom))]" : "bottom-2.5"}`}
-              onFocus={(e) => {
-                if (!keyboardFocus(e.target)) return;
-                focusInControls.current = true;
-                bumpBar();
-              }}
-              onBlur={(e) => {
-                if (!focusInControls.current || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
-                focusInControls.current = false;
-                bumpBar();
-              }}
+              className={`absolute inset-x-2.5 z-30 ${full ? "bottom-[max(0.625rem,env(safe-area-inset-bottom))]" : "bottom-2.5"}`}
+              {...barFocus}
             >
-              {buttonsInBar && (
+              {buttonsInBar ? (
                 <div className={`flex items-center gap-1.5 transition-opacity duration-200 ${barShown ? "" : "pointer-events-none opacity-0"}`}>
                   {bar}
                   <div className="flex shrink-0 gap-1.5">{pictureButtons}</div>
                 </div>
-              )}
-              {(!buttonsInBar || hasSwitch) && (
+              ) : (
                 <div className="flex items-center gap-1.5">
-                  {barUp && !wideBar ? (
-                    bar
-                  ) : (
-                    <>
-                      {versions && (
-                        <div className="shrink-0 rounded-full bg-black/55 backdrop-blur">
-                          <Segmented
-                            label={p.version}
-                            value={after ? "after" : "before"}
-                            options={[
-                              { value: "before", label: p.before },
-                              { value: "after", label: p.after },
-                            ]}
-                            onChange={(x) => setAfter(x === "after")}
-                          />
-                        </div>
-                      )}
-                      {trainSwitch && (
-                        <div className="shrink-0 rounded-full bg-black/55 backdrop-blur">
-                          <Segmented
-                            label={p.training}
-                            value={trainMode}
-                            options={[
-                              { value: "training" as const, label: p.train1 },
-                              { value: "message" as const, label: p.trainMsg },
-                            ]}
-                            onChange={(m) => {
-                              gachaSound.unlock(true);
-                              if (m === trainMode) setReplayRun((n) => n + 1);
-                              setTrainMode(m);
-                            }}
-                          />
-                        </div>
-                      )}
-                      <div className="flex-1" />
-                    </>
-                  )}
-                  {!buttonsInBar && <div className="flex shrink-0 gap-1.5">{pictureButtons}</div>}
+                  {barUp ? bar : <div className="flex-1" />}
+                  <div className="flex shrink-0 gap-1.5">{pictureButtons}</div>
                 </div>
               )}
             </div>
-            {picker && detail?.voices && (
-              <VoicePicker
-                lines={detail.voices.map(([cue, name]) => ({ cue, name: p.voiceName(cue, name), length: detail.voiceLen?.[cue] }))}
-                current={pageVoice}
-                lang={lang}
-                onClose={() => setPicker(false)}
-                onPick={(cue) => {
-                  const v = detail.voices!.find((x) => x[0] === cue)!;
-                  if (pageVoice?.cue !== cue) gachaSound.playCardVoice(series, voiceUrl(series, v), cue);
-                  else gachaSound.toggle();
-                  setPicker(false);
-                }}
-              />
+            {/* in full screen (the picture's box alone) the version switch is at its top left */}
+            {full && versionSwitch && (
+              <div className="absolute left-[max(0.625rem,env(safe-area-inset-left))] top-[max(0.625rem,env(safe-area-inset-top))] z-30 rounded-full bg-black/55 backdrop-blur">
+                {versionSwitch}
+              </div>
             )}
           </Stage>
-          {/* what the picture shows (the popup's Show segment): only where there's more than the art */}
-          {!!(card.home?.length || card.movie || detail?.training) && (
-            <div className="overflow-x-auto px-3 py-2.5 [scrollbar-width:none] lg:px-0">
-              <Segmented
-                label={p.show}
-                value={media}
-                options={[
-                  { value: "art" as const, label: p.art },
-                  ...(card.home?.length ? [{ value: "home" as const, label: p.home, icon: <Sparkles size={12} className="shrink-0" aria-hidden /> }] : []),
-                  ...(card.movie ? [{ value: "get" as const, label: p.get, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
-                  ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
-                ]}
-                onChange={(kind) => {
-                  if (kind === "get" || kind === "training") gachaSound.unlock(true); // a tap: browsers start sound only from one
-                  if (kind === media && (kind === "get" || kind === "training")) setReplayRun((n) => n + 1);
-                  setMedia(kind);
-                }}
-              />
+          {/* what the picture shows (the popup's Show segment), only where there's more than the art; at its right (or
+              under it, where both don't fit) the version switch, but for full screen */}
+          {(showsMore || (!full && versionSwitch)) && (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-3 py-2.5 lg:px-0">
+              {showsMore && (
+                <div className="min-w-0 max-w-full overflow-x-auto [scrollbar-width:none]">
+                  <Segmented
+                    label={p.show}
+                    value={media}
+                    options={[
+                      { value: "art" as const, label: p.art },
+                      ...(card.home?.length ? [{ value: "home" as const, label: p.home, icon: <Sparkles size={12} className="shrink-0" aria-hidden /> }] : []),
+                      ...(card.movie ? [{ value: "get" as const, label: p.get, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                      ...(detail?.training ? [{ value: "training" as const, label: p.training, icon: <Play size={12} className="shrink-0 fill-current" aria-hidden /> }] : []),
+                    ]}
+                    onChange={(kind) => {
+                      if (kind === "get" || kind === "training") gachaSound.unlock(true); // a tap: browsers start sound only from one
+                      if (kind === media && (kind === "get" || kind === "training")) setReplayRun((n) => n + 1);
+                      setMedia(kind);
+                    }}
+                  />
+                </div>
+              )}
+              {!full && versionSwitch}
             </div>
           )}
         </div>
@@ -664,7 +656,7 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
                     return <SkillRow key={i} kind={kind} skill={s} skey={k} level={sLv} detail={detail!} lang={lang} none={p.none} />;
                   })}
                 </ul>
-                {lang === "en" && detail?.en && <SkillCredit mode={mode} src={detail.en.src} />}
+                {lang === "en" && detail?.en && <SkillCredit ai={keys.some((k) => !!k && !!detail!.en?.skills[k]?.a && !!englishAt(detail!, k, sLv))} />}
               </Section>
             </>
           )}
@@ -689,6 +681,12 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
             <BannerList label={p.featured} ids={fb} titles={titles} href={gachaHref} lang={lang} />
             {pool.length > 0 && <PoolList label={p.pool} more={p.morePool} ids={pool} titles={titles} href={gachaHref} lang={lang} />}
             {!!detail?.tickets?.length && <Tickets label={p.tickets} more={p.moreTickets} tickets={detail.tickets} lang={lang} />}
+            {lang === "en" && !!detail?.tickets?.length && !!detail.en?.src?.includes("l") && (
+              <p className="mt-2 text-[11px] text-muted">
+                English ticket names from{" "}
+                <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">linkura-master-translation</a>.
+              </p>
+            )}
             {detail && !fb.length && !pool.length && !detail.gp && !detail.tickets && <p className="font-jp text-sm text-muted">{p.noSource}</p>}
           </Section>
 
@@ -715,7 +713,21 @@ export function CardPage({ series, cards, index, lang, save, list, onBack, onOpe
           </div>
         </div>
       </div>
-      {zoom && <Zoom src={assetUrl(fullArt(artId))} alt={title} close={p.close} rotateLabel={p.rotate} upright={isVertical(card)} onClose={() => setZoom(false)} />}
+      {zoom && (
+        <Zoom
+          src={assetUrl(fullArt(artId))}
+          alt={title}
+          close={p.close}
+          rotateLabel={p.rotate}
+          upright={isVertical(card)}
+          onClose={() => setZoom(false)}
+          voice={pageVoice}
+          lang={lang}
+          buttons={(bump) => voiceButtons(bump, true)}
+          subtitles={<HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={44} />}
+          menuOpen={picker}
+        />
+      )}
       {docked && pageVoice && (
         <>
           {/* room under the page's end, so the dock doesn't cover it */}
@@ -737,6 +749,67 @@ const fmtDate = (iso: string, lang: Lang) => {
   const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
   return lang === "en" ? `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}` : `${y}/${m}/${d}`;
 };
+
+/**
+ * The play bar's showing and hiding, the picture's and the art's full screen's: shown for a new line and, while it
+ * plays, for 3 s after a touch or a mouse move over the picture (as on YouTube: held, ended or its file downloading, it
+ * stays; the mouse resting on a control, or a control with keyboard focus, or the line list open keeps it); the mouse
+ * leaving it hides it.
+ */
+function useBarShown(voice: ActiveVoice | null, hold = false) {
+  const [shown, setShown] = useState(true);
+  const timer = useRef(0);
+  const voiceRef = useRef(voice);
+  voiceRef.current = voice;
+  // `hold`: the line list is open out of its button, the bar and buttons with it stay up
+  const holdRef = useRef(hold);
+  holdRef.current = hold;
+  const overControls = useRef(false);
+  const focusInControls = useRef(false);
+  const bump = useCallback(() => {
+    setShown(true);
+    clearTimeout(timer.current);
+    if (voiceRef.current?.playing && !holdRef.current && !overControls.current && !focusInControls.current) timer.current = window.setTimeout(() => setShown(false), 3000);
+  }, []);
+  const hide = useCallback(() => {
+    clearTimeout(timer.current);
+    setShown(false);
+  }, []);
+  // (a new line, a start, a hold or an end shows it again; once a downloading line starts, its 3 s begin)
+  useEffect(() => bump(), [voice?.id, voice?.playing, voice?.paused, voice?.ended, hold, bump]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  /** on the picture: the mouse moving over it (bringing the bar back if `mouseShows`) or leaving it */
+  const pointer = (mouseShows: boolean): StagePointer => ({
+    onPointerMove: (e) => {
+      if (e.pointerType !== "mouse") return;
+      overControls.current = !!(e.target as Element).closest(CONTROLS);
+      if (mouseShows && voiceRef.current) bump();
+    },
+    onPointerLeave: (e) => {
+      if (e.pointerType !== "mouse") return;
+      overControls.current = false;
+      if (voiceRef.current?.playing && !holdRef.current && !focusInControls.current) hide();
+    },
+    // a touch: the mouse isn't resting on a control (a trackpad's last hover doesn't hold the bar up)
+    onPointerDownCapture: (e) => {
+      if (e.pointerType !== "mouse") overControls.current = false;
+    },
+  });
+  /** on the box of controls */
+  const focus: Pick<React.HTMLAttributes<HTMLDivElement>, "onFocus" | "onBlur"> = {
+    onFocus: (e) => {
+      if (!keyboardFocus(e.target)) return;
+      focusInControls.current = true;
+      bump();
+    },
+    onBlur: (e) => {
+      if (!focusInControls.current || e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+      focusInControls.current = false;
+      bump();
+    },
+  };
+  return { shown, bump, hide, pointer, focus };
+}
 
 function NavButton({ to, label, onOpen, children }: { to: number | null; label: string; onOpen: (s: number) => void; children: ReactNode }) {
   return (
@@ -767,7 +840,7 @@ function StageArt({ id, alt, onReady }: { id: number; alt: string; onReady: () =
  * line is on the channel follows the line's clock: held when it's held, and on a seek moved to the same point, in its
  * intro or, past it, its loop (a part not on screen loads from that point).
  */
-function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, prev, next, onOpen, replayRun, trainingStartsLoop, detail, subsOn, movieVoice, onTap, pointer, subLift = 54, children }: {
+function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, prev, next, onOpen, replayRun, trainingStartsLoop, detail, subsOn, movieVoice, onTap, pointer, children }: {
   boxRef: React.RefObject<HTMLDivElement>;
   /** full screen: it fills the screen, and a swipe doesn't leave the card */
   full: boolean;
@@ -793,8 +866,6 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
   onTap?: (mouse: boolean) => void;
   /** the mouse moving over the picture or leaving it */
   pointer?: StagePointer;
-  /** the subtitle's height over the picture's bottom, px: above its controls */
-  subLift?: number;
   children: ReactNode;
 }) {
   const [getPart, setGetPart] = useState<"in" | "loop">("in");
@@ -1047,6 +1118,7 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
   return (
     <div
       ref={boxRef}
+      data-picture
       className={`relative flex w-full touch-pan-y items-center justify-center overflow-hidden bg-black ${full ? "h-full" : "aspect-[1280/830] lg:rounded-xl"}`}
       {...pointer}
       onPointerDown={(e) => {
@@ -1112,7 +1184,7 @@ function Stage({ boxRef, full, nativeFull, card, series, media, artId, homeId, p
         }
       />
       {/* just above the bottom row of controls */}
-      <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={subLift} />
+      <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} enabled={subsOn} lift={54} /* above the picture's row of controls */ />
       <CornerLoading waiting={held.waiting} progress={held.progress} className="right-3 top-3" />
       {children}
     </div>
@@ -1180,6 +1252,7 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
   const lv = Math.min(level, skillLevels(skill));
   const ap = apAt(skill, lv);
   const en = lang === "en" ? englishAt(detail, skey, lv) : null;
+  const ai = !!en && !!detail.en?.skills[skey]?.a;
   return (
     <li className="flex gap-3 border-b border-line py-3 last:border-0">
       {skill.i ? <img src={assetUrl(skillIcon(skill.i))} alt="" loading="lazy" className="h-11 w-11 shrink-0 object-contain" /> : <span className="h-11 w-11 shrink-0" />}
@@ -1188,6 +1261,7 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-jp text-sm font-medium">
           {en?.name ?? skill.n}
           {!!ap && <span className="rounded-full bg-action-gradient px-2 py-px font-sans text-[11px] font-medium text-white">AP {ap}</span>}
+          {ai && <span className="rounded-full border border-line px-2 py-px font-sans text-[11px] font-medium text-muted">AI</span>}
         </div>
         {en && <div className="font-jp text-[11px] text-muted">{skill.n}</div>}
         <p className="mt-1 font-jp text-[13px] leading-relaxed text-fg/85">
@@ -1203,10 +1277,10 @@ function SkillRow({ kind, skill, skey, level, detail, lang, none }: { kind: stri
   );
 }
 
-function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
-  // School Idol Stage skills are the site's own English ("s", #547); the rhythm game's are linkura's; card titles kachagain's
-  // and Idol Story's (data_cache/card_titles_en.json)
-  const hasLinkura = mode === "rg" && !!src?.includes("l");
+function SkillCredit({ ai }: { ai: boolean }) {
+  // both games' skills are the site's own English ("s", #547 and 2026-12-30), written with AI: they say AI next to their
+  // name. Card titles are kachagain's and Idol Story's (data_cache/card_titles_en.json); select ticket names are credited
+  // by the tickets
   const link = "text-action underline underline-offset-2";
   return (
     <p className="mt-2 text-[11px] text-muted">
@@ -1214,14 +1288,7 @@ function SkillCredit({ mode, src }: { mode: "sis" | "rg"; src?: string[] }) {
       <a href="https://kachagain.com/linklike/cards.php" target="_blank" rel="noreferrer" className={link}>kachagain</a>
       {" and "}
       <a href="https://idol.st/LinkLike/cards/" target="_blank" rel="noreferrer" className={link}>Idol Story</a>
-      {hasLinkura && (
-        <>
-          ; skill text from{" "}
-          <a href="https://github.com/idol-bbq-utils/linkura-master-translation" target="_blank" rel="noreferrer" className={link}>linkura-master-translation</a>
-          , with the game's numbers
-        </>
-      )}
-      .
+      .{ai && " Skills marked AI were translated with AI and may have mistakes."}
     </p>
   );
 }
@@ -1385,10 +1452,30 @@ function MemberStrip({ list, current, cards, lang, onOpen, labels }: { list: num
 /**
  * The art full screen, pinch-zoomable (the browser's own zoom on the image), and turnable a quarter at a time (the button
  * or R): it turns clockwise over 0.35 s, its size following so it always fits the screen (on its side, the image's width
- * is held to the screen's height). A vertical card's art (BR: stored a quarter turn round) opens upright.
+ * is held to the screen's height). A vertical card's art (BR: stored a quarter turn round) opens upright. The card's
+ * voice lines come with it, as on the picture: the line list and subtitles buttons at the bottom right, the play bar
+ * beside them while a line is on (shown and hidden as the picture's is; a tap on the art shows or hides it, a tap
+ * around it brings a hidden one back before it closes the view), the line subtitled over them.
  */
-function Zoom({ src, alt, close, rotateLabel, upright, onClose }: { src: string; alt: string; close: string; rotateLabel: string; upright: boolean; onClose: () => void }) {
+function Zoom({ src, alt, close, rotateLabel, upright, onClose, voice, lang, buttons, subtitles, menuOpen }: {
+  src: string;
+  alt: string;
+  close: string;
+  rotateLabel: string;
+  upright: boolean;
+  onClose: () => void;
+  /** the card's line on the voice channel */
+  voice: ActiveVoice | null;
+  lang: Lang;
+  /** the line list and subtitles buttons (`bump` keeps this view's bar up) */
+  buttons: (bump: () => void) => ReactNode;
+  subtitles: ReactNode;
+  /** the line list is open (out of its button, in `buttons`) */
+  menuOpen: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
+  const bar = useBarShown(voice, menuOpen);
+  const mousePress = useRef(false);
   // degrees turned so far: it only ever adds a quarter, so the turn always animates clockwise
   const [turn, setTurn] = useState(upright ? 90 : 0);
   const sideways = turn % 180 !== 0;
@@ -1413,16 +1500,21 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose }: { src: string;
     return () => removeEventListener("keydown", onKey);
   }, []);
   return (
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={onClose}>
+    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={alt} data-picture className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black outline-none" onClick={() => (voice && !bar.shown ? bar.bump() : onClose())} {...bar.pointer(true)}>
       <img
         src={src}
         alt={alt}
-        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => (mousePress.current = e.pointerType === "mouse")}
+        onClick={(e) => {
+          e.stopPropagation();
+          // (a click only shows it: the next mouse move would bring it straight back)
+          if (voice) (mousePress.current || !bar.shown ? bar.bump() : bar.hide());
+        }}
         onLoad={(e) => e.currentTarget.naturalHeight && setAspect(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)}
         className="max-w-none transition-transform duration-[350ms] ease-out motion-reduce:transition-none"
         style={{ touchAction: "pinch-zoom", width: fitW, height: fitW / aspect, transform: `rotate(${turn}deg) scale(${scale})` }}
       />
-      <div className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
+      <div data-picture-top className="fixed right-3 top-[max(12px,env(safe-area-inset-top))] flex gap-2">
         <button
           type="button"
           onClick={(e) => {
@@ -1438,6 +1530,18 @@ function Zoom({ src, alt, close, rotateLabel, upright, onClose }: { src: string;
         <button type="button" onClick={onClose} aria-label={close} title={close} className={`flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white ${FOCUS}`}>
           <X size={18} />
         </button>
+      </div>
+      {/* the subtitle just above the row, both clear of an iPhone's home bar */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 bottom-[max(0.625rem,env(safe-area-inset-bottom))]">{subtitles}</div>
+      {/* hidden, the row only fades out: its buttons stay in the tab order (a key brings it back). Only the bar and the
+          buttons take a tap: the black either side of them still closes the view */}
+      <div
+        className={`pointer-events-none absolute inset-x-2.5 bottom-[max(0.625rem,env(safe-area-inset-bottom))] z-30 flex items-center justify-end gap-1.5 transition-opacity duration-200 ${voice && !bar.shown ? "opacity-0" : "[&>*]:pointer-events-auto"}`}
+        onClick={(e) => e.stopPropagation()}
+        {...bar.focus}
+      >
+        {voice && <VoiceBar voice={voice} lang={lang} onInteract={bar.bump} className={BAR_CLASS} />}
+        <div className="flex shrink-0 gap-1.5">{buttons(bar.bump)}</div>
       </div>
     </div>
   );

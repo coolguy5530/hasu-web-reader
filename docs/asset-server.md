@@ -9,35 +9,30 @@ to download and upload, and how the app loads them. Checked against the live buc
 | Piece | What it is |
 | --- | --- |
 | `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to a signed URL for `<path>` in the bucket: on the Cloud CDN for versioned requests (since 2026-12-18), a GCS V4 URL otherwise (up to 7 days for versioned links, 1 hour otherwise). |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (`SIGNING_MODE=r2`, since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; `SIGNING_MODE=cdn` is the rollback. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
-| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. Since 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sends versioned requests here instead of `storage.googleapis.com`. See "Cloud CDN" below. |
+| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. From 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) to the switch to R2 on 2026-12-30 08:40 UTC the signer sent versioned requests here; it's now the rollback (`SIGNING_MODE=cdn`), kept about two weeks. See "Cloud CDN" below. |
+| Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | A public mirror of the served folders (53 GB) on Cloudflare, which charges nothing for downloads (#753, since 2026-12-29). Filled from the bucket by the Cloud Run job `hasu-r2-sync` (`services/r2-sync/`). Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, signer `00024-8xw`) the signer sends every request there, and pages build their links to it. See "Cloudflare R2" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
 | `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 | `hasu-gp` and `gs://hasu-archive-gp` | The Live Grand Prix service (`services/gp/`, `https://hasu-gp-396219585185.us-central1.run.app`, `docs/grand-prix.md`): Discord sign-in, counted runs replayed on the stage engine, rankings. Its private bucket holds players, runs and the days' boards; its service account (`hasu-gp`) has `objectUser` on it, and so does `hasu-admin`. It never touches this bucket. |
 
-```
-browser (Pages or localhost)
-   │ GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb   (Origin: coolguy5530.github.io)
-   ▼
-Cloud Run hasu-asset-signer ── checks origin + prefix, signs with IAM signBlob
-   │ 302 Location: https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&Signature=…  (Cloud CDN, below;
-   │               unversioned requests: https://storage.googleapis.com/hasu-archive-assets/…?X-Goog-Signature=…)
-   ▼
-the CDN (or GCS) serves the bytes (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
-```
-
-Since the prefix signatures (2026-12-20, "Prefix signatures" below) a page that has them skips the signer for
-versioned files and asks the CDN directly:
+Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, "Cloudflare R2" below):
 
 ```
-browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base, expires, prefixes }
-browser ── GET https://249.242.233.8.bc.googleusercontent.com/3d/costume/x/x.glb?v=…&URLPrefix=…&Expires=…&KeyName=…&Signature=…
+browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base: https://assets.hasu-archive.com, prefixes: { "3d/": "", … } }
+browser ── GET https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…        (a page with that answer: no signer hop)
+browser ── GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb?v=…     (the first load, unversioned files, live/<id>/index.json)
+   │ 302 Location: https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…
    ▼
-the CDN serves the bytes (the same cache entry as a per-file link: its cache key is path + v)
+Cloudflare's cache, filled from the R2 bucket (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
 ```
+
+Until then (and on a rollback to `SIGNING_MODE=cdn`) the 302 went to a signed Cloud CDN link for versioned requests
+(`https://249.242.233.8.bc.googleusercontent.com/…?v=…&Signature=…`) and to a 1-hour GCS V4 link otherwise, and pages built
+prefix-signed CDN links themselves ("Prefix signatures" below).
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
 (`gs://hasu-web-reader-assets`, `gs://hasu-web-reader-docs`, `https://hasu-asset-signer-278890546984.us-central1.run.app`).
@@ -87,7 +82,7 @@ Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `arch
 | `live/` | 22,690 | 28.5 GB | yes |
 | `pjsk/` | 946 | 0.2 GB | yes |
 | `gacha/` (since 2026-12-18; the card pages' folders since 2026-12-19) | 15,692 | 3.3 GB | yes |
-| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below) | 11,760 | 2.9 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
+| `campus-web/` (since 2026-12-27: the campus walk's Unity web build, below; a folder per build, one on 2026-12-29) | 12,797 | 3.5 GB | yes (loaded only by a beta page, but signed for every allowed origin) |
 | `tools/` | 183 | 0.7 GB | no |
 | `docs/` | 7 | < 0.1 GB | no |
 | `archive/hls/` | 2,417 | 503 GB | no |
@@ -184,7 +179,27 @@ live/
                            personal Live Grand Prix logos, 2.9 MB, 2026-12-27, docs/grand-prix.md), heart/,
                            sound/, menu/ (77 of the game's out-game pictures: mode buttons, tickets, hearts, pins, Daily cells,
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
-                           places, export_stage_maps.py; both 2026-12-28). Under live/ because the signer already serves that prefix
+                           places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
+                           export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
+  campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
+                           docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 40 of the rhythm game's
+                           HUD sprites from the APK's built-in data (score and combo digits, judgement words, ring gauges,
+                           the clock icon, the rank hexagon, the RESULT letters, the speech bubble, the glossy key-cap
+                           button) as lossless WebP, 205 KB, and hud.json (each one's size and nine-slice border). Under
+                           live/ for the same reason. (The key-cap button isn't in the bucket's gacha/ui/, 2026-12-30.)
+  campus-mirror/           the campus walk's places from its reference (a side quest on the beta only: its code and
+                           docs/campus.md "Places" are on beta-slice/campus-walk; 2026-12-30, the user's OK, the port plan's D2):
+                           hoo-knows' campus archive of 蓮を散歩, its `?seamless` preview's files, from the private backup
+                           (~/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/). interiors/: its
+                           manifest.json (57 KB), its 33 room GLBs (47.6 MB: KHR_mesh_quantization, WebP textures, unlit,
+                           lightmaps in material extras) and shared/ (73 WebP textures several rooms share, 4.6 MB, which the
+                           GLBs point at). Under live/ for the same reason.
+  campus-day/              the campus walk's day pieces (a side quest on the beta only: its code, make_campus_day.py and
+                           docs/campus.md "By day and through the year" are on beta-slice/campus-walk; 2026-12-30), copied
+                           out of our exports as they are: sky.glb, the story's school yard set's sky dome (ppadv159,
+                           0.06 MB), and sakura.glb, stage 33's two dense cherry sprays with their blossom material
+                           (2.1 MB), instead of the 13 MB set and the 21 MB stage (the user, 2026-12-30). Under live/ for
+                           the same reason.
   sifas-so1060/            a SIFAS MV danced by Hasu members (sifas_export.py, a side quest on the beta only;
                            uploaded 2026-12-19, nothing on main links to it): no venue, expressions or items
     index.json               members, costumes, timing, setlist cues, stage (alst_export.py)
@@ -199,7 +214,7 @@ live/
       `scripts/webp_live_textures.py`; the PNGs before stay for older pages and JSON), the 3D noise textures `vlb_noise3d.bin` and
       `Laser3Dtex2510.bin`),
       camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
-      index.json timelineCameras; so far fes-20260330)
+      index.json timelineCameras; fes-20260330, fes-20251031, fes-20251228 since 2026-12-30)
       effects.json + effects/ (the timelines' particle effects and light patterns on the members:
       <timeline>.json and their .webp textures (lossless; .png before 2026-12-21, kept),
       export_live_effects.py; fes-20260330, fes-20251031, fes-20251228, fes-20250629)
@@ -425,25 +440,65 @@ own Android asset bundles**, re-marked for WebGL). Everything else the site serv
 first prefix that serves the game's raw bundles. Built and uploaded from hasu-campus (its README, "The web build"), not
 from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays it (docs/campus.md on its slice).
 
-- **Signed by prefix.** At start the player fetches `files.json` and about 1,664 small files (209 MB), then bundles per
-  place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those URLs. The page
-  sets that to `v=<version>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the player at
-  `<cdn>/campus-web/StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). With prefix
+- **One folder per build** (since 2026-12-28, hasu-campus #151): each build goes to its own `campus-web/<build id>/`, in
+  the layout above (the unchanged files copied inside the bucket), never into the folder the beta plays: an in-place
+  upload had the CDN mix two builds until the redeploy, and the beta crashed (2026-12-28). A build's folder is never
+  written again once it's up. 2026-12-29: the beta plays `campus-web/2516986dd42f/` (hasu-campus `fa512c5`, 3.46 GB, with
+  the concerts); the first build at the folder's top (`Build/`, `StreamingAssets/`, `TemplateData/`, `index.html`) was
+  removed once the beta played it, and `5020cc26c884/` (3.46 GB, another hasu-campus checkout's upload of the same hour,
+  never played) once the beta followed the pointer (2026-12-29, the user's OK).
+- **The pointer** (since 2026-12-29, hasu-campus #165): `campus-web/current.json` (`Cache-Control: no-store`,
+  `application/json`), `{ "folder": "campus-web/2516986dd42f/", "build": "2516986dd42f", "at": … }`, names the build the
+  beta plays, and the page (`POINTER` in the beta's `src/campus/full/main.ts`) reads it before the player loads. hasu-campus's
+  `web_sync.mjs --upload` rewrites it only after a new folder passes its check through the CDN, and only if nothing moved
+  it meanwhile; `--point <build id>` rolls back to an older folder. So **a campus release needs nothing from
+  hasu-web-reader**: no constant, no regenerated versions, no beta deploy. `web_sync.mjs` takes the `const POINTER =
+  "campus-web/current.json";` declaration on `beta` as the sign that the page follows the pointer, reads the pointer for
+  the folder the beta plays, and never uploads into that one. The page fetches it **through the signer**, not the CDN,
+  whose `FORCE_CACHE_ALL` keeps everything a week whatever its `Cache-Control`: unversioned, the signer 302s to a short
+  GCS link (its own 302 has `max-age=900`, which the page's `cache: "no-store"` skips), so the object's `no-store` holds.
+  `build` must be 12 hex digits and `folder` `campus-web/<build>/`; a pointer that can't be read stops the page with
+  "Couldn't load the campus" (as an unreachable signer does) and no fallback folder, which would need keeping in step.
+  Checked 2026-12-29 with the beta's `Origin`: signer 302 → GCS 200, both `Access-Control-Allow-Origin: *`; beta
+  `8e76f4d5` deployed with it. Never remove `current.json` or the folder it names. An older folder is still read by tabs
+  opened before the pointer moved (the player fetches each place's bundles as it's walked to) and is `--point`'s way back,
+  so remove one only once neither matters.
+- **Uploaded on its own, pointed by the user** (since 2026-12-29, hasu-campus #188). A launchd agent on the Mac
+  (hasu-campus `tools/web_sync_auto.mjs`) builds, checks and uploads the newest hasu-campus main, at most every 3 hours,
+  into a new folder. It doesn't move the pointer: the user OKs each build onto the beta (`web_sync.mjs --point <build
+  id>`). After each upload it removes old folders itself (`--remove-old`). It keeps the newest 3 whole builds, the folder
+  the pointer names and the one it named before (`previous` in `current.json`, the rollback). So a hasu-web-reader
+  session doesn't remove `campus-web/` folders any more.
+- **Signed by prefix.** At start the player fetches `files.json` and about 1,631 small files (99.5 MB, 2026-12-29), then
+  bundles per place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those
+  URLs. The page sets that to `v=<build id>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the
+  player at `<cdn>/<folder>StreamingAssets`, so every file is one direct CDN request ("Prefix signatures" below). The
+  signature is the signer's one for `campus-web/`, which covers every build folder: there's none keyed by the build's
+  folder, and the page looking one up that way would send every file through the signer. With prefix
   signing off (the rollback) the page points the player at the signer instead: a round trip per file, about 1,664
   redirects for a start, and the build's 11,760 files can fill half of the signer's 20,000-entry link cache.
-- **One version for the folder** (`WHOLE_FOLDERS` in `update_asset_versions.py`, `"campus-web"` in
-  `src/assetVersionsBeta.ts`): the player adds the same query to every URL, so a version per directory couldn't be used.
-  The CDN's cache key is path + `v`, so after a re-upload regenerate the versions and deploy the beta; every file of
-  the build is then fetched again once (from the bucket into the CDN, and by each browser). Without that the CDN keeps the
-  old files for up to 7 days, or purge them: `gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn
-  --project=hasu-archive --path="/campus-web/*"`.
-- **No `Cache-Control` on the objects** (uploaded by hasu-campus, not `upload_assets_gcs.sh`): the CDN's `FORCE_CACHE_ALL`
+- **The build's id is the version** (since 2026-12-29): the player adds the same query to every URL, so a version per
+  directory couldn't be used, and a build's folder never changes, so its id versions every file in it (`v=<build>`).
+  `campus-web/` is in none of the `update_asset_versions.py` tables. A new build leaves the cached files of the one the
+  beta plays alone. From 2026-12-27 to 2026-12-29 the whole prefix had one version (`WHOLE_FOLDERS`, `"campus-web"` in
+  `src/assetVersionsBeta.ts`), so any upload refetched the build the beta played (#733).
+- **The concerts come from `live/`** (since 2026-12-29, hasu-campus #142): the player asks the page for each concert
+  file's URL through `window.hasuAssetUrl(path)` (`index.json`, the motion/lip chunks, `audio.m4a`,
+  `live/screen/<clip>.mp4`), and the page answers with a direct CDN link on the `live/` prefix signature and the
+  directory's version from `src/assetVersions.ts`, `index.json` included (the site's `assetUrl` keeps it on the signer to
+  count live-viewer opens; the walk lists all twenty concerts each visit). Nothing for the concerts is in `campus-web/`.
+  Checked 2026-12-29 against beta `05ad9b2f`'s page in headless Chrome (hasu-campus's `livecheck=1`): The Buds, both halls
+  and the dome played, clock within 0.3 ms of the audio; 7,115 requests to `campus-web/2516986dd42f/` and 159 to `live/`,
+  all direct, signed and versioned; the signer saw only `/sign-prefixes`. In an earlier run, four bundles there came back
+  403 from the CDN and gave 200 with the same signature a minute later (not seen again).
+- **No `Cache-Control` on the build's files** (uploaded by hasu-campus, not `upload_assets_gcs.sh`; only `current.json`
+  has one, `no-store`): the CDN's `FORCE_CACHE_ALL`
   gives browsers its 7-day client TTL anyway, but a link to GCS itself (`SIGNING_MODE=gcs`, or unversioned) isn't cached.
 - **Live since signer revision `hasu-asset-signer-00022-5sr`** (2026-12-27, deployed from `main` 5dafa120): checked that
   day, a `campus-web/` file with its prefix signature → 200 from the CDN (`Access-Control-Allow-Origin: *`,
   `Cache-Control: public,max-age=604800`); unsigned, or with the `3d/` signature → 403. The beta's page then loaded the
   walk in headless Chrome with all of its 239 requests direct to the CDN (docs/campus.md on its slice).
-- **Exposure.** Its prefix signature opens all 2.9 GB, the game's bundles included, to whoever forges an allowed `Origin`
+- **Exposure.** Its prefix signature opens every build folder in it (3.5 GB on 2026-12-29), the game's bundles included, to whoever forges an allowed `Origin`
   for a week (as every served prefix is: "Prefix signatures", "Exposure"). Taking `campus-web/` off `ALLOWED_PREFIXES`
   and redeploying the signer stops new links; links already handed out work until they expire.
 
@@ -609,7 +664,8 @@ scripts/update_store_manifest.sh
   2,985 files (4.6 GB) out of date, because worktree exports were uploaded but never copied back, and
   the user had to download them again;
 - finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
-  "Asset versions" below).
+  "Asset versions" below). Since #753 it first runs the R2 mirror (`hasu-r2-sync`) over the folders whose versions
+  changed and waits for it, and writes nothing if that fails ("Cloudflare R2" below; `HASU_R2_SYNC=off` skips it).
 
 `update_store_manifest.sh` lists `story/voice`, `story/stills`, `story/movies`, `assets/charaicon`, `3d/motions`, `3d/ppadv`, `3d/tears` and
 `bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
@@ -685,11 +741,13 @@ Paths in the bucket aren't versioned, so the URLs are:
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
-  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`) in
+  puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`, `live/campus-hud/`, `live/campus-mirror/`,
+  `live/campus-day/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
   register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build
-(`campus-web/`) has one version for the whole folder (above, "The campus walk's web build"). It covers the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
+  (`campus-web/`) is in none: its page versions each build's files by the build's id (above, "The campus walk's web
+  build"). The tables cover the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
@@ -847,7 +905,9 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
   episode is one row (its card from `story_index.json`, offline its first part's picture; its term, how many parts) that
   opens a page of its parts, a live a row of its own that plays; every picture is cropped to 16:9. The episode's page is
   the screen's own state, not a history entry (the front page switches tabs with `replaceState` and has no `popstate`). The installed app opened offline starts
-  on it, and the other tabs say it's offline with a link to it. In a browser tab that can install the site, the
+  on it. Offline, the other tabs are a blank page saying so, with a Go to Downloads button, as a phone's video app
+  has it (2026-12-29; their lists, the tagline and the footer come back, and their files load, when the connection
+  does; without downloads here it says to connect). In a browser tab that can install the site, the
   buttons say downloads are in the app and how to install it (`install.tsx`); in one that can't, there are none. The
   phone's bar has the Downloads tab in every browser (2026-12-28, so MENU stays in the middle); outside the app it says
   how to install it, or that this browser can't.
@@ -927,7 +987,10 @@ Per request:
    entry per object; a different version replaces it, so made-up `v` values can't grow it.
    With `SIGNING_MODE=cdn` it signs a Cloud CDN link instead, with the same dates and expiry (see "Cloud CDN"
    below); `CDN_BASE_URL`, `CDN_KEY_NAME` (`env.yaml`) and `CDN_SIGNING_KEY` (secret) must all be valid or the
-   revision fails to start.
+   revision fails to start. With `SIGNING_MODE=r2` (#753) every request, versioned or not, gets a plain link to
+   `R2_BASE_URL` (`<R2_BASE_URL>/<path>[?v=…]`, nothing signed; an invalid one fails the start too), except under
+   `PROTECTED_PREFIXES`, which keep their signed GCS links; `/sign-prefixes` names that domain with an empty string
+   per prefix ("Cloudflare R2" below).
 6. 302 (its CORS headers include `Timing-Allow-Origin: *`, for the load reports' Resource Timing) with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
    link expires), `max-age=900` otherwise. It never checks that the object exists: a
    missing file shows up as a 404 after the redirect: from the CDN host for versioned requests (cached for 60 s,
@@ -1162,6 +1225,114 @@ Oceania, $0.20 China (first 10 TiB a month); cache fill $0.01/GiB within North A
 10,000 lookups; $0.008/GiB load balancer outbound processing on what isn't served from cache; Cloud Storage
 transfer to the CDN is free. Fixed: $0.025/hour for up to 5 forwarding rules (both rules together, ~$18.25/month)
 even with no traffic; the IP is free while a forwarding rule uses it, $0.01/hour if not.
+
+## Cloudflare R2
+
+Set up 2026-12-29 (#753) to take the site's downloads off Google's egress, about $550–650 of December's bill
+(`docs/monitoring.md`, "Not covered yet"). R2 charges nothing for downloads. The user chose a **public** bucket: it
+holds only what pages already hand to anyone who opens the site; `archive/`, `dump/` and `tools/` stay private on GCS.
+
+**The mirror below is transitional** (the user's decision, 2026-12-29; #755): it exists so GCS can stay the source of
+truth through the switch and `SIGNING_MODE=cdn` stays a rollback. Don't build on it. About two quiet weeks after the
+switch, everything that writes the served folders (the upload and version scripts, `check_store.py`, the exporters, the
+signer, monitoring and the admin site, hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs`) moves to writing R2 directly,
+then the mirror is retired and, the user's call, the GCS copies and the Cloud CDN go. **Until then nothing may write a
+served folder straight to R2**: the mirror deletes R2 objects GCS doesn't have and copies pointers (`campus-web/current.json`)
+over from GCS, so a direct write would be undone within the hour. hasu-campus keeps uploading `campus-web/` to GCS.
+
+```
+upload ──▶ gs://hasu-archive-assets (still the source of truth; every script writes here)
+              │ hasu-r2-sync (Cloud Run job): hourly over everything, and from update_asset_versions.py over changed folders
+              ▼
+         R2 bucket hasu-archive-assets (APAC) ── https://assets.hasu-archive.com (Cloudflare cache in front)
+              ▲
+browser ──────┘ direct links (/sign-prefixes names the domain with empty "signatures"), or the signer's 302 (SIGNING_MODE=r2)
+```
+
+**Cloudflare side** (account and the `hasu-archive.com` domain are the user's; zone on the Free plan). Set with the API
+token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone settings, DNS, Cache Rules, Transform Rules, WAF):
+- Bucket `hasu-archive-assets`, Standard, location hint **APAC**: on Dec 26–29 about 80% of the CDN's bytes went to Asian
+  edges (Hong Kong 42%, Osaka 16%, Tokyo 14%, then Singapore, Bangkok, Taipei). A bucket's location can't change.
+- Custom domain `assets.hasu-archive.com` (min TLS 1.2); `r2.dev` access stays off.
+- CORS as on the GCS bucket: GET/HEAD from `*`, `Range` allowed, Content-Type/Length/Encoding/Range and Accept-Ranges
+  exposed, max age 3600.
+- Cache Rules: everything cached at the edge for 7 days, keyed on the full URL (so `?v=` busts it), browser TTL from the
+  object (`max-age=604800`), a 4xx for 60 s, never a 5xx; URLs without `v=` an hour at the edge.
+- Transform Rules: `Timing-Allow-Origin: *` (the load reports' sizes), and `Cache-Control: public, max-age=3600` on
+  200s without `v=` (an unversioned R2 URL never changes, unlike the hourly GCS links it replaces; a Cache Rule's browser
+  TTL can't shorten a longer origin header).
+- Smart Tiered Cache on.
+- The zone's own settings (the user, 2026-12-30 morning; checked by API at 08:53 UTC): DNSSEC on (`pending` at the
+  registry then), Always Use HTTPS, minimum TLS 1.2, SSL `full`. The domain sends no mail, and says so: a null MX
+  (`MX 0 .`), SPF `v=spf1 -all`, DMARC `p=reject; sp=reject; adkim=s; aspf=s`. The only other record is the R2 custom
+  domain's `assets` CNAME.
+- Two WAF rules, made 2026-12-29 **disabled**, to enable at the switch (curl checks like `check.sh` would be blocked
+  before it). Measured on 6 h of Cloud CDN logs (Dec 26, 27 and 29; 246k requests, 1,888 IPs), each IP's busiest 10 s:
+  real browsers median 45–49, p90 306–322, max about 1,200–1,500 (iPhones loading a live or a story set reach
+  1,100–1,250); a crawler `archive-mirror/1.0` from one IP made 14% of all requests at 3,444 per 10 s;
+  `hasu-archive-personal/1.0` came from about 1,470 rotating IPs at ~5 requests each. With the signer's
+  `hasu-web-reader-mirror/1.0` and `hasu-web-reader-inventory/1.0` (#752) and a `node` client, none sends a `Mozilla/`
+  user agent.
+  - Custom rule (Block): `http.host eq "assets.hasu-archive.com" and not starts_with(http.user_agent, "Mozilla/") and not
+    cf.client.bot and not starts_with(http.request.uri.path, "/gacha/og/")`: link previews (`gacha/og/`, e.g.
+    Twitterbot, whose user agent has no `Mozilla/`) and verified bots pass. Our own tools that fetch assets must send a
+    `Mozilla/` user agent (`compare_story_youtube.py` does); the mirror uses the S3 endpoint, not this domain.
+  - Rate limiting (the Free plan's one rule: path and verified-bot fields only, counted per IP and data centre, 10 s
+    window, 10 s block): 2,500 requests per 10 s on every path, about 1.7× the busiest real browser. A backstop: on its
+    own it only halves `archive-mirror`.
+  - Left out: a Referer rule (the crawlers already fake `Origin`, so it stops nothing, and it risks the installed app
+    and embeds), and Bot Fight Mode (it can challenge asset fetches, and no rule can skip it).
+
+**The mirror** (transitional, above; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
+2 vCPU / 4 GiB, its own account `hasu-r2-sync` with `storage.objectViewer` on this bucket and the secrets
+`hasu-r2-access-key-id` / `hasu-r2-secret-access-key`: an R2 Object Read & Write token on the bucket, also in
+`~/.config/hasu/r2-access-key-id` and `r2-secret-access-key`). It copies the stored bytes (`raw_download`; GCS would
+decompress gzip-encoded objects for a client that doesn't ask for gzip) with Content-Type, Content-Encoding,
+Cache-Control, Content-Disposition and Content-Language, and sends the GCS MD5 as Content-MD5, so R2 refuses a copy that
+doesn't match. A file has changed when its GCS MD5 isn't its R2 ETag (R2's ETag is the MD5 of a single-part upload; every
+copy is one, as the largest served file is 137 MiB). It deletes what GCS no longer has (a full run at most `--max-deletes`, 2000;
+none in a run where a copy failed), lists R2 before GCS (so a file another run copies in meanwhile isn't taken for a
+deleted one), and copies `current.json` pointers last, only once everything else went in. One JSON line per run (`"event": "r2-sync"`) in the job's log.
+- `scripts/update_asset_versions.py` runs it over the folders whose versions changed and waits, before writing the
+  tables: a page given a new `v` before R2 has the file would get the old one under the new URL, kept for 7 days.
+- An hourly Cloud Scheduler trigger (`hasu-r2-sync-hourly`, :17) runs it over everything: direct `gcloud storage cp`
+  uploads, the campus walk's builds (not in the version tables), deletions.
+- By hand: `gcloud run jobs execute hasu-r2-sync --project=hasu-archive --region=us-central1 --wait
+  [--args=^|^--dirs=live/x,3d/y]`, or locally `uv run services/r2-sync/sync.py [--dirs …] [--check-headers] [--dry-run]`.
+- The local store keeps GLBs, KTX2, JSON and chunks **decoded**, the bucket encoded: never fill R2 from
+  `public/assets/`.
+
+**Checked 2026-12-29** on 15 real files (Brotli and gzip GLBs, gzip KTX2/JSON/lip chunk, m4a up to 137 MB, mp4, webm,
+WebP, a campus bundle; `.inspect-tmp/gcp-cost/r2-test/check.sh`): byte-identical bodies, `Content-Length` and
+`Content-Encoding` passed through (so `src/engine/download.ts`'s progress still works), 206 Range responses from cache,
+CORS preflight for `range`, and, in Chrome from the site's origin, Brotli/gzip decoding and Resource Timing sizes.
+`<audio>`/`<video>` playback needs real Chrome and iPhone Safari (the VS Code browser plays neither AAC nor WebM).
+
+**Switched 2026-12-30 08:40 UTC** with the user's OK (signer `00024-8xw`), after: the full copy (159,681 files,
+53.2 GB, 0 errors, 73 min), a `--check-headers` run (160,165 of 160,165 match), the hourly trigger, both WAF rules
+enabled (curl → 403, a browser and Twitterbot on `gacha/og/` → 200), and Chrome on a story part and a live, first
+through a local r2-mode signer, then on the deployed site: every asset from `assets.hasu-archive.com`, none failed, the
+live's `audio.m4a` playing. iPhone Safari wasn't checked before the switch (the user's call; the rollback is one setting).
+
+The steps, for a rollback and the record:
+1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
+2. Enable the two WAF rules (their ids: `GET /zones/<zone>/rulesets/phases/http_request_firewall_custom/entrypoint` and
+   `…/http_ratelimit/entrypoint`; `PATCH …/rulesets/<ruleset>/rules/<rule>` with `{"enabled": true}`, or the dashboard).
+3. Move the signer:
+```sh
+gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=r2
+gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=cdn  # rollback
+```
+   and make `env.yaml` match. From then on the signer hands out no GCS or Cloud CDN links (dev-key prefixes aside,
+   none set), which ends the crawls' GCS egress (#752). Pages pick up the new `/sign-prefixes` answer on their next
+   load (it's HTTP-cached up to an hour); until then they keep building CDN links, which keep working.
+4. Keep the Cloud CDN and its signing key for two quiet weeks (the rollback needs both), then remove the load balancer
+   and retire the key. Don't release the CDN's IP without the user's word.
+
+**Cost** (Cloudflare's prices on 2026-12-29): storage $0.015/GB-month for subscriptions started before 2027-01-01 until
+2027-03-15, then $0.0185; Class A (writes, lists) $4.50 per million, Class B (reads, HEADs) $0.36 per million, with 10 GB,
+1M and 10M a month free; no egress fees. Only cache misses reach R2. The hourly run lists the bucket (about 160 Class A
+list calls), so 115k a month.
 
 ## Deploying the site
 

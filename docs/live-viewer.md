@@ -415,7 +415,10 @@ the shift moves every start). Upload `motion/`, `lip/`, `sub/`, `index.json`, `i
 `camera.json` / `props.json` where the index has `camera` / `props` (Bloom Garden Party's camera.json was missed at
 first, putting its On air cuts 0.27 s ahead). A fresh ALST export also writes keys and files the live may not have
 shown before (`covers`, a `camera.json` for the other four ALST concerts): the 2026-12-14 run kept each index's key
-set and left those out. Lighting, effects and the song cameras are timed from each segment's start, so they follow
+set and left those out. On 2026-12-28 the four (撫子祭, A Day in Summer Light, 竜胆祭, The Buds) got their switcher
+(the user's go): an `--items` pass on each index's stored clock, of whose output only `camera.json` and the index's
+`camera` / `cameras` were taken (its `items.json`, reactions and foot shadows came out as the bucket's; `covers` is
+still left out). Lighting, effects and the song cameras are timed from each segment's start, so they follow
 `index.json`. The five concerts' `audienceReactions` (the crowd's operator reactions, "The crowd" below) were added
 the same way on 2026-12-14: an `--items` pass, of whose output only that key went into each index (and
 `mrs_export.py --reactions-only` for the seven MRS concerts since 2024-07-31).
@@ -532,7 +535,12 @@ streams too (below).
   rotation, fov, bool]` at 30 Hz) and the virtual camera (type 3), in one of two forms: `Prefabs/Camera/VirtualCamera`'s
   ReceivePacket, same layout (wm-20231102, wm-20231116), or `VirtualCameraContainer.ReceiveTransform`, ALST's packed
   position and rotation longs with no fov, so the viewer's 40° (wm-20231231 and the 2025 streams). 11 of the 61 cut to
-  the virtual camera. Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
+  the virtual camera. `mrs_export.py --camera-only` rewrites only camera.json and the index's `cameras` / `camera` on
+  the index's stored clock (2026-12-28; it gives wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
+  for byte). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
+  `props: 1`) but neither file was in the bucket, so On air fetched a 404 and held the view. Both now have them (28
+  and 133 switcher changes; fes-20240131's props.json from `--room-only`, its one prop hidden throughout).
+  Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
   about 18–20 samples a second (index.json fps 15 or 29). The video offset comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline =
   −539.56 s, against `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks
   each export and the batch re-exports once with the measured lag added past 0.08 s (not for the four 2023
@@ -1111,8 +1119,13 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
   is in `.inspect-tmp/live-backups/`). 竜胆祭 has them too (exported 2026-12-10: 7 songs, Dream Believers
-  `3d_timeline_0050048371`, 13 rigs; no `camera.json`, so On air follows the song cameras only). The Buds
-  still has timeline bundles too.
+  `3d_timeline_0050048371`, 13 rigs; its `camera.json` since 2026-12-28, before which On air followed the song cameras
+  only). The Buds after Snowmelt (fes-20251228) has them since 2026-12-30 (the campus walk's show, hasu-campus's port
+  item 13): the overture and its five songs, 9–13 rigs each, 557 kB–1.3 MB (its talks, house lights and `dark_2512` at
+  3215 s have no camera timeline); before, its `camera.json`'s Timeline cuts held the last view (on a cold load, the
+  viewer's own front view). Checked with `compare_archive.py` on air at 870, 1150, 1350, 1600, 2650 and (an MC)
+  1800 s: 1150–2650 s match the broadcast shot for shot; 870 s (Otome Anthology) is a damped shot on Ginko joined cold
+  (the capture seeks in), as above.
 
 ## Idol camera and the broadcast's Target camera (`src/live/idolCamera.ts`)
 
@@ -1983,7 +1996,10 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     reads `_CameraDepthTexture` too, so it uses the flares' two depth passes (members included).
   - Lasers (`dmx.json` fixtures of kind `laser`, `textures3d`, `dmx/Laser3Dtex2510.bin`; drawn in `dmxRender.ts`):
     the hall stages (26, 35, 37, 39) have 24 (601–624; 601 sits on an inactive object), but only 竜胆祭's
-    はじまりの羽音 (`3d_timeline_0050158371`) lights them. Each is a `FixturePropertySetter` whose beam renderer is a
+    はじまりの羽音 (`3d_timeline_0050158371`) lights them. Bloom Garden Party's, 撫子祭's and fes-20241028-2's
+    `dmx.json` (exported before lasers were drawn) still list theirs as `other`: every cue entry on them sets the
+    dimmer to 0 (3010, 2904 and 22 entries) and no effect or track touches them, so re-exporting (checked 2026-12-28)
+    would draw nothing and only cost a 256 KB noise texture and 24 materials; left as they are (the user, 2026-12-28). Each is a `FixturePropertySetter` whose beam renderer is a
     `LaserLightQuad` (Unity's Quad lying in x-z, z 0..1, scaled 50 under the tilt transform: a 50 m canvas from
     the head) with no beam transform, so the cues only reach it through pan/tilt, `_Zoom` (= the beam zoom in
     degrees, `InternalSetBeamScale` 0x4FC1EF8) and `_BaseColor` = (r, g, b, dim) through Color32 (`SetColor`
@@ -2704,7 +2720,11 @@ work, and the traps:
   `3d/costume/<id>/`, `live/cloth`, `live/face`, the hand item and fes-20251031's top folder and motion, lip and
   sub chunks). CI fails when a PR changes an input of a checked picture, and when the recorded MD5s aren't the
   bucket's (it recomputes `live/costume-thumb`'s version from them, as `update_asset_versions.py` does). Pictures
-  known to differ from a re-render but not uploaded yet only warn. When it fails:
+  known to differ from a re-render but not uploaded yet only warn. On PRs to `beta` (since 2026-12-30) the code and
+  asset inputs are compared with the PR's base instead of the record (`--against <base checkout>`; the bucket check is
+  the same): the record is of main's code, and beta's slices change the live stage (campus port track C: `LiveStage.ts`,
+  a new `liveCast.ts`, #772; its 474 re-renders matched the bucket's but weren't recorded, #774), so every PR to `beta`
+  failed it whatever it changed (61 of the 70 failed CI runs from 12-28 to 12-30 failed at this step). When it fails:
   1. Re-render into a folder of your own, not the store: `uv run scripts/costume_thumbs_receiver.py --out <dir>`,
      a dev server on the local store, `node scripts/render_costume_thumbs.mjs --site <dev server>` (all of them
      for a code change, `--ids` for costumes re-exported).
@@ -2724,7 +2744,9 @@ work, and the traps:
   matched the store's files, and the new objects checked to be those files gzipped (`gzip_live_chunks.py`). Likewise a folder that
   changed only in files a thumbnail never reads: on 2026-12-21 fes-20251031's `dmx.json`, `renderers.json` and `screens.json` were
   rewritten to the venue textures' WebP names, and thumbnails draw without the venue (`stage=0`, `setStage(false)`; those three
-  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. Likewise on 2026-12-28 (#690): `deferredMip0.ts` stopped counting the download worker's own 404 for a costume's top levels as missing (a header only downloaded pages' responses carry), importing that header from `src/downloads/format.ts`; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the hashes were updated, with `format.ts` added. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
+  load only once a venue is in, LiveStage.ts), so `live/fes-20251031`'s recorded version was updated. Again on
+  2026-12-28 (#727): its new `camera.json` and the index's added `camera` / `cameras` (nothing else in it changed) feed
+  only On air, which the driver never turns on, and the front view of a With×MEETS room with its venue shown. Likewise code that can't change a picture: on 2026-12-21 (#369) `deferredMip0.ts` gained a function only the story reader calls and `gamePropMaterial.ts` an argument the live viewer never passes; four thumbnails re-rendered with them matched the bucket's (0 changed), and the two files' recorded hashes were updated. Likewise on 2026-12-28 (#690): `deferredMip0.ts` stopped counting the download worker's own 404 for a costume's top levels as missing (a header only downloaded pages' responses carry), importing that header from `src/downloads/format.ts`; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the hashes were updated, with `format.ts` added. On 2026-12-22 (the manifest's 2026-12-23, UTC) three r170 → r187 (a new three version is an input) re-rendered all 474: 473 matched the bucket's; `3019104301` crossed the patch threshold (0.41%) on cloth settling half a pixel apart, which main's own re-render already shows below it (a 31-costume sample on main against the branch: 10 byte-identical, the rest at most 31/255 in speckles), so it was recorded stale, then uploaded at the user's word (#440; the old one is in the bucket's `tools/backups/live/costume-thumb-2026-12-22-before-440/`). On 2026-12-22 the switch-packet blinks and fades (`face.ts`, `LiveStage.ts`) left the thumbnails' face as it was: at fes-20251031 900 s Kaho holds slot 0 (next = last, since a switch at 787.9 s) with no blink under either rule; four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and `face.ts`'s and `LiveStage.ts`'s hashes were updated, with `faceTiming.ts` (the timing rules moved out of `face.ts`) added. On 2026-12-23 (#457) fes-20251031's re-exported
   `expressions.json` (repeated switch packets kept) gave `live/fes-20251031` a new version; at 900 s every member's newest
   packet is still 58 s or more earlier with the same expressions in both files (no blink, no fade), so the recorded
   version was updated. Later that day (#467) `faceTiming.ts` stopped fading and blinking on a switch at exactly 0 s;
@@ -2736,7 +2758,7 @@ work, and the traps:
   gained `characterOf` and the catalog loader moved from `wardrobe.ts` to `costumeCatalog.ts` (re-exported, the same
   code); four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the three files'
   hashes were recorded. A change outside the hashed files that still
-  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught.
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client
@@ -2772,6 +2794,17 @@ Hair, ribbons and skirts move with each costume's own secondary physics (in the 
 for 264 (`live/cloth/<costume>_cloth.json`, docs/asset-server.md). The MagicaCloth side is our own solver, written to
 MagicaCloth's structure and parameter meanings (read from the MagicaCloth2 2.18.5 package in BundleProbe; none of its code
 is copied: it's a paid asset and this repo is public) and checked against Unity running the game's own cloth.
+Since 2026-12-29 it runs as WebAssembly: kekeer717's Rust port of this solver (`rust/cloth-wasm`, from their
+Hasu-Web-Reader-Rust, the cloth part only), about 2.5× faster (`docs/choreo-viewer-performance.md`, "The cloth on
+WASM"). `fetchCostumeClothJson` fetches it (113 KB gzipped) with a MagicaCloth costume's JSON and `createCostumeCloth`
+builds the cloth on it once it's there (`src/engine/clothWasm.ts`); without WebAssembly, if the fetch fails, or with
+`?cloth=ts` it builds the TS solver in `cloth.ts`, which stays the reference. A change to the solver goes into both:
+the TS, then the Rust, each checked against Unity with `scripts/cloth_check.ts oracle` (`CLOTH_WASM=src/engine/clothWasm.wasm`
+runs the WASM one; 2026-12-29, the four 50 Hz captures in `.inspect-tmp/cloth50/out50`: skirt vertices the same to
+0.01 cm, SP bones 0.01–0.10 cm RMS from Unity against the TS solver's 0.01–0.14), and with each other in the viewer with
+`scripts/cloth_ab.mjs frames` and `scripts/cloth_ab_compare.py` (a few edge pixels on hair and hems a frame). This Mac can't run cargo (Santa blocks rustup): CI's
+"Cloth WASM" job builds `src/engine/clothWasm.wasm` from the source, uploads it as an artifact
+(`gh run download <run> -n clothWasm.wasm -D src/engine`) and fails while the committed file isn't that build.
 - **Structure** (`PbdParticleSystem.frame` / `step`): per frame, the share of the body's motion the cloth shouldn't feel is
   taken out (1 − world inertia, more past the move / rotation speed limits; `movementInertiaSmoothing`, 0.5 on every
   costume, means only the body's smoothed velocity is felt, which delays and softens the first swing). Then fixed 50 Hz
@@ -3407,8 +3440,11 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
 - **Live camera** (View, while a performance of a live with one plays; 2026-12-21): Stream is the broadcast's own camera,
   as the choreo viewer's On air plays it (`OnAirCamera`, src/live/onAirCamera.ts, moved out of LiveStage for it: the
   switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
-  member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330);
-  With×MEETS and three Fes×LIVEs have Stream (camera.json). The song cameras' base points and the Target shots read the
+  member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330, and
+  fes-20251228 since 2026-12-30);
+  With×MEETS and seven Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131,
+  since 2026-12-28).
+  The song cameras' base points and the Target shots read the
   bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
   dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).
   As with the live's stage, the dancers stand in the formation from the stage's middle. Orbiting is off meanwhile; a

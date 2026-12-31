@@ -50,6 +50,8 @@ recording's program audio with the video's, interpolated linearly.
 Usage:
   mrs_export.py <archive/mrs/<rec> dir> <out dir> --sync 800:0.709,4200:0.809 [--title ...]
       [--live-start ISO] [--video archive/hls/<date>/index.m3u8] [--chunk-seconds 60]
+  mrs_export.py <archive/mrs/<rec> dir> <out dir> --camera-only   (rewrites camera.json and index.json's cameras from
+      an existing index.json's stored clock; nothing else)
   mrs_export.py <archive/mrs/<rec> dir> <out dir> --reactions-only   (adds audienceReactions to an existing
       index.json, on its stored clock)
   mrs_export.py <archive/mrs/<rec> dir> <out dir> --faces-only   (rewrites expressions.json from an existing
@@ -474,6 +476,165 @@ def write_props(out_dir: Path, props: dict) -> list:
     return rows
 
 
+def new_room() -> dict:
+    """A With×MEETS room or a concert's broadcast (the same objects as alst_export.py's): its fixed cameras by Index, the
+    switcher's [t, camera type, id] and the cover stills' [t, name] (on video time, earlier ones kept for the state at 0),
+    the moving cameras' poses, room props {object id: entry} and foot shadows {object id: character id} / {character id:
+    changes}."""
+    return {"cameras": {}, "switch": [], "covers": [], "props": {}, "shadow_owner": {}, "shadow": {},
+            "man": [], "virtual": [], "vfov": []}
+
+
+def fixed_camera(room: dict, vals: list) -> None:
+    """A Prefabs/Camera/FixedCamera spawn: CreatedFixedCameraInitialParam as object[6]: name, position, euler angles (Unity
+    degrees), bool, viewSize (vertical fov), Index."""
+    if len(vals) >= 6 and isinstance(vals[0], str):
+        room["cameras"][vals[5]] = {"name": vals[0], "position": [round(x, 4) for x in vals[1]],
+                                    "euler": [round(x, 3) for x in vals[2]], "fov": round(vals[4], 3), "index": vals[5]}
+
+
+def room_scene_state(room: dict, name: str, vals: list, t: float) -> None:
+    """SyncDynamicCamera (byte[18]: u8 camera type, i32 id, ...; 1 = a fixed camera by Index) and SyncCoverImage
+    (the still's name, "" = none): appended on change."""
+    if name == "SyncDynamicCamera" and vals and isinstance(vals[0], bytes) and len(vals[0]) >= 5:
+        row, rows = [round(t, 3), vals[0][0], struct.unpack_from("<i", vals[0], 1)[0]], room["switch"]
+    elif name == "SyncCoverImage" and vals and isinstance(vals[0], str):
+        row, rows = [round(t, 3), vals[0]], room["covers"]
+    else:
+        return
+    if not rows or rows[-1][1:] != row[1:]:
+        rows.append(row)
+
+
+def camera_packet(room: dict, prefab: str, name: str, vals: list, t: float) -> None:
+    """The switcher's moving cameras: ReceivePacket object[4] {position, rotation x/y/z/w, fov, bool} at 30 Hz on
+    Prefabs/Camera/Cameraman (camera type 4) and Prefabs/Camera/VirtualCamera (type 3)."""
+    if name != "ReceivePacket" or len(vals) < 3 or prefab not in ("Prefabs/Camera/Cameraman", "Prefabs/Camera/VirtualCamera"):
+        return
+    t = round(t, 3)
+    pose = [*vals[0], *vals[1]]
+    if prefab == "Prefabs/Camera/Cameraman":
+        room["man"].append([t, *pose, round(vals[2], 3)])
+    else:
+        room["virtual"].append([t, *pose])
+        room["vfov"].append([t, round(vals[2], 3)])
+
+
+def virtual_transform(room: dict, prefab: str, name: str, vals: list, t: float) -> bool:
+    """The 2025 recordings' virtual camera: ReceiveTransform on VirtualCameraContainer, ALST's VirtualCameraSyncParameter
+    (position and rotation longs in MotionDataPacking); no fov is sent (the viewer's default). True if it was one."""
+    if name != "ReceiveTransform" or prefab != "VirtualCameraContainer" or not vals or not isinstance(vals[0], bytes) \
+            or len(vals[0]) < 16:
+        return False
+    pos, rot = struct.unpack_from("<qq", vals[0])
+    room["virtual"].append([round(t, 3), *[round(x, 4) for x in A.unpack_position(pos)],
+                            *unity_euler_quat(A.unpack_euler(rot))])
+    return True
+
+
+def from_zero(rows: list) -> list:
+    """Time-sorted changes on video time: the last one before 0 moved to 0, the earlier ones dropped."""
+    rows = sorted(rows, key=lambda r: r[0])
+    before = [r for r in rows if r[0] <= 0]
+    out = ([[0.0, *before[-1][1:]]] if before else []) + [r for r in rows if r[0] > 0]
+    return [r for k, r in enumerate(out) if k == 0 or r[1:] != out[k - 1][1:]]
+
+
+def write_camera(out_dir: Path, room: dict) -> bool:
+    """<out>/camera.json, alst_export.py's live-camera/1 (src/live/broadcastCamera.ts), when the switcher ever switched."""
+    switch = from_zero(room["switch"])
+    if not switch:
+        return False
+
+    def on_air(rows: list, camera_type: int) -> list:
+        """Changes only, and only while the switcher shows that camera (±1 s): the cameras stream all the time."""
+        spans = [(r[0] - 1.0, (switch[k + 1][0] if k + 1 < len(switch) else 1e9) + 1.0)
+                 for k, r in enumerate(switch) if r[1] == camera_type]
+        out = []
+        for r in sorted(rows, key=lambda r: r[0]):
+            if any(lo <= r[0] <= hi for lo, hi in spans) and (not out or out[-1][1:] != r[1:]):
+                out.append(r)
+        return from_zero(out) if out else []
+    cameraman, virtual, vfov = on_air(room["man"], 4), on_air(room["virtual"], 3), on_air(room["vfov"], 3)
+    (out_dir / "camera.json").write_text(json.dumps(
+        {"format": "live-camera/1", "switch": switch, "cameraman": cameraman, "virtual": virtual, "virtualFov": vfov},
+        separators=(",", ":")))
+    print(f"wrote camera.json: {len(switch)} switcher changes, {len(cameraman)} cameraman and {len(virtual)} "
+          f"virtual camera poses on air")
+    return True
+
+
+CAMERA_RPCS = (b"SyncDynamicCamera", b"SyncCoverImage", b"ReceiveTransform")
+
+
+def camera_only(mrs_dir: Path, out_dir: Path) -> None:
+    """--camera-only: camera.json (the switcher and its moving cameras) and index.json's cameras (the fixed cameras) and
+    camera flag, from the recording on the clock the index stores, as the full export writes them; nothing else is
+    touched (fes-20231228 and fes-20240131's index said camera: true without the file, 2026-12-28)."""
+    index = json.loads((out_dir / "index.json").read_text())
+    clock = Clock(index["clock"]["sendMinusTimelineMs"], [tuple(p) for p in index["clock"]["sync"]])
+    room = new_room()
+    objects: dict[int, str] = {}  # object id -> prefab
+
+    def spawned(uid: int, name: str, params: bytes, live: bool) -> None:
+        if not live and uid in objects:
+            return  # already known from the timeline, as the full export keeps it
+        objects[uid] = name
+        if name == "Prefabs/Camera/FixedCamera":
+            fixed_camera(room, spawn_params(params)[0])
+
+    segments = sorted(mrs_dir.glob("segment_*.ias"))
+    if not segments:
+        sys.exit(f"no segment_*.ias in {mrs_dir}")
+    for seg in segments:
+        data = seg.read_bytes()
+        start, recs = records(data)
+        seg_t = clock.at(recs[0][0], None) if recs else 0.0
+        for m in INIT_SPAWN.finditer(data, 0, start):
+            if struct.unpack("<I", m.group(2))[0] == len(m.group(3)):
+                plen = struct.unpack("<I", m.group(4))[0]
+                spawned(struct.unpack("<I", m.group(1))[0] & 0xFFFF, m.group(3).decode(),
+                        data[m.end():m.end() + plen], live=False)
+        for m in SCENE_STATE.finditer(data, 0, start):
+            blob = data[m.end():m.end() + struct.unpack("<I", m.group(2))[0]]
+            try:
+                vals = [tagged(blob, 4)[0]] if len(blob) > 4 else []
+            except (ValueError, struct.error, IndexError):
+                continue
+            room_scene_state(room, m.group(1)[4:].decode(), vals, seg_t)
+        for t_ms, pt, body in recs:
+            if pt == SPAWN and len(body) >= 8:
+                uid, nl = struct.unpack_from("<II", body, 0)
+                plen = struct.unpack_from("<I", body, 8 + nl)[0]
+                spawned(uid & 0xFFFF, body[8:8 + nl].decode("ascii", "replace"), body[12 + nl:12 + nl + plen], live=True)
+            elif pt == DESTROY and len(body) >= 4:
+                objects.pop(struct.unpack_from("<I", body, 0)[0] & 0xFFFF, None)
+            elif pt == 10 and len(body) >= 13 and b"ReceivePacket" in body[13:40]:
+                uid, name, vals, sent = rpc(body)
+                camera_packet(room, objects.get(uid, ""), name, vals, clock.at(t_ms, sent))
+            elif pt == RPC and len(body) >= 13 and any(n in body[13:40] for n in CAMERA_RPCS):
+                # (the name check first: the members' motion RPCs, most of the recording, aren't decoded)
+                uid, name, vals, sent = rpc(body)
+                if name in ("SyncDynamicCamera", "SyncCoverImage"):
+                    room_scene_state(room, name, vals, clock.at(t_ms, sent))
+                else:
+                    virtual_transform(room, objects.get(uid, ""), name, vals, clock.at(t_ms, sent))
+    # as the full export leaves them: cameras and camera only where the recording has them, no camera.json otherwise
+    before = json.dumps(index, sort_keys=True)
+    if room["cameras"]:
+        index["cameras"] = [room["cameras"][k] for k in sorted(room["cameras"])]
+    else:
+        index.pop("cameras", None)
+    if write_camera(out_dir, room):
+        index["camera"] = True
+    else:
+        index.pop("camera", None)
+        (out_dir / "camera.json").unlink(missing_ok=True)
+    if json.dumps(index, sort_keys=True) != before:
+        (out_dir / "index.json").write_text(json.dumps(index, ensure_ascii=False, separators=(",", ":")))
+        print("index.json: cameras / camera updated")
+
+
 def room_only(mrs_dir: Path, out_dir: Path) -> None:
     """--room-only: props.json (room props: spawns, Move / Rotate / SwitchVisible / ShowTvScreen, destroys) and items.json
     (hand items: spawns, ReceiveItemVisible, destroys), and in index.json the members' roots (spawn position plus placement,
@@ -833,6 +994,9 @@ def main() -> None:
     ap.add_argument("--room-only", action="store_true",
                     help="rewrite only props.json, items.json and index.json's props count, members' roots and foot shadows from the recording, on the index's "
                          "stored clock")
+    ap.add_argument("--camera-only", action="store_true",
+                    help="rewrite only camera.json and index.json's cameras and camera flag from the recording, on the "
+                    "index's stored clock")
     ap.add_argument("--reactions-only", action="store_true",
                     help="only add the crowd reactions (audienceReactions) to the out dir's index.json")
     ap.add_argument("--faces-only", action="store_true",
@@ -840,6 +1004,9 @@ def main() -> None:
     a = ap.parse_args()
     if a.room_only:
         room_only(a.mrs_dir, a.out_dir)
+        return
+    if a.camera_only:
+        camera_only(a.mrs_dir, a.out_dir)
         return
     if a.reactions_only:
         reactions_only(a.mrs_dir, a.out_dir)
@@ -890,11 +1057,7 @@ def main() -> None:
     reactions, reaction_seen = [], set()
     pre_video: dict[int, tuple[float, bool]] = {}  # last visibility change before the video starts
     pre_expr: dict[int, tuple[float, tuple]] = {}  # last expression before the video starts
-    # a With×MEETS room (the same objects as alst_export.py's): its fixed cameras by Index, the switcher's
-    # [t, camera type, id] and the cover stills' [t, name] (on video time, earlier ones kept for the state at
-    # 0), room props {object id: entry} and foot shadows {object id: character id} / {character id: changes}
-    room = {"cameras": {}, "switch": [], "covers": [], "props": {}, "shadow_owner": {}, "shadow": {},
-            "man": [], "virtual": [], "vfov": []}
+    room = new_room()
     last_t = 0.0
     converters: dict = {}  # costume -> mrs_smd.Converter
     odd_sizes: set = set()  # (costume, size) of SyncMotionData layouts already warned about
@@ -926,12 +1089,8 @@ def main() -> None:
             costumes.setdefault(cid, {}).setdefault(name, t)
             if root:
                 roots.setdefault((cid, name), set()).add((tuple(root[0]), tuple(root[1])))
-        elif name == "Prefabs/Camera/FixedCamera" and len(vals) >= 6 and isinstance(vals[0], str):
-            # CreatedFixedCameraInitialParam as object[6]: name, position, euler angles (Unity degrees), bool,
-            # viewSize (vertical fov), Index
-            room["cameras"][vals[5]] = {"name": vals[0], "position": [round(x, 4) for x in vals[1]],
-                                        "euler": [round(x, 3) for x in vals[2]], "fov": round(vals[4], 3),
-                                        "index": vals[5]}
+        elif name == "Prefabs/Camera/FixedCamera":
+            fixed_camera(room, vals)
         elif name == "Prefabs/ScenePropManipulator":
             prop_spawn(room["props"], uid, vals, t)
         elif name == "FootShadowManipulator" and cid and uid not in room["shadow_owner"]:
@@ -939,18 +1098,6 @@ def main() -> None:
             room["shadow"].setdefault(cid, [[round(max(0.0, t), 3), 1]])
         elif name == "CharacterItemManipulator":
             item_spawn(items, uid, vals, t)
-
-    def scene_state(name: str, vals: list, t: float) -> None:
-        """SyncDynamicCamera (byte[18]: u8 camera type, i32 id, ...; 1 = a fixed camera by Index) and SyncCoverImage
-        (the still's name, "" = none): appended on change."""
-        if name == "SyncDynamicCamera" and vals and isinstance(vals[0], bytes) and len(vals[0]) >= 5:
-            row, rows = [round(t, 3), vals[0][0], struct.unpack_from("<i", vals[0], 1)[0]], room["switch"]
-        elif name == "SyncCoverImage" and vals and isinstance(vals[0], str):
-            row, rows = [round(t, 3), vals[0]], room["covers"]
-        else:
-            return
-        if not rows or rows[-1][1:] != row[1:]:
-            rows.append(row)
 
     for i, seg in enumerate(segments):
         smd: dict = {}
@@ -968,7 +1115,7 @@ def main() -> None:
                 vals = [tagged(blob, 4)[0]] if len(blob) > 4 else []
             except (ValueError, struct.error, IndexError):
                 continue
-            scene_state(m.group(1)[4:].decode(), vals, seg_t)
+            room_scene_state(room, m.group(1)[4:].decode(), vals, seg_t)
         for uid, name, vals in init_prop_states(data, start):
             prop_state(room["props"], uid, name, vals, seg_t)
         for uid, v in init_item_states(data, start):
@@ -1020,24 +1167,12 @@ def main() -> None:
                 if r := reaction_row(body, t_ms, clock, reaction_seen):
                     reactions.append(r)
             elif pt == 10 and len(body) >= 13:
-                # the switcher's moving cameras: ReceivePacket object[4] {position, rotation x/y/z/w, fov, bool} at 30 Hz
-                # on Prefabs/Camera/Cameraman (camera type 4) and Prefabs/Camera/VirtualCamera (type 3)
                 uid, name, vals, sent = rpc(body)
-                prefab = objects.get(uid, ("", None))[0]
-                if name != "ReceivePacket" or len(vals) < 3 or prefab not in ("Prefabs/Camera/Cameraman",
-                                                                                "Prefabs/Camera/VirtualCamera"):
-                    continue
-                t = round(clock.at(t_ms, sent), 3)
-                pose = [*vals[0], *vals[1]]
-                if prefab == "Prefabs/Camera/Cameraman":
-                    room["man"].append([t, *pose, round(vals[2], 3)])
-                else:
-                    room["virtual"].append([t, *pose])
-                    room["vfov"].append([t, round(vals[2], 3)])
+                camera_packet(room, objects.get(uid, ("", None))[0], name, vals, clock.at(t_ms, sent))
             elif pt == RPC and len(body) >= 13:
                 uid, name, vals, sent = rpc(body)
                 if name in ("SyncDynamicCamera", "SyncCoverImage"):
-                    scene_state(name, vals, clock.at(t_ms, sent))
+                    room_scene_state(room, name, vals, clock.at(t_ms, sent))
                     continue
                 if name in PROP_RPCS and uid in room["props"]:
                     prop_state(room["props"], uid, name, vals, clock.at(t_ms, sent))
@@ -1046,13 +1181,7 @@ def main() -> None:
                     if pos := as_vector3(vals[0]):
                         set_offset(offsets, objects[uid][1], pos)
                     continue
-                if name == "ReceiveTransform" and objects.get(uid, ("",))[0] == "VirtualCameraContainer" and vals \
-                        and isinstance(vals[0], bytes) and len(vals[0]) >= 16:
-                    # the 2025 recordings' virtual camera: ALST's VirtualCameraSyncParameter (position and rotation longs
-                    # in MotionDataPacking); no fov is sent (the viewer's default)
-                    pos, rot = struct.unpack_from("<qq", vals[0])
-                    room["virtual"].append([round(clock.at(t_ms, sent), 3), *[round(x, 4) for x in A.unpack_position(pos)],
-                                            *unity_euler_quat(A.unpack_euler(rot))])
+                if virtual_transform(room, objects.get(uid, ("",))[0], name, vals, clock.at(t_ms, sent)):
                     continue
                 prefab, cid = objects.get(uid, ("", None))
                 if not cid or not vals:
@@ -1192,35 +1321,12 @@ def main() -> None:
         # the viewer skips Unity's twist distribution for them (humanoid.ts) and keeps the recorded helper bones
         index["twistDistribution"] = False
     # the room's objects, in alst_export.py's formats (src/live/broadcastCamera.ts, props.ts, footShadow.ts)
-    def from_zero(rows: list) -> list:
-        """Time-sorted changes on video time: the last one before 0 moved to 0, the earlier ones dropped."""
-        rows = sorted(rows, key=lambda r: r[0])
-        before = [r for r in rows if r[0] <= 0]
-        out = ([[0.0, *before[-1][1:]]] if before else []) + [r for r in rows if r[0] > 0]
-        return [r for k, r in enumerate(out) if k == 0 or r[1:] != out[k - 1][1:]]
-
     if a.portrait:
         index["portrait"] = True
     if room["cameras"]:
         index["cameras"] = [room["cameras"][k] for k in sorted(room["cameras"])]
-    switch = from_zero(room["switch"])
-    if switch:
-        def on_air(rows: list, camera_type: int) -> list:
-            """Changes only, and only while the switcher shows that camera (±1 s): the cameras stream all the time."""
-            spans = [(r[0] - 1.0, (switch[k + 1][0] if k + 1 < len(switch) else 1e9) + 1.0)
-                     for k, r in enumerate(switch) if r[1] == camera_type]
-            out = []
-            for r in sorted(rows, key=lambda r: r[0]):
-                if any(lo <= r[0] <= hi for lo, hi in spans) and (not out or out[-1][1:] != r[1:]):
-                    out.append(r)
-            return from_zero(out) if out else []
-        cameraman, virtual, vfov = on_air(room["man"], 4), on_air(room["virtual"], 3), on_air(room["vfov"], 3)
-        (a.out_dir / "camera.json").write_text(json.dumps(
-            {"format": "live-camera/1", "switch": switch, "cameraman": cameraman, "virtual": virtual, "virtualFov": vfov},
-            separators=(",", ":")))
+    if write_camera(a.out_dir, room):
         index["camera"] = True
-        print(f"wrote camera.json: {len(switch)} switcher changes, {len(cameraman)} cameraman and {len(virtual)} "
-              f"virtual camera poses on air")
     covers = from_zero(room["covers"])
     if covers and any(name for _, name in covers):
         index["covers"] = covers

@@ -61,9 +61,10 @@ Not in the dump, so left out: a release date (`cardseries.StartTime` is the plac
 551 series; the page says when the card was first in a gacha instead), and how the 26 DR cards were given out (the
 page says the data doesn't have it).
 
-**English card text** (updated 2026-12-22): 100% coverage across all 549 cards for card titles, School Idol Stage skills
-(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947); the fan sources (card titles: kachagain and
-Idol Story; the rhythm game's skills: linkura) credited and linked under the skills:
+**English card text** (updated 2026-12-30): 100% coverage across all 549 cards for card titles, School Idol Stage skills
+(2,624/2,624), Rhythm Game skills (3,284/3,284), and select tickets (1,947/1,947). Both games' skills are the site's own
+English; the fan sources (card titles: kachagain and Idol Story; select ticket names: linkura) are credited and linked under
+the skills:
 - **Card titles** (`data_cache/card_titles_en.json`, `scripts/import_card_titles.py`): 207 unique titles from kachagain
   (131), official English song titles (`data_cache/hasu_song_titles.json`, 47), Idol Story (`idol.st/LinkLike/cards/`, 26),
   and 3 curated fills (`105/Setsuna & Ceranyan`, `B.G.P. Photographer`, `Hasunosora School Idol Club 103rd generation
@@ -75,10 +76,20 @@ Idol Story; the rhythm game's skills: linkura) credited and linked under the ski
   with the level as `{k}`, the k-th `$…$` number of that level's text, checked at every level), or, for the 29 whose higher
   levels add a clause, a template per run of levels (`[[from level, template], …]`, `englishAt` takes the last reached).
   No credit: kachagain's skill text is no longer used (its card titles still are).
-- **Rhythm Game skills & select tickets**: all Rhythm Game skills (`centerskills`, `rhythmgameskills`, `centerattributes`), and 52/53 select tickets come
-  from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`, `scripts/import_linkura_skills.py`,
-  extracted into `{0}`, `{1}`, … templates so every number comes from 5.1.0 masterdata and `cards/*.json` stays compact);
-  the final EOS cards not in either source (64 names, 142 templates, 1 ticket) are filled in `data_cache/card_skills_en_extra.json`.
+- **Rhythm Game skills** (since 2026-12-30, the user's call; `centerskills`, `rhythmgameskills`, `centerattributes`): the
+  site's own English too, by the same script with `rhythm=True`: the rhythm game's patterns in
+  `data_cache/stage_text_en/rhythm.json` first, then the ones the two games share, in the same wording ("this card", "recover 4
+  AP"). Its 【…に発動】 leads the whole text ("When FEVER starts: Gain …. If …, …."), its ／ ends a sentence (or, between names, makes a list), full
+  names are given names, and its が sentences stay statements ("The Appeal of Kaho, Sayaka and Rurino increases by 200%"). All
+  3,284 skills, 38,891 level texts and 138 names (the effect names' words in `names.json`: "Score Gain Up", "Deck Reset", "AP
+  Loss"; 三連華【想造】 "Triple Bloom [Creation]"). linkura-master-translation's skill text (and `card_skills_en_extra.json`'s
+  skill fills) is no longer used. A skill with no English stops the card build, naming what no pattern covers.
+- **Select tickets**: 52/53 names from `idol-bbq-utils/linkura-master-translation` (`data_cache/linkura_skills_en.json`,
+  `scripts/import_linkura_skills.py`), 1 in `data_cache/card_skills_en_extra.json`; a card showing one of linkura's has `"l"`
+  in its `en.src`, and a credit under the tickets names linkura.
+- **AI label** (2026-12-30, the user's ask): the site's own skill English (both games) was written with AI, so every skill
+  carries `"a": 1` in `cards/<series>.json`, shows a small "AI" pill next to its name, and the credit line under the skills
+  says "Skills marked AI were translated with AI and may have mistakes."
   The page fills each `{n}` placeholder with the game's own number at the chosen level.
 
 **Card voice transcriptions** (added 2026-12-22): Japanese transcriptions for all 4,216 voice lines across all 538 voiced
@@ -103,10 +114,16 @@ displayed under each playable voice line on the card page (credited and linked b
   voice file with the Fes×LIVE karaoke's aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs: the
   voices are dry). `scripts/align_card_voices.py --ja-only` writes `data_cache/card_voice_subs_ja.json` (19,464
   phrases, at most 53 characters; 14 min on this Mac's GPU (MPS) for 24.7 h of audio), which `card_details.py` stores as
-  `voiceSubs` (about 0.5 KB gzipped a card). Beta pairs the phrases with the English instead
-  (`data_cache/card_voice_subs.json`), which merges Japanese phrases to fit the English sentences (3,433 of 15,588
-  boxes hold two or more, up to 123 characters): that's why `main` has its own alignment. Lines with several speakers
-  carry each phrase's speaker for its colour.
+  `voiceSubs` (about 0.5 KB gzipped a card). Beta's `data_cache/card_voice_subs.json` is that same file with each
+  phrase given its own piece of the English (since 2026-12-29, #744; `align_card_voices.py` without `--ja-only`,
+  3.5 min, no audio): the Japanese phrasing is the source of truth, and the English line is cut at its punctuation and
+  conjunctions into one piece per phrase. The cuts come from a DP scored by break quality, how the phrase ends
+  (。/？ against . / ?), length drift, names and quotes, and a multilingual sentence embedding
+  (`paraphrase-multilingual-MiniLM-L12-v2`, pinned, from the local Hugging Face cache) matching each piece's
+  meaning to its phrase. Of 17,333 phrases, 43 get no English (a phrase the translator folded into a neighbour, or
+  ふふっ left out); the page shows their Japanese alone. The earlier pairing merged Japanese phrases to fit English
+  sentences and could slip a sentence, showing the previous phrase's English (AURORA FLOWER's message line). Lines
+  with several speakers carry each phrase's speaker for its colour.
 - **Where they show** (`src/gacha/CardVoiceSubtitles.tsx`): LiveSubtitles' box (the speaker's colour on black) over
   the card page's picture, with a 字幕 / Subtitles toggle in its corner, and over the popup's get movie. Every card voice
   plays on `gachaSound`'s one voice channel (`playCardVoice`, `src/gacha/sound.ts`), timed off its audio clock: the get
@@ -145,24 +162,27 @@ displayed under each playable voice line on the card page (credited and linked b
 - **The training movie's line** (#489, `TrainingMovieAnimationSceneController.StartTrainingVideo`, 5.1.0 RVA
   0x4220524): 特訓1回目 (`EvolveTimes` 1) plays `_in`, then `_loop`, with `training_0001` 4 s in (a 1 s wait and the
   cover's 3 s fade); the voice message (`EvolveTimes` 2) plays `_loop` alone with `message_0001` 1 s in. Cards with
-  both get a 特訓1回目 / ボイスメッセージ switch on the picture; a card with only `message_0001` plays it as the first.
+  both get a 特訓1回目 / ボイスメッセージ switch; a card with only `message_0001` plays it as the first.
 - **The play bar** (2026-12-24, `src/gacha/VoiceBar.tsx`): the card page's picture carries the line's controls, so
   Voices needn't be scrolled to: YouTube's play bar (play / pause, stop, a playhead to tap or drag, the time: on a phone
   only where it stands, none under 375 px, the whole length from 640 px) while a line is on the channel. As on YouTube
   (2026-12-25) it hides itself only while the line plays, 3 s after a touch or the mouse's last move over the picture;
   held, ended or its file downloading, it stays. From 640 px the mouse moving over the picture brings it back (resting
   on a control keeps it up; a click only shows it); leaving the picture hides it; a tap on the picture shows or hides
-  it, and so does a click under 640 px (there the bar stands in for the switch, so hovering mustn't bring it back);
-  Space or K plays and pauses. On a phone (under 640 px) the picture keeps one row of controls (the user's call, 2026-12-24):
-  the bar, or else the 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch, at its left, and the picture's ♪,
-  subtitles and full-screen buttons always at its right, in place. From 640 px the bar has its own row above that one
-  (the user's call, 2026-12-25: the switch stays put and clickable with the mouse while the bar shows), and while a
-  line is on, the ♪, subtitles and full-screen buttons are at that row's right end, shown and hidden with the bar as
-  YouTube's are (the user, 2026-12-25: the buttons alone in a row under the bar looked unfinished); the row under it
-  keeps only the switch, and there's none without one. Hidden, that row only fades out, so its buttons stay in the tab
-  order (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting
-  on one does. The subtitle
-  rises above the rows. The ♪ button lists the card's lines over the picture. Scrolled
+  it, and so does a click under 640 px; Space or K plays and pauses. The picture keeps one row of controls (the user's
+  call, 2026-12-24). On a phone (under 640 px): the bar at its left while it's up, and the picture's ♪, subtitles and
+  full-screen buttons always at its right, in place. From 640 px, while a line is on, the ♪, subtitles and full-screen
+  buttons are at the bar's right end, shown and hidden with it as YouTube's are (the user, 2026-12-25: the buttons alone
+  in a row under the bar looked unfinished). Hidden, that row only fades out, so its buttons stay in the tab order
+  (focusing one brings it back) and nothing moves; a control with keyboard focus keeps it up, as the mouse resting on
+  one does. The 特訓前 / 特訓後 (or 特訓1回目 / ボイスメッセージ) switch is under the picture, at the right of the
+  イラスト / ホーム / 獲得演出 / 特訓演出 segment, or on a line of its own under it where both don't fit, and at the
+  picture's top left in full screen, which shows the picture's box alone (the user,
+  2026-12-28: a row for it under the play bar left a gap; before that it sat in the picture's row, under the bar from
+  640 px). The subtitle
+  rises above the rows. The ♪ button opens the card's lines as a menu growing out of it, above it and inside the picture
+  (scrolling where they don't fit); a tap outside closes only the menu, and the bar stays up while it's open (the user,
+  2026-12-29: the list covering the whole picture looked terrible, worst in full screen). Scrolled
   away from the picture, the bar docks at the screen's bottom with the subtitle being said; a tap on it goes back.
   Underneath, each line is a transport on `gachaSound` (`ActiveVoice`): one clock that plays, pauses and seeks. A line
   on its own starts at 0 on it; a movie's line sits at the movie's wait (5 s, 4 s or 1 s), the clock counting from the
@@ -188,7 +208,9 @@ displayed under each playable voice line on the card page (credited and linked b
 - The art (landscape, full width on a phone) with 特訓前 / 特訓後 (not on the 64 series whose art training doesn't change: every
   LR, DR and BR and 12 URs, whose two arts and home movies are the same picture in two copies, 2026-12-20; their stats
   still go through the stages), the subtitles toggle (above), a full-screen view of the art (pinch to zoom; 回転 or R
-  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright), full
+  turns it a quarter clockwise, animated, rotation and fit as one transform so it always fits; a BR opens upright; the
+  voice lines as on the picture, 2026-12-28: the line list and 字幕 at the bottom right, the play bar beside them while a
+  line is on, hidden and shown as the picture's (a tap on the art), the line subtitled, Space / K), full
   screen for the home, get and training movies (#412, 2026-12-25; `src/gacha/fullscreen.ts`), and a row of thumbnails: イラスト, ホーム (before / after), 獲得演出, 特訓演出 (movies play portrait over the art blurred; get and training
   movies play the intro, then loop; tapping the movie that's on, or 最初から再生 / Replay in its full screen, starts it
   over from the intro with its line, 2026-12-25). A switch keeps the view on screen until the next has a frame, with the loading pill

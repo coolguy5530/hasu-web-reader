@@ -47,6 +47,7 @@ def load(name: str) -> dict:
 
 GLOSSARY = load("glossary.json")
 CLAUSES = load("clauses.json")
+RHYTHM = load("rhythm.json")  # the rhythm game's own patterns, tried before CLAUSES' for its skills
 TITLES = {**json.loads((ROOT / "data_cache" / "hasu_song_titles.json").read_text())["titles"],
           **json.loads((ROOT / "data_cache" / "card_titles_en.json").read_text())["titles"]}
 
@@ -58,6 +59,13 @@ class Text:
     shaped: str
     values: dict[str, str] = field(default_factory=dict)
     kinds: dict[str, str] = field(default_factory=dict)
+    # an owner hole's names one by one, each with what it is (who_as()): "one" a member or unit, "group" a unit's
+    # members, "card" a kind of card ("Dress Card", said "Dress Cards" for them all), "named" one card
+    who: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    # a card's own skill text (table(): its patterns' third column)
+    card: bool = False
+    # the rhythm game's skill text (rhythm.json's patterns first)
+    rhythm: bool = False
 
     def hole(self, kind: str, en: str) -> str:
         t = f"⟨{len(self.values)}⟩" if kind == "v" else f"⟦{len(self.values)}⟧"
@@ -80,6 +88,31 @@ def owners() -> list[tuple[str, str]]:
 
 OWNERS = owners()
 OWNER = "|".join(re.escape(k) for k, _ in OWNERS)
+CARD_KINDS = {k for k in GLOSSARY["cards"] if k != "_"} | {k for k in GLOSSARY["terms"] if k.endswith("カード") and k != "カード"}
+
+
+def who_as(people: list[tuple[str, str]], form: str) -> str:
+    """An owner list as a pattern's {who|form} says it: "pl" kinds of card in the plural (used by Kaho and Dress Cards);
+    "cards" / "skills" the members' cards or skills and the kinds of card (Kaho and Ginko's cards and Dress Cards);
+    "either" each one's, with "or" (Kozue's or Ginko's skill, a DOLLCHESTRA member's skill: a skill of one of them, not
+    one they share)."""
+    def pl(n: str, k: str) -> str:
+        return n + "s" if k == "card" else n
+
+    if form == "pl":
+        return join([pl(n, k) for n, k in people])
+    if form in ("cards", "skills"):
+        own = [n for n, k in people if k in ("one", "group")]
+        rest = [pl(n, k) for n, k in people if k not in ("one", "group")]
+        return join(([f"{join(own)}'s {form}"] if own else []) + rest)
+    if form == "either":
+        return join([f"a {n.removesuffix(' members')} member's" if k == "group" else f"a {n}'s" if k == "card" else f"{n}'s"
+                     for n, k in people], "or")
+    raise ValueError(form)
+
+
+def plural(people: list[tuple[str, str]] | None) -> bool:
+    return people is not None and (len(people) > 1 or people[0][1] in ("group", "card"))
 MOODS = {k: GLOSSARY["terms"][k] for k in ("ハッピー", "ニュートラル", "メロウ")}
 
 
@@ -102,21 +135,42 @@ def shape(text: str) -> Text:
         return t.hole("title", f"《{en}》") if en else m.group(0)
 
     full = "|".join(re.escape(k) for k in GLOSSARY["fullNames"] if k != "_")
-    s = re.sub(rf"ペアカード\[([^\]]*)\]({full})",
-               lambda m: t.hole("who", f"Pair Card [{TITLES.get(m.group(1), m.group(1))}] {GLOSSARY['fullNames'][m.group(2)]}"), s)
+
+    def pair_card(m: re.Match) -> str:
+        en = f"Pair Card [{TITLES.get(m.group(1), m.group(1))}] {GLOSSARY['fullNames'][m.group(2)]}"
+        tok = t.hole("who", en)
+        t.who[tok] = [(en, "named")]
+        return tok
+
+    s = re.sub(rf"ペアカード\[([^\]]*)\]({full})", pair_card, s)
     s = re.sub(r"《([^》]*)》", title, s)
     s = re.sub(r"\[([^\]]*)\]", lambda m: t.hole("title", f"[{TITLES.get(m.group(1), m.group(1))}]"), s)
     en = dict(OWNERS)
 
     def owner_list(m: re.Match) -> str:
         parts = re.findall(rf"(?:{OWNER})(?:のメンバー)?", m.group(0))
-        names = [en[p.removesuffix("のメンバー")] + (" members" if p.endswith("のメンバー") else "") for p in parts]
-        return t.hole("who", "/".join(names) if "/" in m.group(0) else join(names))
+        people = [owner(p) for p in parts]
+        if "/" in re.sub(rf"(?:{OWNER})(?:のメンバー)?", "", m.group(0)):  # all of A/B/C: said as the game writes it
+            people = [("/".join(n for n, _ in people), "one")]
+        tok = t.hole("who", join([n for n, _ in people]))
+        t.who[tok] = people
+        return tok
+
+    def owner(p: str) -> tuple[str, str]:
+        base = p.removesuffix("のメンバー")
+        if p != base:
+            return f"{en[base]} members", "group"
+        if base in CARD_KINDS:
+            return en[base], "card" if en[base].endswith(" Card") else "named"
+        return en[base], "one"
 
     s = re.sub(rf"(?:{OWNER})(?:のメンバー)?(?:[、/](?:{OWNER})(?:のメンバー)?)*", owner_list, s)
     # a pair card in a list of other owners: one list
     while (m := re.search(r"(⟦\d+⟧)、(⟦\d+⟧)", s)) and t.kinds[m.group(1)] == t.kinds[m.group(2)] == "who":
-        s = s[:m.start()] + t.hole("who", join([t.values[m.group(1)], t.values[m.group(2)]])) + s[m.end():]
+        a, b = m.group(1), m.group(2)
+        tok = t.hole("who", join([t.values[a], t.values[b]]))
+        t.who[tok] = t.who[a] + t.who[b]
+        s = s[:m.start()] + tok + s[m.end():]
     mood = "|".join(MOODS)
     s = re.sub(rf"((?:{mood})(?:、(?:{mood}))+)(?:いずれか)?",
                lambda m: t.hole("mood", join([MOODS[x] for x in m.group(1).split("、")], "or")), s)
@@ -161,17 +215,22 @@ EFFECT = "|".join(re.escape(k) for k in sorted(EFFECTS, key=len, reverse=True))
 NOUN = "|".join(re.escape(k) for k in sorted([*TERMS, *EFFECTS], key=len, reverse=True) if not k.startswith("この"))
 
 
-def table(kind: str) -> list[tuple[re.Pattern, str, str]]:
-    return [(compile_pattern(ja), en, ja) for ja, en in CLAUSES[kind]]
+def table(kind: str, src: dict = CLAUSES) -> list[tuple[re.Pattern, str, str, str]]:
+    """(regex, English, Japanese, English in a card's own text): a pattern's third column is how a card says it of itself
+    ("when you use this card" for スキル使用時), where a section effect or a grade skill says it of every skill."""
+    return [(compile_pattern(ja), en, ja, card[0] if card else en) for ja, en, *card in src.get(kind, [])]
 
 
 PATTERNS = {k: table(k) for k in ("conditions", "scopes", "items", "notes")}
 PATTERNS["items"] = table("missions") + PATTERNS["items"]
+# the rhythm game's skills: its own patterns, then the ones the two games share
+RHYTHM_PATTERNS = {k: table(k, RHYTHM) + v for k, v in PATTERNS.items()}
 
 
 def fill(en: str, m: re.Match, t: Text) -> str:
     """The English template with its slots filled: {v} as written, {v|abs} without its sign, {v|inc} increase/decrease by
-    the sign, {term} from the glossary; names and titles stay holes until the end."""
+    the sign, {term} from the glossary, {who|uses} the verb that agrees with the list; names and titles stay holes until
+    the end ({who|pl}, {who|cards}, {who|skills}, {who|either}: who_as())."""
 
     def one(x: re.Match) -> str:
         name, flt = x.group(1), x.group(2)
@@ -180,8 +239,12 @@ def fill(en: str, m: re.Match, t: Text) -> str:
             return TERMS[val]
         if name.startswith("effect"):
             return EFFECTS[val]
-        if flt == "abs":
-            return val + "\x01abs"
+        if name.startswith("who") and flt:
+            if flt == "uses":  # the verb after the list: Kaho uses, Kaho and Sayaka use
+                return "use" if plural(t.who.get(val)) else "uses"
+            return val + "\x01" + flt
+        if flt in ("abs", "every", "next"):
+            return val + "\x01" + flt
         if flt == "s":
             return "" if t.values[val].lstrip("+-") == "1" else "s"
         if flt == "ord":
@@ -194,11 +257,11 @@ def fill(en: str, m: re.Match, t: Text) -> str:
 
 
 def match(kind: str, seg: str, t: Text) -> str | None:
-    for p, en, _ in PATTERNS[kind]:
+    for p, en, _, own in (RHYTHM_PATTERNS if t.rhythm else PATTERNS)[kind]:
         m = p.fullmatch(seg)
         if m:
             used[kind, p.pattern] += 1
-            return fill(en, m, t)
+            return fill(own if t.card else en, m, t)
     return None
 
 
@@ -233,26 +296,55 @@ def plain_segment(seg: str, t: Text) -> list[tuple[str, str]] | None:
     if en is not None:
         return [("items", en)]
     for kind in ("conditions", "scopes"):
-        for p, en, _ in PATTERNS[kind]:
+        for p, en, _, own in (RHYTHM_PATTERNS if t.rhythm else PATTERNS)[kind]:
             m = re.match(p.pattern, seg)
             if m and m.end() < len(seg):
                 rest = segment(re.sub(r"^さらに", "", seg[m.end():]), t)
                 if rest is not None:
                     used[kind, p.pattern] += 1
-                    return [(kind, fill(en, m, t)), *rest]
+                    return [(kind, fill(own if t.card else en, m, t)), *rest]
     return None
 
 
-# verbs a list of items says once: "increase A by 1 and B by 2"
+# verbs a list of items says once: "increase A by 1 and B by 2"; not after "worth …" ("gain Skill Hearts worth 5 Beat
+# Hearts and 10 Voltage Pt." reads as Skill Hearts worth both)
 SHARED = ("increase ", "decrease ", "gain ", "lose ", "recover ")
+# "the higher X, the more Y": a sentence of its own, as an "and" after it would read as part of the Y
+COMPARATIVE = re.compile(r"the (?:more|less|higher|lower|further|stronger|weaker|shorter|longer)\b")
+# A 1種類(合計2枚)、B 1種類(合計1枚)を山札に追加: the kinds before the last are said inside its "add … to the draw pile"
+KINDS = re.compile(r"⟨\d+⟩ kinds? of .*\)")
+TO_PILE = " to the draw pile"
+# the card names itself "this card", as Yu-Gi-Oh!'s card text does, not a bare "it"; said once for items in a row
+SELF = "this card "
 
 
 def items_list(items: list[str]) -> str:
-    out = [items[0]]
-    for prev, x in zip(items, items[1:]):
+    kinds: list[str] = []
+    merged: list[str] = []
+    for x in items:
+        if KINDS.fullmatch(x):
+            kinds.append(x)
+            continue
+        if kinds and x.startswith("add ") and TO_PILE in x:
+            at = x.index(TO_PILE)
+            x = "add " + join(kinds + [x[4:at]]) + x[at:]
+            kinds = []
+        merged += kinds + [x]
+        kinds = []
+    merged += kinds
+    groups: list[list[str]] = []
+    for prev, x in zip([None, *merged], merged):
+        if prev is None or COMPARATIVE.match(x) or COMPARATIVE.match(prev):
+            groups.append([x])
+            continue
+        if prev.startswith(SELF) and x.startswith(SELF):  # "this card is set on the stage and absorbs …"
+            x = x.removeprefix(SELF)
+        elif "this card" in prev and x.startswith("this card's "):  # "decrease this card's AP cost and its effect grows"
+            x = "its " + x.removeprefix("this card's ")
         verb = next((v for v in SHARED if x.startswith(v)), None)
-        out.append(x.removeprefix(verb) if verb and prev.startswith(verb) else x)
-    return join(out)
+        groups[-1].append(x.removeprefix(verb) if verb and prev.startswith(verb) and " worth " not in prev else x)
+    out = [join(g) for g in groups]
+    return ". ".join([out[0], *(g[:1].upper() + g[1:] for g in out[1:])])
 
 
 def sentence(parts: list[tuple[str, str]]) -> str:
@@ -291,7 +383,7 @@ def sentence(parts: list[tuple[str, str]]) -> str:
 # where a comma doesn't end a segment: before または, かつ and the EX of "special appeal, EX special appeal"; after a
 # word that only makes sense with what follows (方向に, を持つ, 高い, 多い, the と of "drawn and …", このスキルを2回、8回)
 JOINS_NEXT = ("または", "かつ", "EXスペシャルアピール")
-JOINS_PREV = ("方向に", "を持つ", "高い", "多い", "時と", "メンタル自然減少")
+JOINS_PREV = ("方向に", "を持つ", "高い", "多い", "時と", "メンタル自然減少", "獲得量が")
 
 
 def comma_split(s: str) -> list[str]:
@@ -314,9 +406,36 @@ class Result:
     missing: list[str]
 
 
+# the rhythm game's members by full name, said by given name as everywhere else (Kaho, not Kaho Hinoshita)
+GIVEN = {full.replace(" ", ""): given for full in GLOSSARY["fullNames"] if full != "_"
+         for given in GLOSSARY["names"] if given != "_" and full.endswith(given)}
+
+
+FULL_NAMES = sorted(GIVEN, key=len, reverse=True)
+GIVEN_RX = "|".join(re.escape(k) for k in sorted((k for k in GLOSSARY["names"] if k != "_"), key=len, reverse=True))
+TRIGGER = re.compile(r"【([^】]*)】")
+
+
+def rhythm_text(text: str) -> str:
+    """The rhythm game's layout in the card game's: ／ a sentence break (or, between names, a list), 「Xに所属するメンバーと
+    A、B」 one list, full names as given names. Its 【…に発動】 is left out: translate() puts it before the whole text."""
+    s = TRIGGER.sub("", text)
+    s = s.replace("に所属するメンバー", "のメンバー").replace("のメンバーと", "のメンバー、")
+    for full in FULL_NAMES:
+        s = s.replace(full, GIVEN[full])
+    s = re.sub(rf"({GIVEN_RX})／(?=(?:{GIVEN_RX}))", r"\1、", s)
+    return s.replace("／", "。")
+
+
 @lru_cache(maxsize=None)  # the card pages ask for each level text many times over
-def translate(text: str) -> Result:
-    t = shape(text)
+def translate(text: str, card: bool = False, rhythm: bool = False) -> Result:
+    """A text in English; `card` for a card's own skill text, which says "this card" where a section effect or a grade
+    skill speaks of every skill (table()); `rhythm` for the rhythm game's skills (rhythm.json, rhythm_text())."""
+    t = shape(rhythm_text(text) if rhythm else text)
+    t.card = card
+    t.rhythm = rhythm
+    # the rhythm game's 【…に発動】 times the whole skill, so it leads all of it: "When FEVER starts: Gain …. If …, …."
+    trigger = (m := TRIGGER.match(text)) and rhythm and match("conditions", m.group(1), t)
     missing: list[str] = []
     sentences = []
     for raw in re.split(r"。", re.sub(r"。(\([^)]*\))", r"\1。", t.shaped)):
@@ -343,26 +462,30 @@ def translate(text: str) -> Result:
             lead = m.group(1) if m and "⟨" not in m.group(1) else ""  # a number is said once
             noun = re.fullmatch(rf"(?:(⟦\d+⟧)の?使用による)?({NOUN})", seg)
             if noun:
-                en = {**TERMS, **EFFECTS}[noun.group(2)]
-                nouns.append(f"{en} from {noun.group(1)}" if noun.group(1) else en)
+                nouns.append(({**TERMS, **EFFECTS}[noun.group(2)], noun.group(1)))
                 continue
             got = segment(seg, t)
             if got is None:
                 missing.append(seg)
                 continue
-            head = re.match(rf"(?:⟦\d+⟧の?使用による)?({NOUN})", seg)
+            head = re.match(rf"(?:(⟦\d+⟧)の?使用による)?({NOUN})", seg)
             if nouns and head and got[0][0] == "items":
-                last = {**TERMS, **EFFECTS}[head.group(1)]
-                got[0] = ("items", got[0][1].replace(last, join(nouns + [last]), 1))
+                last = {**TERMS, **EFFECTS}[head.group(2)]
+                # all from the item's own owner: "A, B and C from Dress Cards", not "from Dress Cards" after each
+                same = head.group(1) and all(w and t.values[w] == t.values[head.group(1)] for _, w in nouns)
+                words = [n if same or not w else f"{n} from {w}\x01pl" for n, w in nouns]
+                got[0] = ("items", got[0][1].replace(last, join(words + [last]), 1))
                 nouns = []
             if nouns:
-                missing.append("、".join(nouns))
+                missing.append("、".join(n for n, _ in nouns))
                 nouns = []
             parts += got
         sentences.append(sentence(parts))
     if missing:
         return Result(None, [readable(m, t) for m in missing])
     en = " ".join(sentences)
+    if trigger:
+        en = f"{trigger[:1].upper()}{trigger[1:]}: {en}"
     numbers = [k for k, kind in t.kinds.items() if kind == "v"]
     count = Counter(re.findall(r"⟨\d+⟩", en))
     wrong = [k for k in numbers if count[k] != 1]
@@ -370,8 +493,17 @@ def translate(text: str) -> Result:
         raise ValueError(f"numbers used {[count[k] for k in wrong]} times in {en!r} for {text!r}")
 
     def value(m: re.Match) -> str:
-        v = t.values[m.group(1)]
-        return v.lstrip("+-") if m.group(2) == "abs" else v + (m.group(2) or "")
+        tok, form = m.group(1), m.group(2)
+        v = t.values[tok]
+        if t.kinds[tok] == "who" and form:
+            return who_as(t.who[tok], form)
+        if t.kinds[tok] == "v":
+            v = grouped(v)
+        if form == "every":  # for each card, for every 3 cards
+            return "each" if v.lstrip("+-") == "1" else f"every {v.lstrip('+')}"
+        if form == "next":  # the next skill, the next 3 skills
+            return "next" if v.lstrip("+-") == "1" else f"next {v.lstrip('+')}"
+        return v.lstrip("+-") if form == "abs" else v + (form or "")
 
     en = re.sub(r"(⟨\d+⟩|⟦\d+⟧)(?:\x01(\w+))?", value, en)
     en = re.sub(r"(s)'s\b", r"\1'", en)  # Cerise Bouquet members' skill
@@ -385,27 +517,34 @@ def readable(seg: str, t: Text) -> str:
 
 # --- the card pages: one template for every level -----------------------------------------------------------------
 
-DIGITS = re.compile(r"\d+(?:\.\d+)?")
+DIGITS = re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?")
+PLAIN = re.compile(r"\d+(?:\.\d+)?")  # a number in the Japanese, as englishAt reads it
 
 
-def card_template(levels: list[str]) -> str | None:
+def grouped(v: str) -> str:
+    """Thousands separators in a number of five digits or more, 102,000 (src/gacha/cardDetail.ts englishAt does the same
+    for the numbers it fills in); the game writes 102000."""
+    return re.sub(r"(?<![.\d])\d{5,}", lambda m: f"{int(m.group(0)):,}", v)
+
+
+def card_template(levels: list[str], rhythm: bool = False) -> str | None:
     """A skill's text at every level as one template for the card pages (src/gacha/cardDetail.ts englishAt): each level's
     English, with the numbers that change with the level as {k}, the k-th $…$ number of that level's Japanese (its digits
     only: signs and % stay in the words). Every level is checked: the template filled with its numbers has to give its own
-    English, or there's no template (None)."""
+    English, or there's no template (None). Numbers are compared without their thousands separators (grouped())."""
     ens = []
     for ja in levels:
-        r = translate(ja)
+        r = translate(ja, True, rhythm)
         if r.en is None:
             return None
         ens.append(r.en)
-    values = [[(DIGITS.search(v) or [v])[0] for v in re.findall(r"\$([^$]*)\$", ja.translate(WIDE))] for ja in levels]
+    values = [[(PLAIN.search(v) or [v])[0] for v in re.findall(r"\$([^$]*)\$", ja.translate(WIDE))] for ja in levels]
     numbers = [DIGITS.findall(en) for en in ens]
     if len({len(n) for n in numbers}) != 1 or len({len(v) for v in values}) != 1:
         return None
     def same(a: str, b: str) -> bool:
         try:
-            return float(a) == float(b)
+            return float(a.replace(",", "")) == float(b.replace(",", ""))
         except ValueError:  # a $…$ value with no number in it
             return a == b
 
@@ -427,27 +566,28 @@ def card_template(levels: list[str]) -> str | None:
     tpl = "".join(out)
 
     def fill(v: list[str]) -> str:
-        return re.sub(r"\{(\d+)\}|\{\{|\}\}", lambda m: v[int(m.group(1))] if m.group(1) else m.group(0)[0], tpl)
+        return re.sub(r"\{(\d+)\}|\{\{|\}\}", lambda m: grouped(v[int(m.group(1))]) if m.group(1) else m.group(0)[0], tpl)
 
     return tpl if all(fill(v) == en for v, en in zip(values, ens)) else None
 
 
-def card_templates(levels: list[str]) -> str | list[list] | None:
+def card_templates(levels: list[str], rhythm: bool = False) -> str | list[list] | None:
     """card_template() for all the levels, or, where a level adds a clause, one per run of levels: [[from level, template],
-    ...] (the page takes the last whose level it has reached). None if a level has no English."""
+    ...] (the page takes the last whose level it has reached). None if a level has no English. `rhythm` for the rhythm
+    game's skills."""
     if not levels:
         return None
-    whole = card_template(levels)
+    whole = card_template(levels, rhythm)
     if whole is not None:
         return whole
     runs: list[list] = []
     start = 0
     while start < len(levels):
         end = start + 1
-        tpl = card_template(levels[start:end])
+        tpl = card_template(levels[start:end], rhythm)
         if tpl is None:
             return None
-        while end < len(levels) and (longer := card_template(levels[start:end + 1])) is not None:
+        while end < len(levels) and (longer := card_template(levels[start:end + 1], rhythm)) is not None:
             tpl, end = longer, end + 1
         runs.append([start + 1, tpl])
         start = end
@@ -509,6 +649,8 @@ def name(ja: str) -> Result:
     s = re.sub(r"\[([^\]]*)\]", lambda m: keep(f"[{song_title(m.group(1))}]") + " ", s)
     s = re.sub(r"『([^』]*)』", lambda m: keep(f"“{song_title(m.group(1))}”"), s)
     people = {**{k: v for k, v in GLOSSARY["fullNames"].items() if k != "_"},
+              # the rhythm game writes full names without the space: アピールアップ（乙宗梢）
+              **{k.replace(" ", ""): v for k, v in GLOSSARY["fullNames"].items() if k != "_"},
               **{k: v for k, v in GLOSSARY["names"].items() if k != "_" and not KATAKANA.fullmatch(k)}}
     for k in sorted(people, key=len, reverse=True):
         s = s.replace(k, f" {people[k]} ")
@@ -606,7 +748,7 @@ def main() -> None:
     for cat, ts in texts().items():
         done = 0
         for ja in ts.values():
-            r = translate(ja)
+            r = translate(ja, cat == "skills")
             if r.en is None:
                 unmatched.update(r.missing)
             else:
@@ -642,7 +784,7 @@ def main() -> None:
         for seg, n in unmatched.most_common(args.show):
             print(f"  {n:4}  {seg}")
     if args.report:
-        dead = [ja for kind in PATTERNS for p, _, ja in PATTERNS[kind] if not used[kind, p.pattern]]
+        dead = [ja for kind in PATTERNS for p, _, ja, _ in PATTERNS[kind] if not used[kind, p.pattern]]
         print(f"\n{len(dead)} patterns nothing used:", *dead[:20], sep="\n  ")
     if unmatched:
         sys.exit(1)

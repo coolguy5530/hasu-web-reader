@@ -40,3 +40,4 @@ data_cache/*.png
 # Doc renders of game models. They live in gs://hasu-archive-assets/docs/media/
 # (scripts/upload_docs_media.sh) and the docs link the bucket copies.
 docs/media/
+rust/cloth-wasm/target/

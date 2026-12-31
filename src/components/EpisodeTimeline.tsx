@@ -251,8 +251,7 @@ export const PartTimeline: React.FC<{
                     {finished && <Check className="h-2.5 w-2.5 stroke-[3.5]" />}
                   </span>
                 </span>
-                {/* (px-7 where the download sits at the column's foot: the centred text wraps short of it) */}
-                <span className={`mt-1 font-medium ${canOpen ? "px-7 text-action" : "text-slate-500"}`}>
+                <span className={`mt-1 font-medium ${canOpen ? "text-action" : "text-slate-500"}`}>
                   {isPartN ? (
                     <>
                       <span className="text-[10px] tracking-wider">PART</span>
@@ -266,7 +265,7 @@ export const PartTimeline: React.FC<{
                   )}
                 </span>
                 {(ep || midway) && (
-                  <span className={`mt-0.5 text-[11px] text-slate-400 ${canOpen ? "px-7" : ""}`}>
+                  <span className="mt-0.5 text-[11px] text-slate-400">
                     {ep && formatDuration?.(ep.totalDurationSec)}
                     {midway && (
                       <span className="text-action">
@@ -311,12 +310,12 @@ export const PartTimeline: React.FC<{
               </button>
             );
             return (
-              // the part's download beside its link rather than in it (a button can't be in a link): at the column's foot, right
-              // of PART n and its length, so it covers none of the banner
-              <div key={p.scriptId} className="relative flex min-w-[9.5rem] flex-1 basis-0">
+              // the part's download below its link rather than in it (a button can't be in a link): centred at the column's
+              // foot, under its node and title, so it covers none of the banner and lines up with its neighbours'
+              <div key={p.scriptId} className="flex min-w-[9.5rem] flex-1 basis-0 flex-col">
                 {link}
                 {canOpen && (
-                  <DownloadButton compact small bare kind="story" items={[partDownloadItem(s, p)]} what="this part" className="absolute bottom-0 right-0" />
+                  <DownloadButton compact small bare kind="story" items={[partDownloadItem(s, p)]} what="this part" className="mt-0.5 self-center" />
                 )}
               </div>
             );

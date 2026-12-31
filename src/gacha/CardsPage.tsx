@@ -27,6 +27,32 @@ import { setUiLang, useUiLang } from "../i18n/lang";
 
 const FOCUS = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-action";
 
+/** A chip that opens a native picker. The choice is shown as text with the select an invisible layer over the chip (a
+ * select's own text sits left of centre, the select being as wide as its longest option); every option's text shares one
+ * grid cell, so the chip keeps the longest one's width and nothing after it moves on a pick. The select's 16 px text
+ * stops iOS zooming the page on focus. */
+function SelectChip<T extends string>({ className, label, value, options, text, onChange }: {
+  className: string; label: string; value: T; options: readonly T[]; text: Record<T, string>; onChange: (v: T) => void;
+}) {
+  return (
+    <label className={`${className} relative has-[:focus-visible]:outline has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-action`}>
+      <span className="sr-only">{label}</span>
+      <span aria-hidden className="grid justify-items-center">
+        {options.map((o) => (
+          <span key={o} className={`[grid-area:1/1] ${o === value ? "" : "invisible"}`}>{text[o]}</span>
+        ))}
+      </span>
+      <select value={value} onChange={(e) => onChange(e.target.value as T)} className="absolute inset-0 cursor-pointer text-base opacity-0">
+        {options.map((o) => (
+          <option key={o} value={o} className="bg-surface text-fg">
+            {text[o]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 const BASE = import.meta.env.BASE_URL;
 
 /** A group's members: "Kozue, Tsuzuri & Megumi"; in Japanese 乙宗梢・夕霧綴理・藤島慈, as the site writes them elsewhere. */
@@ -266,26 +292,8 @@ export default function CardsPage() {
               {t.filter}
               {filterCount > 0 && <span className="rounded-full bg-action-gradient px-1.5 text-[10px] text-white">{filterCount}</span>}
             </button>
-            <label className={`${chip(f.group !== "rarity")} relative pr-2`}>
-              <span className="sr-only">{t.group}</span>
-              <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value as Group })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
-                {GROUPS.map((o) => (
-                  <option key={o} value={o} className="bg-surface text-fg">
-                    {t.groups[o]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={`${chip(!!f.sort)} relative pr-2`}>
-              <span className="sr-only">{t.sort}</span>
-              <select value={f.sort} onChange={(e) => setF({ ...f, sort: e.target.value as Sort, asc: false })} className="h-full appearance-none bg-transparent pr-1 font-jp text-xs outline-none">
-                {SORTS.map((o) => (
-                  <option key={o} value={o} className="bg-surface text-fg">
-                    {t.sorts[o]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectChip className={chip(f.group !== "rarity")} label={t.group} value={f.group} options={GROUPS} text={t.groups} onChange={(group) => setF({ ...f, group })} />
+            <SelectChip className={chip(!!f.sort)} label={t.sort} value={f.sort} options={SORTS} text={t.sorts} onChange={(sort) => setF({ ...f, sort, asc: false })} />
             {f.sort && (
               <button type="button" className={chip(false)} onClick={() => setF({ ...f, asc: !f.asc })} aria-label={f.asc ? t.asc : t.desc} title={f.asc ? t.asc : t.desc}>
                 {f.asc ? <ArrowUpNarrowWide size={14} /> : <ArrowDownWideNarrow size={14} />}

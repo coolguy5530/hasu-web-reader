@@ -79,6 +79,31 @@ cost: 2.2 ms of a desktop frame and 16 ms (40%) of a phone-class one. The rest o
 scene walk and draw calls (the pools' depth pass and the members' occluder pass each walk the whole scene) and the
 world matrices. Dropping GPU work changes nothing measurable at these sizes on this GPU.
 
+### The cloth on WASM (2026-12-29)
+
+The MagicaCloth solver runs as WebAssembly since 2026-12-29 (`rust/cloth-wasm`, kekeer717's Rust port of `cloth.ts`'s
+solver; `docs/live-viewer.md`, "Costume cloth"). `scripts/cloth_ab.mjs perf`: BGP 47:32 (11 members, 22 MagicaCloth
+cloths), each solver in a fresh page in turn, the order swapped each round, three rounds of 240 playback frames, medians
+(p95); `cloth` is the members' `cloth.update` calls alone:
+
+| per frame | TS solver | WASM solver |
+| --- | --- | --- |
+| phone class (Light, 4× CPU): cloth | 13.1 (15.4) ms | 5.2 (6.6) ms |
+| phone class: cpu | 28.5 (33.5) ms | 18.4 (21.9) ms |
+| phone class: frame | 31.5 (36.6) ms, 32 fps | 21.5 (25.0) ms, 47 fps |
+| desktop (Game, 1280 × 720, 1×): cloth | 3.3 (3.9) ms | 1.3 (1.7) ms |
+| desktop: cpu | 9.5 (10.8) ms | 7.5 (9.2) ms |
+| desktop: frame | 12.3 (14.4) ms | 10.5 (12.5) ms |
+
+The solver is 2.5× faster; on a phone-class page the cloth goes from 46% of the CPU to 28%, still the largest single
+cost (H below: workers could take what's left off the main thread). The rest of the gain in their port (Hasu-Web-Reader-
+Rust: the humanoid solve, IK, DMX, motion sampling) was each under 1 ms of a frame here and wasn't taken; their UTJ
+SpringBone port (1.5×, the 209 UTJ costumes) wasn't either: on a live in UTJ costumes (fes-20241028-2 at 700 s, nine
+members, phone class) the springs take 2.7 ms of 18.3 ms of CPU, so it would save ~0.9 ms (#748). The picture: 30 s of playback from each solver, frame by
+frame (`cloth_ab.mjs frames` + `cloth_ab_compare.py`), differs in a few dozen pixels a frame at hair and hem edges
+(Light, 竜胆祭 69:45: median 1 pixel, at most 0.5% of a frame), less than two page loads of the same solver do where a
+light or lyric effect fires a frame apart, and doesn't grow over 2 minutes.
+
 ## 1. Quality options (drop detail for speed)
 
 Proposed UI: a **Quality** select in the View section (`Game` / `Balanced` / `Light` / `Minimal`,
@@ -293,7 +318,8 @@ go back into them before the draw: the frame would have to wait for the workers 
 `update(t)` in two around an asynchronous hand-off. The bones can go across as transferred buffers (no copy); sharing
 memory instead needs cross-origin isolation, which GitHub Pages can't send as headers (a service worker such as
 coi-serviceworker can add them, and every cross-origin asset would then need CORP). Not attempted; it needs the user's
-go-ahead (a worker architecture).
+go-ahead (a worker architecture). Since 2026-12-29 the solver is WASM, 2.5× faster ("The cloth on WASM" above): 5.2 ms
+of a phone-class frame's 18.4 ms of CPU, which workers could still run in parallel.
 
 ### I. Smaller, faster assets
 
