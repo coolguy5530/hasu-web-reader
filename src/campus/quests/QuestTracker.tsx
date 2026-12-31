@@ -40,7 +40,7 @@ export function QuestTracker({
   const isLastStep = !!(part && step && step.index >= part.steps.length - 1);
   const topClass = onCampus
     ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+194px)]"
-    : "top-[max(0.75rem,env(safe-area-inset-top))]";
+    : "top-[calc(max(0.75rem,env(safe-area-inset-top))+60px)] md:top-[max(0.75rem,env(safe-area-inset-top))]";
 
   return (
     <aside
