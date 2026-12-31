@@ -1666,6 +1666,12 @@ export class CampusStage {
   }
   private occluding: { at: number; list: Occluders[] } | null = null;
 
+  /** The occluders that are leaves (the story ground's trees, the cherry trees), for the follow camera to stay in front of. */
+  private foliage(): Occluders[] {
+    if (this.place !== CAMPUS_PLACE) return [];
+    return [this.story?.occluders ?? null, this.daylight?.blossomOccluders ?? null].filter((o): o is Occluders => o !== null);
+  }
+
   /** A member as the talk camera moves her (Unity's space). */
   private actor(m: CampusMember): Actor {
     // (one per member: the talk camera knows you, watching again while stepping back, by it)
@@ -2480,6 +2486,12 @@ export class CampusStage {
     let hit = this.walkable?.sightline(target, eye, this.camerasSide) ?? null;
     const door = this.roomDoor(target, eye);
     if (door !== null && (hit == null || door < hit)) hit = door;
+    // (and on the campus the leaves the walk doesn't walk into: the cherry trees' crowns, the story ground's trees, #850;
+    // not stage 38's light strings, which it would hop in and out of walking under them)
+    for (const o of this.foliage()) {
+      const f = o.hit(target, eye);
+      if (f !== null && (hit == null || f < hit)) hit = f;
+    }
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     this.camera.position.copy(target).addScaledVector(back, d);
     // (its own up and lens, which a show's camera may have tilted or zoomed)

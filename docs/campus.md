@@ -924,6 +924,12 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   hold the talk, she isn't turned to you by the living campus (`storyCamerasHold`).
 - **The blends**: 1 s, smoothstep, swinging round the point between your heads (`arc`), the rotation by Unity's Slerp
   (`subBoneController.ts`), the FOV even in tan(FOV/2); Bye blends back to the follow camera behind you, facing her.
+- **The follow camera and the leaves** (#850, 2026-12-31): the walk's own follow camera pulls in front of the cherry
+  trees' crowns and the story ground's trees too (`CampusStage.foliage`: their occluders, a ray from her head to the
+  camera, 0.15 m short as for the ground), not only the walk's ground: after a talk or a watch under the trees by the gate
+  it had ended inside a crown, the picture all pink. Not stage 38's see-through set: it would hop in and out under the
+  gate's light strings. The Unity walk's FollowCamera casts against colliders only (its trees have none). Checked in
+  headless Chrome on the Ginko talk by the gate: the blend back ends in front of the crown, Kaho in view.
 - **Occluders** (`occluders.ts`, the Unity walk's `CampusOccluders`): what the walk's ground leaves out that's drawn,
   seen by the story's cameras alone: stage 38's additive and see-through meshes (the light strings, glows; taken as the
   venue comes in, before it batches them), the story ground's leaves (`CampusStoryGround.occluders`: `unwalked` but not

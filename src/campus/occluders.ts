@@ -84,6 +84,16 @@ export class Occluders {
     return parts.length ? new Occluders(parts) : null;
   }
 
+  /** The first one on the line from `from` to `to`: its distance from `from`, or null (the follow camera's, in front of the leaves). */
+  hit(from: THREE.Vector3, to: THREE.Vector3): number | null {
+    const d = to.clone().sub(from);
+    const far = d.length();
+    if (far < 1e-6) return null;
+    this.ray.set(from, d.divideScalar(far));
+    const hit = this.bvh.raycastFirst(this.ray, THREE.DoubleSide, 0, far);
+    return hit ? hit.distance : null;
+  }
+
   /** Whether one is within `r` of a point (a camera's near clip in the leaves). */
   near(at: THREE.Vector3, r: number): boolean {
     return this.bvh.intersectsSphere(this.sphere.set(at, r));
