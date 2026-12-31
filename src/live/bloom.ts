@@ -102,6 +102,13 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
  * writes the result to the canvas viewport the renderer has set. One per view, since the passes
  * size their targets from the view (the game's Screen.width/height).
  */
+/** A depth texture with the stencil (the toon materials use it; without the stencil format, the multisampled depth doesn't resolve either: StoryPost's). */
+export function depthStencilTexture(): THREE.DepthTexture {
+  const t = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
+  t.format = THREE.DepthStencilFormat;
+  return t;
+}
+
 export class InspixBloom {
   /**
    * The scene, rendered as it would go to the canvas (see constructor): the game's HDR camera target,
@@ -144,14 +151,12 @@ export class InspixBloom {
       type: THREE.HalfFloatType,
       ...(noAlpha ? { format: THREE.RGBFormat, internalFormat: "R11F_G11F_B10F" as const } : {}),
       colorSpace: THREE.SRGBColorSpace,
-      // (with its depth kept, no MSAA: a multisampled scene's depth didn't resolve into the texture, Chrome 150 on a Mac,
-      // 2026-12-30, the frame black; the depth of field blurs what it would smooth)
-      samples: depth ? 0 : samples,
+      samples,
       depthBuffer: true,
       stencilBuffer: true,
       // only the colour is read after the scene pass (and, asked for, the depth): the multisampled depth and stencil are
       // dropped after it (since r186 three keeps them unless told to, even when they aren't resolved)
-      ...(depth ? { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type) } : {}),
+      ...(depth ? { depthTexture: depthStencilTexture() } : {}),
       resolveDepthBuffer: depth,
       resolveStencilBuffer: false,
       storeMultisampledDepthBuffer: false,
@@ -236,9 +241,10 @@ export class InspixBloom {
       const gl = renderer.getContext();
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         console.warn("[live] bloom: R11F_G11F_B10F target incomplete, using RGBA16F");
+        const depth = !!this.source.depthTexture;
         this.source.dispose();
         this.format = { ...this.format, noAlpha: false };
-        this.source = InspixBloom.makeSource(this.format);
+        this.source = InspixBloom.makeSource(this.format, depth);
         this.width = this.height = 0;
         this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
         renderer.setRenderTarget(this.source);

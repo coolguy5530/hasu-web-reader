@@ -21,7 +21,7 @@ import { CampusMember, lodLevel, nearLod } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { StoryDof } from "../engine/storyDof";
-import { InspixBloom } from "../live/bloom";
+import { InspixBloom, depthStencilTexture } from "../live/bloom";
 import { Occluders, seeThrough } from "./occluders";
 import { TalkCamera, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
 import { CampusSchedule } from "./schedule";
@@ -1463,18 +1463,17 @@ export class CampusStage {
    */
   private draw(now: number) {
     const v = this.venue ?? this.still;
-    const dof = this.talkCam.dof;
+    // (not the debug mode's free camera: the shot's focus isn't its)
+    const dof = this.freeCam ? null : this.talkCam.dof;
     if (dof) {
       this.storyDof ??= new StoryDof(this.renderer, InspixBloom.supported(this.renderer));
       this.storyDof.set({ enabled: true, focusDistance: dof[0], focalLength: dof[1], aperture: dof[2] }, 0, now);
     } else this.storyDof?.set(undefined, 0, now);
     if (!this.storyDof?.active) {
       this.setting.render(this.camera, true, v);
-      // (its targets go with the talk: a phone's memory)
-      if (!this.talkCam.active && this.storyDof) {
-        this.storyDof.dispose();
-        this.storyDof = null;
-        this.dofTarget?.dispose();
+      // (the frame's target goes with the talk: a phone's memory; the blur's kept, its programs compiled, as the reader keeps it)
+      if (!this.talkCam.active && this.dofTarget) {
+        this.dofTarget.dispose();
         this.dofTarget = null;
       }
       return;
@@ -1484,7 +1483,7 @@ export class CampusStage {
     if (!this.dofTarget) {
       this.dofTarget = new THREE.WebGLRenderTarget(w, h, {
         type: THREE.HalfFloatType, colorSpace: THREE.SRGBColorSpace, stencilBuffer: true,
-        depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedInt248Type),
+        samples: Math.min(2, this.renderer.capabilities.maxSamples), depthTexture: depthStencilTexture(),
       });
       // (built-in materials write the canvas's gamma values into it too, as the bloom's and StoryPost's targets: bloom.ts)
       (this.dofTarget as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;

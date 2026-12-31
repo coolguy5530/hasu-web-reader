@@ -822,11 +822,12 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   down its −z). Unity's rotations are three's YXZ Euler, number for number.
 - **The depth of field** (part two): the story's (its `d` and depth-of-field commands, `StoryCamera`), drawn by the
   reader's `StoryDof` (URP's Bokeh pass) after the bloom: the frame goes into a target of its own (`LiveSetting.render`'s
-  `into`; the bloom's scene pass keeps its depth then, `InspixBloom.useDepth`, without MSAA: a multisampled depth didn't
-  resolve into the texture, the frame black, Chrome on a Mac 2026-12-30) and the blur over it onto the canvas. It fades
+  `into`; the bloom's scene pass keeps its depth then, `InspixBloom.useDepth`, a depth-stencil texture as StoryPost's: the
+  toon materials use the stencil, and without it the multisampled depth didn't resolve, the frame black) and the blur over
+  it onto the canvas. It fades
   with the blends as Unity's volume does: the story's values from URP's DepthOfField defaults (10 m, 50 mm, f/5.6) by its
-  weight. The message window is the page's, over the canvas, so never blurred (in the game a canvas of its own). Its
-  targets go when the talk camera lets go.
+  weight. The message window is the page's, over the canvas, so never blurred (in the game a canvas of its own). The
+  frame's target goes when the talk camera lets go; the blur stays, its programs compiled (as the reader keeps it).
 - **The pull-in** (part two, `pullIn`, composed: a row): where something still stands between the camera and a framed
   head (the walk's ground, another member's body, 1.5 m by 0.25 m as the Unity walk's CharacterController, or over the
   face an occluder far enough from it), the camera comes in front of it, 0.15 m short, along the line to her head, its

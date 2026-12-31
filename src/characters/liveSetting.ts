@@ -283,7 +283,8 @@ export class LiveSetting {
       if (bloom && QUALITY.bloom && this.bloomSupported && v?.bloom) {
         this.bloomTarget ??= InspixBloom.target(renderer);
         this.bloomPass ??= new InspixBloom(this.bloomTarget);
-        this.bloomPass.useDepth(!!into);
+        // (kept once asked for, till the bloom's freed: a talk turns its depth of field on and off line by line)
+        if (into) this.bloomPass.useDepth(true);
         this.bloomPass.render(renderer, scene, camera, size.x, size.y);
         return into ? this.bloomPass.depthTexture : null;
       }
