@@ -12,6 +12,7 @@ import { gachaSound } from "./sound";
 import { loadCardDetail, type CardDetail } from "./cardDetail";
 import { HeroVoiceSubtitles } from "./CardVoiceSubtitles";
 import { obtainedAt } from "./cardList";
+import { LimitBreakRow } from "./LimitBreakPanel";
 import { CornerLoading, HeldLayers, useHeldView, useImageReady, ViewVideo } from "./cardMedia";
 
 /**
@@ -28,14 +29,14 @@ const VIEWER = {
     before: "特訓前", after: "特訓後", art: "イラスト", home: "ホーム", get: "獲得演出", close: "閉じる",
     show: "表示", version: "特訓",
     featured: "ピックアップされたガチャ", pool: "排出されたガチャ", none: "ガチャには登場しません", owned: (d: string) => `入手日時 ${d}`,
-    notOwned: "未獲得", lb: (n: number) => `解放Pt. ${n}`, view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
+    notOwned: "未獲得", view: "クリックで詳細", more: (n: number) => `ほか${n}件`, page: "カードのページ",
     prev: "前のカード", next: "次のカード",
   },
   en: {
     before: "Before training", after: "After training", art: "Art", home: "Home", get: "Get movie", close: "Close",
     show: "Show", version: "Training",
     featured: "Featured on", pool: "In the pool of", none: "Not in any gacha", owned: (d: string) => `Obtained ${d}`,
-    notOwned: "Not pulled yet", lb: (n: number) => `${n} 解放Pt.`, view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
+    notOwned: "Not pulled yet", view: "Click for details", more: (n: number) => `${n} more`, page: "Card page",
     prev: "Previous card", next: "Next card",
   },
 };
@@ -163,10 +164,12 @@ type Layer = { key: string; series: number; vertical: boolean; name: string; /**
  * A card, big: its art before / after training, its home movie, its UR get movie (intro, then the loop, as the pull
  * plays it), what it is and the banners it was on (links to the gacha), and whether you've pulled it here.
  */
-export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav, action }: {
+export function CardViewer({ series, lang, save, onSave, titles, onClose, gachaHref, nav, action }: {
   series: number;
   lang: Lang;
   save?: GachaSave;
+  /** the save changed here (a limit break): the owner keeps and stores it */
+  onSave?: (next: GachaSave) => void;
   /** banner titles, for its banner list */
   titles?: Map<number, string>;
   onClose: () => void;
@@ -200,6 +203,9 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
     setGetPart("in");
   }
   useEffect(() => ref.current?.focus({ preventScroll: true }), []);
+  useEffect(() => {
+    setDetail(null);
+  }, [series]);
   const card = cards?.cards[series];
   // the get movie's sound: its BGM over the screen's (faded) and the card's get voice (sound.ts); ends when the view
   // changes or the viewer closes
@@ -292,7 +298,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
             }
           />
           {/* above the loading pill in the bottom-right corner (the get movie's loop loads while its line plays) */}
-          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lift={56} />
+          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} lift={56} />
           <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
@@ -377,9 +383,9 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
           {save && (
             <div className="font-jp text-xs text-white/70">
               {owned ? v.owned(obtainedAt(owned)) : v.notOwned}
-              {!!save.lb[series] && <span className="ml-2">{v.lb(save.lb[series])}</span>}
             </div>
           )}
+          {save && owned && <LimitBreakRow series={series} costs={card.lbc} save={save} lang={lang} onSave={onSave} compact />}
           <BannerLinks label={v.featured} ids={banners.fb} titles={titles} href={gachaHref} more={v.more} />
           <BannerLinks label={v.pool} ids={banners.pool} titles={titles} href={gachaHref} more={v.more} />
           {!banners.fb.length && !banners.pool.length && <p className="font-jp text-xs text-white/50">{v.none}</p>}
