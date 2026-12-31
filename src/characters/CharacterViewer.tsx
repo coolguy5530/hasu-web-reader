@@ -40,6 +40,9 @@ import type { LightId } from "./lightPresets";
 import { samePose, type Pose } from "./poseEdit";
 import { VoicePlayer, voiceLip } from "./voiceLines";
 import type { StoryLines } from "./storyLine";
+import { isJapanese } from "../i18n/liveNames";
+import { useMotionName } from "../i18n/motionNames";
+import { useUiLang } from "../i18n/lang";
 
 /**
  * The character viewer (characters.html): one character in 3D, outside a story or a live. Pick her and an outfit
@@ -360,6 +363,7 @@ export default function CharacterViewer() {
   /** A performance's own camera as the view (the stream's switcher, or the song's camera), while one plays. */
   const [liveCam, setLiveCam] = useState<LiveCamera | null>(initial.liveCam ?? null);
   const [motionLabel, setMotionLabel] = useState("");
+  const ui = useUiLang();
   const audioRef = useRef<HTMLAudioElement>(null);
   const [expression, setExpression] = useState<string | null>(initial.expression);
   /** A picture of the viewer's own to stand the members in front of (ownPicture.ts): a link's bg=own without one shows the default. */
@@ -860,13 +864,16 @@ export default function CharacterViewer() {
 
   // the play bar's title: the story motion's name, or the song and whose part the chosen member dances
   const performer = perfChoice?.by;
+  const dancing = !!liveOn && performer !== undefined;
+  // the story motion's name in English where there's a translation (public/data/motion_names_en.json)
+  const motionTitle = useMotionName(!dancing && !!motion);
+  const dancer = dancing ? castMember(performer) : undefined;
+  const playTitle = dancing
+    ? `${liveOn.song.sub || liveOn.song.label}${dancer ? ` · ${ui === "en" ? dancer.en.split(" ")[0] : dancer.motionName}` : ""}`
+    : motionTitle(motionLabel);
   useEffect(() => {
-    // the song's name while she dances it; a story motion's once she's left it, though the others dance on
-    if (liveOn && performer !== undefined) {
-      const who = performer !== undefined ? castMember(performer) : undefined;
-      setMotionLabel(`${liveOn.song.sub || liveOn.song.label}${who ? ` · ${who.ja}` : ""}`);
-      return;
-    }
+    // the song's name while she dances it (playTitle); a story motion's once she's left it, though the others dance on
+    if (dancing) return;
     const id = motion?.id;
     if (!id) return;
     let live = true;
@@ -877,7 +884,7 @@ export default function CharacterViewer() {
     return () => {
       live = false;
     };
-  }, [motion, liveOn, performer]);
+  }, [motion, dancing]);
 
   useEffect(() => stage?.setMoveMode(moveMode), [stage, moveMode]);
   useEffect(() => {
@@ -1623,7 +1630,7 @@ export default function CharacterViewer() {
           elRef={barRef}
           stage={stage}
           visible={chrome}
-          label={motionLabel}
+          label={playTitle}
           fanCam={fanCam}
           onFanCam={(on) => stage.setFanCam(on)}
           title={liveOn && perfChoice ? `${liveOn.info.index.title} · ${liveOn.song.label}` : (motion?.id ?? "")}
@@ -2085,6 +2092,7 @@ function MemberFilter({ members, value, onChange, all = true }: {
   /** Offer "All" (everyone's); without it the button says "Whose" while none is picked. */
   all?: boolean;
 }) {
+  const ui = useUiLang();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -2109,7 +2117,7 @@ function MemberFilter({ members, value, onChange, all = true }: {
   const label = (cid: number) => (
     <>
       <MemberBadge characterId={cid} size={18} decorative />
-      <span className="font-jp">{castMember(cid)?.ja.split(" ").pop()}</span>
+      {ui === "en" ? <span>{castMember(cid)?.en.split(" ")[0]}</span> : <span className="font-jp">{castMember(cid)?.motionName}</span>}
     </>
   );
   return (
@@ -2537,6 +2545,8 @@ function SongRow({ song, on, stage, disabled, onPlay }: {
 const STORY_MEMBERS = UNITS.flatMap((u) => u.members.map((m) => m.cid));
 
 function StoryMotions({ cid, current, onPick }: { cid: number | null; current: string | null; onPick: (id: string, intro: boolean) => void }) {
+  const ui = useUiLang();
+  const motionTitle = useMotionName();
   const [list, setList] = useState<MotionInfo[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -2565,10 +2575,13 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
   const matches = useMemo(() => {
     if (!list) return [];
     const q = query.trim();
-    const found = (m: MotionInfo) => !q || m.description?.includes(q) || m.id.includes(q);
+    const lq = q.toLowerCase();
+    // the game's Japanese or, in English, the English name
+    const found = (m: MotionInfo) =>
+      !q || m.description?.includes(q) || m.id.includes(q) || (ui === "en" && motionTitle(m.description ?? "").toLowerCase().includes(lq));
     if (favsOnly) return favs.map((id) => list.find((m) => m.id === id)).filter((m): m is MotionInfo => !!m && found(m));
     return list.filter((m) => m.id !== signature?.id && (!whose || m.characters.includes(whose)) && found(m));
-  }, [list, query, whose, signature?.id, favsOnly, favs]);
+  }, [list, query, whose, signature?.id, favsOnly, favs, motionTitle, ui]);
   if (failed) return <p className={`text-sm ${SOFT_TEXT}`}>Couldn&apos;t load the motions.</p>;
   if (!list) return <p className={`text-sm ${SOFT_TEXT}`}>Loading motions…</p>;
   const signatureInfo = signature ? list.find((m) => m.id === signature.id) : undefined;
@@ -2579,8 +2592,8 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="立ち, 手を振る, 30030…"
-          className="h-11 min-w-0 flex-1 bg-transparent font-jp text-sm outline-none placeholder:text-[#8a93a3]"
+          placeholder={ui === "en" ? "Standing, wave, 30030…" : "立ち, 手を振る, 30030…"}
+          className={`h-11 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-[#8a93a3] ${ui === "en" ? "" : "font-jp"}`}
           aria-label="Search motions"
         />
       </label>
@@ -2597,11 +2610,11 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
       </p>
       <ul className={`mt-1 divide-y ${RULE}`}>
         {signature && signatureInfo && (
-          <MotionRow m={signatureInfo} note="Her pose" thumb={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)}
+          <MotionRow m={signatureInfo} name={motionTitle(signatureInfo.description ?? signatureInfo.id)} note="Her pose" thumb={thumbs[signature.id]} active={current === signature.id} onPick={() => onPick(signature.id, signature.intro)}
             starred={favs.includes(signature.id)} onStar={() => toggleFav(signature.id)} />
         )}
         {matches.slice(0, shown).map((m) => (
-          <MotionRow key={m.id} m={m} thumb={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} starred={favs.includes(m.id)} onStar={() => toggleFav(m.id)} />
+          <MotionRow key={m.id} m={m} name={motionTitle(m.description ?? m.id)} thumb={thumbs[m.id]} active={current === m.id} onPick={() => onPick(m.id, true)} starred={favs.includes(m.id)} onStar={() => toggleFav(m.id)} />
         ))}
       </ul>
       {matches.length > shown && (
@@ -2616,7 +2629,9 @@ function StoryMotions({ cid, current, onPick }: { cid: number | null; current: s
 /** A thumbnail's loop takes the motion's own length, kept between these (s) so a long one still reads as moving. */
 const THUMB_LOOP = { min: 1, max: 4 };
 
-function MotionRow({ m, note, thumb, active, onPick, starred, onStar }: {
+function MotionRow({ m, name, note, thumb, active, onPick, starred, onStar }: {
+  /** its name in the UI language (useMotionName) */
+  name: string;
   m: MotionInfo;
   note?: string;
   thumb?: MotionThumb;
@@ -2648,11 +2663,11 @@ function MotionRow({ m, note, thumb, active, onPick, starred, onStar }: {
           </span>
         )}
         <span className="min-w-0 flex-1 pl-1">
-          <span className="block truncate font-jp text-sm">{m.description ?? m.id}</span>
+          <span lang={isJapanese(name) ? "ja" : undefined} className={`block truncate text-sm ${isJapanese(name) ? "font-jp" : ""}`}>{name}</span>
           <span className={`block text-[11px] ${SOFT_TEXT}`}>{note ? `${note} · ` : ""}{m.id.replace(/^mot_/, "")}</span>
         </span>
       </button>
-      <StarButton kind="row" on={starred} onToggle={onStar} label={m.description ?? m.id} />
+      <StarButton kind="row" on={starred} onToggle={onStar} label={name} />
     </li>
   );
 }

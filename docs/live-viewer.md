@@ -3399,7 +3399,9 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
   anything modelled onto the outfit (hats, ornaments) comes with it.
 - **Motions** are the 2522 story motions in `3d/metadata/motions.json` (`mot_00_*` 2090, `mot_01_*` 411,
   `mot_02_*` 21; 29 have no name there and show their id), most used first, filtered to the ones the story gives
-  her. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
+  her. In English their names are `public/data/motion_names_en.json` (since 2026-12-30, the user's call: all 1,929
+  distinct names, machine translation, credited; `src/i18n/motionNames.ts`), and the search matches the English or the
+  game's Japanese; the member filter and the play bar's dancer read by given name. Each row has a thumbnail, the motion as a loop (2026-12-18, the user's pick over stills): 12 frames a second of
   it (8 to 36; 8 in all looked laggy) in one strip (`3d/motion_thumbs/`, `scripts/render_motion_thumbs.mjs`), rendered in the viewer on the member whose
   motion it is (the name's prefix, else Kaho if she uses it, else the first of the cast who does) in the outfit the
   viewer gives her, from the hips up (a whole body was too small at 48×60 px to read a gesture), following her across
