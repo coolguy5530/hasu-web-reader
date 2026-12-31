@@ -395,9 +395,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   GLBs keep the figures' nodes (`audience_001_Lod3_OneAnimator`, `Mob001`: the 1st hall's start area comes from them) but
   only their penlight meshes, so the 436 the Unity walk leaves standing round her in the 1st hall (hasu-campus D10) don't
   show, nor the off-campus venues'. A re-export with their bodies and a bucket write **(ask)**.
-- **Bloom Garden Party's 24 laser fans** (#823) (2026-12-30, from the port's item 23, PR #824): `fes-20260330/dmx.json`
-  labels them `other`, which `dmx.ts` skips, so neither the choreo viewer nor the walk draws them. A re-export
-  (`export_live_dmx.py`), checked against the archive video, and a bucket write **(ask)**.
 - **The follow camera in small rooms** (#798) (2026-12-30, from the port's item 20, PR #789): in a reference room's
   tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
   walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.
