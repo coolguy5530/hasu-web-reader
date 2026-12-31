@@ -16,9 +16,6 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
-- **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
-  #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
-  the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
 - **Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692; Dream Live done 2026-12-29, #751): the rest
   of the stage pages as the game's screens (`GradeChallengeSceneView`, the LIVE準備 standby screen), and Dream Live's member popup
   (`TPopupDreamLiveDetail`: the card, its missions and stage button).
