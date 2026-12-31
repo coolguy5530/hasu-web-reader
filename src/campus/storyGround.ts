@@ -15,7 +15,7 @@ import type { Season } from "./season";
 import {
   BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
   SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
-  coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf, type Piece,
+  coverOf, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf, type Piece,
 } from "./storyGroundLook";
 
 /**
@@ -115,6 +115,8 @@ export class CampusStoryGround {
   private leaves: Occluders | null | undefined = undefined;
   private sets: THREE.Group[] = [];
   private cut: THREE.Mesh[] = [];
+  /** The courtyard's grass's materials without the offset, for its triangles across the gate's paving's edges (cutUnderPaving). */
+  private plain: THREE.Material[] = [];
   /** Each laid mesh's path under its set's scene root (what's walked into goes by it). */
   private paths = new WeakMap<THREE.Object3D, string>();
   private stage38: THREE.Object3D[] = [];
@@ -240,30 +242,56 @@ export class CampusStoryGround {
       return tris;
     };
     const cover = coverOf(trisOf(COURTYARD_GROUND), trisOf([COURTYARD_STEPS]));
+    // (a piece's mesh drawn from its cut copy instead)
+    const drawCut = (mesh: THREE.Mesh, c: Piece, path: string, material = mesh.material) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(c.pos, 3));
+      g.setAttribute("normal", new THREE.Float32BufferAttribute(c.nrm, 3));
+      g.setAttribute("uv", new THREE.Float32BufferAttribute(c.uv0, 2));
+      g.setAttribute("uv1", new THREE.Float32BufferAttribute(c.uv1, 2));
+      if (c.col) g.setAttribute("color", new THREE.Float32BufferAttribute(c.col, 4));
+      g.setIndex(c.ind);
+      const copy = new THREE.Mesh(g, material);
+      copy.name = `${mesh.name} (cut)`;
+      copy.renderOrder = mesh.renderOrder;
+      this.paths.set(copy, path);
+      this.group.add(copy); // (world space: the group is at the campus's origin)
+      this.cut.push(copy);
+      mesh.visible = false;
+    };
     let kept = 0;
+    const paved: number[] = [];
     for (const [path, paving] of Object.entries(GATE_GROUND)) {
       const piece = pieceAt(gateTop, path);
       if (!piece) continue;
       for (const mesh of meshesOf(piece)) {
         const c = cutPiece(pieceOfMesh(mesh), paving, cover);
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.Float32BufferAttribute(c.pos, 3));
-        g.setAttribute("normal", new THREE.Float32BufferAttribute(c.nrm, 3));
-        g.setAttribute("uv", new THREE.Float32BufferAttribute(c.uv0, 2));
-        g.setAttribute("uv1", new THREE.Float32BufferAttribute(c.uv1, 2));
-        if (c.col) g.setAttribute("color", new THREE.Float32BufferAttribute(c.col, 4));
-        g.setIndex(c.ind);
-        const copy = new THREE.Mesh(g, mesh.material);
-        copy.name = `${mesh.name} (cut)`;
-        copy.renderOrder = mesh.renderOrder;
-        this.paths.set(copy, path);
-        this.group.add(copy); // (world space: the group is at the campus's origin)
-        this.cut.push(copy);
-        mesh.visible = false;
+        drawCut(mesh, c, path);
         kept += c.ind.length / 3;
+        if (paving) for (const i of c.ind) paved.push(c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]);
       }
     }
-    console.info(`[campus] story ground: ${this.gateId}'s ground cut off the courtyard's, ${kept} triangles`);
+    // and the courtyard's grass cut from under the paving kept on it (cutUnderPaving): across its edges without the offset
+    const grass = paved.length ? pieceAt(courtyardTop, COURTYARD_GRASS) : null;
+    let grassKept = 0;
+    if (grass) {
+      const pavingAt = heightsOf(paved);
+      for (const mesh of meshesOf(grass)) {
+        const { off, edge } = cutUnderPaving(pieceOfMesh(mesh), pavingAt);
+        drawCut(mesh, off, COURTYARD_GRASS);
+        if (edge.ind.length) {
+          const plain = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
+            const c = m.clone();
+            c.polygonOffset = false;
+            this.plain.push(c);
+            return c;
+          });
+          drawCut(mesh, edge, COURTYARD_GRASS, Array.isArray(mesh.material) ? plain : plain[0]);
+        }
+        grassKept += (off.ind.length + edge.ind.length) / 3;
+      }
+    }
+    console.info(`[campus] story ground: ${this.gateId}'s ground cut off the courtyard's, ${kept} triangles; the courtyard's grass off its paving, ${grassKept}`);
   }
 
   /**
@@ -327,6 +355,7 @@ export class CampusStoryGround {
     this.group.removeFromParent();
     for (const set of this.sets) disposeRoom(set);
     for (const c of this.cut) c.geometry.dispose();
+    for (const m of this.plain) m.dispose();
     this.ground?.dispose();
     this.ground = null;
     this.leaves?.dispose();

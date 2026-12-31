@@ -309,6 +309,63 @@ export function cutPiece(p: Piece, paving: boolean, cover: Cover): Piece {
     if (!ok && paving) ok = tri.every((v) => Math.abs(s.pos[v * 3 + 1] - under[v]) <= ON_IT);
     if (ok) keep.push(...tri);
   }
+  return kept(s, keep);
+}
+
+/**
+ * The courtyard's grass cut from under the gate's paving: it runs on under the whole gate road, 0.8 mm under the spring
+ * gate's brick (ppadv164's lanes, which `cutPiece` keeps there), and `GRASS_OFFSET` drew it over the brick from a few
+ * metres off, the two tearing along the road between (#860's follow-up, 2026-12-30). Its triangles whose corners all lie
+ * under the paving (`pavingAt`, within ON_IT) dropped; those with only some (`edge`: across the paving's edges, 1.8 m
+ * there) to be drawn without the offset, so the paving over them wins as the game's depth test has it; the rest (`off`)
+ * as they were. Not split: finer triangles near the road only would leave cracks against the rest, and all of the grass
+ * split fine enough to follow the paving's edges is 4.5 times its triangles.
+ */
+export function cutUnderPaving(p: Piece, pavingAt: (x: number, z: number) => number): { off: Piece; edge: Piece } {
+  const off: number[] = [], edge: number[] = [];
+  for (let t = 0; t < p.ind.length; t += 3) {
+    const tri = [p.ind[t], p.ind[t + 1], p.ind[t + 2]];
+    const under = tri.filter((v) => Math.abs(pavingAt(p.pos[v * 3], p.pos[v * 3 + 2]) - p.pos[v * 3 + 1]) <= ON_IT).length; // (NaN: not)
+    if (under === 0) off.push(...tri);
+    else if (under < 3) edge.push(...tri);
+  }
+  return { off: kept(p, off), edge: kept(p, edge) };
+}
+
+/**
+ * Where triangles lie (world space, 9 numbers each), as a height at (x, z): the highest of them there, NaN off them.
+ * Exact (not a CELL raster, whose cells reach past the paving's edges), with the triangles bucketed by 1 m cells.
+ */
+export function heightsOf(tris: ArrayLike<number>): (x: number, z: number) => number {
+  const buckets = new Map<string, number[]>();
+  for (let t = 0; t < tris.length; t += 9) {
+    const xs = [tris[t], tris[t + 3], tris[t + 6]], zs = [tris[t + 2], tris[t + 5], tris[t + 8]];
+    for (let gx = Math.floor(Math.min(...xs)); gx <= Math.floor(Math.max(...xs)); gx++) {
+      for (let gz = Math.floor(Math.min(...zs)); gz <= Math.floor(Math.max(...zs)); gz++) {
+        const k = `${gx},${gz}`;
+        (buckets.get(k) ?? buckets.set(k, []).get(k)!).push(t);
+      }
+    }
+  }
+  return (x, z) => {
+    let best = NaN;
+    for (const t of buckets.get(`${Math.floor(x)},${Math.floor(z)}`) ?? []) {
+      const ax = tris[t], az = tris[t + 2], bx = tris[t + 3], bz = tris[t + 5], cx = tris[t + 6], cz = tris[t + 8];
+      const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(d) < 1e-12) continue;
+      const l1 = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / d;
+      const l2 = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / d;
+      const l3 = 1 - l1 - l2;
+      if (l1 < -1e-6 || l2 < -1e-6 || l3 < -1e-6) continue;
+      const y = l1 * tris[t + 1] + l2 * tris[t + 4] + l3 * tris[t + 7];
+      if (!(best >= y)) best = y;
+    }
+    return best;
+  };
+}
+
+/** A split piece with only the triangles `keep` lists (their vertices' indices); the vertices no triangle uses dropped. */
+function kept(s: Piece, keep: readonly number[]): Piece {
   const remap = new Map<number, number>();
   const out: Piece = { pos: [], nrm: [], uv0: [], uv1: [], ...(s.col ? { col: [] } : {}), ind: [] };
   for (const v of keep) {
