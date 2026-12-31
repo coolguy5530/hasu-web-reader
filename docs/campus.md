@@ -839,9 +839,9 @@ story's.
     --test src/campus/minigames/boxes/boxes.test.mjs` (the staging, the camera).
 - **The hosts** (`hosts.ts`, the Unity walk's `MinigameHosts` and `CampusBootstrap`'s host slots; port plan item 31,
   2026-12-31): a member by each minigame's way in asks you along: Kozue in the club room for the tea, Kaho beside her
-  door in the dorm corridor for the boxes, Rurino at the outfield track's far end for the fishing (the Unity walk's spot
-  by the lake, x mirrored: (−165, −16.6, −34.5); Kosuzu beside her comes with the rafting: a host stands only for a
-  minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
+  door in the dorm corridor for the boxes, Rurino and Kosuzu at the outfield track's far end for the fishing and the
+  rafting (the Unity walk's spots by the lake, x mirrored: (−165, −16.6, −34.5) and (−159.5, −16.6, −33.0), 5.7 m apart;
+  a host stands only for a minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
   Kosuzu: Sayaka; Kozue has none, so walking as her nobody stands for the tea: the Places list still goes there). Each
   is a member of her own in her uniform and standing motion, built near her as the members are (keepMembers.ts, their
   builds counted together, one that didn't load tried again) and freed with her place, never one of the members met on
@@ -893,6 +893,27 @@ story's.
   the Places list or `campus.html?place=fishing`. Checked in headless Chrome: a round played by keys (Space at the bite,
   held while the line's tension was under the safe zone's middle): four fish in 60 s, combo and level rising, no page
   errors. Tests: `node --experimental-strip-types --test src/campus/minigames/fishing/fishing.test.mjs` (the staging).
+- **Rafting** (`rafting/raftParty.ts`, `rafting/RaftHud.tsx`; the Unity walk's `RaftParty`, `RaftHud`; port plan item 32,
+  2026-12-31): across the lake, the story's crossing (104-ep1-part8): the raft on her left foot and the wake from it
+  (`ppadv328`, `ppadv337`, at Sayaka's offsets: the only raft the scene shows as an item), the branch she paddles with in
+  her left hand (`ppadv329`; snapping into `ppadv331` with the wood's crack), her height over the water as the scene
+  stands Kosuzu on the raft (0.465 m over its water prop, `ppadv339`, whose own mesh isn't used), the paddling loop
+  (`mot_00_04320`), capsizing (`04321`) with the splash's sound into floating (`04330`, in the water, the raft gone) with
+  the human-sized splash where she went in (turn 3's `ppadv346`, for 3 s) and surfacing with the rise's sound, the lunge at
+  the finish (`04322`); each stroke plays the boat's sound at 0.8. The rules are `RaftRound`'s (borrowed: a row). As the
+  Unity walk's (composed there): the course from just off the pier's end straight across (130 m, a lane 25 m either
+  side), her feet 1.15 m under the water while she floats (her chest at the waterline), and the camera the walk's own
+  behind the raft (16° down, 4.2 m from her head, 45°, turning after her at 90°/s). Both lake games' cameras pull in where
+  a piece of the lake stands between them and her head (the walk's FollowCamera's cast, here one ray), and she's moved
+  along the course without her cloth starting over (`CampusMember.standAt`). The HUD: TIME in the score's place, the
+  metres left in the clock's, CAPSIZED n under the score, and right the stamina (its cyan gradient, Tired in orange below
+  20%), the tilt (orange, its cap where it capsizes) and the branch's wear as the rhythm HUD's bars (`Bar`'s `fillFrom` and
+  `fillTo`); the result is the crossing's time and its rank with CAPSIZED and BRANCH, or TIME UP with LEFT, CAPSIZED and
+  the best, no rank; the best is the quickest crossing (hundredths of a second, `campus.rafting.best`). Reached from Kosuzu
+  beside Rurino, the Places list or `campus.html?place=rafting`. Checked in headless Chrome: a crossing played by keys
+  (strokes in turn, steering by the side, resting when tired; one run forcing same-side strokes to capsize, Space tapped
+  fast to climb back on): across in 1:28.6 without capsizing, 1:52.5 with two, the branch worn to 20%; no page errors.
+  Tests: `node --experimental-strip-types --test src/campus/minigames/rafting/rafting.test.mjs` (the staging).
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 

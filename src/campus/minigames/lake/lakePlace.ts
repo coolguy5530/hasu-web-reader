@@ -50,6 +50,20 @@ export class LakePlace {
     return this.ray.intersectObject(this.outdoor.group, true)[0]?.point.y ?? null;
   }
 
+  /**
+   * The camera pulled in where a piece of the lake stands between it and her head (the walk's FollowCamera: its sphere
+   * cast from her head, here a ray, and the camera 0.1 m short of what it meets, at least 0.4 m out): `eye` moved.
+   */
+  pullIn(head: THREE.Vector3, eye: THREE.Vector3) {
+    const to = eye.clone().sub(head);
+    const far = to.length();
+    if (far < 1e-3) return;
+    this.ray.set(head, to.divideScalar(far));
+    this.ray.far = far;
+    const hit = this.ray.intersectObject(this.outdoor.group, true)[0];
+    if (hit) eye.copy(head).addScaledVector(to, Math.max(0.4, hit.distance - 0.1));
+  }
+
   /** The lake's light on the members (the Unity walk's LakePlace.Light: the reference's day), and its horizon behind. */
   light(scene: THREE.Scene) {
     setToonLighting({ lightEulerUnity: LAKE_SUN.euler, color: LAKE_SUN.colour, ambientSH: LAKE_SUN.sky });

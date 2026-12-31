@@ -2,3 +2,4 @@
 import "./tea/teaParty";
 import "./boxes/boxParty";
 import "./fishing/fishParty";
+import "./rafting/raftParty";
