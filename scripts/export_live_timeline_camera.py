@@ -22,7 +22,9 @@ them in index.json as "timelineCameras": [timeline ids]:
    "cameras": {"DB_Camera_2603/Cam_Near_Kaho": {         keyed by scene path below Root/UniqueRoot
       "parent": [px, py, pz, qx, qy, qz, qw],             the rig's parent in timeline space
       "rest": {"": [px, py, pz, qx, qy, qz, qw], "Cam_Move": [...], ...},   local rest pose per rig node,
-                                                         parents first, keyed by path below the rig
+                                                         parents first (in hierarchy order), keyed by path below the rig
+      "camera": "Cam_Move/.../Cam",                       the rig's Camera, as the game finds it (since 2026-12-30;
+                                                         older files: the first Cam outside an Aim_ chain)
       "fov": 60.0,                                        the Camera's own field of view
       "clips": [{"start", "end", "clipIn", "scale", "rate", "t0", "frames",
                  "channels": {"Cam_Move/p": [x0, y0, z0, x1, ...], "Cam_Move/Cam_RotY/e": [...],
@@ -85,7 +87,8 @@ class Rig:
                 t = o.read()
                 self.name[o.path_id] = t.m_GameObject.read().m_Name
                 self.parent[o.path_id] = t.m_Father.m_PathID
-                self.kids.setdefault(t.m_Father.m_PathID, []).append(o.path_id)
+                # in the hierarchy's order (m_Children), not the bundle's: GetComponentInChildren searches in it
+                self.kids[o.path_id] = [c.m_PathID for c in t.m_Children]
 
     def find(self, path: str) -> int | None:
         """The Transform at a scene path such as Root/UniqueRoot/DB_Camera_2603/Cam_Far (its last
@@ -107,6 +110,8 @@ class Rig:
     def descendants(self, pid: int, rel: str = "") -> list[tuple[int, str]]:
         out = []
         for c in self.kids.get(pid, []):
+            if c not in self.name:
+                continue  # Transforms only
             r = f"{rel}/{self.name[c]}" if rel else self.name[c]
             out.append((c, r))
             out += self.descendants(c, r)
@@ -182,17 +187,21 @@ def export_timeline(index: UA.BundleIndex, container: str) -> dict | None:
             name = scene_key(path)
             nodes = [(root, "")] + rig.descendants(root)
             paths = {zlib.crc32(rel.encode()): rel for _, rel in nodes}
-            cam_obj = next((rd.by_pid[p] for p, rel in nodes if rel.endswith("/Cam")), None)
-            fov = 60.0
-            if cam_obj is not None:
-                go = rd.by_pid[cam_obj.read().m_GameObject.m_PathID]
-                for comp in go.read_typetree()["m_Component"]:
-                    co = rd.by_pid.get(comp["component"]["m_PathID"])
-                    if co is not None and co.type.name == "Camera":
-                        fov = r4(co.read_typetree()["field of view"])
+            # ActiveCameraClip.get_ActivateCamera: GetComponentInChildren<Camera>(true) on the rig, the first Camera
+            # depth first. Not the first node named Cam: Cam_Crane01 in Otome Anthology (3d_timeline_0050162381)
+            # has a second Camera at the end of its Aim_ chain, which the bundle lists first.
+            cam_rel, fov = None, 60.0
+            for p, rel in nodes:
+                go = rd.by_pid[rd.by_pid[p].read().m_GameObject.m_PathID]
+                co = next((c for comp in go.read_typetree()["m_Component"]
+                           if (c := rd.by_pid.get(comp["component"]["m_PathID"])) is not None and c.type.name == "Camera"),
+                          None)
+                if co is not None:
+                    cam_rel, fov = rel, r4(co.read_typetree()["field of view"])
+                    break
             cam = out["cameras"].setdefault(name, {"parent": rig.world(rig.parent[root]),
-                                                   "rest": {rel: local(rd.by_pid[p]) for p, rel in nodes}, "fov": fov,
-                                                   "clips": []})
+                                                   "rest": {rel: local(rd.by_pid[p]) for p, rel in nodes},
+                                                   "camera": cam_rel, "fov": fov, "clips": []})
             for c in tt.get("m_Clips", []):
                 clip = export_clip(rd, c, paths)
                 if clip:

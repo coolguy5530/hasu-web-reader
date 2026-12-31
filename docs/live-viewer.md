@@ -1093,6 +1093,14 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   Cam_Rot / Cam`, plus `Aim_Cam_X / Aim_Cam_Move`. Clips animate local positions, local euler angles
   (generic binding attribute 4) and the Camera's `field of view` (not a physical camera:
   `m_projectionMatrixMode` 1). Binding paths are CRC32s of the path relative to `Cam_X`.
+  The rig's camera is `ActiveCameraClip.get_ActivateCamera`'s `GetComponentInChildren<Camera>(true)` on it: the first
+  Camera depth first in the hierarchy's order (`m_Children`). Otome Anthology's `Cam_Crane01` (The Buds,
+  `3d_timeline_0050162381`) also has a Camera at the end of its `Aim_Cam_Crane01` chain (never animated, 8 m out
+  at floor height), which the bundle lists before `Cam_Move`. The exporter took the first node named `Cam`,
+  so until 2026-12-30 its ten shots looked out from the crowd's feet at 0 m (on air 849.6–856.1 s and eight
+  more). The exporter now writes the Camera's path (`camera`); files exported before that have none, and the
+  viewer takes the first `Cam` outside an `Aim_` chain. That was the only such rig in the three lives with song
+  cameras (checked 2026-12-30).
 - **ActiveCameraTrack** clips name the rig on air (`activeCameraBindableField`) and set its root
   (AnimationRoot = `Cam_X`) to a base point in world space every LateUpdate, position only: the
   weighted mean of `trackingPoints` (character id, HumanBodyBones, weight; normalized over the members
@@ -1115,6 +1123,12 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   partial point. Before 2026-12-13 the viewer damped from the origin (paused, dt 0, it never moved): BGP at
   2900 s showed Kaho's legs for her face, 4100 s the member nearest the centre for Tsuzuri, depending on
   whether the motion or the camera file loaded first (`scripts/compare_archive.py`).
+- **Loading**: while On air, `OnAirCamera.prefetch` (from `LiveStage.needsUpdate`, every frame) asks for the song
+  camera files of the timeline playing and the next one within 30 s, whichever camera the switcher shows, and
+  `timedReady` (Export MP4, the headless captures) waits for the one the switcher is on (`OnAirCamera.loaded`).
+  Before 2026-12-30 (#913) only the song camera's own pose asked for its file, so a song the switcher cut to after a
+  fixed camera held the last view until the file came: an export of The Buds at 1054.0–1056.0 s (fixed camera 12 cut
+  to Vital Sign's camera at 1054.848 s) held the fixed view five frames past the cut at 30 fps.
 - Exported per song to `<live>/camera/<timeline>.json` (constant channels as one frame; 0.5–1.7 MB each),
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
@@ -2777,7 +2791,9 @@ work, and the traps:
   gained `characterOf` and the catalog loader moved from `wardrobe.ts` to `costumeCatalog.ts` (re-exported, the same
   code); four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the three files'
   hashes were recorded. A change outside the hashed files that still
-  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded.
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded. On 2026-12-30 (#913) `LiveStage.ts`'s `timedReady` and `needsUpdate` gained the on-air camera's
+  files, which only On air reads: four re-rendered (`3d_costume_1001102101`, `2003103204`, `3013103308`, `3033105204`)
+  matched the bucket's (0 changed), and its hash was updated.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client

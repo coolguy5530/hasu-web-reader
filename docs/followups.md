@@ -374,8 +374,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   port, item 33: part one (talks with you through each line's story shot, the turn kept clear, the blends: #851) is in
   (2026-12-30), part two (the depth of field and the pull-in: #867) and part three (members closing to the story's gap,
   then Watch for their chats: #870, #875).
-- **The follow camera ends up inside the cherry trees' crowns** (#850) (2026-12-30, seen checking #851): its pull-in sees
-  only the walk's ground; the trees and the story ground's leaves are occluders the talk camera sees (`occluders.ts`).
 - **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
 - **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
 - **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
@@ -388,13 +386,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
   motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
   near). Part 1 (tears, blush, seated motions left out: #770) and part 2 (#846, 2026-12-30) are in.
-- **hasu-campus: the seated and walking words** (#781) (2026-12-30, the user: "in hasu campus too"): the site's are in
-  `src/campus/standingWords.ts` (#780: 着座, 座る, 座り, 座ったまま, に座って but not に座っている人; 歩 but not 一歩 or 二歩;
-  走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
-  its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data). Since #878
-  (2026-12-30, the user's OK, hasu-campus #208) the site also has 倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕 and 膝上: hasu-campus
-  needs those too (a note for its session went with #878). Candidates the user hasn't decided: 大の字 (50232–50234),
-  転倒 and 転ぶ (04321, 07132, 50240, 07110–07112, 90180, 90181), 肩に頭を乗せる (07450), the kneeling 04441 and 06830.
+- **The standing words in make_campus_npcs.py, and the motions not decided** (#925) (2026-12-31, left from #781): hasu-campus
+  #207 matched `src/campus/standingWords.ts` as of #780; the site's words since, #878 (倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕,
+  膝上) and #881 (転倒, 転ぶ, 転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち, 膝をつ; Kosuzu's idol-step fall plays anyway,
+  #898), go into `make_campus_npcs.py` once it moves here (hasu-campus is frozen since 2026-12-31, its docs/wind-down.md
+  step 1), then `public/data/campus/` regenerated. Not decided **(ask)**: 尻もち (04571, 04652, 07163), the plank
+  (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226, 07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
@@ -418,14 +415,25 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   streaming and the rest of its files in the bucket **(ask)**, stage 38's nodes it doesn't keep hidden, its `court_*`/`gate_*`
   against the story ground. O3_5 stands on its 2nd hall, which it moved (+20.2, +1.46, +25.9 m) against stage 38's, the one
   the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
-- **Shadows on the reference's buildings** (#858) (2026-12-31, #853): its programs read its `pipeline.js` shadow maps; step 1
-  leaves everything in the sun.
+- **The reference's buildings' shadows on stage 38's ground and the members** (#887) (2026-12-31, #890): only its pieces
+  cast into its shadow maps and read them, so the club building's shadow stops at its porch where stage 38's ground carries
+  on in the sun. Stage 38 and the members are lit by the game's materials and the walk's light: reading its maps there
+  mixes the two **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
+- **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
+  outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
+  streak pictures); likely with #857, whose pieces the lake's pick would then take too.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
   trace should say what it is.
+
+- **Sachi's line as a talk, and her skirt's seat, in the council room** (#909) (2026-12-30): she sits at the table
+  (#903) without her line (the Unity walk's one-line resident talk, a view across the table) or a seat under her skirt
+  (`SeatedCloth`).
+- **The talk camera's "where you stand" checks** (#910) (2026-12-30): `talkCamera.ts` checks where you can stand with
+  the camera's one-sided rule; the Unity walk's `WalkMask` sees both sides.
 
 ## Story reader (`index.html`)
 
@@ -585,6 +593,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
+- **The beta at the edge: the next rebuild** (#912) (2026-12-31): `beta.hasu-archive.com` is live (Worker, Previews,
+  signer, admin invite links, Grand Prix origin; `docs/beta.md`, "At the edge"), but `rebuild.sh` stopped on a conflict
+  between `beta-slice/shared` and `main` in `src/live/LiveStage.ts` and `src/live/timelineCamera.ts` (other sessions'
+  live-viewer changes), so the live `beta` still has the Worker from before #924 (a tester's file request can fall back
+  to Cloud Run, whose build names files differently) and `wrangler.jsonc` from before #931/#933 (logs and preview URLs
+  were set through the API instead). The next successful rebuild deploys both; until then don't run the Beta edge
+  workflow by hand on `beta`.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:

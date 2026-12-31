@@ -13,7 +13,7 @@
  * changed since the page loaded), 413, 429 (limits), 503 (no store configured) or 502.
  */
 import { createHmac, randomBytes } from "node:crypto";
-import { originHost, readCappedBody } from "./loadReport.mjs";
+import { hostMatcher, originHost, readCappedBody } from "./loadReport.mjs";
 
 export const KARAOKE_FIX_PATH = "/karaoke-fix";
 const MAX_BODY = 2048;
@@ -163,7 +163,7 @@ export function createKaraokeFixHandler({
   log = (entry) => console.log(JSON.stringify(entry)),
   cors = {},
 }) {
-  const hosts = new Set(allowedHosts.map((h) => h.toLowerCase()));
+  const allowed = hostMatcher(allowedHosts);
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleFix(req, res) {
     const send = (status, body) => {
@@ -171,7 +171,7 @@ export function createKaraokeFixHandler({
       res.end(JSON.stringify(body));
     };
     const host = originHost(req.headers);
-    if (!host || !hosts.has(host)) return send(403, { error: "origin not allowed" });
+    if (!allowed(host)) return send(403, { error: "origin not allowed" });
     const body = await readCappedBody(req, MAX_BODY);
     if (body === "too big") return send(413, { error: "too long" });
     if (!body) return;

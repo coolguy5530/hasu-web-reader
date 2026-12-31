@@ -16,7 +16,7 @@ to download and upload, and how the app loads them. Checked against the live buc
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
 | `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
-| `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers, from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
+| `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers (since 2026-12-31 mostly through a Cloudflare Worker at `https://beta.hasu-archive.com`, "At the edge" there), from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 | `hasu-gp` and `gs://hasu-archive-gp` | The Live Grand Prix service (`services/gp/`, `https://hasu-gp-396219585185.us-central1.run.app`, `docs/grand-prix.md`): Discord sign-in, counted runs replayed on the stage engine, rankings. Its private bucket holds players, runs and the days' boards; its service account (`hasu-gp`) has `objectUser` on it, and so does `hasu-admin`. It never touches this bucket. |
 
 Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, "Cloudflare R2" below):
@@ -195,7 +195,16 @@ live/
                            lightmaps in material extras) and shared/ (73 WebP textures several rooms share, 4.6 MB, which the
                            GLBs point at). campus/ (2026-12-31, the user's OK, #853): its outdoor scene as its viewer reads it,
                            index.json (693 KB) and the packs and pictures the walk's club building and dorm read (26 of its
-                           289 files, 3.7 MB; the rest, 51 MB in all, with #857's streaming). Under live/ for the same reason.
+                           289 files, 3.7 MB), and the lake's for the minigames' fishing and rafting (21 more, 2.3 MB,
+                           2026-12-31, the user's OK, #888); the rest, 51 MB in all, with #857's streaming. Under live/ for
+                           the same reason.
+                           bgp/ (2026-12-31, the user's OK, #914): bgp.glb, the Bloom Garden Party field stage and
+                           festival from the mirror's raw scene (hasu-campus's tools/make_bgp.py → Local/bgp.bin, converted by
+                           scripts/make_campus_bgp.py: KHR_mesh_quantization, WebP pictures), 29.5 MB, 11.1 MB stored (Brotli).
+                           plans/: the buildings' floor plans for the walk's Places map (2026-12-30, the user's OK): 4 lossless
+                           WebPs (School 1F and 2F, Dormitory 1F and 2F, 3–10 KB each) and plans.json (each one's top and where
+                           it lies), 37 KB in all, drawn from interiors/ by scripts/make_campus_plans.py (docs/campus.md on the
+                           slice, "Places, the map").
   campus-day/              the campus walk's day pieces (a side quest on the beta only: its code, make_campus_day.py and
                            docs/campus.md "By day and through the year" are on beta-slice/campus-walk; 2026-12-30), copied
                            out of our exports as they are: sky.glb, the story's school yard set's sky dome (ppadv159,
@@ -381,9 +390,12 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md). Public since
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
-`pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 190 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
+`pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 200 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
 picture of each model standing in Kaho's slot in the choreo viewer, rendered by `scripts/render_pjsk_thumbs.mjs` as the Hasu
-costumes' `live/costume-thumb/` are (docs/live-viewer.md, "Thumbnails"). In the main table (`src/assetVersions.ts`), not the
+costumes' `live/costume-thumb/` are (docs/live-viewer.md, "Thumbnails"), with their camera, so a model is the Hasu members'
+size; the five whose heads would reach the top (Akito, Toya, Tsukasa, Rui, KAITO, 1.72–1.80 m) are framed from just far
+enough back to clear it by 10 px. (The first upload, #893 on 2026-12-31, version `b7920cba`, framed all 26 from 5% further back; this framing is #907,
+`0ae111a5`.) In the main table (`src/assetVersions.ts`), not the
 MV player's. A model exported later has none until it's rendered (its tile keeps the plain card).
 
 `pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the icons of the front page's Project SEKAI view (the song list the stamp opens, since 2026-12-27 on the site): `chr_ts_<1-26>_g2.webp`,
@@ -978,7 +990,8 @@ Per request:
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
    (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
-   2026-12-17, `docs/beta.md`). No header → 403, except under `PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link-preview
+   2026-12-17, and at the edge, `beta.hasu-archive.com` and its Previews' `*-hasu-beta.hasu-archive.workers.dev`, added
+   2026-12-31, `docs/beta.md`). An entry starting with `*` matches every host ending in the rest. No header → 403, except under `PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link-preview
    pictures, which chat apps' crawlers fetch with no Origin or Referer; checked after the path is validated, so a
    traversal can't reach past it; none unless `env.yaml` lists them). So `curl` without
    `-H "Origin: http://localhost"` gets `Forbidden: origin not allowed`. This only stops casual
