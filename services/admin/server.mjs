@@ -587,7 +587,7 @@ export function createAdminHandler({
       settle(series('metric.type="storage.googleapis.com/storage/total_bytes"', {
         hours: 72, alignSec: 86_400, aligner: "ALIGN_MEAN", groupBy: ["resource.label.bucket_name"],
       })),
-      // the assets on R2 since the switch (2026-12-30, #753): what the Cloud CDN's numbers were
+      // the assets on R2 since the switch (2026-12-30, #753; the only copy since #755)
       cloudflare ? settle(cloudflare.traffic({ from: clock() - days * 86_400_000, to: clock() })) : null,
     ]);
     const now = clock();

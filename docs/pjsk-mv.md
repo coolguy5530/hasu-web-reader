@@ -1448,7 +1448,7 @@ every week or two. The export isn't a one-off batch. A recurring job (updated 20
   (Unity: `MvBake`, the camera, faces, audio), `pjsk_mv_package.py`, `export_pjsk_mv_{stage,effects,post,items}.py`,
   `export_pjsk_jackets.py`, `build_pjsk_mv_index.py`; then the checks (a clip that doesn't play fails the bake;
   `compare_mv.py` where an official video exists).
-- **Publishes**: `upload_assets_gcs.sh` for the MV's folders (which also runs `update_asset_versions.py`), the index,
+- **Publishes**: `upload_assets.py` for the MV's folders (which also runs `update_asset_versions.py`), the index,
   and a deploy, so the archive shows the new MV with no one touching it. This
   writes to the bucket unattended, so the user's go-ahead for the standing job comes first (CLAUDE.md, "Workflow").
 - **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a

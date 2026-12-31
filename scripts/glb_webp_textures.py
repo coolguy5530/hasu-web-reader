@@ -16,7 +16,7 @@ WebP doesn't make smaller stays PNG, and so does one that isn't a plain 8-bit PN
 a browser would colour-manage). Every other buffer view comes through byte for byte, and image indices don't move (the
 reflection probes' faces load images by index: LiveStage.ts). A texture whose image became WebP names it under
 `extensions.EXT_texture_webp.source`, as the props do, and the extension is required (no PNG fallback). Input may be stored Brotli- or gzip-encoded (the bucket's encodings);
-the output is a plain GLB (upload_assets_gcs.sh Brotli-encodes it).
+the output is a plain GLB (upload_assets.py Brotli-encodes it).
 """
 
 from __future__ import annotations

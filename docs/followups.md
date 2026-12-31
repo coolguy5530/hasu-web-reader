@@ -605,16 +605,18 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   `docs/asset-server.md`, "Cloudflare R2"). Monitoring moved to Cloudflare's analytics (the admin's Overview, the hourly
   hasu-cf-watch and its alerts; `docs/monitoring.md`, "Cloudflare"). Left: re-check live load times around 2027-01-02 (the first day after the switch: live
   p50 4.1 → 6.1 s, p95 18 → 31 s, as returning visitors re-downloaded everything under the new domain, median 0.7 → 5–24 MB
-  a visit, with the edge cache still filling; first bytes unchanged), an iPhone Safari playback check,
-  and **(ask)** about two quiet weeks on (around 2027-01-13) retiring the Cloud CDN load balancer and its signing key, with
-  #755.
-- **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror
-  (`hasu-r2-sync`, #754) is for the switch only, so GCS can stay the source of truth and `SIGNING_MODE=cdn` stays a
-  rollback. About two quiet weeks after the switch: the scripts and services that write the served folders (about 28
-  files name the bucket), and hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs` for `campus-web/`, write to R2. Then the
-  mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
-  folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
-  Optional: `archive/` and `dump/` to a private R2 bucket.
+  a visit, with the edge cache still filling; first bytes unchanged), and an iPhone Safari playback check. (The Cloud CDN
+  was retired on 2026-12-31 with #755.)
+- **hasu-campus uploads `campus-web/` to R2; retire the last mirror** (#961) (2026-12-31, from #755): since #755
+  R2 is the only copy of every served folder but `campus-web/`, which hasu-campus's `tools/web_sync.mjs` /
+  `web_sync_auto.mjs` still upload to GCS and the Cloud Run job `hasu-campus-sync` copies to R2 hourly
+  (`docs/asset-server.md`, "Cloudflare R2"). Move those uploads to R2 (S3 API; the pointer's guarded write as a conditional
+  PUT on the ETag), then delete the job, its scheduler and `campus-web/` from GCS. Until then nothing may write
+  `campus-web/` straight to R2.
+- **Docs media off GCS** (#962) (2026-12-31, from #755) **(ask)**: `gs://hasu-archive-docs` (2.9 GB, public) sends
+  2–4 GB a day of docs and PR images from `storage.googleapis.com`, about $10 a month, now GCP's biggest asset cost. A
+  public R2 bucket on a `docs.hasu-archive.com` domain would make it free; every doc and PR link to the old URL would need
+  relinking (or the old bucket kept read-only).
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:

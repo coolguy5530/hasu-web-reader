@@ -965,7 +965,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
     updated, reopened or rejected ones out (applied ones stay); `apply` downloads each live's
     `karaoke.json` fresh from the bucket into `public/assets/` and applies the log (lines found by song, text and `n`;
     a fixed line keeps the report ids in `fx`); after the user's OK, `upload --yes` sends them with
-    `upload_assets_gcs.sh` (new `src/assetVersions.ts`) and marks applied only the reports whose fix is in the file (a
+    `upload_assets.py` (new `src/assetVersions.ts`) and marks applied only the reports whose fix is in the file (a
     skipped one stays accepted, and `apply` says why); `pr`, on a branch of your own, commits the log and the versions
     and lists that upload's fixes. The fix shows once that PR deploys. `karaoke_align.py` applies the log again after re-timing a song. The
     viewer's preview and the script apply a fix the same way (`scripts/karaoke_fixes_cases.json`, tested in CI by both).
@@ -2736,8 +2736,7 @@ work, and the traps:
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
   driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
   store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
-  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
-  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  `uv run scripts/upload_assets.py live/costume-thumb` (unchanged files aren't sent again). The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
   step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
   settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
   They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`

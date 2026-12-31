@@ -31,13 +31,15 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import r2 as assets_bucket  # noqa: E402  (the R2 bucket; r2() below rounds)
+
 LOG = ROOT / "scripts" / "karaoke_fixes.json"
 # the last upload's fixes, for `pr` to list
 LAST_BATCH = Path.home() / ".cache" / "hasu-web-reader" / "karaoke-fixes" / "last-batch.json"
 CASES = ROOT / "scripts" / "karaoke_fixes_cases.json"
 CACHE = Path.home() / ".cache" / "hasu-web-reader" / "karaoke-fixes"
 FIXES_BUCKET = "gs://hasu-archive-fixes"
-ASSET_BUCKET = "gs://hasu-archive-assets"
 MAX_SHIFT_S = 3.0
 
 
@@ -223,8 +225,8 @@ def cmd_apply(args: argparse.Namespace) -> None:
         path = assets / "live" / live / "karaoke.json"
         if not args.assets:
             path.parent.mkdir(parents=True, exist_ok=True)
-            print(f"downloading {ASSET_BUCKET}/live/{live}/karaoke.json")
-            gcloud("storage", "cp", f"{ASSET_BUCKET}/live/{live}/karaoke.json", str(path), "--quiet")
+            print(f"downloading live/{live}/karaoke.json from R2")
+            path.write_bytes(assets_bucket.get_decoded(f"live/{live}/karaoke.json"))
         doc = json.loads(path.read_text(encoding="utf-8"))
         before = json.dumps(doc, ensure_ascii=False)
         results = apply_fixes(doc, fixes)
@@ -281,7 +283,7 @@ def cmd_upload(args: argparse.Namespace) -> None:
     if pending["upload"] and not args.yes:
         sys.exit("This writes to the asset bucket: run it with --yes once the user has said so.")
     for live in pending["upload"]:
-        subprocess.run([str(ROOT / "scripts" / "upload_assets_gcs.sh"), f"live/{live}/karaoke.json"], check=True)
+        subprocess.run(["uv", "run", str(ROOT / "scripts" / "upload_assets.py"), f"live/{live}/karaoke.json"], check=True)
     for ids in pending["ids"].values():
         mark_applied(ids, None)
     save_json(LAST_BATCH, pending["ids"], indent=2)

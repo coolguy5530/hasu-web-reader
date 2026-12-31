@@ -343,7 +343,7 @@ of a phone-class frame's 18.4 ms of CPU, which workers could still run in parall
      barely compresses). The window is what helps: gzip's 32 KB can't reach repeats across textures and meshes. zstd -19
      with a long window gets less (4.05 MB where Brotli gets 3.71 for 3d_costume_1001102101). Brotli output has no
      timestamp, so a re-upload of an unchanged file keeps its MD5 and directory version. **Adopted 2026-12-18:** GLBs are
-     stored `Content-Encoding: br` (`upload_assets_gcs.sh`, `scripts/glb_brotli.py`; asset-server.md, "Downloading"),
+     stored `Content-Encoding: br` (`upload_assets_gcs.sh` then, `upload_assets.py` since #755; `scripts/glb_brotli.py`; asset-server.md, "Downloading"),
      checked first on GCS, the CDN, Chrome and iPhone Safari with a test object. The 950 costume GLBs (11.13 GB raw)
      are 2.92 GB as Brotli, uploaded that way on 2026-12-19 (with the 950 split files below, 1.77 GB). With Brotli costumes, 104-ep3-part3 had 19.99 MB before line 1's stage instead of
      23.25 and was ready at 17.6 s instead of 19.9 (its gate still timed out); 103-ep17-part1 10.61 MB instead of 11.56,

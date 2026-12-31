@@ -2,24 +2,24 @@
 
 How hasu-web-reader stores and serves its game assets: where they live, how to get access, how
 to download and upload, and how the app loads them. Checked against the live bucket and signer on
-2026-12-15, when everything moved to its own project, `hasu-archive`.
+2026-12-15, when everything moved to its own project, `hasu-archive`. Since 2026-12-31 (#755) the served folders live
+only in the R2 bucket on Cloudflare; GCS keeps the private source material ("Cloudflare R2" below).
 
 ## The pieces
 
 | Piece | What it is |
 | --- | --- |
-| `gs://hasu-archive-assets` | The asset store: a private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Same layout as `public/assets/`. |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (`SIGNING_MODE=r2`, since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; `SIGNING_MODE=cdn` is the rollback. |
+| Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | **The asset store**: the served folders (53 GB, 122k objects on 2026-12-31) in a public R2 bucket on Cloudflare, which charges nothing for downloads (#753). Same layout as `public/assets/`. Since 2026-12-30 08:40 UTC the signer sends every request there, and pages build their links to it; since 2026-12-31 (#755) it's the only copy, written by `scripts/upload_assets.py` and read by the tools through `scripts/r2.py`. See "Cloudflare R2" below. |
+| `gs://hasu-archive-assets` | A private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Until #755 the asset store; now the source material nobody loads (`archive/`, `dump/`, `tools/`, `docs/`, ~557 GB, Coldline since 2026-12-31) and `campus-web/`, which hasu-campus still uploads here and the Cloud Run job `hasu-campus-sync` copies to R2. |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; both went in #755. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
-| Cloud CDN (`hasu-assets-cdn`) | A global external Application Load Balancer with Cloud CDN in front of the same bucket, at `https://249.242.233.8.bc.googleusercontent.com`. From 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) to the switch to R2 on 2026-12-30 08:40 UTC the signer sent versioned requests here; it's now the rollback (`SIGNING_MODE=cdn`), kept about two weeks. See "Cloud CDN" below. |
-| Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | A public mirror of the served folders (53 GB) on Cloudflare, which charges nothing for downloads (#753, since 2026-12-29). Filled from the bucket by the Cloud Run job `hasu-r2-sync` (`services/r2-sync/`). Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, signer `00024-8xw`) the signer sends every request there, and pages build their links to it. See "Cloudflare R2" below. |
 | `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
 | `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers (since 2026-12-31 mostly through a Cloudflare Worker at `https://beta.hasu-archive.com`, "At the edge" there), from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 | `hasu-gp` and `gs://hasu-archive-gp` | The Live Grand Prix service (`services/gp/`, `https://hasu-gp-396219585185.us-central1.run.app`, `docs/grand-prix.md`): Discord sign-in, counted runs replayed on the stage engine, rankings. Its private bucket holds players, runs and the days' boards; its service account (`hasu-gp`) has `objectUser` on it, and so does `hasu-admin`. It never touches this bucket. |
 
-Since 2026-12-30 08:40 UTC (`SIGNING_MODE=r2`, "Cloudflare R2" below):
+Since 2026-12-30 08:40 UTC ("Cloudflare R2" below):
 
 ```
 browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base: https://assets.hasu-archive.com, prefixes: { "3d/": "", … } }
@@ -30,9 +30,9 @@ browser ── GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb?v=…
 Cloudflare's cache, filled from the R2 bucket (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
 ```
 
-Until then (and on a rollback to `SIGNING_MODE=cdn`) the 302 went to a signed Cloud CDN link for versioned requests
+Until then the 302 went to a signed Cloud CDN link for versioned requests
 (`https://249.242.233.8.bc.googleusercontent.com/…?v=…&Signature=…`) and to a 1-hour GCS V4 link otherwise, and pages built
-prefix-signed CDN links themselves ("Prefix signatures" below).
+prefix-signed CDN links themselves ("Prefix signatures" below). The CDN was retired on 2026-12-31 ("Cloud CDN (retired)").
 
 **The old project.** Until 2026-12-15 all of this lived in the shared project `future-name-201021`
 (`gs://hasu-web-reader-assets`, `gs://hasu-web-reader-docs`, `https://hasu-asset-signer-278890546984.us-central1.run.app`).
@@ -51,7 +51,7 @@ had were copied to `gs://hasu-archive-docs`, and the 41 PR, issue and comment im
 bucket's URL were relinked to the new one. The user deleted the old "Hasu Admin" OAuth client in the console the
 same day. The old project's budget and its non-hasu services stay.
 
-The CORS rule (on the bucket, and on the signer's redirect) is required: the live viewer loads its
+The CORS rule (on the R2 bucket, and on the signer's redirect) is required: the live viewer loads its
 audio with `crossOrigin="anonymous"` so offline MP4 export (`src/live/videoExport.ts`) can fetch and decode
 it, and without CORS that audio wouldn't load at all.
 
@@ -60,16 +60,16 @@ Local dev doesn't need the signer at all: with `VITE_ASSET_BASE_URL` unset, Vite
 
 ## How the bucket is organized
 
-The bucket holds two kinds of things side by side:
+Two buckets of the same name hold two kinds of things (side by side in GCS until #755, 2026-12-31):
 
-- **Served assets**: what the app loads, exported by our scripts. The path in the bucket is
+- **Served assets**, in R2: what the app loads, exported by our scripts. The path in the bucket is
   exactly the path under `public/assets/` and the URL path after `/assets/`, so
-  `gs://hasu-archive-assets/3d/motions/mot_00_00010.glb` = `public/assets/3d/motions/mot_00_00010.glb`
+  `3d/motions/mot_00_00010.glb` in the bucket = `public/assets/3d/motions/mot_00_00010.glb`
   = `/assets/3d/motions/mot_00_00010.glb` in the app. Nothing is renamed, hashed or versioned.
-- **Source material and storage**: `dump/`, `archive/`, `tools/`, `docs/`. The app never loads
-  these and the signer refuses them.
+- **Source material and storage**, in GCS (`gs://hasu-archive-assets`, Coldline): `dump/`, `archive/`, `tools/`,
+  `docs/`. The app never loads these and the signer refuses them. And `campus-web/`, until hasu-campus uploads to R2.
 
-Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `archive/hls/`):
+Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `archive/hls/`; the served rows in R2 now):
 
 | Prefix | Objects | Size | Served? |
 | --- | ---: | ---: | --- |
@@ -225,7 +225,7 @@ live/
     Fes×LIVE only, when the venue's timeline bundles exist:
       renderers.json + renderers/ (lightmaps), dmx.json + dmx/ (per-timeline lighting, textures (the venues' texture files
       in renderers/, dmx/, screens/, effects/, crowd/ and stage-fx/ are lossless WebP since 2026-12-21, the same pixels 36% smaller,
-      `scripts/webp_live_textures.py`; the PNGs before stay for older pages and JSON), the 3D noise textures `vlb_noise3d.bin` and
+      `scripts/webp_live_textures.py`, a one-off removed in #755; the PNGs before stay for older pages and JSON), the 3D noise textures `vlb_noise3d.bin` and
       `Laser3Dtex2510.bin`),
       camera/<timeline>.json (each song's own camera work, export_live_timeline_camera.py; listed in
       index.json timelineCameras; fes-20260330, fes-20251031, fes-20251228 since 2026-12-30)
@@ -390,8 +390,9 @@ Bloom Garden Party (`fes-20260330`) has extra files from older work
 reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md). Public since
 2026-12-13; it was dev-key only before. Each model folder has `<id>.glb` and, since 2026-12-15, `<id>_avatar.json`
 (its Unity-built humanoid Avatar, `scripts/export_pjsk_avatars.py`), which the live viewer's stand-ins solve the stream
-on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
-`pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
+on. Upload what changed (`uv run scripts/upload_assets.py pjsk/3d/model/<NN><name>`); a folder's unchanged files aren't
+sent again since #755 (before, `upload_assets_gcs.sh pjsk/3d/model` re-uploaded every GLB and JSON, and JSON's gzip
+timestamps gave new versions and re-downloads).
 
 `pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 200 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
 picture of each model standing in Kaho's slot in the choreo viewer, rendered by `scripts/render_pjsk_thumbs.mjs` as the Hasu
@@ -517,9 +518,12 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   and the dome played, clock within 0.3 ms of the audio; 7,115 requests to `campus-web/2516986dd42f/` and 159 to `live/`,
   all direct, signed and versioned; the signer saw only `/sign-prefixes`. In an earlier run, four bundles there came back
   403 from the CDN and gave 200 with the same signature a minute later (not seen again).
-- **No `Cache-Control` on the build's files** (uploaded by hasu-campus, not `upload_assets_gcs.sh`; only `current.json`
-  has one, `no-store`): the CDN's `FORCE_CACHE_ALL`
-  gives browsers its 7-day client TTL anyway, but a link to GCS itself (`SIGNING_MODE=gcs`, or unversioned) isn't cached.
+- **No `Cache-Control` on the build's files** (uploaded by hasu-campus, not `upload_assets.py`; only `current.json`
+  has one, `no-store`): R2's domain gives them its Cache Rule's TTLs ("Cloudflare R2" below).
+- **Still uploaded to GCS** (2026-12-31): hasu-campus's `tools/web_sync.mjs` writes its builds and `current.json` to
+  `gs://hasu-archive-assets/campus-web/`, and the Cloud Run job `hasu-campus-sync` (`services/r2-sync/`) copies them to R2
+  every hour, deleting from R2 what GCS no longer has. So nothing may write `campus-web/` straight to R2 until
+  `web_sync.mjs` uploads there itself and the job goes (#755's last step).
 - **Live since signer revision `hasu-asset-signer-00022-5sr`** (2026-12-27, deployed from `main` 5dafa120): checked that
   day, a `campus-web/` file with its prefix signature → 200 from the CDN (`Access-Control-Allow-Origin: *`,
   `Cache-Control: public,max-age=604800`); unsigned, or with the `3d/` signature → 403. The beta's page then loaded the
@@ -549,39 +553,42 @@ docs/media/              old copy of docs media; the live copy is gs://hasu-arch
 ```
 
 `dump/` is where the raw game data comes from: download a `.7z`, extract it under
-`data-inspect/`, and run the exporters on it. The `.7z` files are Coldline (`story_main_txt.zip` is Standard):
-reading one costs $0.02/GB (the 8 GB android dump: about $0.16), and replacing or deleting one within 90 days of its
-upload bills the rest of those 90 days. Download a dump once into `data-inspect/` and reuse it; upload a new one with
-`--storage-class=COLDLINE`. `archive/` is the input for the live exports
-(`alst/` → `live/<folder>/` motion via `alst_export.py`, `hls/` audio → `audio.m4a`). Before
+`data-inspect/`, and run the exporters on it. Everything here is Coldline (the `.7z` files from their upload, the rest of
+`dump/`, `archive/`, `tools/` and `docs/` since 2026-12-31, #755: ~557 GB at $0.007/GB a month instead of $0.026, about
+$4 instead of $15): reading costs $0.02/GB on top of egress (the 8 GB android dump: about $0.16 + $0.96), and replacing
+or deleting an object within 90 days of becoming Coldline bills the rest of those 90 days. A lifecycle rule moves
+anything new under these prefixes to Coldline. Download once into `data-inspect/` (or the local store) and reuse it.
+`archive/` is the input for the live exports (`alst/` → `live/<folder>/` motion via `alst_export.py`, `hls/` audio →
+`audio.m4a`); the archive videos also stream from MEGA (`scripts/fetch_archive_video.py`), which costs nothing. Before
 overwriting a served file by hand, copy the old one to `tools/backups/` the same way.
 
 ## Access
 
-Everything in the bucket is private. You need a Google account with a role on project
+**R2** (the served folders): public to read at `https://assets.hasu-archive.com/<path>` for a browser user agent (the
+zone's WAF refuses user agents without `Mozilla/`, "Cloudflare R2" below). The tools read and write over the S3 API with an
+Object Read & Write token on the bucket: `~/.config/hasu/r2-access-key-id` and `r2-secret-access-key` (or
+`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY`), account `657159fc…`. Reads and writes there cost no egress. Through a
+session's proxy, Python needs `SSL_CERT_FILE=/etc/ssl/cert.pem`.
+
+**GCS** (`gs://hasu-archive-assets`, the source material): private. You need a Google account with a role on project
 `hasu-archive`:
 
 - **Project owners/editors** (the project owner's Google account) can read and
   write every object (legacy bucket/object owner bindings).
 - **Project viewers** can read.
-- `hasu-asset-signer@hasu-archive.iam.gserviceaccount.com`: `roles/storage.objectViewer`
-  on the bucket (read only), `roles/iam.serviceAccountTokenCreator` on itself (to sign), and
-  secret accessor on `hasu-dev-access-key` and `hasu-cdn-signing-key`.
-- `service-396219585185@cloud-cdn-fill.iam.gserviceaccount.com` (owned by Cloud CDN, not listed
-  among the project's service accounts): `roles/storage.objectViewer` on the bucket since 2026-12-17,
-  so the CDN can fill its cache for signed requests.
-
-Setup on a new machine:
+- `hasu-r2-sync@hasu-archive.iam.gserviceaccount.com` (the `hasu-campus-sync` job): `roles/storage.objectViewer` on the
+  bucket, and the R2 keys' secrets.
+- The signer's account has no access to it since #755 (it read the karaoke lines here, and signed GCS links); the Cloud
+  CDN's fill account (`service-396219585185@cloud-cdn-fill`) lost its `objectViewer` binding with the CDN.
 
 ```sh
 gcloud auth login                       # account with a role on the project
 gcloud config set project hasu-archive
-gcloud storage ls gs://hasu-archive-assets/   # should list 3d/, assets/, …
+gcloud storage ls gs://hasu-archive-assets/   # archive/, campus-web/, docs/, dump/, tools/
 ```
 
-Plain `https://storage.googleapis.com/hasu-archive-assets/…` URLs return **403** (the old bucket's too, since
-2026-11-25, when its `allUsers` reader binding was removed). Use `gcloud`, or the signer from an
-allowed origin.
+Plain `https://storage.googleapis.com/hasu-archive-assets/…` URLs return **403**. Every byte read from GCS outside
+Google Cloud is egress ($0.12/GB, plus $0.02/GB from Coldline), so read it from the local store where you can.
 
 ## Downloading
 
@@ -592,34 +599,33 @@ npm run cache-assets -- 10300101 10300102     # scripts/cache_episode_assets.py
 ```
 
 It parses the story scripts, works out every costume (with its `live/cloth/` physics), prop, motion, background, icon, voice, SE,
-BGM and emotion file they need, and downloads the missing ones into `public/assets/` with
-`gcloud storage cp` (thread pool). Env overrides: `HASU_ASSET_BUCKET` (default
-`gs://hasu-archive-assets`), `HASU_ASSET_BASE_URL` (download over HTTP instead of gcloud;
-only useful for a public mirror now).
+BGM and emotion file they need, and downloads the missing ones from R2 into `public/assets/` (thread pool), GLBs
+decoded. `HASU_ASSET_BASE_URL` downloads over plain HTTP from another mirror instead.
 
 **Anything else**, mirror the path directly:
 
 ```sh
-gcloud storage cp -r gs://hasu-archive-assets/live/fes-20251031 public/assets/live/
-gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/
+uv run scripts/r2.py ls -l live/fes-20251031/                         # size, MD5 (the ETag) and key
+uv run scripts/r2.py get live/fes-20251031/index.json public/assets/live/fes-20251031/
+uv run scripts/check_store.py live/fes-20251031 --fix                 # a whole folder into the local store
+gcloud storage cp gs://hasu-archive-assets/dump/llll-assets-ios.7z data-inspect/   # source material (egress)
 ```
 
-GLBs are uploaded with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; every `3d/costume` GLB since
+GLBs are stored with `Content-Encoding: br` (Brotli, since 2026-12-18, #196; every `3d/costume` GLB since
 2026-12-19, uploaded from the owner's Terminal with the split files: 1,900 files, 4.69 GB; `3d/motions` (2,533, 0.95 →
 0.38 GB) and the venues `live/stage` (35, 0.54 → 0.35 GB with their textures as lossless WebP) since 2026-12-21, both
 checked against the store first by the CRC-32 and length in each gzip object's last 8 bytes; other folders' GLBs switch
 as they're next uploaded, so the bucket holds both), and JSON and a live's motion, lip and sub-bone `.bin` chunks with
-`Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded by `scripts/gzip_live_chunks.py`, 15.56 GB
-raw, 6.74 GB stored; gzip -9 is
-0.41 of a chunk and Brotli 11 0.31, but gzip keeps `gcloud storage cp` handing the
-Python tools plain chunks). The MV player's `.bin` data (`pjsk/mv/<id>/{motion,face,camera,stage,penlight}/`) is stored the same way since
+`Content-Encoding: gzip` (the chunks since 2026-12-20, #302: all 16,902 re-uploaded, 15.56 GB raw, 6.74 GB stored; gzip -9
+is 0.41 of a chunk and Brotli 11 0.31, but gzip keeps `r2.py get` handing the Python tools plain chunks). The MV player's
+`.bin` data (`pjsk/mv/<id>/{motion,face,camera,stage,penlight}/`) is stored the same way since
 2026-12-21: 3,925 files, 1.26 → 0.78 GB (gzip -9 keeps 0.63 of it). Chunks are gzipped the same way every time (`glb_brotli.py gzip_chunk`: level 9, no timestamp
 or name), so the bucket's MD5 of a chunk is the MD5 of `gzip_chunk` of the store's file, not of the file itself: check a
-live's chunks in the store against the bucket with `uv run scripts/check_store.py live/<id>` (below), not with
-`gcloud storage ls -L` MD5s, and don't `gcloud storage rsync` chunk
-folders down (it can't match them and downloads them all again; `cp` the files you need). Browsers decompress all of it. `gcloud storage cp` decompresses
-only gzip: a GLB comes down as Brotli bytes, so run `uv run scripts/glb_brotli.py decode <files>` on it
-(`cache_episode_assets.py` does). The costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
+live's chunks in the store against the bucket with `uv run scripts/check_store.py live/<id>` (below), not by comparing
+MD5s, and don't sync chunk folders down by MD5 (they'd never match and all download again; fetch the files you need).
+Browsers decompress all of it. `r2.py get` decodes only gzip: a GLB comes down as Brotli bytes, so run
+`uv run scripts/glb_brotli.py decode <files>` on it (`cache_episode_assets.py` and `check_store.py --fix` do). The
+costumes were checked before the switch on GCS, the CDN, Chrome and iPhone Safari
 (iOS 27 simulator): a Brotli test object came back with `Content-Encoding: br` and decoded to the exact GLB on all of
 them.
 
@@ -630,14 +636,15 @@ uv run scripts/check_store.py live/fes-20251031 live/fes-20251228   # any paths 
 uv run scripts/check_store.py live/fes-20251228 --fix               # then download what's stale or missing
 ```
 
-The store keeps every file plain while the bucket holds most of them encoded, so `gcloud storage ls -L` MD5s only match
-for objects stored as-is. `check_store.py` (2026-12-21) lists each prefix once (JSON API) and compares every object
-without downloading it:
+The store keeps every file plain while the bucket holds most of them encoded, so listed MD5s only match
+for objects stored as-is. `check_store.py` (2026-12-21; R2 since #755) lists each prefix once and compares every object
+without downloading it. A listing gives each object's MD5 (its ETag) but not its encoding, so an object whose MD5 isn't
+the store file's gets one ranged read of its last 8 bytes, which brings its `Content-Encoding` too:
 
 | Object | Compared by | Cost |
 |---|---|---|
-| stored as-is (webp, png, m4a, …) | MD5 | none |
-| gzip-encoded (JSON, chunks, MV data, older GLBs) | the CRC-32 and length in its last 8 bytes (ranged read) against the store file's | 8 bytes each, 16 in parallel on kept-alive connections |
+| stored as-is (webp, png, m4a, …) | MD5 | none (a mismatch: one 8-byte read, then stale) |
+| gzip-encoded (JSON, chunks, MV data, older GLBs) | the CRC-32 and length in its last 8 bytes (ranged read) against the store file's | 8 bytes each, 16 in parallel |
 | Brotli-encoded (GLBs) | the store file Brotli-compressed as `glb_brotli.py` uploads it (quality 11, 16 MB window), MD5 | CPU: ~1 MB/s per core, 4 at once; files over `--recompress-under` (64 MB) are "unverified" |
 
 The bucket records nothing else per object (no custom metadata). Brotli output is the same for the same input, and it
@@ -646,52 +653,53 @@ reproduced the bucket's MD5 for every motion and venue GLB tried (`3d/motions`, 
 those up to that size and compares the content. Each object is reported same / stale / missing / unverified / error,
 plus local-only (in the store, not the bucket) and encoded (the store holds the bucket's gzip or Brotli bytes instead of the
 plain file). It exits 0 only when every object is the same (local-only files don't count) or `--fix` made it so. Checking a
-whole GLB folder costs CPU, not egress (`3d/costume`, 4.7 GB, would be over an hour of 4 cores): `--recompress-under 0`
-skips the Brotli step and reports those as unverified. Measured 2026-12-21: 2,223 objects (eight lives) in 12.5 s; a new
-connection per read took 53 s for 1,279. Re-gzipping isn't a way round: chunks do reproduce with `gzip_chunk`, but JSON
-went up through gcloud's `--gzip-local`, whose header has a timestamp.
+whole GLB folder costs CPU (`3d/costume`, 4.7 GB, would be over an hour of 4 cores): `--recompress-under 0`
+skips the Brotli step and reports those as unverified. Measured 2026-12-21 on GCS: 2,223 objects (eight lives) in 12.5 s.
+On R2 (2026-12-31): `live/fes-20240131` (182 objects, 181 by trailer), `bgm` (58 by MD5) and a costume folder (6 Brotli
+GLBs recompressed) all same. Re-gzipping isn't a way round: chunks do reproduce with `gzip_chunk`, and JSON uploaded by
+`upload_assets.py` since #755 does too, but older JSON went up through gcloud's `--gzip-local`, whose header has a
+timestamp.
 
 `--fix` downloads the stale and missing objects into the store, decoded, each checked against its listed MD5, and decodes
 the encoded ones in place. It prints
 the total first, and over `--max-download-gb` (1) or when it can't write the store (sessions get EPERM on the main
-checkout), it downloads nothing and writes `~/.cache/hasu-web-reader/check_store/fix.sh` instead: a `gcloud storage cp`
+checkout), it downloads nothing and writes `~/.cache/hasu-web-reader/check_store/fix.sh` instead: an `r2.py get`
 per folder, `glb_brotli.py decode` for the GLBs and `gzip -dc` for other encoded files, for the owner's Terminal. `--store <dir>` checks another copy (a
 scratch clone, for testing).
 
 ## Uploading
 
-The bucket is the source of truth for exported assets. Export into `public/assets/`, then:
+R2 is the source of truth for exported assets (since #755, 2026-12-31; GCS before). Export into `public/assets/`, then:
 
 ```sh
-scripts/upload_assets_gcs.sh 3d/costume/3d_costume_1001103101   # any path under public/assets/
-scripts/upload_assets_gcs.sh live/fes-20251228
+uv run scripts/upload_assets.py 3d/costume/3d_costume_1001103101   # any path under public/assets/
+uv run scripts/upload_assets.py live/fes-20251228
 scripts/update_store_manifest.sh
 # then commit data_cache/asset_store_manifest.txt and the src/assetVersions*.ts tables, and deploy
 ```
 
-`upload_assets_gcs.sh`:
-- mirrors `public/assets/<rel>` to `gs://hasu-archive-assets/<rel>` (`gcloud storage cp
-  --recursive`);
-- Brotli-encodes `.glb` (`scripts/glb_brotli.py stage` writes quality 11 copies, checked by decoding them, uploaded with
-  `--content-encoding=br`, `Content-Type: model/gltf-binary` and `no-transform`; an ASTC costume is about 21% smaller
-  than as gzip, a plain one 8%), gzip-encodes a live's chunks, the MV data and the story backgrounds' `.ktx2` (`glb_brotli.py stored_gzipped`, `gzip_chunk`, the same bytes every time, sent
-  with `gcloud storage rsync --checksums-only` so unchanged ones aren't; #302) and `.json` and `.ktx2` (`--gzip-local=json,ktx2`; the MV stages' raw
-  ASTC KTX2s shrink to about 17%);
-- removes a costume's `_astc_lo.glb` / `_astc_mip0.glb` from the bucket when the folder it uploads no longer has them
-  (the viewers load them before `_astc.glb`, so a stale pair would show the old model);
-- sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe
-  because asset URLs are versioned and versioned signed links stay identical for 6 days (see "Asset
-  versions and caching"). Every object under the six public prefixes was set to this on 2026-12-09;
-- fixes content types gcloud guesses wrong: `.glb` → `model/gltf-binary`, `.webm` → `audio/webm`;
-- run from a worktree, copies what it uploaded into the main checkout's `public/assets/` (the shared
-  local store; `cp -cRLp`, an APFS clone), so the store keeps up with the bucket. It does this only
-  for the default bucket, and only if the store exists. A failed copy prints a warning and
-  doesn't stop the upload. On 2026-12-16 the store was 18,909 files (13.5 GB) short of the bucket and
-  2,985 files (4.6 GB) out of date, because worktree exports were uploaded but never copied back, and
-  the user had to download them again;
-- finally runs `scripts/update_asset_versions.py`, which regenerates `src/assetVersions.ts` (see
-  "Asset versions" below). Since #753 it first runs the R2 mirror (`hasu-r2-sync`) over the folders whose versions
-  changed and waits for it, and writes nothing if that fails ("Cloudflare R2" below; `HASU_R2_SYNC=off` skips it).
+`upload_assets.py` (`upload_assets_gcs.sh` before #755):
+- mirrors `public/assets/<rel>` to `<rel>` in the R2 bucket, one single-part PUT per file (so its ETag is its MD5),
+  checked by R2 against `Content-MD5`, 8 files at a time;
+- Brotli-encodes `.glb` (`glb_brotli.brotli_encode`, quality 11, `Content-Type: model/gltf-binary`, `no-transform`; an
+  ASTC costume is about 21% smaller than as gzip, a plain one 8%), gzip-encodes a live's chunks, the MV data, the story
+  backgrounds' `.ktx2` and every `.json` and `.ktx2` (`gzip_chunk`: the same bytes every time; the MV stages' raw ASTC
+  KTX2s shrink to about 17%), and sends the rest as it is, `.webm` as `audio/webm`;
+- in a folder, skips files whose MD5 R2 already has, so an unchanged file isn't sent and doesn't bump its folder's
+  version; a single file is always sent (to change its headers, as `pjsk_mv_ingest.py` does for `pjsk/mv/index.json`);
+- removes a costume's split (`_astc_lo`, `_astc_mip0`, `_astc_lo256`, `_astc_top256`) from R2 when the export no longer
+  has it (the viewers load it before `_astc.glb`, so a stale one would show the old model);
+- sets `Cache-Control: public, max-age=604800`, 7 days (`HASU_ASSET_CACHE_CONTROL` to override). Safe because asset
+  URLs are versioned ("Asset versions and caching");
+- run from a worktree, copies what it uploaded into the main checkout's `public/assets/` (the shared local store;
+  `cp -cRLp`, an APFS clone), so the store keeps up with the bucket. A failed copy prints a warning and doesn't stop the
+  upload. On 2026-12-16 the store was 18,909 files (13.5 GB) short of the bucket and 2,985 files (4.6 GB) out of date,
+  because worktree exports were uploaded but never copied back, and the user had to download them again;
+- finally runs `scripts/update_asset_versions.py`, which regenerates the `src/assetVersions*.ts` tables from R2's
+  listing (see "Asset versions" below). There's nothing to sync first any more: the file is on R2 before the table that
+  names its version is written.
+
+Writing anything else (a pointer, a one-off fix) goes through `scripts/r2.py` (`put()` from Python; `r2.py rm` to delete).
 
 `update_store_manifest.sh` lists `story/voice`, `story/stills`, `story/movies`, `assets/charaicon`, `3d/motions`, `3d/ppadv`, `3d/tears` and
 `bgm` into `data_cache/asset_store_manifest.txt`, then also refreshes `src/assetVersions.ts`.
@@ -700,11 +708,10 @@ scripts/update_store_manifest.sh
 
 **After any write to the bucket, commit `src/assetVersions.ts` (and `src/assetVersionsGacha.ts` for `gacha/`, its own table registered by the gacha's pages since PR #265; `src/assetVersionsMv.ts` for `pjsk/mv/` and
 `pjsk/ui/`, the MV player's own since 2026-12-27; `src/assetVersionsBeta.ts` for the beta lane's folders) and deploy the site**, or viewers
-can keep getting the old files for up to 7 days (the CDN's copy for that version, which every viewer shares; or
-purge it, "Cloud CDN" below). Upload only what changed:
-re-uploading unchanged JSON still bumps its directory's version (gcloud's gzip header holds a
-timestamp; Brotli GLBs don't, so an unchanged GLB keeps its MD5), and returning users then re-download that whole directory. Uploads made some other way (a direct
-`gcloud storage cp`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
+can keep getting the old files for up to 7 days (Cloudflare's copy for that version, which every viewer shares).
+`upload_assets.py` skips unchanged files in a folder, but JSON last uploaded by gcloud (before #755) has a timestamp in
+its gzip header, so its first re-upload bumps its directory's version once, and returning users then re-download that
+whole directory. Uploads made some other way (`scripts/r2.py`, `.inspect-tmp/tools/fetch_alst.py`) don't regenerate it; run
 `uv run scripts/update_asset_versions.py` yourself. They don't copy into the local store either:
 copy the files you uploaded to the same path under the main checkout's `public/assets/`. An upload that adds files a
 story part or a live loads also needs the downloads' lists rebuilt (`uv run scripts/build_download_lists.py`, then commit
@@ -739,8 +746,9 @@ of these, so that code calls `assetUrl` itself (the live viewer's audio, the mem
 On top of them, `src/loadReport.ts` (story reader and live pages only, not localhost) adds a fetch wrapper that only
 reads each bucket response's `Content-Length` for the load report (docs/monitoring.md, "Load reports").
 
-**Direct CDN links** (`src/assetSigning.ts`, the client side of "Prefix signatures" below): `assetUrl` turns a
-versioned signer URL into a direct, prefix-signed CDN link once the page has the signatures, and the fetch wrapper
+**Direct links** (`src/assetSigning.ts`, the client side of "Prefix signatures" below): `assetUrl` turns a
+versioned signer URL into a direct link to R2's domain once the page has the signer's `/sign-prefixes` answer (a
+prefix-signed Cloud CDN link until the switch to R2; the "signatures" are empty strings now), and the fetch wrapper
 does the same at the bottom of its stack, so the site's own copies (`assetCache.ts`) keep being keyed by the signer
 URL (`canonicalUrl`) and survive a new window's signatures. A URL resolved against a direct link (a GLB's textures)
 comes back through `assetUrl` as the signer URL it stands for and is signed again. Unversioned files and
@@ -768,7 +776,8 @@ ships. A new folder under `public/` that must ship goes in `PUBLIC_DIRS`.
 Paths in the bucket aren't versioned, so the URLs are:
 - **Assets:** `assetUrl` appends `?v=<hash>` to every bucket file URL. The hash belongs to the
   file's directory and comes from `src/assetVersions.ts`, a generated module with one entry per
-  directory (about 1,400). `scripts/update_asset_versions.py` builds it from the bucket's MD5s. When
+  directory (about 1,400). `scripts/update_asset_versions.py` builds it from the R2 bucket's MD5s (ETags, written in
+  base64 as GCS listed them, so the move off GCS changed no version: checked 2026-12-31, every directory the same). When
   an upload changes a directory, its hash changes, so browsers request URLs they've never cached.
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
@@ -784,22 +793,19 @@ Paths in the bucket aren't versioned, so the URLs are:
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
   (10 minutes).
 
-Re-uploading JSON that didn't change still changes its directory's hash, because gzip writes a
-timestamp into the file (Brotli GLBs and gzipped chunks come out the same). That only costs one extra download.
+Re-uploading a folder that didn't change doesn't change its hash: `upload_assets.py` skips files whose MD5 R2 has, and
+encodes deterministically. JSON last uploaded by gcloud (before #755) has a timestamp in its gzip header, so its first
+re-upload changes its directory's hash once. That only costs one extra download.
 
 How long browsers keep a file:
-- **Versioned requests** (`?v=`, everything under the public prefixes): the signer signs `v` into the
-  GCS URL and dates it at the start of the current 6-day window (epoch-aligned, `STABLE_WINDOW_SEC`),
-  valid 7 days (the V4 maximum). Every instance hands out the identical link for the whole window, the
-  302 is cached for a day (never past the link's expiry, less an hour), and the object's 7-day
-  `Cache-Control` lets the browser reuse the file. So a file is downloaded at most once per window, and a
-  new version always means a new link. **A file overwritten without regenerating the versions stays
-  stale for up to 7 days, for every viewer**: the CDN keys its copy on path + `v`, so a new window's link still
-  gets it (see "Cloud CDN" for purging). Before the CDN (until 2026-12-18) it was up to 6 days, in the browsers
-  that had it. Google rotating the signBlob key occasionally
-  changes a link mid-window (one extra download).
-- **Unversioned requests** (pages from before versioning): 1-hour links re-signed every 45
-  minutes and a 15-minute 302, so at most about an hour.
+- **Versioned requests** (`?v=`, everything under the public prefixes): the link is `<R2 domain>/<path>?v=…`, the same
+  for as long as the version is; the signer's 302 is cached for a day, and the object's 7-day `Cache-Control` lets the
+  browser reuse the file. A new version always means a new URL. **A file overwritten without regenerating the versions
+  stays stale for up to 7 days, for every viewer**: Cloudflare keys its copy on path + `v` ("Cloudflare R2" below, for
+  purging). (With GCS and Cloud CDN links, until 2026-12-30, the signer dated each link at the start of a 6-day window,
+  `STABLE_WINDOW_SEC`, so a file was downloaded at most once a window; the windows still date `/sign-prefixes`.)
+- **Unversioned requests** (pages from before versioning): a 15-minute 302, and Cloudflare keeps an unversioned URL an
+  hour at most.
 - **The site's own copies** (`src/assetCache.ts`, #165; the story reader since 2026-12-17, the choreo viewer since
   2026-12-19): versioned fetches of costumes, motions, emotions, props, tears, cloth JSON, reverbs and BGM
   (`3d/{costume,motions,emotions,ppadv,tears}/`, `story/reverb/`, `bgm/`) and everything the choreo viewer fetches under
@@ -839,8 +845,8 @@ How long browsers keep a file:
 **Reload latest files** (`ReloadLatestFilesButton`, `refreshAssets()` in `remoteAssets.ts`) reloads
 the page and sends each fetch to the network once (`cache: "reload"`), replacing the cached copies, and
 empties the site's own Cache API copies.
-Since the CDN (2026-12-18) that only skips the browser's cache: a versioned file still comes from the CDN's copy,
-so a re-upload with the same `v` needs new versions or a purge.
+That only skips the browser's cache: a versioned file still comes from Cloudflare's copy (the Cloud CDN's from
+2026-12-18 to 2026-12-30), so a re-upload with the same `v` needs new versions or a purge.
 Three.js `TextureLoader` images and `<audio>` elements don't go through `fetch`, so it doesn't
 refresh those.
 
@@ -988,8 +994,8 @@ Per request:
    413; at most 120 are logged per instance per minute.
    `POST /karaoke-fix` (since #113, 2026-12-19): a viewer's fix to a karaoke line (`karaokeFix.mjs`; `docs/live-viewer.md`,
    "Fixes from viewers"). Needs an allowed `Origin`, a body of 2 KB at most, and passes 20 an hour per sender and 500 a
-   day per instance; checked against the live's `karaoke.json` and `index.json`, which the signer reads from this
-   bucket with its own token (its `objectViewer` already covers it; cached 10 minutes), then written to
+   day per instance; checked against the live's `karaoke.json` and `index.json`, which the signer reads from R2's public
+   domain (with a `Mozilla/` user agent for the WAF; GCS with its own token until #755; cached 10 minutes), then written to
    `FIXES_BUCKET` (`env.yaml`, `gs://hasu-archive-fixes`) and logged as a `karaoke-fix` NOTICE (no note, no sender).
    Pages on localhost get 403 and nothing is stored, unless the signer itself runs locally with `FIXES_LOCAL_DIR`.
    Answers 201 `{ id }`, or 400, 403, 404, 409 (the line isn't there any more), 413, 429, 502, or 503 when
@@ -1010,34 +1016,26 @@ Per request:
    → 403.
 4. Strips an optional `/_k/<key>/` prefix, then validates the path (no `..`, `//`, `\`, NUL,
    trailing `/`) and the prefix (403 `prefix not allowed`); a `PROTECTED_PREFIXES` path needs a valid key.
-5. Signs a GCS V4 URL without a key file: it gets a token from the metadata server and calls IAM
-   Credentials `signBlob` as its own service account. With a valid `?v=` (`parseVersion`) the URL
-   includes `v` as a signed query parameter and is dated at the start of the current 6-day window
-   (`stableWindow`, `STABLE_WINDOW_SEC`) with a 7-day expiry, so it's identical across instances for
-   the whole window; it's cached until the window ends. Without `v` it's dated now, valid 60 min
-   (`SIGN_EXPIRES_SEC`) and cached 45 min (`CACHE_TTL_MS`). The cache (max 20,000 entries) keeps one
-   entry per object; a different version replaces it, so made-up `v` values can't grow it.
-   With `SIGNING_MODE=cdn` it signs a Cloud CDN link instead, with the same dates and expiry (see "Cloud CDN"
-   below); `CDN_BASE_URL`, `CDN_KEY_NAME` (`env.yaml`) and `CDN_SIGNING_KEY` (secret) must all be valid or the
-   revision fails to start. With `SIGNING_MODE=r2` (#753) every request, versioned or not, gets a plain link to
-   `R2_BASE_URL` (`<R2_BASE_URL>/<path>[?v=…]`, nothing signed; an invalid one fails the start too), except under
-   `PROTECTED_PREFIXES`, which keep their signed GCS links; `/sign-prefixes` names that domain with an empty string
-   per prefix ("Cloudflare R2" below).
+5. Builds the link: `<R2_BASE_URL>/<path>[?v=…]` (`createR2Linker`; the path encoded as `encodeGcsPath`, RFC 3986, the
+   way a page writes its own), for every request, versioned or not; nothing is signed. A missing or malformed
+   `R2_BASE_URL` fails the revision's start. Links are cached per object (max 20,000 entries, one per version, two
+   versions kept), a versioned one until its 6-day window ends (`stableWindow`, `STABLE_WINDOW_SEC`), an unversioned
+   one 45 min (`CACHE_TTL_MS`). Until #755 (2026-12-31) `SIGNING_MODE` chose between this (`r2`, since 2026-12-30), a
+   Cloud CDN signed link (`cdn`) and a GCS V4 URL signed through IAM Credentials `signBlob` (`gcs`, the default); both
+   went with the GCS copies, and so did the `hasu-cdn-signing-key` secret and the signer's `objectViewer` on the bucket.
 6. 302 (its CORS headers include `Timing-Allow-Origin: *`, for the load reports' Resource Timing) with `Cache-Control: private, max-age=86400` for versioned requests (capped an hour before the
-   link expires), `max-age=900` otherwise. It never checks that the object exists: a
-   missing file shows up as a 404 after the redirect: from the CDN host for versioned requests (cached for 60 s,
-   so a file uploaded right after can 404 for another minute), from `storage.googleapis.com` otherwise.
+   window's links would have expired), `max-age=900` otherwise. It never checks that the object exists: a
+   missing file shows up as a 404 from R2's domain after the redirect.
 
 Signing errors return 502 `Signing unavailable` and are logged as `[asset-signer] failed to sign`
 (Cloud Run logs). For how long things are cached, see "Asset versions and caching" above.
 
-`GET /sign-prefixes` (origin-checked like the files; CORS the same) answers, in `cdn` mode, one Cloud CDN URL-prefix
-signature per allowed prefix: `{ v: 1, base, expires, prefixes: { "3d/": "URLPrefix=…&Expires=…&KeyName=…&Signature=…", … } }`
-("Prefix signatures" below). `Cache-Control: private, max-age` an hour at most and never past the window's end. In
-`gcs` mode, or with `PREFIX_SIGNING=off` (`false`, `0`, `no`, any case), it answers 404 and pages go back to asking
-for each file. With it on, a versioned request under a signed prefix is redirected to the prefix-signed link itself
-(`<cdn>/<path encoded as encodeGcsPath>?v=…&URLPrefix=…`), the very URL a page with the signatures builds, so the
-browser's HTTP cache holds one copy whichever way the page asked; other requests keep their per-file links.
+`GET /sign-prefixes` (origin-checked like the files; CORS the same) answers `{ v: 1, base, expires, prefixes: { "3d/":
+"", … } }`: R2's domain and an empty "signature" per allowed prefix (one Cloud CDN URL-prefix signature each until the
+switch to R2, "Prefix signatures" below). `Cache-Control: private, max-age` an hour at most and never past the window's
+end. With `PREFIX_SIGNING=off` (`false`, `0`, `no`, any case) it answers 404 and pages go back to asking for each file.
+With it on, a versioned request under a prefix is redirected to the very URL a page with the answer builds, so the
+browser's HTTP cache holds one copy whichever way the page asked.
 
 ### Local capture & offline MP4 export (browser-only)
 
@@ -1083,11 +1081,11 @@ audio muxing) were removed and replaced with client-only capture tools modeled a
 services update-traffic --to-revisions=…`, e.g. after testing a `--no-traffic --tag` revision), a deploy
 leaves it on the old one until `gcloud run services update-traffic hasu-asset-signer --region=us-central1
 --to-latest`. It creates the service account if missing, (re)applies the
-IAM bindings (four, and `objectCreator` on `gs://hasu-archive-fixes` once that exists), and runs `gcloud run deploy
+IAM bindings (the dev-key secret, and `objectCreator` on `gs://hasu-archive-fixes` once that exists), and runs `gcloud run deploy
 --source` on a staging folder holding `asset-signer/` and `shared/` (since 2026-12-19: the fixes store and GCS helper
 in `services/shared/`, as hasu-admin's image has them; 1 CPU, 512 MiB, concurrency 250,
 max 5 instances, unauthenticated invocations allowed). Overrides: `GCP_PROJECT`, `GCP_REGION`,
-`CLOUD_RUN_SERVICE`, `HASU_ASSET_BUCKET`, `DEV_KEY_SECRET`, `CDN_KEY_SECRET`, `FIXES_BUCKET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
+`CLOUD_RUN_SERVICE`, `DEV_KEY_SECRET`, `FIXES_BUCKET`, and `EXTRA_ALLOWED_HOSTS` (comma-separated hosts
 appended to `ALLOWED_HOSTS` for that deploy only, for an origin that must keep working but isn't in the
 repo). To serve a new site origin for good, add its host to `ALLOWED_HOSTS`; for a new top-level folder, add it to `ALLOWED_PREFIXES`.
 
@@ -1098,187 +1096,60 @@ Quick check that it's up:
 ```sh
 curl -sI -H "Origin: http://localhost:5173" \
   https://hasu-asset-signer-396219585185.us-central1.run.app/3d/metadata/motions.json
-# expect: HTTP/2 302, location: https://storage.googleapis.com/hasu-archive-assets/… (no ?v=, so GCS;
-# with ?v=x: https://249.242.233.8.bc.googleusercontent.com/…)
+# expect: HTTP/2 302, location: https://assets.hasu-archive.com/3d/metadata/motions.json
 ```
 
 Don't use `/healthz` for this: the handler has the route, but on Cloud Run the request is answered
 by Google's front end with its own 404 page and never reaches the container.
 
-## Cloud CDN
+## Cloud CDN (retired 2026-12-31)
 
-Built 2026-12-17 in `hasu-archive` because asset egress went from $0 a day to $23–85 a day after the site was
-shared (Dec 8–16: about 2,550 GiB, $276 in GCS download SKUs, mostly to Asia-Pacific, ~70% referred by github.io).
-A 1/16 sample of the signer's logs (302,169 GETs, Dec 8–17) put the byte hit ratio at 96.7% for one cache with
-a 24 h TTL and 73–85% spread over 10–20 edge caches with 7 days; break-even against GCS egress is ~63%. `live/` is
-90% of the bytes, mostly the large `audio.m4a` files.
+A Cloud CDN load balancer in front of `gs://hasu-archive-assets`, built 2026-12-17 because asset egress went from $0 a
+day to $23–85 a day after the site was shared (Dec 8–16: about 2,550 GiB, $276 in GCS download SKUs, mostly to
+Asia-Pacific, ~70% referred by github.io). From 2026-12-18 01:15 UTC (`SIGNING_MODE=cdn`) the signer sent versioned
+requests to `https://249.242.233.8.bc.googleusercontent.com` (Google's reverse-DNS name for the reserved IP
+`hasu-assets-cdn-ip`, 8.233.242.249, with a Google-managed certificate) as Cloud CDN signed URLs (HMAC-SHA1 with the
+16-byte key `hasu-cdn-key-1` from the `hasu-cdn-signing-key` secret), unversioned ones to 1-hour GCS V4 links. The
+backend bucket cached everything (`FORCE_CACHE_ALL`) for 7 days keyed on path + `v`. Its fixed cost was the two
+forwarding rules, ~$18.25 a month; December's bill, about $350–400 against the $50 budget, was mostly GCS egress before
+it and through it (the 700% alert came on 2026-12-31).
 
-```
-browser ── GET signer/<path>?v=… ──▶ hasu-asset-signer (SIGNING_MODE=cdn)
-   │ 302 Location: https://249.242.233.8.bc.googleusercontent.com/<path>?v=…&Expires=…&KeyName=hasu-cdn-key-1&Signature=…
-   ▼
-forwarding rule hasu-assets-cdn-https (:443, IP hasu-assets-cdn-ip = 8.233.242.249, cert hasu-assets-cdn-cert)
-   ▼ target proxy hasu-assets-cdn-https ─ URL map hasu-assets-cdn (everything)
-backend bucket hasu-assets-cdn (Cloud CDN) ── fills from gs://hasu-archive-assets as the cloud-cdn-fill account
-```
+**Prefix signatures** (2026-12-21, #330): to spare each file a signer round trip, `GET /sign-prefixes` handed pages one
+URL-prefix signature per served prefix (`URLPrefix=<base64url of https://<cdn>/3d/>&Expires=…&KeyName=…&Signature=…`,
+valid a week, dated at the start of a 6-day window), and `src/assetSigning.ts` built direct CDN links from them. The
+endpoint stayed: R2 needs no signatures, so its answer has an empty one per prefix, and pages build direct R2 links the
+same way. What still holds from it:
+- **One URL per file**: the signer's redirect for a versioned file goes to the same link a page builds, and the page
+  writes paths the way the signer does (`encodeAssetPath`: RFC 3986 per segment, so `@`, `(`, `!` and non-ASCII are
+  percent-encoded), so the browser's HTTP cache is shared between a first visit through the signer and later direct ones.
+- A refused direct fetch is retried through the signer, and the page's later links go that way too
+  (`directLinkRefused`); `PREFIX_SIGNING=off` makes pages drop the answer within the hour.
 
-`hasu-assets-cdn-http` (:80) only redirects to HTTPS (URL map `hasu-assets-cdn-redirect`). All of it is
-`services/cdn/setup.sh` (safe to re-run: creates what's missing, re-applies the cache settings and the fill
-account's IAM; it generates the signing key only if the backend bucket has none, straight into Secret Manager).
-
-**The hostname is Google's.** `249.242.233.8.bc.googleusercontent.com` is the reverse-DNS name Google gives the
-reserved IP; it resolves back to it, and `googleusercontent.com`'s CAA allows `pki.goog`, so the Google-managed
-certificate provisioned in 8 minutes (2026-12-17). No domain to buy or DNS to manage, and nothing ties it to the
-site's owner. It isn't a documented use, though, and the name exists only while the IP is reserved: **never
-release `hasu-assets-cdn-ip`.** A custom domain later is a new certificate on the proxy plus `CDN_BASE_URL`.
-
-**Backend bucket settings** (`gcloud compute backend-buckets describe hasu-assets-cdn`):
-- `FORCE_CACHE_ALL`, default TTL and client TTL 7 days (604800 s), signed-URL cache max age 7 days (overridden by
-  `FORCE_CACHE_ALL`'s default TTL anyway). Google's docs name this mode for Cloud Storage buckets; under
-  `CACHE_ALL_STATIC` our `application/json` and `model/gltf-binary` would only be cached because the objects happen
-  to carry `Cache-Control: public, max-age=604800`. Everything here is versioned and the same for every viewer.
-- Cache key: path plus `v` only (`--cache-key-query-string-whitelist=v`). `Expires`, `KeyName` and `Signature`
-  never split the cache, so every link to an object and version shares one entry; a new `v` is a new entry.
-- Serve-while-stale 1 day, request coalescing on, negative caching: 404 and 410 for 60 s.
-- Custom response header `Timing-Allow-Origin: *` (since 2026-12-18), so the pages' Resource Timing can size the
-  files for the load reports (docs/monitoring.md, "Load reports").
-- Signed request key `hasu-cdn-key-1`. Its value is only in Secret Manager (`hasu-cdn-signing-key`), which the
-  signer reads as `CDN_SIGNING_KEY`. To rotate: add a second key to the backend bucket (up to 3), add it as a new
-  secret version, set `CDN_KEY_NAME` and redeploy, then delete the old key once the links it signed have expired
-  (7 days).
-
-**Made-up versions.** The signer can't tell a real `v` from a made-up one (the versions live in the client), so
-anyone sending an allowed `Origin` can mint links that miss the cache: each costs fill and processing on top of
-egress, about $0.14/GiB against $0.12 for the same abuse of a GCS link, and can push real entries out of an edge.
-Not mitigated; the 500 GiB/day alert would show it.
-
-**Access stays the same.** The bucket is still private with public access prevention enforced. Cloud CDN doesn't
-block unsigned requests itself: it forwards them to the bucket without credentials, and the bucket answers 403;
-only requests with a valid signature are filled with the cloud-cdn-fill account's access, and signed and unsigned
-responses are cached apart. The fill account can read the whole bucket (`dump/` and `archive/` too), just like
-the signer's own account; the signing key is the gate, and the signer only signs `ALLOWED_PREFIXES`.
-
-**Only versioned requests use it.** With `SIGNING_MODE=cdn` a request with a valid `?v=` gets a CDN link; one
-without keeps its 1-hour GCS link, since nothing would bust 7 days of edge cache for an unversioned path.
-
-**A file re-uploaded without regenerating `src/assetVersions.ts`** now stays stale for everyone, not only for
-browsers that had it: the CDN keeps serving its copy for that `v` for up to 7 days. Regenerate the versions (the
-upload scripts do), or purge it:
-`gcloud compute url-maps invalidate-cdn-cache hasu-assets-cdn --project=hasu-archive --path="/live/fes-20251031/*"`
-(asynchronous, takes minutes; the path ignores the query, so every `v` of it goes).
-
-**Signing** (`createCdnSigner` in `server.mjs`): HMAC-SHA1 with the raw 16-byte key over the whole URL ending
-`?v=…&Expires=<unix s>&KeyName=hasu-cdn-key-1`, base64url (padding kept) appended as `&Signature=`. Tests check it
-against output of Google's published Python sample. Expiry and caching are unchanged from GCS mode: versioned
-links are dated at the 6-day window's start and expire 7 days later, so they're identical across instances for
-the whole window and browsers reuse the file.
-
-**Live since 2026-12-18 01:15 UTC** (revision `hasu-asset-signer-00007-q2z`). The rollback was tested on the way:
-`cdn` (00005), `gcs` (00006: every link back on GCS), `cdn` again (00007).
-
-**Checked 2026-12-17 against the CDN directly** (production on GCS links), from this Mac (US) through the session
-proxy:
-- A signed request → 200, then a second, different signature for the same object and `v` → served from cache
-  (`Age` header). Unsigned, unsigned with `v`, expired, tampered signature, a signature for another path, `v`
-  changed after signing, and unsigned `dump/` → all 403.
-- `Range` on the 143 MB `live/fes-20251031/audio.m4a` → 206 with `Content-Range: bytes 0-1023/143635917`; later
-  ranges came from cache. Content types (`audio/mp4a-latm`, `image/webp`, `model/gltf-binary`, `application/json`)
-  and `Content-Encoding: gzip` come through; the 35 MB gzipped `live/stage/3d_stage_23.glb` is cached (browsers send
-  `Accept-Encoding: gzip`; Google's docs warn that GCS won't serve ranges of gzip objects otherwise). CORS
-  responses and preflights are identical to the bucket's own.
-- The front page, the archive list, `?story=103-ep1-part1` and `live.html?live=fes-20251031&t=600` on a dev
-  server with a local signer in CDN mode: 255 CDN responses, no 4xx/5xx, no page errors, the live's audio loaded
-  (7115 s) and seeked.
-- 109 MB `audio.m4a`: CDN 14–20 MB/s (first byte 0.2–0.4 s), GCS link 9.5–15 MB/s; the proxy limits both, and
-  the gain is for viewers far from `us-central1`, which this Mac isn't.
-
-**Prefix signatures** (2026-12-20, the user's go-ahead: "one signature per folder"). Every bucket file used to cost a
-round trip to the signer in us-central1 before its download, about 80 for a first-time 10-pull from Japan at ~150 ms
-each (the browser keeps each 302 a day, so it was first visits and new files that paid). Cloud CDN also accepts a
-signature over a URL prefix (cloud.google.com/cdn/docs/using-signed-urls, "Use URL prefixes for signed URLs"):
-HMAC-SHA1 with the same raw key over `URLPrefix=<base64url of e.g. https://<cdn>/3d/, padding kept>&Expires=<unix s>&KeyName=<name>`,
-base64url, appended as `&Signature=`; the four parameters added to any URL under the prefix make a valid request,
-and other query parameters (`v`) may come before them unsigned. The signer signs each prefix it serves
-(`signablePrefixes`: `ALLOWED_PREFIXES` that end in `/`, none overlapping a protected prefix; `gacha/og/`, public,
-is under `gacha/` anyway; `campus-web/` since 2026-12-27, the game's raw bundles for the campus walk's web build,
-which the site hadn't served before: "The campus walk's web build"), dated at the 6-day window's start with the 7-day expiry, exactly like the per-file
-versioned links, so the answer is the same from every instance all window and the URLs, and the browser's HTTP cache
-under them, change once a window as before (`signCdnPrefix`, tested against Google's `sign_url_prefix` sample).
-
-- **The CDN's cache doesn't split**: its cache key is path + `v` (`--cache-key-query-string-whitelist=v`), so a
-  per-file link and a prefix-signed one share one entry (checked 2026-12-20: a prefix-signed request right after a
-  per-file one for `3d/metadata/motions.json` carried the same `Age`).
-- **Checked against the CDN** (2026-12-20, local signer in `cdn` mode with the real key): a prefix-signed request →
-  200; the `3d/` signature on a `live/` path, on `dump/`, and a tampered signature → 403.
-- **Headers**: the CDN's direct responses carry `Access-Control-Allow-Origin: *` (the bucket's CORS rule, with or
-  without an `Origin`), answer preflights (`Range`), and send `Timing-Allow-Origin: *` (the backend bucket's custom
-  header), so crossorigin loads and the load reports' sizes work without the signer's hop. No infra change.
-- **The client** (`src/assetSigning.ts`, pure helpers in `assetSigningCore.ts`, tests `src/assetSigning.test.mjs`):
-  every page load asks for the answer in the background and keeps it in localStorage (`hasu-asset-sigs-v1`) for the
-  next one. A page builds its links on the set kept when it loaded and never switches while open (a link it made must
-  stay the link it gets again: an `<audio>` given a new `src` reloads, in-memory caches are keyed by URL), so a first
-  visit goes through the signer, and the next window's set starts with the next page load. It never starts on a set
-  with under 6 h left. A 404 forgets the kept set (within the hour, the answer's HTTP cache). A refused direct fetch
-  is retried through the signer and the page's later links and fetches go that way too; the set isn't kept or stored
-  again. The CDN's own refusal of a signature (403) carries no CORS headers, so a crossorigin fetch sees it as a
-  network error: a direct fetch that fails is tried once through the signer, and a success there counts as a refusal
-  (checked 2026-12-20 with a tampered set and the copies cleared). Links already in `<img>`/`<audio>` stay until the next page load (a refused signature means a revoked key:
-  rotate keys as below, the old one kept until its links expire).
-- **One URL per file**: the signer's redirect for a versioned file goes to the same prefix-signed link a page builds
-  (above), and the page writes paths the way the signer does (`encodeAssetPath`: RFC 3986 per segment, so `@`, `(`,
-  `!` and non-ASCII are percent-encoded), so the browser's HTTP cache is shared between a first visit through the
-  signer and later direct ones. Once, at the deploy, files cached under the old per-file links download again (as a
-  window change already did), and the site's own copies of files whose paths the new encoding writes differently
-  (non-ASCII or `@()!*'` in a path) are fetched again once.
-- **Exposure**: a prefix signature opens every object under one served prefix until it expires, where a per-file link
-  opened one. The signer still only signs its served prefixes (never the bucket root, `dump/` or `archive/`), and
-  `/sign-prefixes` checks Origin like the files, but that check is a header anyone can forge: one forged request now
-  gets a week's links to whole folders, where minting per-file links took one forged request per file (each cheap
-  too). Hotlinking cost is what's at stake (the bucket holds nothing that isn't served); the 500 GiB/day alert
-  watches it.
-- **Rollback**, fastest first: `--update-env-vars=PREFIX_SIGNING=off` (pages drop their sets within the hour; the
-  per-file CDN links stay), or `SIGNING_MODE=gcs` (does that and moves the per-file links back to GCS).
-
-**Cutover and rollback** are one environment variable (a new revision with the same image, no rebuild; browsers
-keep 302s they already have for up to a day, and both kinds of link keep working):
-
-```sh
-gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=cdn
-gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=gcs   # rollback
-curl -sI -H "Origin: http://localhost:5173" "https://hasu-asset-signer-396219585185.us-central1.run.app/3d/metadata/motions.json?v=x" | grep -i location
-```
-
-Then make `env.yaml` match, or the next `deploy.sh` switches it back. Switching changes every asset URL, so
-returning viewers download everything once more (their browser cache is keyed on the full link) through a CDN
-that starts cold: the first day's bytes and hit ratio aren't representative. A rollback does the same again.
-
-**Cost** (Google's prices on 2026-12-17): cache egress $0.09/GiB Asia-Pacific, $0.08 North America/Europe, $0.11
-Oceania, $0.20 China (first 10 TiB a month); cache fill $0.01/GiB within North America, $0.04 between regions; $0.0075 per
-10,000 lookups; $0.008/GiB load balancer outbound processing on what isn't served from cache; Cloud Storage
-transfer to the CDN is free. Fixed: $0.025/hour for up to 5 forwarding rules (both rules together, ~$18.25/month)
-even with no traffic; the IP is free while a forwarding rule uses it, $0.01/hour if not.
+**Retired** on 2026-12-31 with #755, after R2 had served everything for a day and the CDN's traffic had fallen to old
+tabs (under 1 GB per 6 h): the forwarding rules, target proxies, URL maps, certificate, backend bucket, the IP, the
+`hasu-cdn-signing-key` secret, the fill account's `objectViewer` on the bucket, `services/cdn/setup.sh` and the
+"hasu assets CDN 403s" alert. A tab still holding a CDN link from before 2026-12-30 gets a connection error for that
+file until it reloads (pages built after 2026-12-30 08:40 UTC never wrote one). The hostname died with the IP.
 
 ## Cloudflare R2
 
-Set up 2026-12-29 (#753) to take the site's downloads off Google's egress, about $550–650 of December's bill
-(`docs/monitoring.md`, "Not covered yet"). R2 charges nothing for downloads. The user chose a **public** bucket: it
-holds only what pages already hand to anyone who opens the site; `archive/`, `dump/` and `tools/` stay private on GCS.
+Set up 2026-12-29 (#753) to take the site's downloads off Google's egress, most of December's bill (about $350–400
+against the $50 budget; `docs/monitoring.md`, "Not covered yet"). R2 charges nothing for downloads. The user chose a
+**public** bucket: it holds only what pages already hand to anyone who opens the site; `archive/`, `dump/` and `tools/`
+stay private on GCS.
 
-**The mirror below is transitional** (the user's decision, 2026-12-29; #755): it exists so GCS can stay the source of
-truth through the switch and `SIGNING_MODE=cdn` stays a rollback. Don't build on it. About two quiet weeks after the
-switch, everything that writes the served folders (the upload and version scripts, `check_store.py`, the exporters, the
-signer, monitoring and the admin site, hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs`) moves to writing R2 directly,
-then the mirror is retired and, the user's call, the GCS copies and the Cloud CDN go. **Until then nothing may write a
-served folder straight to R2**: the mirror deletes R2 objects GCS doesn't have and copies pointers (`campus-web/current.json`)
-over from GCS, so a direct write would be undone within the hour. hasu-campus keeps uploading `campus-web/` to GCS.
+**The only copy** since 2026-12-31 (#755, the user's go-ahead after the 700% budget alert, a day after the switch rather
+than the planned two weeks): the scripts write R2 directly (`scripts/upload_assets.py`, `scripts/r2.py`), the version
+tables come from its listing, and the served folders' GCS copies were deleted once a full comparison found R2 had every
+object with the same MD5 and headers. Until then (2026-12-29 to 2026-12-31) GCS was the source of truth and the job
+`hasu-r2-sync` mirrored it to R2 hourly. What's left of the mirror copies `campus-web/` only (`hasu-campus-sync`,
+"The mirror" below), because hasu-campus's `web_sync.mjs` still uploads its builds to GCS: **nothing may write
+`campus-web/` straight to R2** until it uploads there itself, since the job deletes R2 objects GCS doesn't have.
 
 ```
-upload ──▶ gs://hasu-archive-assets (still the source of truth; every script writes here)
-              │ hasu-r2-sync (Cloud Run job): hourly over everything, and from update_asset_versions.py over changed folders
-              ▼
-         R2 bucket hasu-archive-assets (APAC) ── https://assets.hasu-archive.com (Cloudflare cache in front)
-              ▲
-browser ──────┘ direct links (/sign-prefixes names the domain with empty "signatures"), or the signer's 302 (SIGNING_MODE=r2)
+upload_assets.py, r2.py ──▶ R2 bucket hasu-archive-assets (APAC) ── https://assets.hasu-archive.com (Cloudflare cache in front)
+hasu-campus web_sync ──▶ gs://hasu-archive-assets/campus-web/ ──(hasu-campus-sync, hourly)──▲
+browser ── direct links (/sign-prefixes names the domain with empty "signatures"), or the signer's 302 ──┘
 ```
 
 **Cloudflare side** (account and the `hasu-archive.com` domain are the user's; zone on the Free plan). Set with the API
@@ -1287,7 +1158,7 @@ since 2026-12-30 described in `services/cloudflare/` ("Cloudflare as code" below
 - Bucket `hasu-archive-assets`, Standard, location hint **APAC**: on Dec 26–29 about 80% of the CDN's bytes went to Asian
   edges (Hong Kong 42%, Osaka 16%, Tokyo 14%, then Singapore, Bangkok, Taipei). A bucket's location can't change.
 - Custom domain `assets.hasu-archive.com` (min TLS 1.2); `r2.dev` access stays off.
-- CORS as on the GCS bucket: GET/HEAD from `*`, `Range` allowed, Content-Type/Length/Encoding/Range and Accept-Ranges
+- CORS as on the GCS bucket before it: GET/HEAD from `*`, `Range` allowed, Content-Type/Length/Encoding/Range and Accept-Ranges
   exposed, max age 3600.
 - Cache Rules: everything cached at the edge for 7 days, keyed on the full URL (so `?v=` busts it), browser TTL from the
   object (`max-age=604800`), a 4xx for 60 s, never a 5xx; URLs without `v=` an hour at the edge; last (a later rule
@@ -1322,7 +1193,7 @@ since 2026-12-30 described in `services/cloudflare/` ("Cloudflare as code" below
   - Custom rule (Block): `http.host eq "assets.hasu-archive.com" and not starts_with(http.user_agent, "Mozilla/") and not
     cf.client.bot and not starts_with(http.request.uri.path, "/gacha/og/")`: link previews (`gacha/og/`, e.g.
     Twitterbot, whose user agent has no `Mozilla/`) and verified bots pass. Our own tools that fetch assets must send a
-    `Mozilla/` user agent (`compare_story_youtube.py` does); the mirror uses the S3 endpoint, not this domain.
+    `Mozilla/` user agent (`compare_story_youtube.py`, the signer's karaoke-fix reads and `cache_episode_assets.py` over HTTP do); `scripts/r2.py` and the mirror use the S3 endpoint, not this domain.
   - Rate limiting (the Free plan's one rule: path and verified-bot fields only, counted per IP and data centre, 10 s
     window, 10 s block): 2,500 requests per 10 s on every path, about 1.7× the busiest real browser. A backstop: on its
     own it only halves `archive-mirror`.
@@ -1360,24 +1231,35 @@ and the bucket's r2.dev address (off, R2's default; the provider can neither imp
   a hand edit. If something has to change by hand in a hurry, put it in `services/cloudflare/` straight after; the
   morning plan fails until then.
 
-**The mirror** (transitional, above; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
-2 vCPU / 4 GiB, its own account `hasu-r2-sync` with `storage.objectViewer` on this bucket and the secrets
-`hasu-r2-access-key-id` / `hasu-r2-secret-access-key`: an R2 Object Read & Write token on the bucket, also in
-`~/.config/hasu/r2-access-key-id` and `r2-secret-access-key`). It copies the stored bytes (`raw_download`; GCS would
-decompress gzip-encoded objects for a client that doesn't ask for gzip) with Content-Type, Content-Encoding,
-Cache-Control, Content-Disposition and Content-Language, and sends the GCS MD5 as Content-MD5, so R2 refuses a copy that
-doesn't match. A file has changed when its GCS MD5 isn't its R2 ETag (R2's ETag is the MD5 of a single-part upload; every
-copy is one, as the largest served file is 137 MiB). It deletes what GCS no longer has (a full run at most `--max-deletes`, 2000;
-none in a run where a copy failed), lists R2 before GCS (so a file another run copies in meanwhile isn't taken for a
-deleted one), and copies `current.json` pointers last, only once everything else went in. One JSON line per run (`"event": "r2-sync"`) in the job's log.
-- `scripts/update_asset_versions.py` runs it over the folders whose versions changed and waits, before writing the
-  tables: a page given a new `v` before R2 has the file would get the old one under the new URL, kept for 7 days.
-- An hourly Cloud Scheduler trigger (`hasu-r2-sync-hourly`, :17) runs it over everything: direct `gcloud storage cp`
-  uploads, the campus walk's builds (not in the version tables), deletions.
-- By hand: `gcloud run jobs execute hasu-r2-sync --project=hasu-archive --region=us-central1 --wait
-  [--args=^|^--dirs=live/x,3d/y]`, or locally `uv run services/r2-sync/sync.py [--dirs …] [--check-headers] [--dry-run]`.
-- The local store keeps GLBs, KTX2, JSON and chunks **decoded**, the bucket encoded: never fill R2 from
-  `public/assets/`.
+**The scripts** (#755): `scripts/r2.py` is the one client (boto3 over the S3 endpoint, `https://<account>.r2.cloudflarestorage.com`,
+with the Object Read & Write token in `~/.config/hasu/r2-access-key-id` / `r2-secret-access-key`): `list_objects`,
+`get` (ranged too), `get_decoded`, `put` (single part, `Content-MD5`), `delete`, and `ls` / `cat` / `get` / `rm` on the
+command line. `upload_assets.py` uploads through it ("Uploading" above); `update_asset_versions.py`,
+`update_store_manifest.sh`, `check_store.py`, `build_download_lists.py`, `build_live_index.py`,
+`build_live_costume_catalog.py`, `cache_episode_assets.py`, `karaoke_fixes.py`, `compare_archive.py`, the With×MEETS
+scripts and `pjsk_mv_ingest.py` read or write through it. Its `PREFIXES` must match the signer's `ALLOWED_PREFIXES`
+(`services/r2-sync/test_sync.py` checks). The local store keeps GLBs, KTX2, JSON and chunks **decoded**, the bucket
+encoded: always upload with `upload_assets.py`, which encodes them, never by copying store files up as they are.
+
+**The mirror** (`campus-web/` only since #755; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as
+the Cloud Run job `hasu-campus-sync`, `hasu-r2-sync` over every served folder from 2026-12-29 to 2026-12-31; 2 vCPU / 4 GiB,
+its own account `hasu-r2-sync` with `storage.objectViewer` on the GCS bucket and the secrets `hasu-r2-access-key-id` /
+`hasu-r2-secret-access-key`). It copies the stored bytes (`raw_download`; GCS would decompress gzip-encoded objects for a
+client that doesn't ask for gzip) with Content-Type, Content-Encoding, Cache-Control, Content-Disposition and
+Content-Language, and sends the GCS MD5 as Content-MD5, so R2 refuses a copy that doesn't match. A file has changed when
+its GCS MD5 isn't its R2 ETag. It deletes what GCS no longer has (a full run at most `--max-deletes`, 2000; none in a run
+where a copy failed), lists R2 before GCS, and copies `current.json` last, only once everything else went in. One JSON
+line per run (`"event": "r2-sync"`) in the job's log; the alert "hasu R2: mirror run failed" watches it.
+- An hourly Cloud Scheduler trigger (`hasu-campus-sync-hourly`, :17); hasu-campus's `web_sync` also runs it after an
+  upload, before its checks.
+- By hand: `gcloud run jobs execute hasu-campus-sync --project=hasu-archive --region=us-central1 --wait
+  [--args=--dirs=campus-web/<build>]`, or locally `uv run services/r2-sync/sync.py [--dirs …] [--check-headers] [--dry-run]`.
+- **Renamed on purpose.** A checkout from before #755 still has `upload_assets_gcs.sh`, which writes GCS, and an
+  `update_asset_versions.py` that lists GCS (where the served folders are gone, so its tables would lose them) after
+  running `hasu-r2-sync` and stopping if that fails. With no job of that name it stops with "the R2 sync failed, so the
+  tables weren't written". The asset-doc hook also warns after any write of a served folder to GCS.
+- Goes when `web_sync.mjs` uploads to R2 (S3 API; the pointer's guarded write as a conditional PUT on the ETag), and
+  `campus-web/` comes off GCS then (#961).
 
 **Checked 2026-12-29** on 15 real files (Brotli and gzip GLBs, gzip KTX2/JSON/lip chunk, m4a up to 137 MB, mp4, webm,
 WebP, a campus bundle; `.inspect-tmp/gcp-cost/r2-test/check.sh`): byte-identical bodies, `Content-Length` and
@@ -1391,7 +1273,7 @@ enabled (curl → 403, a browser and Twitterbot on `gacha/og/` → 200), and Chr
 through a local r2-mode signer, then on the deployed site: every asset from `assets.hasu-archive.com`, none failed, the
 live's `audio.m4a` playing. iPhone Safari wasn't checked before the switch (the user's call; the rollback is one setting).
 
-The steps, for a rollback and the record:
+The steps, for the record (there's no rollback to GCS or the CDN since #755):
 1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
 2. Enable the two WAF rules (done 2026-12-29 with a curl `PATCH`; since 2026-12-30 set `enabled` on them in
    `services/cloudflare/rules.tf` and apply, "Cloudflare as code" above. They stay on through a rollback to `cdn`, which
@@ -1405,30 +1287,34 @@ gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-
    none set), which ends the crawls' GCS egress (#752). Pages pick up the new `/sign-prefixes` answer on their next
    load (it's HTTP-cached up to an hour); until then they keep building CDN links, which keep working.
 4. Keep the Cloud CDN and its signing key for two quiet weeks (the rollback needs both), then remove the load balancer
-   and retire the key. Don't release the CDN's IP without the user's word.
+   and retire the key. (Done after one day, 2026-12-31, the user's word after the 700% budget alert: "Cloud CDN
+   (retired)" above.)
+
+**Moving off GCS, 2026-12-31** (#755): the signer (R2-only, no CDN key) deployed first; then the CDN deleted; the hourly
+job narrowed to `campus-web/` and renamed; `sync.py --check-headers` over every served prefix found R2 complete (no
+copies, no header differences) before the served folders' GCS copies were deleted (soft delete keeps them 7 days);
+`archive/`, `dump/`, `tools/` and `docs/` moved to Coldline, with a lifecycle rule for new objects there.
 
 **Cost** (Cloudflare's prices on 2026-12-29): storage $0.015/GB-month for subscriptions started before 2027-01-01 until
 2027-03-15, then $0.0185; Class A (writes, lists) $4.50 per million, Class B (reads, HEADs) $0.36 per million, with 10 GB,
-1M and 10M a month free; no egress fees. Only cache misses reach R2. The hourly run lists the bucket (about 160 Class A
-list calls), so 115k a month.
+1M and 10M a month free; no egress fees. Only cache misses reach R2. The hourly campus run lists `campus-web/` (a few
+dozen Class A list calls), and `upload_assets.py` / `update_asset_versions.py` list what they touch.
 
 ## GCP drift
 
 `uv run scripts/gcp_drift.py` (since 2026-12-31, #757) lists where project hasu-archive differs from the repo, one line
 each, and exits 1 if anything does. Read-only, with your gcloud account; about a minute. Run it after changing anything
-by hand (a `SIGNING_MODE` flip, a scheduler paused in the console) and make the repo match, and before a deploy from a
+by hand (an env var flipped with `gcloud run services update`, a scheduler paused in the console) and make the repo match, and before a deploy from a
 checkout you aren't sure of. 2026-12-31: no differences. The Cloudflare side has its own check ("Cloudflare as code").
 
 It reads what the repo says from the scripts that set things up, so nothing is written twice:
 - **Cloud Run**: every `services/*/deploy.sh` with a `gcloud run [jobs] deploy` (2026-12-31: hasu-asset-signer,
-  hasu-admin, hasu-beta, the jobs hasu-r2-sync and hasu-cf-watch, and hasu-gp from `origin/beta`, where its deploy
+  hasu-admin, hasu-beta, the jobs hasu-campus-sync and hasu-cf-watch, and hasu-gp from `origin/beta`, where its deploy
   lives): the flags (service account, CPU, memory, concurrency, max instances, tasks, retries, timeout, public or not),
   env vars and secrets against `env.yaml` / `--set-env-vars` / `--set-secrets`, and that the latest revision is ready
   and serves all the traffic (a rollback with `update-traffic` shows up until the repo and a deploy catch up). hasu-admin's `ALLOWED_EMAILS` is only checked to be there (not in the
   repo, `services/admin/deploy.sh`). The Cloud Scheduler triggers in the same scripts: schedule, target, account, and
   that they aren't paused.
-- **Cloud CDN** (`services/cdn/setup.sh`): the backend bucket's cache flags and signing key, the certificate is active,
-  every load-balancer piece exists, and the IP's hostname is still the signer's `CDN_BASE_URL`.
 - **Cloud Monitoring** (`services/monitoring/`): every log metric, the log exclusion, every alert policy (enabled, with
   a channel) and the dashboard; a live `hasu_*` metric or alert policy the repo doesn't have is listed too. A live value
   may add server defaults; zero values the API leaves out count as zero.
@@ -1441,16 +1327,15 @@ public-access prevention), Cloud Run settings no deploy flag sets (request timeo
 beyond the grants above.
 
 **Why not Terraform for GCP** (#757): the services deploy from source with `gcloud run deploy`, and settings get flipped
-by hand in a hurry (`SIGNING_MODE`); a Terraform `apply` would revert those, or Terraform and `deploy.sh` would both own
-the same thing. Several sessions work here at once, and a replace could release the Cloud CDN's IP, which must never
-happen.
+by hand in a hurry; a Terraform `apply` would revert those, or Terraform and `deploy.sh` would both own the same thing.
+Several sessions work here at once. (It also had to be sure never to release the Cloud CDN's IP, until the CDN went.)
 
 ## Deploying the site
 
 Push to `main`, or run the workflow by hand. The workflow runs `npm ci`,
 the signer tests, and `npm run build` with `VITE_BASE_PATH=/hasu-web-reader/` and
-`VITE_ASSET_BASE_URL=<signer>`, then publishes `dist/` to Pages. Assets are fetched from the
-bucket at runtime, so a new asset works without a deploy. A deploy that includes the regenerated
+`VITE_ASSET_BASE_URL=<signer>`, then publishes `dist/` to Pages. Assets are fetched from R2
+at runtime, so a new asset works without a deploy. A deploy that includes the regenerated
 `src/assetVersions.ts` is what makes browsers pick up a re-uploaded file straight away. New or
 rebuilt scenario JSON in `public/data/` always needs a deploy.
 
@@ -1463,7 +1348,9 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   create or delete GCP projects without asking the user: the account is near its project quota, and a deleted project
   keeps counting against it for 30 days.
 - Never fetch from or point at hamproductions' `llll-card` bucket. Missing assets get exported
-  from the raw game data (`dump/` in this bucket, extracted under `data-inspect/`) and uploaded.
+  from the raw game data (`dump/` in the GCS bucket, extracted under `data-inspect/`) and uploaded to R2.
+- **Never write a served folder to GCS** (since #755): nothing copies it to R2 any more (but `campus-web/`, which
+  hasu-campus owns). A checkout from before 2026-12-31 still has `upload_assets_gcs.sh`; rebase it first.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
@@ -1484,21 +1371,20 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
 
 A project hook (`.claude/hooks/asset-doc-reminder.sh`, registered in `.claude/settings.json`)
 reminds Claude Code agents to check this doc after they upload to or delete from the bucket, run
-`upload_assets_gcs.sh` / `update_store_manifest.sh` / the signer's `deploy.sh`, or edit
+`upload_assets.py` / `r2.py rm` / `update_store_manifest.sh` / the signer's `deploy.sh`, or edit
 `services/asset-signer/`, `src/remoteAssets.ts`, the upload/cache/version scripts or the Pages
 workflow.
 Update this doc when a top-level folder or a folder layout changes, when the signer's env, prefixes,
 hosts or IAM change, or when the counts drift noticeably. Downloads and small uploads into existing
 folders don't need an edit.
 
-Refresh the counts and sizes in the organization table with:
+Refresh the counts and sizes in the organization table with (R2's listing is free; GCS's sizes from Cloud Monitoring's
+`storage/total_bytes`, since listing the whole GCS bucket from here is billed egress):
 
 ```sh
-B=gs://hasu-archive-assets
-for p in 3d story sound bgm assets live pjsk archive/hls archive/alst dump tools docs; do (
-  n=$(gcloud storage ls -r "$B/$p/**" | grep -vc '/$')
-  s=$(gcloud storage du -s "$B/$p" | awk '{printf "%.1f GB", $1/1e9}')
-  echo "$p  $n objects  $s" ) & done; wait
+for p in 3d story sound bgm assets live pjsk gacha campus-web; do
+  uv run scripts/r2.py ls -l "$p/" | awk -v p="$p" '{n++; s+=$1} END {printf "%s  %d objects  %.1f GB\n", p, n, s/1e9}'
+done
 ```
 
 and update the "Checked against …" date at the top.

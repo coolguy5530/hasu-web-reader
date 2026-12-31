@@ -374,7 +374,7 @@ EOF
 
 ```bash
 uv run scripts/export_motions.py --scripts 10300201 10300202 --check
-scripts/upload_assets_gcs.sh public/assets/3d/motions
+uv run scripts/upload_assets.py 3d/motions
 npm run build-scenarios
 ```
 

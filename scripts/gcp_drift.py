@@ -12,7 +12,6 @@ scripts that set things up, so nothing is written down twice:
 - the Cloud Run services and jobs: each `services/<name>/deploy.sh` (its `gcloud run [jobs] deploy` flags, the shell
   variables they use) and `env.yaml`; hasu-gp's from `--beta-ref`, since it's deployed from the beta lane;
 - their Cloud Scheduler triggers (the `gcloud scheduler jobs … http` lines in the same deploy.sh);
-- the Cloud CDN: `services/cdn/setup.sh` (the backend bucket's cache flags and the pieces of its load balancer);
 - Cloud Monitoring: `services/monitoring/` (log metrics, the log exclusion, alert policies, the dashboard);
 - IAM: every `add-iam-policy-binding` in those scripts must be live; on our buckets and secrets, a member none of them
   grants is listed too.
@@ -291,52 +290,6 @@ def check_schedules(script: str, env: dict[str, str]) -> None:
                 f["oauth-service-account-email"])
 
 
-# --- Cloud CDN -------------------------------------------------------------------------------------------------------
-
-
-def check_cdn() -> None:
-    script = read("services/cdn/setup.sh", None)
-    env = shell_vars(script)
-    name = env["NAME"]
-    area = f"cdn {name}"
-    m = re.search(r"^CACHE=\((.*?)\)$", script, re.M | re.S)
-    cache = flags(shlex.split(m[1], comments=True), env)
-    bb = gcloud("compute", "backend-buckets", "describe", name, ok_missing=True)
-    if bb is None:
-        return diff(area, "backend bucket doesn't exist")
-    pol = bb.get("cdnPolicy", {})
-    compare(area, "bucket", bb.get("bucketName"), env["BUCKET"])
-    compare(area, "CDN on", bb.get("enableCdn"), True)
-    compare(area, "cache mode", pol.get("cacheMode"), cache["cache-mode"])
-    compare(area, "default ttl", pol.get("defaultTtl"), cache["default-ttl"])
-    compare(area, "client ttl", pol.get("clientTtl"), cache["client-ttl"])
-    compare(area, "signed URL cache max age", pol.get("signedUrlCacheMaxAgeSec"), cache["signed-url-cache-max-age"])
-    compare(area, "serve while stale", pol.get("serveWhileStale"), cache["serve-while-stale"])
-    neg = ",".join(f"{p['code']}={p['ttl']}" for p in pol.get("negativeCachingPolicy", []))
-    compare(area, "negative caching", neg if pol.get("negativeCaching") else "off", cache["negative-caching-policy"])
-    compare(area, "cache key query strings", ",".join(pol.get("cacheKeyPolicy", {}).get("queryStringWhitelist", [])),
-            cache["cache-key-query-string-whitelist"])
-    compare(area, "response headers", ";".join(bb.get("customResponseHeaders", [])), cache["custom-response-header"])
-    if env["KEY_NAME"] not in pol.get("signedUrlKeyNames", []):
-        diff(area, f"signing key {env['KEY_NAME']} missing (live: {pol.get('signedUrlKeyNames')})")
-    # the load balancer's pieces, and the IP the signer's CDN_BASE_URL is named after (never released)
-    addr = gcloud("compute", "addresses", "describe", f"{name}-ip", "--global", ok_missing=True)
-    if addr is None:
-        diff(area, f"address {name}-ip doesn't exist")
-    else:
-        signer_env = yaml.safe_load(read("services/asset-signer/env.yaml", None))
-        host = ".".join(reversed(addr["address"].split("."))) + ".bc.googleusercontent.com"
-        compare(area, "the IP's host vs the signer's CDN_BASE_URL", f"https://{host}", signer_env.get("CDN_BASE_URL"))
-    cert = gcloud("compute", "ssl-certificates", "describe", f"{name}-cert", "--global", ok_missing=True)
-    compare(area, "certificate", (cert or {}).get("managed", {}).get("status"), "ACTIVE")
-    for kind, res in [("url-maps", name), ("url-maps", f"{name}-redirect"), ("target-https-proxies", f"{name}-https"),
-                      ("target-http-proxies", f"{name}-http"), ("forwarding-rules", f"{name}-https"),
-                      ("forwarding-rules", f"{name}-http")]:
-        extra = ["--global"] if kind in ("forwarding-rules", "url-maps") else []
-        if gcloud("compute", kind, "describe", res, *extra, ok_missing=True) is None:
-            diff(area, f"{kind} {res} doesn't exist")
-
-
 # --- Cloud Monitoring ------------------------------------------------------------------------------------------------
 
 
@@ -458,7 +411,7 @@ def grants(beta_ref: str, number: str) -> list[tuple[str, str, str, str]]:
     files += [(rel, ref) for rel, ref in deploy_scripts(beta_ref) if ref]
     for rel, ref in files:
         script = read(rel, ref)
-        env = shell_vars(script) | {"PROJECT": PROJECT, "number": number}  # services/cdn/setup.sh's $number
+        env = shell_vars(script) | {"PROJECT": PROJECT, "number": number}  # (a script's $number: the project's)
         for c in find(commands(script), "gcloud"):
             if "add-iam-policy-binding" not in c:
                 continue
@@ -545,7 +498,6 @@ def main() -> None:
             check_service(rel.split("/")[1], ref, script, deploy)
         for deploy in find(cmds, "gcloud", "run", "jobs", "deploy"):
             check_job(script, deploy)
-    check_cdn()
     check_monitoring()
     check_iam(args.beta_ref)
     for d in diffs:

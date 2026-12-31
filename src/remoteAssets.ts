@@ -5,7 +5,7 @@ import { canonicalUrl, directLinkRefused, directUrl, startAssetSigning } from ".
 import { encodeAssetPath } from "./assetSigningCore";
 
 /**
- * Optional remote asset hosting (the hasu-archive-assets GCS bucket / Cloud Run signer)
+ * Optional remote asset hosting (the R2 bucket behind assets.hasu-archive.com / Cloud Run signer)
  * and subpath-aware URL resolution (e.g. `/hasu-web-reader/` on GitHub Pages).
  */
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");

@@ -1,15 +1,12 @@
 #!/usr/bin/env bash
-# Deploy the signed-URL redirect service to Cloud Run (project hasu-archive). SIGNING_MODE in env.yaml picks the
-# links: r2 (R2's public domain, R2_BASE_URL; live since 2026-12-30), cdn (Cloud CDN, the rollback) or gcs (GCS V4);
-# flipping it without a rebuild is in docs/asset-server.md, "Cloudflare R2".
+# Deploy the asset redirect service to Cloud Run (project hasu-archive): it sends pages to the files on R2's public
+# domain (R2_BASE_URL in env.yaml; docs/asset-server.md, "Cloudflare R2").
 set -euo pipefail
 
 PROJECT="${GCP_PROJECT:-hasu-archive}"
 REGION="${GCP_REGION:-us-central1}"
 SERVICE="${CLOUD_RUN_SERVICE:-hasu-asset-signer}"
-BUCKET="${HASU_ASSET_BUCKET:-hasu-archive-assets}"
 SECRET_NAME="${DEV_KEY_SECRET:-hasu-dev-access-key}"
-CDN_KEY_SECRET="${CDN_KEY_SECRET:-hasu-cdn-signing-key}"
 SA_NAME="hasu-asset-signer"
 SA_EMAIL="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
 DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -20,16 +17,7 @@ if ! gcloud iam service-accounts describe "$SA_EMAIL" --project="$PROJECT" >/dev
     --display-name="Hasu Web Reader GCS V4 URL Signer"
 fi
 
-# Least-privilege: read-only object access on the asset bucket, self signBlob, the dev-key and CDN-key secrets.
-gcloud storage buckets add-iam-policy-binding "gs://${BUCKET}" \
-  --project="$PROJECT" \
-  --member="serviceAccount:${SA_EMAIL}" \
-  --role="roles/storage.objectViewer" >/dev/null
-
-gcloud iam service-accounts add-iam-policy-binding "$SA_EMAIL" \
-  --project="$PROJECT" \
-  --member="serviceAccount:${SA_EMAIL}" \
-  --role="roles/iam.serviceAccountTokenCreator" >/dev/null
+# Least-privilege: the fixes bucket below and the dev-key secret (the assets are public on R2: nothing to sign or read).
 
 # viewers' karaoke fixes (karaokeFix.mjs, docs/live-viewer.md): create objects in their bucket, never read, overwrite
 # or delete them (the admin site reviews them); skipped until the bucket exists (services/fixes/setup.sh)
@@ -41,12 +29,10 @@ if gcloud storage buckets describe "gs://${FIXES_BUCKET}" --project="$PROJECT" >
     --role="roles/storage.objectCreator" >/dev/null
 fi
 
-for secret in "$SECRET_NAME" "$CDN_KEY_SECRET"; do
-  gcloud secrets add-iam-policy-binding "$secret" \
-    --project="$PROJECT" \
-    --member="serviceAccount:${SA_EMAIL}" \
-    --role="roles/secretmanager.secretAccessor" >/dev/null
-done
+gcloud secrets add-iam-policy-binding "$SECRET_NAME" \
+  --project="$PROJECT" \
+  --member="serviceAccount:${SA_EMAIL}" \
+  --role="roles/secretmanager.secretAccessor" >/dev/null
 
 # EXTRA_ALLOWED_HOSTS (comma-separated) is appended to env.yaml's ALLOWED_HOSTS for this deploy only,
 # e.g. a host that must keep working during a move but shouldn't be in the repo
@@ -82,20 +68,6 @@ for var in ALLOWED_PREFIXES PUBLIC_PREFIXES; do
     esac
   done
 done
-# Don't move production off the links it's on by deploying an old env.yaml (2026-12-30: the switch to R2 was made with
-# gcloud, and a checkout from before it, such as beta until its next rebuild, still says cdn, which would put the Google
-# egress bill back on). ALLOW_MODE_CHANGE=1 deploys a different SIGNING_MODE on purpose.
-live_mode="$(printf '%s' "$live_env" | tr ';' '\n' | sed -nE "s/.*'name': 'SIGNING_MODE', 'value': '([^']*)'.*/\1/p" | head -1)"
-want_mode="$(sed -nE 's/^SIGNING_MODE: "([^"]*)"/\1/p' "$ENV_FILE")"
-if [ -n "$live_mode" ] && [ "$live_mode" != "${want_mode:-gcs}" ]; then
-  if [ "${ALLOW_MODE_CHANGE:-}" = "1" ]; then
-    echo "warning: SIGNING_MODE ${live_mode} -> ${want_mode:-gcs} (ALLOW_MODE_CHANGE=1)" >&2
-  else
-    echo "refusing to deploy: the live signer's SIGNING_MODE is ${live_mode}, this env.yaml says ${want_mode:-gcs} (deploy from an up-to-date checkout, or ALLOW_MODE_CHANGE=1)" >&2
-    exit 1
-  fi
-fi
-
 cp -R "$DIR" "$STAGE/asset-signer"
 cp -R "${DIR}/../shared" "$STAGE/shared"
 cp "${DIR}/Dockerfile" "$STAGE/Dockerfile"
@@ -111,4 +83,4 @@ gcloud run deploy "$SERVICE" \
   --concurrency=250 \
   --max-instances=5 \
   --env-vars-file="$ENV_FILE" \
-  --set-secrets="DEV_ACCESS_KEY=${SECRET_NAME}:latest,CDN_SIGNING_KEY=${CDN_KEY_SECRET}:latest"
+  --set-secrets="DEV_ACCESS_KEY=${SECRET_NAME}:latest"

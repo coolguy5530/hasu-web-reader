@@ -151,7 +151,7 @@ async function renderOverview() {
   panels.push(`<div class="panel wide"><div class="stats">
     <div class="stat"><b>${fmtInt(totalOpens)}</b><span>lives opened (not localhost)</span></div>
     <div class="stat"><b>${fmtInt(distinctLives)}</b><span>distinct lives opened</span></div>
-    <div class="stat"><b>${fmtBytes(assetsBytes)}</b><span>asset bucket size</span></div>
+    <div class="stat"><b>${fmtBytes(assetsBytes)}</b><span>GCS asset bucket (private archive, dump; campus builds)</span></div>
   </div></div>`);
   if (failed(lo)) panels.push(`<div class="panel wide"><h2>Lives opened</h2>${partError(lo)}</div>`);
   else {
@@ -177,7 +177,7 @@ async function renderOverview() {
   $("#reload").onclick = renderOverview;
 }
 
-/** The assets on R2 behind Cloudflare (since the switch, 2026-12-30, #753): what the Cloud CDN's numbers were. */
+/** The assets on R2 behind Cloudflare (since the switch, 2026-12-30, #753; the only copy since #755). */
 function r2Panels(cf) {
   if (failed(cf)) return [`<div class="panel wide"><h2>Assets on R2</h2>${partError(cf)}</div>`];
   const sum = (k) => Object.values(cf.byCache).reduce((n, c) => n + c[k], 0);
@@ -191,7 +191,7 @@ function r2Panels(cf) {
       <div class="stat"><b>${fmtInt(cf.errors5xx)}</b><span>5xx errors</span></div>
       <div class="stat"><b>${fmtInt(cf.blocks.total)}</b><span>blocked (${fmtInt(cf.blocks.browsers)} from browsers, ${fmtInt(cf.blocks.browserIps)}${cf.blocks.browserIpsFloor ? "+" : ""} addresses)</span></div>
       <div class="stat"><b>${fmtInt(cf.r2.classB)} / ${fmtInt(cf.r2.classA)}</b><span>R2 reads / writes</span></div>
-    </div><p class="dim">From ${fmtTime(cf.from)}. Cloudflare's numbers; R2 bills reads and writes past its free tier, not bytes. Writes are mostly the mirror's copies.</p></div>`,
+    </div><p class="dim">From ${fmtTime(cf.from)}. Cloudflare's numbers; R2 bills reads and writes past its free tier, not bytes. Writes are uploads (and the campus builds' mirror).</p></div>`,
     `<div class="panel"><h2>Requests per day</h2>${chart((width) => barChart(
       cf.daily.map((d) => ({ day: d.day, cached: d.cached, rest: d.requests - d.cached })),
       [{ key: "cached", label: "from cache", color: "ok" }, { key: "rest", label: "from R2, or refused", color: "info" }],

@@ -9,6 +9,7 @@ dependencies = [
     "numpy>=2",        # curve decoding / pose math in the exporters
     "pygltflib>=1.16", # writing GLBs (scripts/export_costume.py)
     "brotli>=1.1",     # GLBs are stored Brotli-encoded in the bucket (scripts/glb_brotli.py)
+    "boto3>=1.35",     # the R2 bucket over the S3 API (scripts/r2.py)
 ]
 
 [dependency-groups]

@@ -6,7 +6,7 @@
 //   npx vite --port 5471 --host 127.0.0.1          (assets from the local store: VITE_ASSET_BASE_URL= if .env.local sets it)
 //   node scripts/render_room_thumbs.mjs --site http://127.0.0.1:5471/ [--ids 03,139_courtyard] [--all]
 // Writes into the main checkout's public/assets/3d/room_thumbs/ (the local store; --out for another folder) and leaves
-// out rooms already there unless --all or --ids. Upload with scripts/upload_assets_gcs.sh 3d/room_thumbs.
+// out rooms already there unless --all or --ids. Upload with uv run scripts/upload_assets.py 3d/room_thumbs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";

@@ -27,7 +27,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -35,7 +34,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_live_index import (ARCHIVE_LIST, BUCKET, FES_LIVE, JST, ROOT, THUMB_DIR, WITH_MEETS,  # noqa: E402
+import r2  # noqa: E402
+from build_live_index import (ARCHIVE_LIST, FES_LIVE, JST, ROOT, THUMB_DIR, WITH_MEETS,  # noqa: E402
                               match_archive, parse_time, read_json_bytes)
 from withmeets_tv_images import LIVE, Video  # noqa: E402
 
@@ -51,8 +51,7 @@ def live_index(live: str) -> dict:
     local = LIVE / live / "index.json"
     if local.exists():
         return read_json_bytes(local.read_bytes())
-    return read_json_bytes(subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{live}/index.json"],
-                                          capture_output=True, check=True).stdout)
+    return read_json_bytes(r2.get_decoded(f"live/{live}/index.json"))
 
 
 def font(px: int) -> ImageFont.FreeTypeFont:
