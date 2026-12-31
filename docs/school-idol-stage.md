@@ -78,8 +78,8 @@ around them, the user's pick of two mockups).
   is a ScrollRect of 3840 and is drawn whole, its gradient backdrop stretched down it. The exporter draws the pages itself (simple and
   sliced Images; anything else stops it): the scroll view has to be unrolled and level32's panel put around it, which `screen-view/bake.mjs`
   doesn't do. The series button (RightTitlePanels' `DreamLiveSeriesPanel`) opens the three `dream_series_banner_*`
-  (`TPopupDreamLiveSeasonList`). The page opens on the open member's series, else the last (`OrderBy(DisplayPosition).Last()`). The
-  release conditions (missions) and the member popup (`TPopupDreamLiveDetail`) aren't drawn: a card opens its stage list.
+  (`TPopupDreamLiveSeasonList`). The page opens on the open member's series, else the last (`OrderBy(DisplayPosition).Last()`). A card
+  opens the member popup (below) and its stage list.
 - **The deck** (`page/DeckPanel.tsx`, #896, 2026-12-30): members three to a row, each laid out as the game's deck screens lay out
   `DeckCharaView` (`DeckEditGridCell` and `QuestLiveStandbyGridCell`, 262 × 400, in `resources.assets`): the name at the top right (`frameName`: a
   245 × 39 box 5 from the right, the name picture kept to its own size against its right edge, so it sits over the main card's column,
@@ -87,12 +87,40 @@ around them, the user's pick of two mockups).
   report's `cards/chara/` picture at `charaImageScale` 0.82) and the ace mark on the first card drawn. Nothing in the cell masks the figure: 534 of 534 reach past its left edge (up to 46 of 262) and 273 above it (up to 64 of
   400). The game's grid viewport clips them at its edges; the page leaves that much room around the grid instead (#902), with the
   game's gaps (26 across, 10 down). The rects are copied into the file
-  (no `standby.json` in the bucket). The panel, names and card faces are the site's; the game's coloured frames, MAIN/SIDE marks and the
+  (the cells are in `resources.assets`, not in the standby popup `standby.json` holds). The panel, names and card faces are the site's; the game's coloured frames, MAIN/SIDE marks and the
   member icon (bottom left when there's one side card) aren't drawn.
   The first card drawn is picked as the game's `TPopupAceCard` picks it (#915): the same grid in a popup, a tap picks a card
   (`OnGridCellCardTap`), and the button sets it or, for the card already set, clears it (`UpdateOkButton`: 決定 / 解除). Its long press
   for a card's details isn't there.
-- Still plain: Grade Challenge and the rest of the stage setup (#716).
+- **The game's screens drawn in the page** (`page/Standby.tsx`, #716, 2026-12-31): `export_stage_ui.py` writes a screen's nodes, sprites and
+  sheet (`ui/<name>.json`, `-0.webp`); the page lays the nodes out by their RectTransforms (anchors on the parent's box, pivot, size; a
+  scene's sizeless root canvas is the whole canvas) in container units of 1080 across, draws simple and sliced Images from the sheet, and
+  TMP texts in the page's fonts by their alignment and outline. English is longer than the Japanese the boxes were sized for, so every
+  label is one line, shrunk until it fits, down to TMP's own auto-size minimum where it has one, else half its size (as TMP's auto size
+  does; checked at 320, 390 and 1280 px). A screen that doesn't load says so with Try again.
+- **The setup: the LIVE準備 window** (`page/SetupWindow.tsx`; `TPopupLiveStandby` → `ui/standby.*`): the game's window with the page's
+  pieces inside (the user's option A). The venue picture (`live_stage_image_<bg>`, `export_stage_background.py --venues`), its name, the
+  stage's Voltage gain and Mental drain dots (`ToggleParam1-3`, the live's `voltageStep` / `mentalStep`), the section icons in the order
+  they play (`GetSectionEffectList` 0x4030030: the fever's in the song's fever section), 詳細・ヒント (a sheet with the stage's facts and
+  sections), the song (jacket, 課題曲 when it's fixed; the song box shows its title, center and length: the mood graph's data isn't in
+  the dump), the deck a page at a time (‹ › and the deck list: `DeckListPopup`'s copy, Fill, delete, first card drawn), the My deck /
+  BEST LOVE時 tabs (the deck of this stage's best LOVE in this browser, `idol-stage:best-deck:<stage>`, played as a lent deck: a change
+  makes a copy), LIVE開始 and the settings (auto hearts, subtitles). LIVE開始 opens the friend card's page first, as the game's
+  `SetFriendCardSelectPage` does: the Support card, then Start LIVE (or Rehearsal / Sign in for a Live Grand Prix). The window is as tall
+  as the screen allows, never shorter than the game's 1920, cropped to its frame.
+- **Grade Challenge** (`page/GradeChallenge.tsx`; `GradeChallengeSceneView`, level52 → `ui/gradechallenge.*`; pictures from
+  `export_stage_challenge.py`): the season's background (`BgImageId`), its period in Japan's time, the prize panel (how much more LOVE
+  the next of the season's prizes needs, or complete; List opens the ladder), the three stages as medallions (`StageIcon`, a tap opens the
+  stage; the member's face in `CharacterFrame`, `CommonCharaIcon.UpdateIconNormal` 0x4B15910; the stars this browser's best has lit)
+  and the songs' window (each stage's song, its best LOVE, the season's total). LOVE is this browser's, as the result's season total is.
+  The grade, Grade Pt., the rankings and the prizes' items were the server's or a player's: left out.
+- **Dream Live's member popup** (`page/DreamDetail.tsx`; `TPopupDreamLiveDetail` → `ui/dreamdetail.*`): the card's rarity and name, its
+  full art (the card pages' `gacha/card-full/<card>`, the series' first card, as `DreamLiveStageSelectMemberData`'s ctor picks it) as
+  `CardFullFocusView` frames it, by its `CardCoordinates` row for the card-get screen (`eCardCoordSceneType` 4), the limit-break notes
+  lit by this browser's clears (`LimitBreakTimes + 1`, from the right), the zoom button (the card's details) and 入手クエスト, which opens the
+  next uncleared stage. The release conditions were the server's words (`DreamLiveCondition.ConditionText` in the API, not in
+  masterdata), so the popup says they aren't archived. The rarity picture is set at run time (`CardRarityLabel`); its name in the tag's
+  pink stands in.
 
 ## How a live works
 
@@ -332,8 +360,9 @@ Japanese font.
 
 ## What stands in, and what's left out
 
-- **The page around the live** (picking a stage, song and deck, start, pause) is the site's own, not the game's menus. The menu's
-  questions before it starts over or quits, a card's details and the stage's hints are the page's too.
+- **The page around the live**: the stage lists, the setup window, Grade Challenge and the Dream popup are the game's screens (above);
+  the sheets they open (the stage's hints, the deck list, the settings, a card's details, the song list) and the menu's questions
+  before it starts over or quits are the page's own.
 - **Bonuses from progress**: fan levels and song mastery are 0, as nobody's progress is kept.
 - **The result** (checked against 5.1.0, 2026-12-25, #580) names the stage as the game does (the stage record's name; a Learning
   stage adds its rank, `learning_live_stage_level_<QuestRank>`, I. to EX IV.) and is laid out by the mode's own setup in

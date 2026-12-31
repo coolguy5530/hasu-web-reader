@@ -186,7 +186,11 @@ live/
                            sound/, menu/ (77 of the game's out-game pictures: mode buttons, tickets, hearts, pins, Daily cells,
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
                            places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
-                           export_stage_dream.py, 2026-12-29). Under live/ because the signer already serves that prefix
+                           export_stage_dream.py, 2026-12-29), challenge/ (Grade Challenge's season backgrounds and stage medallions,
+                           7 pictures, 0.3 MB, export_stage_challenge.py), each bg/<id>/live_stage_image_<id>.webp (the LIVE準備
+                           window's 28 venue pictures, 1.7 MB, export_stage_background.py --venues) and ui/standby.*, ui/gradechallenge.*,
+                           ui/dreamdetail.* (the setup window, Grade Challenge and the Dream popup, export_stage_ui.py; all three
+                           2026-12-31, #716). Under live/ because the signer already serves that prefix
   campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
                            docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 40 of the rhythm game's
                            HUD sprites from the APK's built-in data (score and combo digits, judgement words, ring gauges,
