@@ -115,12 +115,20 @@ async function main() {
   const url = new URL(args.url);
   if (!url.searchParams.has("t")) url.searchParams.set("t", "0");
   await send("Page.navigate", { url: url.toString() });
+  // the stage, then the venue's screens (liveVenue.ts's, since LiveVenue took them out of LiveStage); a live whose
+  // venue has none (no screens.json) goes on without them after a minute
   const started = Date.now();
+  let stageAt = 0;
   for (;;) {
     await sleep(1000);
-    const ok = await evaluate(`(() => { const s = window.__liveStage; return !!(s && s.stageReady && s.screens); })()`, 10000).catch(() => false);
-    if (ok) break;
-    if (Date.now() - started > 300000) throw new Error("the viewer didn't load (stage or screens.json)");
+    const st = await evaluate(`(() => { const s = window.__liveStage; return !s || !s.stageReady ? 0 : s.v.screens ? 2 : 1; })()`, 10000)
+      .catch(() => 0);
+    if (st === 2) break;
+    if (st === 1) {
+      stageAt ||= Date.now();
+      if (Date.now() - stageAt > 60000) break;
+    }
+    if (Date.now() - started > 300000) throw new Error("the viewer didn't load");
   }
   // the canvas over the whole window (the viewer's panels take part of it), so renders are width x height
   await evaluate(`(() => { const el = window.__liveStage.renderer.domElement.parentElement;

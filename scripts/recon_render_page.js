@@ -9,7 +9,7 @@
   const gl = s.renderer.getContext();
 
   const screens = [];
-  s.screens.venueGroup.traverse((o) => { if (o.isMesh) screens.push(o); });
+  s.v.screens?.venueGroup.traverse((o) => { if (o.isMesh) screens.push(o); }); // none where the venue has no screens
   const screenSet = new Set(screens);
 
   // vertex stage shared by the passes: skinning, morphs, instancing and batching as three's own materials do
