@@ -171,7 +171,20 @@ def normalize_bgm_id(raw_bgm: str) -> str:
     return raw_bgm.lower()
 
 
+def vector3_operand(s: str) -> list[float] | None:
+    """An operand as the game's script parser files it as a Vector3, or None. StoryScriptConverter.AdvScriptLineToMnemonic
+    (5.1.0 RVA 0x4162124) tries each operand as a Vector3 (TryVector3Parse, RVA 0x41627C4: split on `,`, 2 or 3 numbers,
+    z 0 when 2), then a float array (TryFloatArrayParse: 4 or more), then a float (rValues), else a string (sValues).
+    So 10400404's `[キャラ移動 吟子 -0.8,-1.25]` seats her at z 0."""
+    parts = s.split(",")
+    if len(parts) not in (2, 3) or not all(re.fullmatch(r"\s*[-+]?(\d+\.?\d*|\.\d+)\s*", p) for p in parts):
+        return None
+    return [float(p) for p in parts] + [0.0] * (3 - len(parts))
+
+
 def parse_vec(s: str, default: list[float]) -> list[float]:
+    if len(default) == 3:
+        return vector3_operand(s) or default
     try:
         parts = [float(x) for x in s.split(",")]
         return parts if len(parts) == len(default) else default
@@ -196,18 +209,16 @@ def split_mnemonic(args: list[str]) -> tuple[list[str], list[list[float]]]:
     """The game's StoryMnemonic keeps a command's vector arguments (`x,y,z`) in a list of their own,
     apart from the plain strings, and commands index each list separately: in
     `[キャラ小物直接表示 さやか RightHand ppadv441_sp_sayaka sayakasp  kahosp pos rot scale]`
-    the stray `kahosp` is string 4 (unused) and pos/rot/scale are still vectors 0-2."""
+    the stray `kahosp` is string 4 (unused) and pos/rot/scale are still vectors 0-2. (vector3_operand: a two-number
+    vector has z 0; a float array of 4 or more goes to a third list no command here reads.)"""
     strings: list[str] = []
     vectors: list[list[float]] = []
     for a in args:
-        parts = a.split(",")
-        try:
-            if len(parts) > 1:
-                vectors.append([float(x) for x in parts])
-                continue
-        except ValueError:
-            pass
-        strings.append(a)
+        vec = vector3_operand(a)
+        if vec is not None:
+            vectors.append(vec)
+        elif not (len(a.split(",")) > 3 and all(re.fullmatch(r"\s*[-+]?(\d+\.?\d*|\.\d+)\s*", p) for p in a.split(","))):
+            strings.append(a)
     return strings, vectors
 
 
@@ -219,7 +230,8 @@ def vec3_at(vectors: list[list[float]], i: int, default: list[float]) -> list[fl
 def sound_operands(args: list[str]) -> tuple[list[str], list[float]]:
     """A sound command's names and numbers, apart: the game reads them from the StoryMnemonic's separate sValues /
     rValues lists (GetSValue / GetRValue), so 10301301's `[BGMボリューム変更 0.3 bgm_… bgm_… 3]` is volume 0.3 over 3 s.
-    (How the game's parser files an all-digit name isn't in the client dump; no sound command in the scripts has one.)"""
+    (A vector or a malformed number is in neither list's numbers: vector3_operand. An all-digit name would be a number;
+    no sound command in the scripts has one.)"""
     number = r"-?(\d+(\.\d*)?|\.\d+)"
     return [a for a in args if not re.fullmatch(number, a)], [float(a) for a in args if re.fullmatch(number, a)]
 
@@ -1146,22 +1158,23 @@ def compile_script(
             val: float | list[float] | str = 0.0
             dur = 0.0
             number = r"^-?(\d+(\.\d*)?|\.\d+)$"
-            if len(args) >= 3:
+            if mode in ("向き指定", "角度指定"):
+                # CharaLookCommand.DoExecute (RVA 0x4133344) reads the rValues' first number, which skips a vector or
+                # a malformed number (vector3_operand): 10301703's `向き指定 -0,25 0.7` and 10301205's
+                # `向き指定 0.3.5 0.7` are 0.7, with no duration. With no number it throws.
+                _, nums = sound_operands(args[2:])
+                if not nums:
+                    print(f"[WARN] {script_id}:{line_num} {cmd} {mode}: no number in {args[2:]!r}, skipped")
+                    continue
+                val, dur = nums[0], rvalue(nums, 1)
+            elif len(args) >= 3:
                 if "," in args[2]:
                     val = parse_vec(args[2], [0.0, 0.0, 0.0])
                 elif re.match(number, args[2]):
                     val = float(args[2])
-                elif mode in ("向き指定", "角度指定"):
-                    # A malformed number in the script (10301205: `向き指定 0.3.5 0.7`). The game
-                    # reads it with Operands.GetRValue (RVA 0x4146280), which only indexes the
-                    # pre-parsed StoryMnemonic.operands.rValues (0 if the index is past the end);
-                    # the text-to-operand parser isn't in the client dump, so what this becomes in
-                    # the game is unknown, and the command is left out rather than guessed.
-                    print(f"[WARN] {script_id}:{line_num} {cmd} {mode}: not a number {args[2]!r}, skipped")
-                    continue
                 else:
                     val = args[2]
-            if len(args) >= 4 and re.match(number, args[3]):
+            if mode not in ("向き指定", "角度指定") and len(args) >= 4 and re.match(number, args[3]):
                 dur = float(args[3])
             elif (
                 len(args) == 3

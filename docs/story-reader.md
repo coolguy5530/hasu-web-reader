@@ -596,6 +596,17 @@ Commands `scripts/build_scenarios.py` handles:
   arguments are single-space separated (an empty speaker leaves two spaces, 10300401). All 71 (55 live) have a
   `viewSec`; until 2026-12-16 it was shown as text (`～♪ 5`) and nothing waited, so the montage shots after it ran at once
   (103 Episode 15 Part 6 lines 10–13).
+- **Operands** (`StoryScriptConverter.AdvScriptLineToMnemonic`, 5.1.0 RVA 0x4162124): each is tried as a Vector3
+  (`TryVector3Parse`, RVA 0x41627C4: split on `,`, two or three numbers, z 0 when two), then a float array (four or
+  more), then a float (`rValues`), else a string (`sValues`). The build follows it in `vector3_operand`. What it changed
+  on 2026-12-30:
+  - 104 Episode 4 Part 4 seats five members with `[キャラ移動 吟子 -0.8,-1.25]`. The build had put them at
+    (0, −1, −2), behind the camera, so Kaho's line 14 and Ginko's line 41 showed only the sliding doors.
+  - 10300303's `[カメラ回転 0,0.0]` is (0, 0, 0); the build kept the shot before's (1, 355, 0). The light rotations
+    `0.180,0` (10301701) are (0.18°, 0, 0).
+  - A gaze `向き指定` / `角度指定` reads the first float (`CharaLookCommand.DoExecute`, RVA 0x4133344), so 10301703's
+    `-0,25 0.7` (a vector) and 10301205's and 10400109's `0.3.5 0.7` (a string) are gaze 0.7 with no duration. The build
+    had used `[-0, 25, 0]` over 0.7 s, and had skipped the other two.
 
 The game's story is one timeline. Voiced messages don't block (`MessageCommand.IsWaitPlayEnd`,
 RVA 0x413A9C0, returns false); only `待機` (`WaitCommand`) and fades with `完了待ち`
