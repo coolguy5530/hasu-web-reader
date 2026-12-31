@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
@@ -54,10 +54,24 @@ export function SectionList({ texts, fever }: { texts: string[]; fever: number }
 
 /** a sheet over the page: the whole screen on a phone, a panel in the middle of a wide one */
 export function Sheet({ title, onClose, children, foot, wide = false }: { title: ReactNode; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
+  // Escape closes the topmost sheet wherever focus is (a tap or click on its text takes focus off its buttons)
+  const box = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      const open = document.querySelectorAll("[data-sheet]");
+      if (open[open.length - 1] !== box.current) return;
+      e.preventDefault();
+      close.current();
+    };
+    addEventListener("keydown", key);
+    return () => removeEventListener("keydown", key);
+  }, []);
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}
-      onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), onClose())}>
-      <div role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
+    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/60 md:items-center" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={box} data-sheet role="dialog" aria-modal="true" aria-label={typeof title === "string" ? title : undefined}
         className={`flex h-dvh w-full flex-col bg-ink text-fg md:h-[min(860px,92dvh)] md:rounded-lg md:border md:border-line ${wide ? "md:max-w-5xl" : "md:max-w-3xl"}`}>
         <header className="flex items-center gap-2 border-b border-line pl-4 pr-1">
           <h2 className="min-w-0 flex-1 truncate py-3 text-base font-medium">{title}</h2>
