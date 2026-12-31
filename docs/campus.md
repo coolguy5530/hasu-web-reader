@@ -820,15 +820,27 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
 - **In Unity's space**: the story's shots are in it, and the module reckons as TalkCamera does; the walk's space is
   glTF's (x negated), converted at the stage's edge (`toUnity`, `cameraToThree`: a Unity camera looks down its +z, three's
   down its −z). Unity's rotations are three's YXZ Euler, number for number.
-- Not yet: the depth of field and the pull-in in front of what still blocks a shot (part two); Watch for the members'
-  chats (part three). The follow camera after a talk can end up inside the cherry trees, which its own pull-in doesn't see
+- **The depth of field** (part two): the story's (its `d` and depth-of-field commands, `StoryCamera`), drawn by the
+  reader's `StoryDof` (URP's Bokeh pass) after the bloom: the frame goes into a target of its own (`LiveSetting.render`'s
+  `into`; the bloom's scene pass keeps its depth then, `InspixBloom.useDepth`, without MSAA: a multisampled depth didn't
+  resolve into the texture, the frame black, Chrome on a Mac 2026-12-30) and the blur over it onto the canvas. It fades
+  with the blends as Unity's volume does: the story's values from URP's DepthOfField defaults (10 m, 50 mm, f/5.6) by its
+  weight. The message window is the page's, over the canvas, so never blurred (in the game a canvas of its own). Its
+  targets go when the talk camera lets go.
+- **The pull-in** (part two, `pullIn`, composed: a row): where something still stands between the camera and a framed
+  head (the walk's ground, another member's body, 1.5 m by 0.25 m as the Unity walk's CharacterController, or over the
+  face an occluder far enough from it), the camera comes in front of it, 0.15 m short, along the line to her head, its
+  FOV widened to keep her the size the story framed her.
+- Not yet: Watch for the members' chats (part three). The follow camera after a talk can end up inside the cherry trees, which its own pull-in doesn't see
   (#850).
 - Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store), Kaho talking to Ginko by the
   gate in April (105-ep9-part8, lines 9 and 10): the first turn's first shot stood in a cherry tree's crown, so the talk
   turned to 110° (you 2.34 m to your place), both lines clear; each line's framing matched the reader's at the same line
   (Kaho over Ginko's shoulder, then Ginko close with Kaho's hair at the edge). `talkCamera.test.mjs` covers Unity's
   Euler and the camera's conversion, the transform and the turn (a wall, an occluder), the story camera's moves, seeks,
-  eases, zooms and turns, the blends, your place on and off the story; `occluders.test.mjs` the swept face and batches.
+  eases, zooms and turns, the blends, your place on and off the story, the pull-in and the depth of field's fade;
+  `occluders.test.mjs` the swept face and batches. Part two, the same talk: both lines with the reader's soft
+  background and sharp faces; `scripts/smoke.mjs` (the live's bloom) unchanged.
 
 ## Shows (`performance.ts`, `shows.ts`, `hud/ConcertBar.tsx`; the port's items 10–14, since 2026-12-30)
 

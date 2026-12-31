@@ -125,17 +125,34 @@ export class InspixBloom {
     this.source = InspixBloom.makeSource(format);
   }
 
-  private static makeSource({ samples, noAlpha }: { samples: number; noAlpha: boolean }): THREE.WebGLRenderTarget {
+  /** The scene pass's depth (`useDepth`), or null. */
+  get depthTexture(): THREE.DepthTexture | null {
+    return this.source.depthTexture;
+  }
+
+  /** Keep the scene pass's depth as a texture, resolved from its samples (a depth of field drawn after: the campus walk's talks), or not. */
+  useDepth(on: boolean) {
+    if (on === !!this.source.depthTexture) return;
+    this.source.dispose();
+    this.source = InspixBloom.makeSource(this.format, on);
+    this.width = this.height = 0;
+    this.checked = false;
+  }
+
+  private static makeSource({ samples, noAlpha }: { samples: number; noAlpha: boolean }, depth = false): THREE.WebGLRenderTarget {
     const source = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       ...(noAlpha ? { format: THREE.RGBFormat, internalFormat: "R11F_G11F_B10F" as const } : {}),
       colorSpace: THREE.SRGBColorSpace,
-      samples,
+      // (with its depth kept, no MSAA: a multisampled scene's depth didn't resolve into the texture, Chrome 150 on a Mac,
+      // 2026-12-30, the frame black; the depth of field blurs what it would smooth)
+      samples: depth ? 0 : samples,
       depthBuffer: true,
       stencilBuffer: true,
-      // only the colour is read after the scene pass: the multisampled depth and stencil are dropped after it (since
-      // r186 three keeps them unless told to, even when they aren't resolved)
-      resolveDepthBuffer: false,
+      // only the colour is read after the scene pass (and, asked for, the depth): the multisampled depth and stencil are
+      // dropped after it (since r186 three keeps them unless told to, even when they aren't resolved)
+      ...(depth ? { depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type) } : {}),
+      resolveDepthBuffer: depth,
       resolveStencilBuffer: false,
       storeMultisampledDepthBuffer: false,
       storeMultisampledStencilBuffer: false,
