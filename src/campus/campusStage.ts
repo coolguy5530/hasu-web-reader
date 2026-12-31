@@ -56,7 +56,7 @@ import { FramePhases, phaseWords } from "./debug/framePhases";
 import { campusLog } from "./debug/campusLog";
 import { objectMaterials, materialTextures, texturesBytes } from "../engine/perfInfo";
 import { ReferenceOutdoor } from "./referenceOutdoor";
-import { FieldStage, type FieldSet } from "./fieldStage";
+import { FieldStage, onFieldStageBox, type FieldSet } from "./fieldStage";
 
 export type { CampusStatus };
 
@@ -428,18 +428,19 @@ export class CampusStage {
    */
   private outdoor: ReferenceOutdoor | null = null;
   private stage38Under: Ground | null = null;
-  private outdoorLoading: { stop: AbortController; done: Promise<void> } | null = null;
+  /** The load under way, and whether it's with the Bloom Garden Party (the switch turned since: dropped, loaded again). */
+  private outdoorLoading: { stop: AbortController; done: Promise<void>; festival: boolean } | null = null;
   private outdoorRetryAt = 0;
+  /** The switch as keepOutdoor last saw it. */
+  private outdoorFestival: boolean | null = null;
   /**
-   * The Bloom Garden Party's field stage and festival (fieldStage.ts), on the campus while the switch is on: once in, the
-   * load under way, and when to try again after one failed. Its set is kept while she's elsewhere (`FieldStage.Load`'s
-   * savedSet).
+   * The Bloom Garden Party field stage's two sets the reference leaves out (fieldStage.ts), on the campus while the switch
+   * is on: once in, the load under way, and when to try again after one failed. The set up is kept while she's elsewhere
+   * (`FieldStage.Load`'s savedSet).
    */
   private field: FieldStage | null = null;
   private fieldLoading: { stop: AbortController; done: Promise<void> } | null = null;
   private fieldRetryAt = 0;
-  /** Where whoever stood on the field stage was when it went (its reground). */
-  private fieldBox: THREE.Box3 | null = null;
   private fieldSet: FieldSet = "Opening";
   /**
    * The members' paths built again over the floor once its streamed pieces have settled (PATHS_SETTLE_MS after the last
@@ -538,6 +539,7 @@ export class CampusStage {
       run: () => {
         if (!this.field) return false;
         this.field.cycle();
+        this.outdoor?.setFieldSet(this.field.current === "Open"); // (the open set is the reference's)
         // (the Unity walk's NavMesh kept the set it was built with; her colliders follow the set: the same here; whoever
         // stood on the set that went is put on the floor under them)
         this.useGround({ paths: "none", regrounding: true });
@@ -797,7 +799,10 @@ export class CampusStage {
     }
     const under = () => (this.stage38Under ??= this.venue ? new Ground(this.venue.meshes) : null);
     const base = (story?.shown ? story.walkable : null) ?? (standing ? under() : this.stage38Ground);
-    const extra = [...(outdoor?.floorGrounds() ?? []), ...(this.field?.floors() ?? [])];
+    // (the two sets only on the reference's stage: not while its campus is away, reloading or stepped aside for a show)
+    const sets = this.field && outdoor?.festival && standing ? this.field : null;
+    if (this.field) this.field.group.visible = !!sets;
+    const extra = [...(outdoor?.floorGrounds() ?? []), ...(sets?.floors() ?? [])];
     this.walkable = base && extra.length ? Ground.join([base, ...extra]) : base;
     const g = this.walkable;
     if (!g) return;
@@ -816,7 +821,7 @@ export class CampusStage {
       const at = m.position;
       // (the field stage come or gone under them: CampusBootstrap.Reground, from 6 m above, over its open staircase and
       // under its trusses, down past it all to the field; only where the stage stands, or stood)
-      const near = regrounding && (this.fieldBox?.containsPoint(at) || this.field?.covers(at));
+      const near = regrounding && onFieldStageBox(at);
       const y = near ? g.topUnder(at.x, at.z, at.y + 6, 13) : g.floorAt(at.x, at.z, at.y);
       if (y !== null) at.y = y;
       else if (!streamed) {
@@ -834,6 +839,19 @@ export class CampusStage {
    * stepped aside while a show plays on stage 38 as it was. A load that fails is tried again a minute on.
    */
   private keepOutdoor() {
+    // (the Bloom Garden Party switch turned: its field stage and festival are the reference's, so it's loaded again with or
+    // without them, as the Unity walk reloads the campus for the switch)
+    const festival = this.calendar.bloomGardenParty;
+    if (festival !== this.outdoorFestival) {
+      this.outdoorFestival = festival;
+      this.outdoorRetryAt = 0; // (a failed load's wait was for the other switch)
+    }
+    if (this.outdoorLoading && this.outdoorLoading.festival !== festival) {
+      this.outdoorLoading.stop.abort();
+      this.outdoorLoading = null;
+    }
+    // (turned off with the sets up: their going, this frame, plans the paths)
+    if (this.outdoor && this.outdoor.festival !== festival) this.dropOutdoor(!festival && this.field ? "none" : "now");
     if (this.walk.status === "ready" && performance.now() >= this.outdoorRetryAt) void this.loadOutdoor();
     const out = this.outdoor, show = this.walk.isHeld("performing");
     if (out && out.standsOn === show) {
@@ -858,10 +876,11 @@ export class CampusStage {
     const stop = new AbortController();
     const gone = () => this.disposed || this.venue !== venue || stop.signal.aborted;
     const from = at ?? this.player?.position ?? this.campusSpawn ?? { x: 0, z: 0 };
+    const festival = this.calendar.bloomGardenParty;
     const done = (async () => {
       let out: ReferenceOutdoor | null = null;
       try {
-        out = await ReferenceOutdoor.load(this.renderer, this.lowMemory, { x: from.x, z: from.z }, stop.signal);
+        out = await ReferenceOutdoor.load(this.renderer, this.lowMemory, { x: from.x, z: from.z }, stop.signal, festival);
         if (gone()) return;
         out.setMood(this.mood());
         await Promise.all([out.warm(this.camera, this.scene, gone), out.castShadows(this.camera, gone)]);
@@ -876,8 +895,10 @@ export class CampusStage {
         this.outdoor.standsOn = !this.walk.isHeld("performing");
         this.daylight?.referenceCampus(this.outdoor.standsOn);
         this.outdoor.onFloors = () => this.useGround({ paths: "later" });
+        this.outdoor.setFieldSet((this.field?.current ?? this.fieldSet) === "Open");
         this.story?.forgetGround(); // (it took stage 38's pieces the reference now stands in for)
-        this.useGround();
+        // (with the field stage come: whoever stood where it is, on its floor; CampusBootstrap.Reground)
+        this.useGround({ regrounding: festival });
         console.info(`[campus] the reference's campus on the walk's ground in ${Math.round(performance.now() - t0)} ms`);
         void this.findDoors();
       } catch (e) {
@@ -889,16 +910,31 @@ export class CampusStage {
         if (this.outdoorLoading?.stop === stop) this.outdoorLoading = null;
       }
     })();
-    this.outdoorLoading = { stop, done };
+    this.outdoorLoading = { stop, done, festival };
     return done;
   }
 
   /**
-   * The field stage (fieldStage.ts) with the Bloom Garden Party switch: loaded once the walk is up on the campus with the
-   * switch on (not with what it starts with, as the reference's buildings), taken away when it's turned off; a load that
-   * fails is tried again a minute on. The Unity walk reloads the campus for the switch (`SetBloomGardenParty`); here only
-   * the stage comes or goes, its floor and the members' paths with it, and whoever stood where it came or went is put on
-   * the floor under them (`Reground`).
+   * The reference's campus taken away for the Bloom Garden Party switch (keepOutdoor loads it again): stage 38's pieces
+   * back, whoever stood on the field stage that went put on the floor under them.
+   */
+  private dropOutdoor(paths: "now" | "none") {
+    const out = this.outdoor;
+    if (!out) return;
+    out.dispose();
+    this.outdoor = null;
+    this.daylight?.referenceCampus(false);
+    this.story?.forgetGround(); // (stage 38's pieces it stood in for are back)
+    this.useGround({ regrounding: out.festival, paths });
+    void this.findDoors(); // (its porches' doors gone with it)
+  }
+
+  /**
+   * The field stage's two sets the reference leaves out (fieldStage.ts) with the Bloom Garden Party switch: loaded once the
+   * walk is up on the campus with the switch on, taken away when it's turned off; a load that fails is tried again a
+   * minute on. The stage itself, its open set and the festival come with the reference's campus (keepOutdoor loads it
+   * again for the switch, as the Unity walk's `SetBloomGardenParty` reloads the campus); whoever stood where a set came or
+   * went is put on the floor under them (`Reground`).
    */
   private keepFieldStage() {
     const want = this.calendar.bloomGardenParty && this.place === CAMPUS_PLACE && this.walk.status === "ready";
@@ -906,13 +942,8 @@ export class CampusStage {
       const had = !!this.field;
       this.dropFieldStage();
       // (a load stopped before it was in changed nothing)
-      if (had) {
-        this.reground();
-        this.fieldBox = null;
-      }
+      if (had) this.reground();
     } else if (want && !this.field && !this.fieldLoading && performance.now() >= this.fieldRetryAt) void this.loadFieldStage();
-    // (its night pieces by the walk's clock, as the mirror shows them only at night; not while a show has the night)
-    if (this.field && !this.walk.isHeld("performing")) this.field.night = this.schedule.slot === "Night";
   }
 
   private loadFieldStage(): Promise<void> {
@@ -923,14 +954,14 @@ export class CampusStage {
     const done = (async () => {
       let out: FieldStage | null = null;
       try {
-        out = await FieldStage.load(this.loader, this.fieldSet, stop.signal);
+        out = await FieldStage.load(this.loader, this.renderer, this.fieldSet, this.lowMemory, stop.signal);
         if (gone()) return;
         await warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone });
         if (gone()) return;
         this.ground.add(out.group);
         [this.field, out] = [out, null]; // (the campus's now: unloadPlace frees it)
+        this.outdoor?.setFieldSet(this.field.current === "Open");
         this.reground();
-        this.fieldBox = null;
       } catch (e) {
         if (stop.signal.aborted) return;
         console.warn("[campus] the field stage:", e);
@@ -948,11 +979,6 @@ export class CampusStage {
   private dropFieldStage() {
     if (this.field) {
       this.fieldSet = this.field.current;
-      // (where it stood, for the reground after it)
-      this.fieldBox = new THREE.Box3();
-      const at = new THREE.Vector3();
-      for (const m of this.everyone()) if (this.field.covers(m.position)) this.fieldBox.expandByPoint(at.copy(m.position));
-      this.fieldBox.expandByScalar(0.01);
     }
     this.fieldLoading?.stop.abort();
     this.fieldLoading = null;
@@ -2838,7 +2864,6 @@ export class CampusStage {
       this.keepStoryGround();
       this.outdoor?.update(this.camera, this.place === CAMPUS_PLACE);
       this.keepFieldStage();
-      this.field?.update(now / 1000);
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
       // held by day)
       const t = this.showTime ?? CAMPUS_LIGHT.at;

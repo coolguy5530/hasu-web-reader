@@ -11,8 +11,8 @@
  * - of the meshes both have, stage 38's own are drawn (the game's, in the walk's light and seasons), except the 2nd hall,
  *   which the reference moved (+20.2, +0.18, +32.2 m in the walk's space): its copy is drawn (with its details and yard,
  *   which stand round it, and O3_5 at its door) and stage 38's hidden;
- * - its Bloom Garden Party (the field stage on the track, the festival round the campus) is the field stage's, under the
- *   walk's switch (FESTIVAL);
+ * - its Bloom Garden Party (the field stage on the track, the festival round the campus) is drawn only under the walk's
+ *   switch (FESTIVAL; the two sets it has as `never` are fieldStage.ts's);
  * - its sky isn't drawn (the walk keeps its own); its painted hills on the horizon are.
  */
 
@@ -32,16 +32,19 @@ export const REFERENCE_COPIES: readonly string[] = ["campus_07_dainiongakudou"];
 const STORY_SETS = /^(court|gate)_/;
 
 /**
- * Its Bloom Garden Party pieces, which the field stage draws under the walk's switch (fieldStage.ts, from hasu-campus's
- * make_bgp.py, whose lists these are): the field stage and its three sets, the festival and its stalls' props (not the
- * cars), its lit hatches and fairy lights at night, and the shut hatches its viewer never shows.
+ * Its Bloom Garden Party pieces, drawn only under the walk's switch (hasu-campus's make_bgp.py's lists): the field stage
+ * and its sets, the festival and its stalls' props (not the cars), its lit hatches and fairy lights at night, and the shut
+ * hatches its viewer never shows. Of the three sets it has only the open one (FIELD_SET): its closed curtain and opening
+ * picture are `never`, and fieldStage.ts draws them.
  */
 export const FESTIVAL: ReadonlySet<string> = new Set([
   "live-set", "live-theme", "live-sceneB", "live-sceneC", "live-window", "live-medal", "live-banners",
   "festival", "market-goods", "signs", "title", "info-board", "banners",
   "prop-stall", "prop-post", "prop-urn", "prop-pillar", "prop-lantern", "prop-open", "prop-lit", "prop-shut", "fairy-lights",
 ]);
-/** The flowers on the field stage (make_bgp.py STAGE_REGION, x mirrored back: the reference's space), the field stage's too. */
+/** The open set's pieces (its staircase, its windows), the one of the field stage's three sets the reference has: hidden while another is up (fieldStage.ts). */
+export const FIELD_SET: readonly string[] = ["live-sceneC", "live-window"];
+/** The field stage's ground and the flowers on it (make_bgp.py STAGE_REGION, x mirrored back: the reference's space). */
 export const STAGE_FLOWERS = { minX: -214, maxX: -150, minZ: -20, maxZ: 66 };
 export const onFieldStage = (x: number, z: number) =>
   x >= STAGE_FLOWERS.minX && x <= STAGE_FLOWERS.maxX && z >= STAGE_FLOWERS.minZ && z <= STAGE_FLOWERS.maxZ;
@@ -53,9 +56,12 @@ export interface RefMesh {
   mat?: string;
 }
 
-/** Whether the walk draws the reference's mesh `m` (with its material's uniforms: its sky has none of its own name). */
-export function drawn(m: RefMesh): boolean {
-  if (m.never || !m.mat || m.name === "sky" || STORY_SETS.test(m.name) || FESTIVAL.has(m.name)) return false;
+/**
+ * Whether the walk draws the reference's mesh `m` (with its material's uniforms: its sky has none of its own name);
+ * `festival`: with the Bloom Garden Party switch on.
+ */
+export function drawn(m: RefMesh, festival = false): boolean {
+  if (m.never || !m.mat || m.name === "sky" || STORY_SETS.test(m.name) || (!festival && FESTIVAL.has(m.name))) return false;
   if (m.name.startsWith("campus_")) return REFERENCE_COPIES.includes(m.name);
   return true;
 }

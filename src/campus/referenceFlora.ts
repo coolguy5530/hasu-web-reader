@@ -68,6 +68,8 @@ export class OutdoorFlora {
   readonly made = new Map<number, THREE.Object3D>();
   /** The flower beds' geometries (they share the flower's attributes). */
   private beds: THREE.BufferGeometry[] = [];
+  /** Every instanced mesh made: disposed with it, or their placements' and tints' buffers stay on the GPU (three frees an InstancedMesh's own attributes only on its dispose). */
+  private instances: THREE.InstancedMesh[] = [];
   private statics: { o: THREE.Object3D; box: THREE.Box3; reach: number }[] = [];
   private cells: Cell[] = [];
   private props: Prop[] = [];
@@ -123,7 +125,7 @@ export class OutdoorFlora {
       return { list, out: levels.map(() => [] as THREE.InstancedMesh[]) };
     });
     // Stalls, urns, cars…: a detailed and a simplified mesh, and of the stalls a simpler one still.
-    // (those whose meshes are taken: not the festival's, the field stage's: referenceLook.ts FESTIVAL)
+    // (those whose meshes are taken: the festival's only with the Bloom Garden Party switch on, referenceLook.ts FESTIVAL)
     const crowds = index.crowds.flatMap(([near, low], k) => {
       const p = take.has(near) ? parts.get(`crowd-${k}`) : undefined;
       if (!p) return [];
@@ -134,6 +136,7 @@ export class OutdoorFlora {
     const spread: { o: THREE.Object3D; box: THREE.Box3 }[] = [];
     const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material, { count, matrix, color }: { count: number; matrix: THREE.InstancedBufferAttribute | null; color: THREE.InstancedBufferAttribute | boolean | null }, box: number[] | null = null, bounds: number[] | null = null) => {
       const o = new THREE.InstancedMesh(geo, mat, matrix ? 0 : count);
+      this.instances.push(o);
       if (matrix) {
         o.instanceMatrix = matrix;
         o.count = count;
@@ -146,7 +149,7 @@ export class OutdoorFlora {
     };
     /**
      * Flowers come in groups of neighbours, each a mesh of its own: those too far away or out of view are left out. Not
-     * those on the field stage (`skip`: its own, under the walk's switch).
+     * those on the field stage while the Bloom Garden Party switch is off (`skipFlower`).
      */
     const flowerBeds = (geo: THREE.BufferGeometry, mat: THREE.Material, groups: NonNullable<OutdoorMesh["groups"]>, { at, turn, size, color, cell }: PackPart) => {
       const M = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
@@ -421,5 +424,7 @@ export class OutdoorFlora {
   dispose() {
     for (const geo of this.beds) geo.dispose();
     this.beds = [];
+    for (const o of this.instances) o.dispose();
+    this.instances = [];
   }
 }

@@ -778,15 +778,15 @@ streams it.
   always there, the windows, the draw order; `referenceFlora.ts`: its trees, props, flower beds and placed rows) and
   `outdoor-optimize.js` (its grass blades, in `referenceFlora.ts`). 168 of its 289 files are read (24.6 MB), with the
   lake's: not its high quality's picture sizes, its third part of grass, its ground's heights, its sky, its copies of the
-  story's sets, nor its festival's (the field stage's own file). The bucket holds 200 of them (2026-12-31).
+  story's sets (with the Bloom Garden Party switch off, nor its festival's). The bucket holds 200 of them (2026-12-31).
 - **What** (`referenceLook.ts`): every outdoor mesh of its scene (the school's details, roof and bell tower, the chapel,
   gym, cafe and the halls' details, its terrain to ±1 km and its painted hills, its lake, streams and reeds, hedges, its
   26 kinds of tree in 4 levels, the cars, flower beds, every outdoor door's frame, leaves and window pane; the garden down
   the gate avenue, a hedge in its middle), but:
-  - its Bloom Garden Party (the field stage on the track and its three sets, the festival's stalls, wares, signs, banners,
-    lanterns and arches, its lit hatches and fairy lights at night, and the flowers on the field stage): the field stage
-    draws them under the walk's switch, from its own file (`fieldStage.ts`, "The field stage" below), with its sets by E;
-    the flowers on the festival's urns and stalls stay in its flower beds, which mix them with the campus's;
+  - its Bloom Garden Party (the field stage on the track and its open set, the festival's stalls, wares, signs, banners,
+    lanterns and arches, its lit hatches and fairy lights at night, and the flowers on the field stage): only with the
+    walk's switch on (since 2026-12-31, #948: "The field stage" below, which adds the two sets it leaves out); the flowers
+    on the festival's urns and stalls are in its flower beds either way, which mix them with the campus's;
   - its sky (the walk keeps its own day and night skies);
   - its copies of the story's courtyard and gate sets (`court_*`, `gate_*`): the walk lays the story's own by month and
     hour (the story ground, above; its gate frame is the reference's origin to 12 cm), and stage 38's pieces under them
@@ -864,8 +864,9 @@ streams it.
   with 3 ms of it on the page (the GPU's: ANGLE's Metal builds its pipelines at a program's first draw, which compiling
   ahead doesn't; not seen on the beta before it, with the Mac shared with other sessions' captures); running round the
   campus no frame took over 50 ms. At the gate road with the field stage up: 395 draws and 2.9 M triangles, 0.42 M of
-  them its streamed pieces (16.7 ms frames, 33 ms at the 95th percentile); before the festival was the field stage's,
-  219 draws and 0.99 M triangles at 390 × 844 with touch, against stage 38's 151 and 0.55 M (#929: real phones).
+  them its streamed pieces (16.7 ms frames, 33 ms at the 95th percentile; then the stage was `bgp.glb`'s); without the
+  festival, 219 draws and 0.99 M triangles at 390 × 844 with touch, against stage 38's 151 and 0.55 M (#929: real phones).
+  With its own festival (#948): "The field stage" below.
 - **Floor and paths**: each streamed piece that's floor (not see-through, written with depth, not drawn as instances;
   not `NOT_FLOOR`'s grass tufts, weeds, vines, the stage's blossom, reeds or water, under which she wades) gets a `Ground`
   of its own when it first comes in full, built in a worker (its triangles in the walk's space and their tree, three-mesh-
@@ -886,73 +887,79 @@ streams it.
   outfield road at (−200, 170) (31,717 m²); run up the club building's steps from 9 m out she stands on its porch
   (y −13.43) and gets "Enter Club Building 1F Lobby"; a member's path from the club building's west side to its east
   goes round its front (z ≥ 98.3); walking at its front wall stops 7.78 m on; in by O3_5 and out again she stands on the
-  2nd hall's yard; a show steps it aside and back (77 floors after, none during); the Bloom Garden Party switch takes the
-  field stage and the festival away and brings them back over it; the lake's fishing loads; with only the files read,
+  2nd hall's yard; a show steps it aside and back (77 floors after, none during); the Bloom Garden Party switch loads it
+  again without its field stage and festival, and with them (#948); the lake's fishing loads; with only the files read,
   computer and phone, nothing's missing.
 - Not yet: its trees aren't among the leaves the follow and talk cameras keep in front of (#850's occluders: #927); while
   it stands spring's petals are gone with our cherry trees and its cherries bloom all year (#928); not checked on a
   real phone (#929).
 
-### The field stage (`fieldStage.ts`, `scripts/make_campus_bgp.py`; the port's item 28b, 2026-12-31)
+### The field stage (`fieldStage.ts`, `referenceOutdoor.ts`, `scripts/make_campus_bgp.py`; the port's item 28b, 2026-12-31)
 
 Under the Bloom Garden Party switch (on at the start), the 蓮を散歩 mirror's field stage stands on the running track and
 its festival on the campus, as in the Unity walk (`FieldStage`, `BloomGardenPartyMirror`; hasu-campus #177, #186): not
 the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, served on the beta only (D5).
 
-- **Where from**: hasu-campus's `Local/bgp.bin` (its `tools/make_bgp.py`, from the private backup's raw scene: the
-  site's own colours by day baked into the vertices, its flowers' light per flower), converted by `make_campus_bgp.py`
-  into `live/campus-mirror/bgp/bgp.glb` (uploaded 2026-12-31 with the user's OK): x mirrored into the walk's space, the
-  positions 16-bit over each piece's box (KHR_mesh_quantization, under 2.5 mm), normals as bytes, the flowers' light and
-  cell as bytes, the pictures as lossless WebP. 28 pieces and 8 pictures: 47.6 MB raw, 29.5 MB as the GLB, 11.1 MB as
-  the bucket stores it (Brotli). Not the reference's outdoor scene (above): its `live-sceneB` (the closed curtain) and
-  `live-theme` (the opening set's picture) are `never` there, so it can't give the three sets.
-- **Drawn** as the Unity walk's three shaders draw them, ported to GLSL: `MirrorUnlit` (the vertex colour as it is, a
-  picture lit by it, or a placed prop lit by its normal with the site's day light), `MirrorFlower` (the site's atlas,
-  tinted, swaying 8 mm) and `MirrorFairyLight` (billboards added onto what's behind, twinkling). Without the Unity walk's
-  fog. The stalls, posts, urns, pillars, lanterns and open hatches are instanced at their placements.
+- **Where from** (since 2026-12-31, #948): the reference's own outdoor scene, the same files as its buildings ("The
+  reference's buildings" above; `live/campus-mirror/campus/`, the archive's `scene/campus/` byte for byte): with the
+  switch on, referenceOutdoor.ts takes its Bloom Garden Party pieces too (referenceLook.ts FESTIVAL: the stage, its open
+  set, the festival, its stalls' props, the lit hatches and fairy lights) and the flowers on the stage, read, streamed
+  and drawn with its viewer's code and programs like the rest of its campus: its phone pictures (512 px) and simplified
+  meshes on a phone, the stalls as its crowds (detailed, simplified, simpler still), the details within its reaches
+  (on a phone the stage's pieces come within 48 m and go past 72 m of their bounds), the lit hatches and fairy lights by
+  its night mood, each piece's floor built in a worker. Of the stage's three sets it has only the open one
+  (`live-sceneC`); the closed curtain (`live-sceneB`) and the opening set's picture (`live-theme`) are `never` there.
+- **The two sets it leaves out** (fieldStage.ts): `live/campus-mirror/bgp/bgp-sets.glb` (3.2 MB; uploaded 2026-12-31 with
+  the user's OK), cut from `bgp.glb` by `make_campus_bgp.py --sets`. `bgp.glb` is hasu-campus's `Local/bgp.bin` (its
+  `tools/make_bgp.py`, from the private backup's raw scene) converted: x mirrored into the walk's space, positions 16-bit,
+  the pictures as lossless WebP. make_bgp.py took the mirror's x and z without the reference's shift (#860), so all of
+  `bgp.glb` stood 6.30 m −z of where the reference puts the stage on stage 38's track (its open set at the reference's own
+  x and z, its y the walk's: measured 2026-12-31); the sets' file moves them +6.30 m in z. Drawn as the Unity walk's
+  `MirrorUnlit` draws them (the curtain's vertex colour, the picture lit by it), without its fog; the picture at
+  1024 px on a phone (TextureCapper: 3.3 MB on the GPU instead of 18 MB). `bgp.glb` (29.5 MB) isn't loaded any more; it
+  stays in the store as the sets file's source.
 - **Its sets**: the opening set's picture, the closed curtain, the open set's staircase and windows, one at a time. E on
   the thrust or the field in front of it, within 3 m of its edge (`walkState.ts` ACTS' `curtain`, after a talk and a
-  show's start, before the doors): "Close the curtain", "Open the curtain", "Restore the opening set". The set is kept
-  while she's elsewhere and while the switch is off. The festival's lit hatches and fairy lights show at Night (the
-  walk's clock; not changed while a show holds the walk).
-- **When**: loaded once the walk is up on the campus with the switch on (phones too, as the reference's buildings), in
-  the background; it goes with the campus. The switch turned off takes it away, on brings it back. The Unity walk reloads
-  the campus for the switch; here only the stage comes or goes.
-- **What it costs on a phone** (measured 2026-12-31, #948; `scripts/campus_memory.mjs`: headless Chrome on this Mac, an
-  iPhone's 390×844 at DPR 3 as a touch screen, so the walk's phone limits are on; canvas 780×1688; the start spot, the
-  clock pinned to Morning; the same page with the switch on and off, and a page that never loaded it; three runs):
+  show's start, before the doors): "Close the curtain", "Open the curtain", "Restore the opening set". The open set is
+  the reference's: hidden, with its floor, while one of the other two is up (`ReferenceOutdoor.setFieldSet`; the stream
+  keeps it hidden as it comes and goes, `OutdoorStream.setHidden`). The set is kept while she's elsewhere and while the
+  switch is off.
+- **When**: with the reference's campus (loaded once the walk is up on the campus, phones too). The switch turned loads
+  the reference's campus again with or without its Bloom Garden Party, as the Unity walk reloads the campus for the
+  switch (`CampusStage.keepOutdoor`, `dropOutdoor`): meanwhile stage 38's own buildings stand (0.5–0.7 s on this Mac,
+  2.5–2.8 s with the CPU throttled 4×). The two sets load with the switch on. Every reload frees all the last one held
+  (its instanced trees, props and stalls disposed too: `OutdoorFlora.dispose`; before 2026-12-31 each reload left ~15 MB
+  of their buffers on the GPU, leaving the campus for a room too).
+- **What it costs on a phone** (`scripts/campus_memory.mjs`: headless Chrome on this Mac, an iPhone's 390×844 at DPR 3 as
+  a touch screen, so the walk's phone limits are on; the start spot, the clock pinned to Morning; the same page with the
+  switch on and off three times, and a page that never loaded it; measured 2026-12-31):
 
-  | at the start spot (over the festival) | switch off | switch on | added |
-  | --- | --- | --- | --- |
-  | JS heap + ArrayBuffers | 474 MB | 506 MB | +32 MB (its geometry arrays and floor) |
-  | GPU (textures) | 371–376 MB (327–332) | 462–467 MB (406–411) | +91 MB (+79 of textures, +12 of buffers) |
-  | triangles a frame | 629k (433k) | 2.04M (1.73M) | +1.41M (+1.30M) |
-  | draw calls | 172 (153) | 184 (160) | +12 (+7) |
-  | GPU ms a frame on this Mac | 1.1–1.2 (2.6–2.7) | 1.8–1.9 (3.0–3.1) | +0.7 (+0.4) |
+  | switch on against off | `bgp.glb` (#914) | the reference's own (#948) |
+  | --- | --- | --- |
+  | JS heap + ArrayBuffers | +32 MB | +6–8 MB |
+  | GPU | +91 MB (79 MB of its 8 pictures at full size) | +12 MB (+6 of textures, +6 of buffers) |
+  | triangles a frame at the start spot | +1.41M (its 61 stalls, 16,384 each, one InstancedMesh culled as one: 1.0M) | +35k |
+  | triangles a frame 40 m in front of the stage | — | +205k (416k → 622k) |
+  | draw calls | +12 | +11–12 |
+  | the longest long task as it loads (4× CPU) | 450–910 ms (its floor's BVH on the page's thread) | 280–310 ms |
 
-  "Over the festival" is a free camera 60 m from the middle of the stage's pieces and 12 m up: the festival spreads over
-  the campus (its box ~430 × 310 m), so that view takes in much of it. Its 8 pictures are 79 MB as RGBA with mipmaps:
-  the walk's 512 px phone cap (`TEXTURE_CAP_PX`) isn't applied to them. The 61 stalls, 16,384 triangles each, are one
-  `InstancedMesh` (1.0M of the stage's 1.78M triangles), culled as one, so all are drawn whenever any is in view.
-  Turned off, it's all freed: the same numbers as the page that never loaded it, three rounds of off and on (each
-  `FieldStage` and its arrays collected, checked with a `FinalizationRegistry`). Loading it from the switch with the CPU
-  throttled 4× took 1.6–4.7 s (as busy as the Mac was), the longest long task 450–910 ms: its floor's BVH, each time
-  ~30 ms over the floor's own time in the walk's log (435–874 ms at 4×, 57 ms unthrottled). At the walk's start it loads
-  in the middle of the walk's own start-up. Not checked on a real iPhone (Safari's memory limit, its GPU). Whether that's too much
-  for phones, and what to do about it (phones skip it, the stalls culled one by one, smaller pictures, the festival
-  only near it, the floor built off the main thread), is #948's.
+  Turned off, the page comes back to the never-loaded page's numbers to the tenth of a MB (421.8 MB on the GPU) every
+  round. GPU time on this Mac 40 m in front of the stage: 2.0 → 3.1–3.9 ms a frame (not a phone's GPU). Not checked on a
+  real iPhone (Safari's memory limit, its GPU). hoo-knows' archive itself on the same page: 110–135 MB in all (#948).
   A harness that waits on the stage with Playwright's `waitForFunction(() => …field)` holds it through the returned
-  handle (+23 MB of JS every round, under "DevTools console" in a heap snapshot): wait on `!!…field`.
-- **Floor and paths**: the stage's colliding pieces (`live-set` and each set's) are `Ground`s of their own, joined to the
-  walk's (the set up now's only: E swaps it without planning the members' paths again, as the Unity walk's NavMesh kept
-  the set it was built with); the paths are planned again when the stage comes or goes (the Unity walk's NavMesh was
-  built again then), and everyone is put on the floor under where they stood, looked for from 6 m above
-  (`CampusBootstrap.Reground`: over the open staircase, under the trusses, down to the field).
-- **Checked** in headless Chrome (2026-12-31), against the Unity walk's pictures (hasu-campus #186's `sets.jpg`,
-  `festival.jpg`): from 40 m out on the field the three sets as E cycles them, the open staircase from its foot
-  ("Restore the opening set" there), the festival's stalls, arches and bunting by day and at Night (the lit hatches and
-  fairy lights on), the switch off (no stage, no floor) and on again. Its floor built in 57 ms. Its one show, Hana Sakeba,
-  stays skipped (the user, 2026-12-30).
+  handle (under "DevTools console" in a heap snapshot): wait on `!!…`.
+- **Floor and paths**: the stage's floor is the reference's pieces' (built in a worker as each comes in full), the two
+  sets' `Ground`s fieldStage.ts's, joined to the walk's (the set up now's only: E swaps it without planning the members'
+  paths again, as the Unity walk's NavMesh kept the set it was built with); the paths are planned again when the stage
+  comes or goes, and everyone is put on the floor under where they stood, looked for from 6 m above
+  (`CampusBootstrap.Reground`; `onFieldStageBox`). The deck is at −14.58 along the stage's axis from 4 m behind the
+  proscenium to 18 m out, over the field at −16.62, the same as `bgp.glb`'s (each at its own place). Pressing E while on
+  the thrust puts her on the field under the deck (#965, the same with `bgp.glb`).
+- **Checked** in headless Chrome (2026-12-31) on an iPhone-sized page against the walk with `bgp.glb`, each from 40 m in
+  front of its stage: the three sets as E cycles them, the open set close up, the open set at Night; the reference's
+  draws its medallion's "BLOOM GARDEN PARTY" (a blank disc before) and its carpet lighter (its programs, D1). E's prompts
+  on the thrust, the switch off (no stage pieces, the reference's campus again in 0.5 s) and on again. Its one show,
+  Hana Sakeba, stays skipped (the user, 2026-12-30).
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 

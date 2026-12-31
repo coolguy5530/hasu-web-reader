@@ -14,7 +14,7 @@ import { OutdoorFlora } from "./referenceFlora";
 import { ReferenceShadows } from "./referenceShadows";
 import { floorOf } from "./referenceJobs";
 import { slices, uploadVertices } from "./referenceTasks";
-import { drawn, hiddenUnder, IS_GROUND, IS_LOWEST, NOT_FLOOR, onFieldStage } from "./referenceLook";
+import { drawn, FIELD_SET, hiddenUnder, IS_GROUND, IS_LOWEST, NOT_FLOOR, onFieldStage } from "./referenceLook";
 
 /**
  * The reference's outdoor campus on stage 38's ground (docs/campus.md "The reference's buildings"; the port plan's D1,
@@ -31,6 +31,10 @@ import { drawn, hiddenUnder, IS_GROUND, IS_LOWEST, NOT_FLOOR, onFieldStage } fro
  *
  * A minigame's place takes some of its pieces instead (OutdoorPick: the lake's), streamed in the same way, without its
  * trees, props and grass, its doors, her floor or stage 38 under it.
+ *
+ * With the Bloom Garden Party switch on (`festival`) it draws its field stage and festival too (referenceLook.ts
+ * FESTIVAL), as its viewer does; of the stage's three sets it has only the open one, hidden while fieldStage.ts puts up
+ * one of the other two (setFieldSet). The switch turned is a new load (the Unity walk reloads the campus for it).
  */
 
 /**
@@ -76,7 +80,7 @@ const COLOURS = [["uSun", "sun"], ["uSky", "sky"], ["uGround", "ground"], ["uHaz
 const PANE = { day: "#7fa3be", morning: "#94a2c8", dusk: "#a07c6b", night: "#2f3d58" };
 /** The walk's hour (daylightLook.ts) as the site's moods: Morning, Lunch and After school are its morning, day and dusk (as the walk's day already takes them), Night its night. */
 const SITE_MOOD: Record<Mood, "morning" | "day" | "dusk" | "night"> = { Morning: "morning", Day: "day", Dusk: "dusk", Night: "night" };
-/** campus.js setMood: what's lit only at night (the stalls' lamps, the festival's string lights: the field stage's now, fieldStage.ts). */
+/** campus.js setMood: what's lit only at night (the stalls' lamps, the festival's string lights). */
 const AT_NIGHT = ["prop-lit", "fairy-lights"];
 
 /**
@@ -206,7 +210,10 @@ export class ReferenceOutdoor {
   /** The shadow maps' cameras in the reference's space (for its trees and props). */
   private shadowCamera = new THREE.OrthographicCamera();
 
-  private constructor(private renderer: THREE.WebGLRenderer, private coarse: boolean, private pick: OutdoorPick | null = null) {
+  /** The open set hidden (setFieldSet): its floor left out too. */
+  private fieldSetDown = false;
+
+  private constructor(private renderer: THREE.WebGLRenderer, private coarse: boolean, private pick: OutdoorPick | null = null, readonly festival = false) {
     this.group.name = "campus-mirror outdoors";
     this.group.position.set(REF_TO_WALK.x, REF_TO_WALK.y, REF_TO_WALK.z);
     this.group.updateMatrix();
@@ -216,10 +223,11 @@ export class ReferenceOutdoor {
 
   /**
    * Its campus around `at` (the walk's x, z) loaded and ready to add to the scene (its programs not compiled: warm()).
-   * `coarse`: a phone (its lowest quality: the smaller pictures, nearer reaches).
+   * `coarse`: a phone (its lowest quality: the smaller pictures, nearer reaches); `festival`: the Bloom Garden Party switch
+   * on (its field stage and festival too).
    */
-  static async load(renderer: THREE.WebGLRenderer, coarse: boolean, at: { x: number; z: number }, signal: AbortSignal): Promise<ReferenceOutdoor> {
-    const out = new ReferenceOutdoor(renderer, coarse);
+  static async load(renderer: THREE.WebGLRenderer, coarse: boolean, at: { x: number; z: number }, signal: AbortSignal, festival = false): Promise<ReferenceOutdoor> {
+    const out = new ReferenceOutdoor(renderer, coarse, null, festival);
     signal.addEventListener("abort", () => out.gone.abort(), { once: true });
     try {
       await out.build(at);
@@ -296,7 +304,7 @@ export class ReferenceOutdoor {
     const signal = this.gone.signal, pick = this.pick;
     const data = (this.data = await OutdoorData.open(this.renderer, this.coarse, signal, Boolean(pick)));
     const { index } = data, { meshes } = index, rest = slices();
-    const take = meshes.flatMap((m, i) => ((pick ? m.geo && !m.hidden && pick.meshes(m) : drawn(m)) ? [i] : []));
+    const take = meshes.flatMap((m, i) => ((pick ? m.geo && !m.hidden && pick.meshes(m) : drawn(m, this.festival)) ? [i] : []));
     if (!take.length) throw new Error(`campus-mirror has no ${pick?.name ?? "outdoor campus"}`);
 
     // the uniforms all of them share, their pictures, the noise table, the shift's
@@ -352,7 +360,7 @@ export class ReferenceOutdoor {
       stream.loadInitial(ref.x, ref.z),
     ]);
     signal.throwIfAborted();
-    const flora = pick ? null : (this.flora = new OutdoorFlora(index, always, this.group, this.named, geometry, parts, (id) => this.material(id), this.shared.uRing as { value: number }, this.coarse, onFieldStage));
+    const flora = pick ? null : (this.flora = new OutdoorFlora(index, always, this.group, this.named, geometry, parts, (id) => this.material(id), this.shared.uRing as { value: number }, this.coarse, this.festival ? undefined : onFieldStage));
     parts.clear();
     for (const [i, o] of flora?.made ?? []) if (this.materials.get(meshes[i].mat)?.userData.ridge) this.ridges.push(o);
     // draw-order distances (campus.js `from`): the grass's, the trees' rings', the props' reaches
@@ -404,7 +412,7 @@ export class ReferenceOutdoor {
       this.group.remove(rows);
     }
     const s = stream.stats();
-    console.info(`[campus] the reference's ${pick?.name ?? "campus"}: ${s.lod0 + s.lod1} of its ${s.total} streamed pieces in (${s.triangles} triangles), ${always.length} always there, ${this.materials.size} programs`);
+    console.info(`[campus] the reference's ${pick?.name ?? (this.festival ? "campus with its Bloom Garden Party" : "campus")}: ${s.lod0 + s.lod1} of its ${s.total} streamed pieces in (${s.triangles} triangles), ${always.length} always there, ${this.materials.size} programs`);
   }
 
   /**
@@ -469,7 +477,18 @@ export class ReferenceOutdoor {
     for (const g of this.retired) g.dispose();
     this.retired = [];
     if (!this.standing) return [];
-    return [...(this.doorFloor ? [this.doorFloor] : []), ...this.floors.values()];
+    const meshes = this.data?.index.meshes;
+    const floors = [...this.floors].flatMap(([i, g]) => (this.fieldSetDown && meshes && FIELD_SET.includes(meshes[i].name) ? [] : [g]));
+    return [...(this.doorFloor ? [this.doorFloor] : []), ...floors];
+  }
+
+  /**
+   * The field stage's open set up (`open`), or down while fieldStage.ts has one of the other two up: its meshes and its
+   * floor (the walk asks floorGrounds() again).
+   */
+  setFieldSet(open: boolean) {
+    this.fieldSetDown = !open;
+    for (const name of FIELD_SET) this.stream?.setHidden(name, !open);
   }
 
   /**
