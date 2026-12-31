@@ -173,6 +173,8 @@ export class ReferenceOutdoor {
   private paneMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, name: "door-window" });
   /** name -> meshes (the night's lamps, the doors' panels behind their panes). */
   private named: Record<string, THREE.Object3D[]> = {};
+  /** Its meshes by name, as they've come in (the doors' leaves, panels and panes: outdoorDoors.ts). */
+  get meshesByName(): Readonly<Record<string, THREE.Object3D[]>> { return this.named; }
   private data: OutdoorData | null = null;
   private stream: OutdoorStream | null = null;
   private flora: OutdoorFlora | null = null;
