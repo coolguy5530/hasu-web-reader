@@ -73,6 +73,35 @@ export class OnAirCamera {
   }
 
   /**
+   * Whether the files the camera at t needs have arrived: the switcher's track, and the song's camera file while
+   * the switcher is on it (a 404 counts as arrived). For the headless captures (scripts/headless_live.mjs), which
+   * wait for it before reading the canvas.
+   */
+  loaded(t: number): boolean {
+    if (this.index.camera && !this.track) return false;
+    const type = this.track ? (programCamera(this.track, t)?.[0] ?? 0) : 10;
+    if (type !== 10 || !this.timelines) return true;
+    const { current } = this.songAt(t);
+    return !current || this.timelines.loaded(current);
+  }
+
+  /** The timeline playing at t and the next one, each only if it has a song camera, and where the current starts. */
+  private songAt(t: number): { current: string | null; next: string | null; start: number; nextStart: number } {
+    const list = this.index.timelineCameras ?? [];
+    const tls = this.index.timelines;
+    let i = -1;
+    for (let k = 0; k < tls.length; k++) if (tls[k].start <= t) i = k;
+    const seg = tls[i];
+    const next = tls[i + 1];
+    return {
+      current: seg && list.includes(seg.timeline) ? seg.timeline : null,
+      next: next && list.includes(next.timeline) ? next.timeline : null,
+      start: seg?.start ?? 0,
+      nextStart: next?.start ?? Infinity,
+    };
+  }
+
+  /**
    * The song timeline's camera at t (timelineCamera.ts), or null outside a song with an exported camera. Its
    * clips follow members' bones: their world positions come from this frame's solved poses (members are
    * posed before this runs, as in the game, where LiveCameraTrackCore works in LateUpdate).
@@ -80,15 +109,9 @@ export class OnAirCamera {
   private timelinePose(t: number, bone: BoneLookup): CameraPose | null {
     const cams = this.timelines;
     if (!cams) return null;
-    const list = this.index.timelineCameras ?? [];
-    const tls = this.index.timelines;
-    let i = -1;
-    for (let k = 0; k < tls.length; k++) if (tls[k].start <= t) i = k;
-    const seg = tls[i];
-    const next = tls[i + 1];
-    const current = seg && list.includes(seg.timeline) ? seg.timeline : null;
-    cams.keep(current, next && list.includes(next.timeline) && next.start - t < 30 ? next.timeline : null);
+    const { current, next, start, nextStart } = this.songAt(t);
+    cams.keep(current, next && nextStart - t < 30 ? next : null);
     if (!current) return null;
-    return cams.pose(current, t - seg.start, seg.start, bone);
+    return cams.pose(current, t - start, start, bone);
   }
 }

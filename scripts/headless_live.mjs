@@ -24,9 +24,6 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
       const s = window.__liveStage;
       // the new document's stage, not the last time's (navigation replaces it)
       if (!s || new URLSearchParams(location.search).get("t") !== ${JSON.stringify(String(t))}) return null;
-      let seg = null;
-      for (const x of s.index.timelines) if (x.start <= ${t}) seg = x;
-      const songCam = seg && (s.index.timelineCameras || []).includes(seg.timeline);
       return {
         core: s.store.isReady(${t}) && !s.pendingStageModels(${t}).length && s.stageReady && !s.stageLoading
           && s.rigsLoading() === 0 && s.screensReady(${t}),
@@ -39,7 +36,8 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
         "full-size textures": !s.topMipsOnStage?.(),
         // a paused landing's cloth run in (LiveStage.clothSettling, #538)
         cloth: !s.clothSettling?.(),
-        camera: !s.onAir || ((!s.index.camera || !!s.cameraTrack) && (!songCam || !!(s.timelineCams && s.timelineCams.ready.get(seg.timeline)))),
+        // the stream's camera files at t (OnAirCamera.loaded; onAirCam is TypeScript-private, as topMipsOnStage)
+        camera: !s.onAir || !s.onAirCam || s.onAirCam.loaded(${t}),
       };
     })()`, 10000).catch(() => null);
     const late = state ? ["venue", "lips", "full-size textures", "camera", "cloth"].filter((k) => !state[k]) : [];

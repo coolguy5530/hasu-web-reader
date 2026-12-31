@@ -566,9 +566,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
-- **The capture's camera wait reads LiveStage fields that moved** (#905) (2026-12-30): `scripts/headless_live.mjs` checks
-  `s.cameraTrack` / `s.timelineCams`, which went into `OnAirCamera` (`LiveStage.onAirCam`) on 2026-12-21, so every
-  `--view onair` capture waits the extra 30 s and warns "going on without camera" though the camera has loaded.
 - **The campus port's shared code checked on main: its tests in CI, the thumbnails re-recorded for LiveCast** (#774)
   (2026-12-30): the shared slice's `ci.yml` and `data_cache/costume_thumbs.json` are older than main's, so the steps for
   `src/live/venueBatch.test.mjs` (#763) and `src/campus/*.test.mjs` (#773) and the record of the 474 thumbnails re-rendered
