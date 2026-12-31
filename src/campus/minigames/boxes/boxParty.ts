@@ -751,7 +751,7 @@ export class BoxParty extends CampusMinigame {
     this.inHand = null;
     const p = this.host.player;
     this.acts.set(p, (this.acts.get(p) ?? 0) + 1);
-    if (p.inAct) p.endAct();
+    p.endAct(); // (her motions let go too, also after a build that never began)
     for (const h of this.helpers) h.dispose();
     this.helpers = [];
     this.view.set(null);

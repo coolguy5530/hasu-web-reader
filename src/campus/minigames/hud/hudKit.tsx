@@ -257,12 +257,13 @@ export function Digits({ kind, value, height }: { kind: "score" | "combo"; value
 
 /**
  * The rhythm HUD's bar: the dark track, and in it a zone in the score gradient (a band round it the same, dimmed), a
- * fill from the bottom (or the left, lying down) in the gradient or a colour of its own (faint past `fadeAbove`), a
- * white marker, and a cap at the far end in a warning colour. Shares are 0-1 from the start; -1 leaves a part out.
+ * fill from the bottom (or the left, lying down) in the gradient (or one of its own, `fillFrom` to `fillTo`) or a colour
+ * of its own, narrower (faint past `fadeAbove`), a white marker, and a cap at the far end in a warning colour. Shares are
+ * 0-1 from the start; -1 leaves a part out.
  */
-export function Bar({ vertical = true, width, height, zoneCentre = -1, zoneWidth = 0, bandCentre = -1, bandWidth = 0, fill = -1, fadeAbove = -1, marker = -1, fillColour, cap }: {
+export function Bar({ vertical = true, width, height, zoneCentre = -1, zoneWidth = 0, bandCentre = -1, bandWidth = 0, fill = -1, fadeAbove = -1, marker = -1, fillColour, fillFrom, fillTo, cap }: {
   vertical?: boolean; width: number; height: number; zoneCentre?: number; zoneWidth?: number; bandCentre?: number; bandWidth?: number;
-  fill?: number; fadeAbove?: number; marker?: number; fillColour?: string; cap?: string;
+  fill?: number; fadeAbove?: number; marker?: number; fillColour?: string; fillFrom?: string; fillTo?: string; cap?: string;
 }) {
   const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
   const dir = vertical ? "to top" : "to right";
@@ -276,7 +277,7 @@ export function Bar({ vertical = true, width, height, zoneCentre = -1, zoneWidth
   const grad = (from: string, to: string) => `linear-gradient(${dir}, ${from}, ${to})`;
   const narrowFill = fillColour ? Math.min(width, height) * 0.3 : 2;
   const solid = fadeAbove >= 0 ? Math.min(fill, fadeAbove) : fill;
-  const fillBg = fillColour ?? grad(C.scoreFrom, C.scoreTo);
+  const fillBg = fillColour ?? grad(fillFrom ?? C.scoreFrom, fillTo ?? C.scoreTo);
   return (
     <div style={{ position: "relative", width: u(width), height: u(height), flexShrink: 0, borderRadius: u(Math.min(width, height) / 2), background: C.trackOut }}>
       <div style={{ position: "absolute", inset: u(4), borderRadius: u(Math.min(width, height) / 2), background: C.trackIn, overflow: "hidden" }}>

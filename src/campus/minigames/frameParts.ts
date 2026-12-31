@@ -55,16 +55,14 @@ export type ScoreStore = Pick<Storage, "getItem" | "setItem">;
  * time). Storage that's blocked or full keeps nothing: the best is this round's.
  */
 export function saveBest(key: string, score: number, lowerIsBetter = false, store?: ScoreStore | null): { best: number; isNew: boolean } {
-  let kept = lowerIsBetter ? Infinity : 0;
   let s: ScoreStore | null = null;
   try {
     // (reading localStorage itself throws where the browser blocks it)
     s = store === undefined ? (globalThis.localStorage ?? null) : store;
-    const v = s?.getItem(key);
-    if (v != null && v !== "" && Number.isFinite(Number(v))) kept = Number(v);
   } catch {
     s = null;
   }
+  const kept = readBest(key, s) ?? (lowerIsBetter ? Infinity : 0);
   if (lowerIsBetter ? score >= kept : score <= kept) return { best: kept, isNew: false };
   try {
     s?.setItem(key, String(score));
@@ -72,6 +70,17 @@ export function saveBest(key: string, score: number, lowerIsBetter = false, stor
     // (full: the best lasts this visit)
   }
   return { best: score, isNew: true };
+}
+
+/** The best kept under `key` (localStorage, or a test's store), or null: none, not a number, or storage blocked. */
+export function readBest(key: string, store?: ScoreStore | null): number | null {
+  try {
+    const s = store === undefined ? (globalThis.localStorage ?? null) : store;
+    const v = s?.getItem(key);
+    return v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The bearing (rad, as a campus member's yaw: 0 along +z) from one point to another on the level. */

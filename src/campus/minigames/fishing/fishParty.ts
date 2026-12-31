@@ -147,6 +147,7 @@ export class FishParty extends CampusMinigame {
     const pitch = THREE.MathUtils.degToRad(CAMERA.pitch);
     const back = new THREE.Vector3(-Math.sin(PIER_YAW) * Math.cos(pitch), Math.sin(pitch), -Math.cos(PIER_YAW) * Math.cos(pitch));
     this.camera.position.copy(head).addScaledVector(back, CAMERA.distance);
+    this.lake?.pullIn(head, this.camera.position);
     this.camera.lookAt(head);
     this.camera.updateMatrixWorld(true);
   }
@@ -340,7 +341,7 @@ export class FishParty extends CampusMinigame {
     this.rod = this.fishOnLine = null;
     const p = this.host.player;
     this.acts++;
-    if (p.inAct) p.endAct();
+    p.endAct(); // (her motions let go too, also after a build that never began)
     this.view.set(null);
     this.lake?.dispose();
     this.lake = null;
