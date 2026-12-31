@@ -391,10 +391,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
   other recordings on campus spots **(ask)** per case.
-- **The stages' own audience figures have no bodies** (#818) (2026-12-30, from the port's item 23, PR #819): the stage
-  GLBs keep the figures' nodes (`audience_001_Lod3_OneAnimator`, `Mob001`: the 1st hall's start area comes from them) but
-  only their penlight meshes, so the 436 the Unity walk leaves standing round her in the 1st hall (hasu-campus D10) don't
-  show, nor the off-campus venues'. A re-export with their bodies and a bucket write **(ask)**.
+- **Venue figures left out** (#855) (2026-12-30, from #818): the scenes' own figures are drawn since #818, only those on
+  `Mob001_AnimationController`. 104期OPENING!'s (04) two others (`Mob_Speaking`, `Mob_Woman001`) and the station plaza's
+  (02) 13 passers-by (`Body_Mdl`, URP Lit, walking controllers) aren't: read their controllers (and root motion), export
+  them as figures, check them against the broadcasts.
 - **The follow camera in small rooms** (#798) (2026-12-30, from the port's item 20, PR #789): in a reference room's
   tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
   walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.

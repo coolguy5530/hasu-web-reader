@@ -34,7 +34,7 @@ import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, pro
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
-import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { Audience, AudienceTimeline, FIGURE_PENLIGHT, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
 import type { LiveIndex } from "./motion";
 import type { Vec3 } from "./humanoid";
@@ -1091,24 +1091,38 @@ export class LiveVenue {
 
   /**
    * The venue's crowd (export_live_audience.py: live/crowd/<id>_audience.json + .glb; audience.ts) and the live's
-   * audience tracks (audience.json). Absent for venues without one (the rooms) and lives exported before it.
+   * audience tracks (audience.json). Absent for venues without one (the rooms) and lives exported before it. A venue
+   * whose scene has its own audience figures (the 1st music hall, the off-campus venues: their penlights are in the
+   * stage GLB) has <id>_figures.json + .glb instead, drawn the same way; the stage GLB's penlights they replace are hidden.
    */
   private async loadAudience(id: string) {
     if (!this.parts.crowd) return;
     const base = `${this.assetBase}/crowd`;
-    const data: AudienceStageJson | null = await fetch(`${base}/${id}_audience.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+    const get = (file: string): Promise<AudienceStageJson | null> =>
+      fetch(`${base}/${file}.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    // (the crowd venues' GLBs have the marker too, under their crowd's rigs: the crowd first)
+    let file = `${id}_audience`;
+    let data = await get(file);
+    if (!data && !this.disposed && this.venue?.getObjectByName(FIGURE_PENLIGHT)) data = await get((file = `${id}_figures`));
     if (!data || this.disposed) return;
     const [gltf, tracks] = await Promise.all([
-      this.host.loader.loadAsync(`${base}/${id}_audience.glb`).catch((e) => (console.warn(`[live] audience ${id}:`, e), null)),
+      this.host.loader.loadAsync(`${base}/${file}.glb`).catch((e) => (console.warn(`[live] audience ${id}:`, e), null)),
       this.index.timelines?.length ? this.liveFile<AudienceJson>("audience.json").then((r) => r.json) : Promise.resolve(null),
     ]);
     if (!gltf || this.disposed) return;
+    if (data.hide?.length) {
+      const hide = new Set(data.hide);
+      this.venue?.traverse((o) => {
+        if (hide.has((o.userData.name as string | undefined) ?? o.name)) o.visible = false;
+      });
+    }
     this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
-    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions; nothing drives the
+    // figures (no AudienceAnimationTrack for their venues, which the reactions interrupt)
     const reactions = this.index.audienceReactions ?? [];
-    if (tracks || (reactions.length && this.index.timelines?.length)) {
+    if (!data.figures && (tracks || (reactions.length && this.index.timelines?.length))) {
       const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
       this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions);
     }
