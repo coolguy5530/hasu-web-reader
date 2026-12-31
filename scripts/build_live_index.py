@@ -121,12 +121,14 @@ def live_files(name: str, local: bool, with_local: bool = False, only: set[str] 
                 out[p.parent.name] = read_json_bytes(p.read_bytes())
     if local:
         return out
-    keys = sorted(o.key for o in r2.list_objects("live/") if o.key.count("/") == 2 and o.key.endswith(f"/{name}"))
-    for key in keys:
-        live_id = key.split("/")[1]
+    for folder in r2.list_dirs("live/"):  # (a folder listing, not all of live/'s 100k+ objects)
+        live_id = folder.split("/")[1]
         if live_id in out or not wanted(live_id):
             continue
-        out[live_id] = read_json_bytes(r2.get_decoded(key))
+        try:
+            out[live_id] = read_json_bytes(r2.get_decoded(f"{folder}{name}"))
+        except r2.client().exceptions.NoSuchKey:
+            pass
     return out
 
 

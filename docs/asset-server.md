@@ -975,11 +975,13 @@ network, the way the game downloaded each episode and live (`docs/standalone-app
 
 ### Protected prefixes (dev key)
 
-The signer can still require a shared secret for a prefix (`PROTECTED_PREFIXES`, none since `pjsk/` went
-public on 2026-12-13): such paths are requested as `${BASE}/_k/<key>/<path>`, and the signer compares the key
+The signer could require a shared secret for a prefix (`PROTECTED_PREFIXES`, none since `pjsk/` went
+public on 2026-12-13): such paths were requested as `${BASE}/_k/<key>/<path>`, and the signer compared the key
 (constant time) against `DEV_ACCESS_KEY`, which Cloud Run reads from Secret Manager secret
 `hasu-dev-access-key` (`gcloud secrets versions access latest --secret=hasu-dev-access-key`; don't commit it).
-A `/_k/<key>/` URL for a public path is served as the plain path. The app no longer sends keys.
+Since #755 the files are public on R2's domain, so a key would gate only the redirect: the signer refuses to start with
+`PROTECTED_PREFIXES` set. Something private needs a private store first. A `/_k/<key>/` URL for a public path is
+served as the plain path. The app no longer sends keys.
 
 ## The signer in detail (`services/asset-signer/server.mjs`)
 

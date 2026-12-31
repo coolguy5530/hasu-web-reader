@@ -57,6 +57,7 @@ import functools
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -199,14 +200,20 @@ def run(cmd: list, log: Path | None = None, **kw) -> subprocess.CompletedProcess
 def fetch(live_id: str, live_dir: Path) -> None:
     """index.json, audio.m4a and lip/ from the bucket, for whatever isn't cached locally."""
     live_dir.mkdir(parents=True, exist_ok=True)
+    # each written under a temporary name and moved into place whole, so a failed run leaves nothing a later one skips
     for name in ("index.json", "audio.m4a"):
         if not (live_dir / name).exists():
-            (live_dir / name).write_bytes(r2.get_decoded(f"live/{live_id}/{name}"))
+            tmp = live_dir / f".{name}.part"
+            tmp.write_bytes(r2.get_decoded(f"live/{live_id}/{name}"))
+            tmp.replace(live_dir / name)
     index = json.loads((live_dir / "index.json").read_text())
     if index.get("members") and not (live_dir / "lip").exists():
-        (live_dir / "lip").mkdir()
+        tmp = live_dir / ".lip.part"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
         for o in r2.list_objects(f"live/{live_id}/lip/"):
-            (live_dir / "lip" / o.key.rsplit("/", 1)[-1]).write_bytes(r2.get_decoded(o.key))
+            (tmp / o.key.rsplit("/", 1)[-1]).write_bytes(r2.get_decoded(o.key))
+        tmp.rename(live_dir / "lip")
 
 
 def characters(live_id: str) -> list[int]:

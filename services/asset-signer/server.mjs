@@ -463,12 +463,15 @@ export function createSignerHandler({
 
 /**
  * A JSON file from R2's public domain, or null if it isn't there. The zone's WAF blocks user agents without `Mozilla/`
- * (docs/asset-server.md, "Cloudflare R2"); fetch decodes the stored gzip.
+ * (docs/asset-server.md, "Cloudflare R2"); fetch decodes the stored gzip. Cloudflare keeps an unversioned URL an hour, so
+ * the URL carries the current 10 minutes (`?fresh=`): a re-uploaded karaoke.json is read within 10 minutes, as
+ * createLiveLines promises, not an hour.
  */
-export function createR2Json({ baseUrl = process.env.R2_BASE_URL, fetchImpl = globalThis.fetch } = {}) {
+export function createR2Json({ baseUrl = process.env.R2_BASE_URL, fetchImpl = globalThis.fetch, clock = () => Date.now() } = {}) {
   const base = String(baseUrl || "").replace(/\/+$/, "");
   return async function getJson(path) {
-    const res = await fetchImpl(`${base}/${encodeGcsPath(path)}`, { headers: { "User-Agent": "Mozilla/5.0 (compatible; hasu-asset-signer)" } });
+    const fresh = Math.floor(clock() / 600_000);
+    const res = await fetchImpl(`${base}/${encodeGcsPath(path)}?fresh=${fresh}`, { headers: { "User-Agent": "Mozilla/5.0 (compatible; hasu-asset-signer)" } });
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`GET ${path}: HTTP ${res.status}`);
     return res.json();
@@ -499,6 +502,10 @@ async function karaokeFixFromEnv(allowedHosts, env = process.env) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
+  // a dev key only gates this redirect: the file it points to is public on R2's domain (#755), so don't pretend
+  if (parseCsv(process.env.PROTECTED_PREFIXES, DEFAULT_PROTECTED_PREFIXES).length) {
+    throw new Error("PROTECTED_PREFIXES can't protect files on R2's public domain: serve them from somewhere private first");
+  }
   const signUrl = createR2Linker();
   const allowedHosts = parseCsv(process.env.ALLOWED_HOSTS, DEFAULT_HOSTS);
   const karaokeFix = await karaokeFixFromEnv(allowedHosts);

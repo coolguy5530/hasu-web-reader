@@ -39,6 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import r2  # noqa: E402
+import brotli  # noqa: E402
 from glb_brotli import brotli_encode, files_under, gzip_chunk, stored_gzipped  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -58,7 +59,10 @@ def encoded(path: Path, cache_control: str) -> tuple[bytes, dict]:
     data = path.read_bytes()
     ctype = TYPES.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
     if path.suffix == ".glb":
-        return brotli_encode(data), {"content_type": ctype, "content_encoding": "br", "cache_control": f"{cache_control}, no-transform"}
+        out = brotli_encode(data)
+        if brotli.decompress(out) != data:  # (checked before it goes up: R2 would take bad bytes with a matching MD5)
+            raise RuntimeError("Brotli round trip differs")
+        return out, {"content_type": ctype, "content_encoding": "br", "cache_control": f"{cache_control}, no-transform"}
     if stored_gzipped(path) or path.suffix in (".json", ".ktx2"):
         return gzip_chunk(data), {"content_type": ctype, "content_encoding": "gzip", "cache_control": cache_control}
     return data, {"content_type": ctype, "cache_control": cache_control}
@@ -81,14 +85,19 @@ def main() -> None:
     ap.add_argument("--no-versions", action="store_true", help="don't rewrite the asset version tables afterwards")
     a = ap.parse_args()
     cache_control = os.environ.get("HASU_ASSET_CACHE_CONTROL", r2.DEFAULT_CACHE_CONTROL)
-    store = store_root()
+    # a trial upload to another bucket (R2_BUCKET) touches neither the shared store nor the version tables
+    production = r2.BUCKET == r2.DEFAULT_BUCKET
+    store = store_root() if production else None
     failed = 0
     for rel in (p.strip("/") for p in a.paths):
         src = ASSETS / rel
         if not src.exists():
             sys.exit(f"not found: {src}")
-        if not rel.startswith(r2.PREFIXES):
+        if not (rel + "/").startswith(r2.PREFIXES):
             sys.exit(f"{rel}: not under a served prefix ({', '.join(r2.PREFIXES)})")
+        if (rel + "/").startswith("campus-web/"):
+            # hasu-campus uploads its builds to GCS and hasu-campus-sync mirrors them, deleting from R2 what GCS lacks (#961)
+            sys.exit("campus-web/ is uploaded by hasu-campus's web_sync.mjs, not from here")
         files = files_under(src)
         # in a folder, what R2 has already (an unchanged file isn't sent); a single file is always sent
         have = {o.key: o.etag for o in r2.under(rel)} if src.is_dir() else {}
@@ -129,7 +138,7 @@ def main() -> None:
                 ok = False
             if not ok:
                 print(f"WARNING: not copied to the local store; copy {src} to {store / rel} yourself", file=sys.stderr)
-    if not a.no_versions:
+    if not a.no_versions and production:
         subprocess.run([shutil.which("uv") or "uv", "run", str(ROOT / "scripts" / "update_asset_versions.py")], check=True)
         print("Commit the src/assetVersions*.ts tables (the folders you changed) and deploy, so browsers fetch the new "
               "files instead of cached ones.")

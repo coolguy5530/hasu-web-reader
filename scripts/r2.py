@@ -23,11 +23,13 @@ import gzip
 import os
 import signal
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator
 
-BUCKET = os.environ.get("R2_BUCKET", "hasu-archive-assets")
+DEFAULT_BUCKET = "hasu-archive-assets"
+BUCKET = os.environ.get("R2_BUCKET", DEFAULT_BUCKET)
 ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "657159fc022e92ebe71bbdd3cb483b8c")
 PUBLIC_BASE = "https://assets.hasu-archive.com"
 # what the signer serves (services/asset-signer/env.yaml ALLOWED_PREFIXES)
@@ -35,30 +37,33 @@ PREFIXES = ("3d/", "assets/", "bgm/", "campus-web/", "gacha/", "live/", "pjsk/",
 DEFAULT_CACHE_CONTROL = "public, max-age=604800"  # 7 days: asset URLs are versioned (update_asset_versions.py)
 
 _client = None
+_client_lock = threading.Lock()
 
 
 def client():
-    """One boto3 S3 client for R2 (thread-safe; a process makes its own)."""
+    """One boto3 S3 client for R2, thread-safe once made (made under a lock: boto3's default session isn't; a process
+    makes its own)."""
     global _client
-    if _client is None:
-        import boto3
-        from botocore.config import Config
+    with _client_lock:
+        if _client is None:
+            import boto3
+            from botocore.config import Config
 
-        def cred(env: str, name: str) -> str:
-            v = os.environ.get(env, "").strip()
-            return v or (Path.home() / ".config" / "hasu" / name).read_text().strip()
+            def cred(env: str, name: str) -> str:
+                v = os.environ.get(env, "").strip()
+                return v or (Path.home() / ".config" / "hasu" / name).read_text().strip()
 
-        _client = boto3.client(
-            "s3",
-            endpoint_url=f"https://{ACCOUNT_ID}.r2.cloudflarestorage.com",
-            aws_access_key_id=cred("R2_ACCESS_KEY_ID", "r2-access-key-id"),
-            aws_secret_access_key=cred("R2_SECRET_ACCESS_KEY", "r2-secret-access-key"),
-            region_name="auto",
-            # (a session's proxy re-signs TLS with its own CA: SSL_CERT_FILE names it)
-            verify=os.environ.get("SSL_CERT_FILE") or None,
-            config=Config(retries={"max_attempts": 6, "mode": "adaptive"}, max_pool_connections=64),
-        )
-    return _client
+            _client = boto3.client(
+                "s3",
+                endpoint_url=f"https://{ACCOUNT_ID}.r2.cloudflarestorage.com",
+                aws_access_key_id=cred("R2_ACCESS_KEY_ID", "r2-access-key-id"),
+                aws_secret_access_key=cred("R2_SECRET_ACCESS_KEY", "r2-secret-access-key"),
+                region_name="auto",
+                # (a session's proxy re-signs TLS with its own CA: SSL_CERT_FILE names it)
+                verify=os.environ.get("SSL_CERT_FILE") or None,
+                config=Config(retries={"max_attempts": 6, "mode": "adaptive"}, max_pool_connections=64),
+            )
+        return _client
 
 
 @dataclass
@@ -80,6 +85,14 @@ def list_objects(prefix: str, delimiter: str | None = None) -> Iterator[Obj]:
         for o in page.get("Contents", []):
             if not o["Key"].endswith("/"):
                 yield Obj(o["Key"], o["Size"], o["ETag"].strip('"'))
+
+
+def list_dirs(prefix: str) -> list[str]:
+    """The folders directly under `prefix` ("live/" -> ["live/fes-20231228/", …]), from a delimiter listing."""
+    out = []
+    for page in client().get_paginator("list_objects_v2").paginate(Bucket=BUCKET, Prefix=prefix, Delimiter="/"):
+        out += [p["Prefix"] for p in page.get("CommonPrefixes", [])]
+    return out
 
 
 def under(path: str) -> Iterator[Obj]:

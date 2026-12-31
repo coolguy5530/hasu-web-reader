@@ -324,12 +324,12 @@ assert.equal((await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { 
   const calls = [];
   const fakeFetch = async (url, opts) => {
     calls.push([url, opts.headers["User-Agent"]]);
-    return url.endsWith("/missing.json") ? { status: 404, ok: false } : { status: 200, ok: true, json: async () => ({ songs: [] }) };
+    return url.includes("/missing.json") ? { status: 404, ok: false } : { status: 200, ok: true, json: async () => ({ songs: [] }) };
   };
-  const getJson = createR2Json({ baseUrl: "https://assets.example.com/", fetchImpl: fakeFetch });
+  const getJson = createR2Json({ baseUrl: "https://assets.example.com/", fetchImpl: fakeFetch, clock: () => 1_200_000 });
   assert.deepEqual(await getJson("live/x@y/karaoke.json"), { songs: [] });
   assert.equal(await getJson("live/x/missing.json"), null);
-  assert.equal(calls[0][0], "https://assets.example.com/live/x%40y/karaoke.json");
+  assert.equal(calls[0][0], "https://assets.example.com/live/x%40y/karaoke.json?fresh=2"); // a new URL every 10 minutes
   assert.match(calls[0][1], /^Mozilla\//);
 }
 

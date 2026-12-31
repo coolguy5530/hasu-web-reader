@@ -133,18 +133,29 @@ def check(objs: list[dict], store: Path, br_cap_mb: float, br_download_mb: float
     with ThreadPoolExecutor(8) as ex:
         local = dict(zip((o["name"] for o in present), ex.map(lambda o: read_local(store / o["name"]), present)))
 
-    differ = []
+    differ, maybe_encoded = [], []
     for o in present:
         loc = local[o["name"]]
         if "md5Hash" not in o:
             out[o["name"]] = ("unverified", "no MD5 listed (multipart upload)")
         elif loc.md5 != o["md5Hash"]:
             differ.append(o)
-        # the store has the stored bytes: plain, or still encoded (a gzip header, or a GLB that isn't one yet: Brotli)
+        # the store has the stored bytes: plain, or still encoded if R2 stores it with a Content-Encoding (looks like gzip,
+        # or a GLB that isn't one yet: Brotli); a read of its last bytes says which, before --fix decodes anything
         elif loc.head[:2] == GZIP_MAGIC or (o["name"].endswith(".glb") and loc.head != b"glTF"):
-            out[o["name"]] = ("encoded", "the store has the encoded bytes")
+            maybe_encoded.append(o)
         else:
             out[o["name"]] = ("same", "MD5")
+
+    def stored_encoded(o: dict) -> tuple[str, str]:
+        try:
+            probe(o)
+        except Exception as e:  # noqa: BLE001
+            return "error", f"encoding: {e}"
+        return ("encoded", "the store has the encoded bytes") if o["contentEncoding"] else ("same", "MD5")
+
+    with ThreadPoolExecutor(16) as ex:
+        out.update(zip((o["name"] for o in maybe_encoded), ex.map(stored_encoded, maybe_encoded)))
 
     def compare(o: dict) -> tuple[str, str] | None:
         """gzip: by the trailer; as-is: stale; Brotli: None (recompressed below)."""

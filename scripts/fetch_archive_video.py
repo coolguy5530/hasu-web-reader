@@ -28,6 +28,7 @@ import fcntl
 import functools
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -62,7 +63,7 @@ def index_json(live: str) -> dict | None:
     """A live's index.json from the R2 bucket (scripts/r2.py); None if there's none."""
     try:
         return json.loads(r2.get_decoded(f"live/{live}/index.json"))
-    except Exception:  # noqa: BLE001 (missing, or unreadable: reported by the caller as no index.json)
+    except r2.client().exceptions.NoSuchKey:
         return None
 
 
@@ -154,8 +155,8 @@ def main() -> None:
         os.execvp("uv", ["uv", "run", "--with", "pycryptodomex", "python", "-I", __file__, *sys.argv[1:]])
     lives = list(a.lives)
     if a.fes or a.all:
-        paths = [o.key for o in r2.list_objects("live/") if o.key.count("/") == 2 and o.key.endswith("/index.json")]
-        lives += [l for l in sorted(p.split("/")[1] for p in paths) if a.all or l.startswith("fes-")]
+        ids = sorted(d.split("/")[1] for d in r2.list_dirs("live/"))
+        lives += [l for l in ids if re.fullmatch(r"(fes|wm)-\d{8}(-\d+)?", l) and (a.all or l.startswith("fes-"))]
     if not lives and not a.stream:
         ap.error("give live ids, --fes, --all or --stream")
     lives = list(dict.fromkeys(lives))

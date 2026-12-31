@@ -92,7 +92,9 @@ def measure_offset(live: str, hls_dir: str, t: float, tmp: Path) -> tuple[float,
     if not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
         print(f"downloading {live}/audio.m4a (once) …", flush=True)
-        local.write_bytes(r2.get_decoded(f"live/{live}/audio.m4a"))
+        tmp = local.with_name(".audio.m4a.part")  # moved into place whole: a failed download isn't taken for a copy
+        tmp.write_bytes(r2.get_decoded(f"live/{live}/audio.m4a"))
+        tmp.replace(local)
     span, slack = 30.0, 3.0
     start = max(slack, t - span / 2)
     clip = tmp / "archive_audio.mp4"
