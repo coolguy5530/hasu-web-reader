@@ -3,7 +3,8 @@ FROM node:22-slim
 WORKDIR /app/beta
 ENV NODE_ENV=production
 COPY shared /app/shared
-COPY beta/server.mjs beta/feedbackIssue.mjs beta/siteRules.mjs ./
+# every module of the server (a list of names left one out once, 2026-12-31); edge/ is the Worker's, not copied
+COPY beta/*.mjs ./
 COPY beta/public ./public
 USER node
 EXPOSE 8080
