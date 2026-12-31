@@ -8,14 +8,15 @@
  *   met), and its tools: a free camera (V; X puts her where it looks), the collision and paths views (H, N), the school
  *   day's clock sped up ([ and ]), the HUD hidden (U). Touch screens get the tools as buttons.
  *
- * Always on, from the page's start: the log, the frame phases, a sample every 500 ms (the panel's graphs) and the crash
- * guard (live/diagnostics.ts, its own "campus" reports). `window.__campusReport()` and `window.__campusLog()` give the
+ * Always on, from the page's start: the log, the frame phases, a sample every 500 ms (the panel's graphs; the scene's
+ * texture memory only while the panel is open) and the crash guard (live/diagnostics.ts, its own "campus" reports). `window.__campusReport()` and `window.__campusLog()` give the
  * report and the log to devtools and test drivers.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import type { CampusDiagnostics, CampusStage } from "../campusStage";
+import type { KeyLike } from "../walkState";
 import { CrashGuard, clearCrashReports, crashReportsOf, type CrashReport } from "../../live/diagnostics";
 import { deviceInfo, deviceLine, perfHints, type DeviceInfo, type PerfAdvice, type PerfSnapshot } from "../../engine/perfInfo";
 import { Spark } from "../../components/Spark";
@@ -92,6 +93,8 @@ export function useCampusDebug(stage: CampusStage | null, touch: boolean): Campu
   const device = useRef<DeviceInfo | null>(null);
   const latest = useRef<{ diag: CampusDiagnostics; perf: PerfSnapshot; phases: PhaseSummary[] } | null>(null);
   const guard = useRef<CrashGuard<CampusDiagnostics> | null>(null);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
 
   // the log keeps the console's [campus] lines from the start
   useEffect(tapConsole, []);
@@ -109,11 +112,15 @@ export function useCampusDebug(stage: CampusStage | null, touch: boolean): Campu
     }, NS);
     guard.current = g;
     // (the walk's events, the crash report's "last few actions")
-    const stopNotes = onLogLine((l) => g.note(l.level === "info" ? l.text : `${l.level}: ${l.text}`));
+    // (the console's warnings, a library's included, would push her actions out of its last few)
+    const stopNotes = onLogLine((l) => {
+      if (l.own || l.level === "error") g.note(l.level === "info" ? l.text : `${l.level}: ${l.text}`);
+    });
     let lastDrawn = stage.perf.drawn, lastAt = performance.now(), lastTextures = 0, textureMB = 0;
     const sample = () => {
       const now = performance.now();
-      const countTextures = now - lastTextures > TEXTURES_EVERY_MS;
+      // (a walk through the whole scene: only while the panel shows it)
+      const countTextures = panelRef.current && now - lastTextures > TEXTURES_EVERY_MS;
       const diag = stage.diagnostics(countTextures);
       if (countTextures) {
         lastTextures = now;
@@ -187,7 +194,6 @@ export function useCampusDebug(stage: CampusStage | null, touch: boolean): Campu
     if (!stage || !v) return;
     if (what === "free") {
       if (!stage.setFreeCam(!stage.freeCamOn)) campusLog("no free camera here (a minigame or a show has the view)");
-      else if (!stage.freeCamOn) campusLog("free camera off");
     } else if (what === "teleport") {
       if (!stage.teleportToView()) campusLog("nowhere to put her there (free camera only; aim at a floor)");
     } else if (what === "collision") v.collisionOn = !v.collisionOn;
@@ -215,13 +221,17 @@ export function useCampusDebug(stage: CampusStage | null, touch: boolean): Campu
   useEffect(() => {
     if (!stage) return;
     stage.debugKeys = (e) => {
-      if (e.repeat) return false;
-      if (e.code === "Backquote" || e.code === "F3") {
+      const k = e as KeyLike & Partial<Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "isComposing">>;
+      // (Ctrl+G and the like are the browser's; a JIS keyboard's 半角/全角 is "Backquote" too, but its key isn't `)
+      if (e.repeat || k.ctrlKey || k.metaKey || k.altKey || k.isComposing) return false;
+      if ((e.code === "Backquote" && (k.key === "`" || k.key === "~")) || e.code === "F3") {
         const next = !onRef.current;
         campusLog(next ? "debug mode on" : "debug mode off");
         setOn(next);
         return true;
       }
+      // (only while the walk has the keys: a show's G, N, V and R, a talk's and the lists' are theirs)
+      if (stage.walk.top !== "walk" || stage.walk.isHeld("performing")) return false;
       if (e.code === "KeyG") {
         setPanel((p) => !p);
         return true;
@@ -296,7 +306,7 @@ function DebugOverlay({ stage, views, touch, tool, openPanel, hideHud }: {
     return m < (best?.m ?? Infinity) ? { name: n.data.name, m, state: n.agent.state } : best;
   }, null) : null;
   const lods = stage.memberLods();
-  const lodCount = [0, 1, 2, 3].map((l) => lods.filter((m) => m.lod === l).length);
+  const lodCount = [0, 1, 2].map((l) => lods.filter((m) => m.lod === l).length);
   const floor = at ? stage.walkableGround?.floorAt(at.x, at.z, at.y) : null;
   const all = [
     f ? `${f.fps} fps · ${f.intervalP50} ms (95%: ${f.intervalP95}) · page ${f.workP50} ms` : "measuring frames…",

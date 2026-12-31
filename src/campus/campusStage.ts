@@ -821,6 +821,7 @@ export class CampusStage {
     const done = this.walk.hold("moving");
     const t0 = performance.now();
     campusLog(`going to ${place.id}${scene ? ` (${scene})` : ""} from ${this.place}`);
+    this.setFreeCam(false);
     this.setTalking(null);
     p.wantSpeed = 0;
     if (this.place === CAMPUS_PLACE) {
@@ -1695,6 +1696,8 @@ export class CampusStage {
     this.staging.afterMembers(dt);
     perf.mark("members");
     setToonTime(now / 1000);
+    // (a show took the camera meanwhile: its view, not the free camera's)
+    if (this.freeCam && !this.followEnabled) this.setFreeCam(false);
     if (this.freeCam) this.flyCamera(dt);
     else if (this.followEnabled) this.placeCamera(dt);
     this.onFrame?.(dt);
@@ -1737,6 +1740,7 @@ export class CampusStage {
    */
   setFreeCam(on: boolean): boolean {
     if (!on) {
+      if (this.freeCam) campusLog("free camera off");
       this.freeCam = null;
       return true;
     }
@@ -1774,9 +1778,10 @@ export class CampusStage {
     const p = this.player, g = this.walkable;
     if (!p || !g || !this.freeCam || this.walk.busy) return false;
     const hit = g.hit(this.camera.position, this.camera.getWorldDirection(new THREE.Vector3()), 400);
-    if (!hit) return false;
-    const spot = g.openSpotNear(hit.x, hit.z, hit.y + 0.1, 3) ?? hit;
-    p.position.copy(spot);
+    // (open floor near what it meets: a wall's face or a tree's crown has none, and isn't somewhere to stand)
+    const spot = hit && g.openSpotNear(hit.x, hit.z, hit.y + 0.1, 3);
+    if (!spot) return false;
+    p.placeAt(spot, p.yaw); // (her cloth starts again there, not dragged across)
     campusLog(`teleported to ${spot.x.toFixed(1)}, ${spot.y.toFixed(1)}, ${spot.z.toFixed(1)}`);
     return true;
   }

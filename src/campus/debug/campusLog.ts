@@ -12,14 +12,16 @@ export interface LogLine {
   t: number;
   level: LogLevel;
   text: string;
+  /** The walk's own event (campusLog), not a console line. */
+  own: boolean;
 }
 
 const MAX_LINES = 400;
 const lines: LogLine[] = [];
 const listeners = new Set<(line: LogLine) => void>();
 
-function keep(level: LogLevel, text: string) {
-  const line = { t: performance.now() / 1000, level, text: text.slice(0, 600) };
+function keep(level: LogLevel, text: string, own = false) {
+  const line = { t: performance.now() / 1000, level, text: text.slice(0, 600), own };
   lines.push(line);
   if (lines.length > MAX_LINES) lines.shift();
   for (const f of listeners) f(line);
@@ -27,7 +29,7 @@ function keep(level: LogLevel, text: string) {
 
 /** An event of the walk's: kept, and said in the console as `[campus] …`. */
 export function campusLog(text: string, level: LogLevel = "info") {
-  keep(level, text);
+  keep(level, text, true);
   (level === "info" ? consoleInfo : level === "warn" ? consoleWarn : consoleError)(`[campus] ${text}`);
 }
 
@@ -46,13 +48,20 @@ export function logText(from: readonly LogLine[] = lines): string {
   return from.map((l) => `${l.t.toFixed(1).padStart(7)} ${l.level.padEnd(5)} ${l.text}`).join("\n");
 }
 
+/** A console argument as words: an object's JSON cut short (a big one isn't written out whole first). */
 const str = (a: unknown): string => {
   if (typeof a === "string") return a;
   if (a instanceof Error) return a.message;
+  if (typeof a !== "object" || a === null) return String(a);
+  if (ArrayBuffer.isView(a) || a instanceof ArrayBuffer) return Object.prototype.toString.call(a);
+  let keys = 0;
   try {
-    return JSON.stringify(a)?.slice(0, 200) ?? String(a);
+    return JSON.stringify(a, (_k, v) => {
+      if (++keys > 40) throw new Error("long");
+      return ArrayBuffer.isView(v) ? Object.prototype.toString.call(v) : v;
+    })?.slice(0, 200) ?? String(a);
   } catch {
-    return String(a);
+    return Object.prototype.toString.call(a);
   }
 };
 
