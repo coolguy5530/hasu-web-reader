@@ -241,6 +241,7 @@ export class TimelineCameraPlayer {
         .then(async (r) => {
           if (r.status === 404) {
             this.ready.set(timeline, null);
+            this.onLoad(); // a paused frame redraws, as after a load
             return;
           }
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -252,6 +253,11 @@ export class TimelineCameraPlayer {
         .catch(() => new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS)))
         .finally(() => this.pending.delete(timeline)),
     );
+  }
+
+  /** Whether a timeline's camera file has arrived (or is known missing). */
+  loaded(timeline: string): boolean {
+    return this.ready.has(timeline);
   }
 
   /** Load the timelines playing now and next, and drop the others (0.5–1.7 MB each). */

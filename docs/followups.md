@@ -34,6 +34,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Export MP4 doesn't wait for the on-air camera files** (#913) (2026-12-30, from #911's review): `exportReady` →
+  `timedReady` leaves out the on-air camera (`OnAirCamera.loaded(t)`), so an On air export starting in or crossing into a song whose camera
+  file hasn't arrived may hold the last view for its first frames. Not reproduced yet.
 - **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
   `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
   (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms
@@ -572,9 +575,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Repo and infrastructure
 
-- **The capture's camera wait reads LiveStage fields that moved** (#905) (2026-12-30): `scripts/headless_live.mjs` checks
-  `s.cameraTrack` / `s.timelineCams`, which went into `OnAirCamera` (`LiveStage.onAirCam`) on 2026-12-21, so every
-  `--view onair` capture waits the extra 30 s and warns "going on without camera" though the camera has loaded.
 - **The campus port's shared code checked on main: its tests in CI, the thumbnails re-recorded for LiveCast** (#774)
   (2026-12-30): the shared slice's `ci.yml` and `data_cache/costume_thumbs.json` are older than main's, so the steps for
   `src/live/venueBatch.test.mjs` (#763) and `src/campus/*.test.mjs` (#773) and the record of the 474 thumbnails re-rendered
