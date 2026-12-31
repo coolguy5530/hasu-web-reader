@@ -71,6 +71,11 @@ export interface Place {
    * spot (x, z in the room's space) it's 0.4 m round; `reach`, how near its footprint E opens it (m, else WARDROBE_REACH).
    */
   wardrobe?: { named: string[]; reach?: number } | { spot: [number, number]; reach?: number };
+  /**
+   * Floor she's kept off (x, z boxes in the place's space: minX, minZ, maxX, maxZ): a corner of a set its cameras never see,
+   * where she'd look into the void (hasu-campus #201).
+   */
+  keepOut?: [number, number, number, number][];
   /** Where she arrives from the Places list, where the place says (the venues': the stage's space, facing its stage). */
   spawn?: { x: number; y: number; z: number; yaw: number };
 }
@@ -149,7 +154,10 @@ export const PLACES: readonly Place[] = [
   // the Unity walk has her: behind the audience on the centre line, facing the stage (`CampusPlaces.Venue`, picked on each
   // stage's floor, 2026-12-27; on x 0, so the same in the site's mirrored space; yaw 180 there is π here)
   stage("21", "金沢城公園特設ステージ", "Kanazawa Castle Park", { venue: true, spawn: { x: 0, y: -1.23, z: 19, yaw: Math.PI } }),
-  stage("23", "石川県立図書館特設ステージ", "Prefectural library", { venue: true, spawn: { x: 0, y: -1.28, z: 12.3, yaw: Math.PI } }),
+  // (kept off the stairs behind its stands, x 0.25 to 4.75 from z 28.55: they climb from the arena's floor into a dark
+  // corner of untextured blocks the concert's cameras never see, where a gap shows the void: hasu-campus #201, measured
+  // 2026-12-30 by flooding her floor from where she arrives, 13 points there seeing it towards +x)
+  stage("23", "石川県立図書館特設ステージ", "Prefectural library", { venue: true, spawn: { x: 0, y: -1.28, z: 12.3, yaw: Math.PI }, keepOut: [[0.25, 28.55, 4.75, 35.5]] }),
   stage("04", "卯辰山公園ふれあい広場ステージ", "Mt. Utatsu", { venue: true, spawn: { x: 0, y: -1.27, z: 20.5, yaw: Math.PI } }),
   stage("02", "金沢駅東広場(鼓門)", "Kanazawa Station east plaza", { venue: true, spawn: { x: 0, y: -1.26, z: 20.5, yaw: Math.PI } }),
   stage("30", "ドーム", "The dome", { venue: true, spawn: { x: 0, y: -1.8, z: 54, yaw: Math.PI } }),
@@ -170,6 +178,10 @@ const BY_SCENE = new Map(PLACES.flatMap((p) => (p.scenes ?? []).map((s) => [s, p
 export function placeOf(id: string | null | undefined): Place | null {
   return id ? BY_ID.get(id) ?? BY_SCENE.get(id) ?? null : null;
 }
+
+/** Whether (x, z) is in one of a place's keep-out boxes (`Place.keepOut`). */
+export const keptOff = (boxes: readonly (readonly [number, number, number, number])[], x: number, z: number) =>
+  boxes.some(([x0, z0, x1, z1]) => x >= x0 && x <= x1 && z >= z0 && z <= z1);
 
 /** How near a wardrobe's footprint she opens it (m), unless its room says more (`CampusRooms.Reach`). */
 export const WARDROBE_REACH = 0.8;
