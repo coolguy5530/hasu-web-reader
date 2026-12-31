@@ -184,6 +184,21 @@ export class Ground {
   }
 
   /**
+   * The highest upward-facing surface (normal y over 0.7) a ray straight down from (x, top, z) meets within `far` (m), as
+   * Unity's Physics.Raycast's first hit (its raycasts don't hit back faces: not the undersides of slabs); null where
+   * there's none. CampusBootstrap.Reground's (the field stage come or gone, fieldStage.ts).
+   */
+  topUnder(x: number, z: number, top: number, far: number): number | null {
+    this.caster.set(new THREE.Vector3(x, top, z), DOWN);
+    this.caster.far = far;
+    let high: number | null = null;
+    for (const h of this.caster.intersectObjects(this.meshes, false)) {
+      if (h.face && h.face.normal.y > 0.7 && (high === null || h.point.y > high)) high = h.point.y;
+    }
+    return high;
+  }
+
+  /**
    * The lowest upward-facing surface (normal y over 0.7) a ray straight down from (x, top, z) meets within `far` (m): the
    * ground, not a roof or a canopy over it, as Unity's RaycastAll on the collision meshes finds it (its raycasts don't hit
    * back faces, so the undersides of slabs and steps don't count; the export's winding is the game's). The cherry trees'
