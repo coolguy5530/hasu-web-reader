@@ -5,8 +5,11 @@
 // reports, /api/me), robots.txt. So the invite logging, the feedback caps and the GitHub issues stay in one place.
 //
 // Taking a tester off still ends their access within a minute or so (at most about three): the tester ids come from
-// Cloud Run (/api/edge/testers) and are kept 60 s. If they can't be had, or SESSION_SECRET isn't set, every request goes
-// on to Cloud Run, which serves the same build from the bucket (deploy-site.sh), as before the edge.
+// Cloud Run (/api/edge/testers) and are kept 60 s. A valid cookie is never sent on to Cloud Run for a file: the bucket
+// holds a build of its own (deploy-site.sh), whose hashed names differ from this one's (vite.config.ts __BUILD_ID__ is
+// the build's time), so a page from here would get 404s for its scripts there. So while Cloud Run can't give the ids
+// (over 10 minutes), an unexpired cookie gets the build; its /api/* calls still go to Cloud Run. Without SESSION_SECRET
+// everything goes to Cloud Run (the bucket's build throughout).
 import { PUBLIC_FILE, cacheControlFor } from "../siteRules.mjs";
 
 export const BETA_COOKIE = "hasu_beta";
@@ -151,9 +154,8 @@ export function createHandler({ testerIdsFor = new Map() } = {}) {
           testerIdsFor.set(origin, testerIds);
         }
         const ids = await testerIds((p) => ctx.waitUntil(p));
-        // no list to go on: Cloud Run decides
-        if (!ids) return toCloudRun();
-        allowed = ids.has(id);
+        // no list to go on (Cloud Run down): the signed cookie (see the top)
+        allowed = ids ? ids.has(id) : true;
       }
     }
     // signed out (or taken off): Cloud Run's signed-out page, its link previews and its 401s

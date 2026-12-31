@@ -62,8 +62,13 @@ second or two), server time p50 123 ms and p95 549 ms, and every page and script
   from Cloud Run's `GET /api/edge/testers` (ids only; it answers only to `Bearer` HMAC-SHA256(`SESSION_SECRET`,
   "hasu-beta-edge-testers")). It uses them for a minute, fetches new ones behind requests up to 3 minutes, and after
   that waits for them. A list up to 10 minutes old is used only while Cloud Run can't answer (a failed fetch isn't
-  tried again for 10 s). With no list it can use, or no `SESSION_SECRET`, every request goes on to Cloud Run, which
-  serves the same build from the bucket. Its cache and public-file rules are Cloud Run's (`services/beta/siteRules.mjs`).
+  tried again for 10 s); past that, an unexpired cookie gets the build (its `/api/*` calls still go to Cloud Run).
+  Without `SESSION_SECRET` every request goes on to Cloud Run. Its cache and public-file rules are Cloud Run's
+  (`services/beta/siteRules.mjs`).
+- **Two builds, never mixed:** the edge's build (CI) and the bucket's (`deploy-site.sh`) are separate builds of the same
+  commit, and their hashed file names differ (`__BUILD_ID__` in `vite.config.ts` is the build's time; also the short
+  SHA's length, 7 in CI and 9 here, 2026-12-31). Each address serves only its own: the Worker never sends a tester's
+  file request to Cloud Run, which would 404 a script its page names.
 - **Deploying:** `.github/workflows/beta-edge.yml` builds and deploys the Worker on every push to `beta` (`rebuild.sh`),
   from the same commit `deploy-site.sh` uploads to the bucket. The token is the repo secret `CLOUDFLARE_WORKERS_TOKEN`
   (the user's; Workers Scripts and Workers Routes, Edit). Nothing to run by hand.
