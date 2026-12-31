@@ -20,12 +20,12 @@ Inputs (all git-ignored):
   /feslive/thumbnail_image/, 29 JPEGs), as the .7z or an extracted folder (--thumbs), and the
   With×MEETS ones: `Assets/llll-assets-with_meets.7z` (/with_meets/thumbnail_image/, 368; --wm-thumbs)
   (the two neither archive has get a stand-in frame from the archive video: withmeets_frame_thumbnail.py)
-  the exported lives: gs://hasu-archive-assets/live/*/index.json (or public/assets/live with
+  the exported lives: live/*/index.json in the R2 bucket (scripts/r2.py; or public/assets/live with
                                                 --local); each is matched to its archive by
                                                 `liveStart` = the archive's live_start_time
 
 Writes public/data/live_index.json and public/assets/live/thumbnails/<uuid>.webp. Upload the
-thumbnails with `scripts/upload_assets_gcs.sh live/thumbnails`. Re-run after exporting a live.
+thumbnails with `uv run scripts/upload_assets.py live/thumbnails`. Re-run after exporting a live.
 
 Usage:
   uv run --group data scripts/build_live_index.py
@@ -46,6 +46,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "scripts"))
+import r2  # noqa: E402
 
 
 def data_root() -> Path:
@@ -66,7 +68,8 @@ LOCATIONS = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded" / "l
 THUMBS_DEFAULT = DATA / ".inspect-tmp" / "feslive-thumbs" / "dl" / "llll-assets-feslive.7z"
 WM_THUMBS_DEFAULT = DATA / ".inspect-tmp" / "withmeets-thumbs" / "dl" / "llll-assets-with_meets.7z"
 LOCAL_LIVE = ROOT / "public" / "assets" / "live"
-BUCKET = "gs://hasu-archive-assets"
+# the archive videos (archive/hls/), private in GCS; the rest is in R2 (scripts/r2.py)
+ARCHIVE_BUCKET = "gs://hasu-archive-assets"
 # the game's lives, Fes×LIVE and With×MEETS. Other folders under live/ with an index.json aren't (#554): `charts` (the
 # rhythm-game chart index), the beta lane's SIFAS dance `sifas-so1060` (docs/beta.md), side-quest exports kept local
 LIVE_PREFIXES = ("fes-", "wm-")
@@ -93,7 +96,7 @@ def parse_time(s: str) -> datetime:
 
 
 def read_json_bytes(raw: bytes):
-    if raw[:2] == b"\x1f\x8b":  # the bucket stores JSON gzip-encoded; `gcloud storage cat` keeps it
+    if raw[:2] == b"\x1f\x8b":  # a gzip-encoded copy (the bucket stores JSON that way)
         raw = gzip.decompress(raw)
     return json.loads(raw)
 
@@ -118,15 +121,14 @@ def live_files(name: str, local: bool, with_local: bool = False, only: set[str] 
                 out[p.parent.name] = read_json_bytes(p.read_bytes())
     if local:
         return out
-    ls = subprocess.run(
-        ["gcloud", "storage", "ls", f"{BUCKET}/live/*/{name}"], capture_output=True, text=True, check=True
-    ).stdout.split()
-    for url in sorted(ls):
-        live_id = url.rstrip("/").split("/")[-2]
+    for folder in r2.list_dirs("live/"):  # (a folder listing, not all of live/'s 100k+ objects)
+        live_id = folder.split("/")[1]
         if live_id in out or not wanted(live_id):
             continue
-        raw = subprocess.run(["gcloud", "storage", "cat", url], capture_output=True, check=True).stdout
-        out[live_id] = read_json_bytes(raw)
+        try:
+            out[live_id] = read_json_bytes(r2.get_decoded(f"{folder}{name}"))
+        except r2.client().exceptions.NoSuchKey:
+            pass
     return out
 
 
@@ -186,10 +188,10 @@ def bucket_videos() -> set[str] | None:
     playlist, so a half-uploaded folder with only the audio or index doesn't count). Every Fes×LIVE
     folder is flat like this (the nested <uuid>/<timestamp>/ layout is only used by other streams).
     None when the bucket can't be listed."""
-    if gcloud_ls(f"{BUCKET}/archive/hls/") is None:
+    if gcloud_ls(f"{ARCHIVE_BUCKET}/archive/hls/") is None:
         return None
     # the folder lists, so a failed wildcard means no video renditions at all, not "unknown"
-    urls = gcloud_ls(f"{BUCKET}/archive/hls/*/mux-v-*.m3u8") or []
+    urls = gcloud_ls(f"{ARCHIVE_BUCKET}/archive/hls/*/mux-v-*.m3u8") or []
     return {m[1] for u in urls if (m := re.search(r"/archive/hls/([^/]+)/", u))}
 
 
@@ -211,7 +213,7 @@ def video_key(video_url: str | None) -> str | None:
 def bucket_thumbnails() -> set[str]:
     """File names already uploaded to live/thumbnails/ (the local folder is git-ignored, so a fresh
     worktree has none; without this a re-run would write every thumbnail as null)."""
-    return {u.rsplit("/", 1)[-1] for u in gcloud_ls(f"{BUCKET}/{THUMB_REL}/") or []}
+    return {o.key.rsplit("/", 1)[-1] for o in r2.list_objects(f"{THUMB_REL}/")}
 
 
 def data_notes(ix: dict, lighting: dict | None, lighting_known: bool) -> list[str]:
@@ -332,7 +334,7 @@ def main() -> None:
     videos = None if args.local else bucket_videos()
     kept_videos = previous_videos() if videos is None else {}
     if videos is None and not args.local:
-        print(f"warning: can't list {BUCKET}/archive/hls/; keeping the previous `video` values "
+        print(f"warning: can't list {ARCHIVE_BUCKET}/archive/hls/; keeping the previous `video` values "
               f"({len(kept_videos)} archives)", file=sys.stderr)
     if read_thumb is None:
         print(f"warning: {args.thumbs} / {args.wm_thumbs} not found; only thumbnails already exported or uploaded are listed", file=sys.stderr)
@@ -420,7 +422,7 @@ def main() -> None:
     OUT_JSON.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     n_viewer = sum(1 for e in entries if e.get("viewer"))
     print(f"wrote {OUT_JSON.relative_to(ROOT)}: {len(entries)} lives, {n_viewer} in the viewer")
-    print(f"thumbnails in {THUMB_DIR.relative_to(ROOT)}; upload with scripts/upload_assets_gcs.sh {THUMB_REL}")
+    print(f"thumbnails in {THUMB_DIR.relative_to(ROOT)}; upload with uv run scripts/upload_assets.py {THUMB_REL}")
 
 
 if __name__ == "__main__":

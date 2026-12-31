@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Deploy the GCS -> R2 mirror (sync.py, #753) as the Cloud Run job hasu-r2-sync in project hasu-archive, and the hourly
-# Cloud Scheduler trigger that runs it over everything (NO_SCHEDULE=1 leaves the trigger out, e.g. while the first full
-# copy runs). Safe to re-run. docs/asset-server.md, "Cloudflare R2".
+# Deploy the GCS -> R2 mirror of campus-web/ (sync.py, #753, #755) as the Cloud Run job hasu-campus-sync in project
+# hasu-archive, and the hourly Cloud Scheduler trigger that runs it (NO_SCHEDULE=1 leaves the trigger out). Safe to
+# re-run. docs/asset-server.md, "Cloudflare R2".
 #
 # The R2 keys (an Object Read & Write token on the bucket) live in Secret Manager; a missing secret is created from
 # ~/.config/hasu/r2-access-key-id and r2-secret-access-key. Run a job by hand:
-#   gcloud run jobs execute hasu-r2-sync --project=hasu-archive --region=us-central1 --wait [--args=--dirs=live/x]
+#   gcloud run jobs execute hasu-campus-sync --project=hasu-archive --region=us-central1 --wait [--args=--dirs=campus-web/x]
 set -euo pipefail
 
 PROJECT="${GCP_PROJECT:-hasu-archive}"
 REGION="${GCP_REGION:-us-central1}"
-JOB="${R2_SYNC_JOB:-hasu-r2-sync}"
+JOB="${R2_SYNC_JOB:-hasu-campus-sync}"
 BUCKET="${HASU_ASSET_BUCKET:-hasu-archive-assets}"
 SA_NAME="hasu-r2-sync"
 SA_EMAIL="${SA_NAME}@${PROJECT}.iam.gserviceaccount.com"
@@ -35,8 +35,7 @@ for pair in "${KEY_ID_SECRET}:r2-access-key-id" "${KEY_SECRET}:r2-secret-access-
     --member="serviceAccount:${SA_EMAIL}" --role="roles/secretmanager.secretAccessor" >/dev/null
 done
 
-# 2 vCPU / 4 GiB: 32 copies at once, two big files (up to 137 MiB) held in memory at a time; a first full copy (53 GB,
-# 160k objects) fits well inside the 6 h timeout
+# 2 vCPU / 4 GiB: 32 copies at once, two big files (up to 137 MiB) held in memory at a time
 gcloud run jobs deploy "$JOB" \
   --project="$PROJECT" \
   --region="$REGION" \
@@ -52,8 +51,7 @@ gcloud run jobs deploy "$JOB" \
 
 [ "${NO_SCHEDULE:-}" = "1" ] && { echo "NO_SCHEDULE=1: no hourly trigger"; exit 0; }
 
-# hourly over everything: catches what reached the bucket without update_asset_versions.py (a direct cp, the campus walk's
-# builds) and deletions
+# hourly: the campus walk's new builds, its pointer and the old builds its runs remove
 gcloud services enable cloudscheduler.googleapis.com --project="$PROJECT"
 gcloud run jobs add-iam-policy-binding "$JOB" --project="$PROJECT" --region="$REGION" \
   --member="serviceAccount:${SA_EMAIL}" --role="roles/run.invoker" >/dev/null

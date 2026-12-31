@@ -171,7 +171,7 @@
         "width": 24,
         "height": 16,
         "widget": {
-          "title": "Asset bytes sent per day: bucket direct vs CDN (the rollback since the switch to R2, 2026-12-30)",
+          "title": "gs://hasu-archive-assets bytes sent per day (by request method; the site's files come from R2 since #755)",
           "xyChart": {
             "dataSets": [
               {
@@ -183,29 +183,14 @@
                     "aggregation": {
                       "alignmentPeriod": "86400s",
                       "perSeriesAligner": "ALIGN_DELTA",
-                      "crossSeriesReducer": "REDUCE_SUM"
-                    }
-                  }
-                },
-                "legendTemplate": "bucket (signed GCS links + CDN fill)"
-              },
-              {
-                "plotType": "LINE",
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "timeSeriesFilter": {
-                    "filter": "metric.type=\"loadbalancing.googleapis.com/https/response_bytes_count\" AND resource.type=\"https_lb_rule\" AND resource.labels.url_map_name=\"hasu-assets-cdn\"",
-                    "aggregation": {
-                      "alignmentPeriod": "86400s",
-                      "perSeriesAligner": "ALIGN_DELTA",
                       "crossSeriesReducer": "REDUCE_SUM",
                       "groupByFields": [
-                        "metric.label.cache_result"
+                        "metric.label.method"
                       ]
                     }
                   }
                 },
-                "legendTemplate": "CDN ${metric.labels.cache_result}"
+                "legendTemplate": "${metric.labels.method}"
               }
             ],
             "yAxis": {
@@ -217,88 +202,6 @@
       {
         "xPos": 0,
         "yPos": 48,
-        "width": 24,
-        "height": 16,
-        "widget": {
-          "title": "CDN requests (by cache result) (the rollback since the switch to R2, 2026-12-30)",
-          "xyChart": {
-            "dataSets": [
-              {
-                "plotType": "LINE",
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "timeSeriesFilter": {
-                    "filter": "metric.type=\"loadbalancing.googleapis.com/https/request_count\" AND resource.type=\"https_lb_rule\" AND resource.labels.url_map_name=\"hasu-assets-cdn\"",
-                    "aggregation": {
-                      "alignmentPeriod": "3600s",
-                      "perSeriesAligner": "ALIGN_DELTA",
-                      "crossSeriesReducer": "REDUCE_SUM",
-                      "groupByFields": [
-                        "metric.label.cache_result"
-                      ]
-                    }
-                  }
-                }
-              }
-            ],
-            "yAxis": {
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "xPos": 24,
-        "yPos": 48,
-        "width": 24,
-        "height": 16,
-        "widget": {
-          "title": "CDN origin fill bytes and 403s (the rollback since the switch to R2, 2026-12-30)",
-          "xyChart": {
-            "dataSets": [
-              {
-                "plotType": "LINE",
-                "targetAxis": "Y1",
-                "timeSeriesQuery": {
-                  "timeSeriesFilter": {
-                    "filter": "metric.type=\"loadbalancing.googleapis.com/https/backend_response_bytes_count\" AND resource.type=\"https_lb_rule\" AND resource.labels.url_map_name=\"hasu-assets-cdn\"",
-                    "aggregation": {
-                      "alignmentPeriod": "3600s",
-                      "perSeriesAligner": "ALIGN_DELTA",
-                      "crossSeriesReducer": "REDUCE_SUM"
-                    }
-                  }
-                },
-                "legendTemplate": "fill bytes"
-              },
-              {
-                "plotType": "LINE",
-                "targetAxis": "Y2",
-                "timeSeriesQuery": {
-                  "timeSeriesFilter": {
-                    "filter": "metric.type=\"loadbalancing.googleapis.com/https/request_count\" AND resource.type=\"https_lb_rule\" AND resource.labels.url_map_name=\"hasu-assets-cdn\" AND metric.labels.response_code=403",
-                    "aggregation": {
-                      "alignmentPeriod": "3600s",
-                      "perSeriesAligner": "ALIGN_DELTA",
-                      "crossSeriesReducer": "REDUCE_SUM"
-                    }
-                  }
-                },
-                "legendTemplate": "403s"
-              }
-            ],
-            "yAxis": {
-              "scale": "LINEAR"
-            },
-            "y2Axis": {
-              "scale": "LINEAR"
-            }
-          }
-        }
-      },
-      {
-        "xPos": 0,
-        "yPos": 64,
         "width": 24,
         "height": 16,
         "widget": {
@@ -350,7 +253,7 @@
       },
       {
         "xPos": 24,
-        "yPos": 64,
+        "yPos": 48,
         "width": 24,
         "height": 16,
         "widget": {
@@ -384,20 +287,20 @@
       },
       {
         "xPos": 0,
-        "yPos": 80,
+        "yPos": 64,
         "width": 24,
         "height": 16,
         "widget": {
           "title": "Assets on Cloudflare R2 (since 2026-12-30)",
           "text": {
             "format": "MARKDOWN",
-            "content": "Since 2026-12-30 08:40 UTC the assets come from **assets.hasu-archive.com** (Cloudflare R2, #753), which Cloud Monitoring can't see: the CDN tiles above only matter after a rollback (`SIGNING_MODE=cdn`).\n\n- Traffic, cache hits, who's downloading, what the WAF blocked, R2's reads and writes: **hasu-admin, Overview**.\n- Alerts: the hourly **hasu-cf-watch** job; the chart beside this counts what it flagged (policy \"hasu R2: traffic alert\").\n- Cloudflare's own dashboard: the zone's Analytics and Security pages.\n\ndocs/monitoring.md, \"Cloudflare\"."
+            "content": "Since 2026-12-30 08:40 UTC the assets come from **assets.hasu-archive.com** (Cloudflare R2, #753), the only copy of the site's folders since #755 (2026-12-31; the Cloud CDN was retired then), which Cloud Monitoring can't see.\n\n- Traffic, cache hits, who's downloading, what the WAF blocked, R2's reads and writes: **hasu-admin, Overview**.\n- Alerts: the hourly **hasu-cf-watch** job; the chart beside this counts what it flagged (policy \"hasu R2: traffic alert\").\n- Cloudflare's own dashboard: the zone's Analytics and Security pages.\n\ndocs/monitoring.md, \"Cloudflare\"."
           }
         }
       },
       {
         "xPos": 24,
-        "yPos": 80,
+        "yPos": 64,
         "width": 24,
         "height": 16,
         "widget": {

@@ -13,7 +13,7 @@ Believers（104期Ver.）"), JacketId (column 4) and term (column 7). A jacket i
 On 2026-12-22 all 97 titled songs of the 20 Fes×LIVE concerts in 3D matched (93 song timelines), 78 jackets.
 
 Writes:
-  public/assets/live/jacket/<JacketId>.webp    (the local store; upload with upload_assets_gcs.sh)
+  public/assets/live/jacket/<JacketId>.webp    (the local store; upload with upload_assets.py)
   public/data/song_jackets.json                 (song timeline -> JacketId, for build_home_clips.py, build_home_lives.py)
 
 Usage:

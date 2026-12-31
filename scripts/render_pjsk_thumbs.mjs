@@ -8,7 +8,7 @@
 //   npx vite --port 5173 --host 127.0.0.1        (serving the local store: public/assets)
 //   node scripts/render_pjsk_thumbs.mjs --site http://127.0.0.1:5173/ [--ids 01ichika,…] [--out dir]
 // It writes to the local store's pjsk/thumb/ (--out elsewhere to compare first).
-// Then upload with scripts/upload_assets_gcs.sh pjsk/thumb.
+// Then upload with uv run scripts/upload_assets.py pjsk/thumb.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -37,7 +37,7 @@ const size = [300, 400];
 // that a model whose head comes within MARGIN px of the top (on 2026-12-31 Akito, Toya, Tsukasa, Rui, KAITO, 1.72–1.80 m)
 // is framed from just far enough back to clear it
 const MARGIN = 10;
-// the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), as upload_assets_gcs.sh finds it
+// the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), as upload_assets.py finds it
 const here = dirname(fileURLToPath(import.meta.url));
 const store = execFileSync("git", ["-C", here, "worktree", "list", "--porcelain"], { encoding: "utf8" }).match(/^worktree (.+)$/m)?.[1] ?? join(here, "..");
 const out = args.out ?? join(store, "public/assets/pjsk/thumb");

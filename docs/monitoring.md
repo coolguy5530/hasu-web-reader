@@ -33,7 +33,7 @@ browsers send it (below), and Cloud Monitoring metrics.
 
 The overview, Loads, Reading, Gacha, Viewer and Stage are cached for 2 minutes. Lives opened counts the signer's requests for
 `live/<id>/index.json`, i.e. viewer loads, split by the page's host (that file stays on the signer when pages load
-everything else straight from the CDN with prefix signatures, docs/asset-server.md, so this count and
+everything else straight from R2 (the CDN until 2026-12-30) through `/sign-prefixes`, docs/asset-server.md, so this count and
 `hasu_live_opens` don't change; the signer's request count and instances on the dashboard drop instead, to about one
 `/sign-prefixes` an hour per visitor plus unversioned files and live opens). Loads reads up to the newest 5,000
 reports in the window (it says so when it hits that; a few `entries.list` pages, as the Logging API allows 60
@@ -128,8 +128,8 @@ hits too (a response can't tell), counts a download when its headers arrive (fin
 doesn't use fetch: `TextureLoader` images and `<audio>` (the live's `audio.m4a`, the story's voices and BGM). The
 Since the switch to R2 (2026-12-30 08:40 UTC, `SIGNING_MODE=r2`, #753) the files come from `assets.hasu-archive.com`,
 where a Cloudflare Transform Rule adds `Timing-Allow-Origin: *` (`docs/asset-server.md`, "Cloudflare R2"); from the CDN
-cutover (#204) until then they came from the CDN's load balancer, whose backend bucket adds it (`services/cdn/setup.sh`,
-`--custom-response-header`, since 2026-12-18). The signer's
+cutover (#204) until then they came from the CDN's load balancer, whose backend bucket added it (since 2026-12-18; the
+CDN was retired on 2026-12-31). The signer's
 302 sends it too, since every hop of a redirect must. So the bucket's entries carry real sizes and the report uses
 them instead of the tap (`bytesFrom: "timing"`: cache hits 0, everything counted, `<audio>` included). Reports still
 say `length` for a while from browsers holding a day-cached 302 to storage.googleapis.com (2026-12-18 03–04 UTC:
@@ -321,26 +321,24 @@ tab (above) leaves a player off the rankings.
   `browser`), on the dashboard per day by `how` and `browser`.
 - The log-based counters `hasu_cf_alerts` (hasu-cf-watch's `cf-watch-alert` lines, "Cloudflare" below; label
   `reason`; on the dashboard per hour), `hasu_cf_watch_runs` (its `cf-watch` lines, one per run that read Cloudflare)
-  and `hasu_r2_sync_errors` (the R2 mirror's runs that ended with errors).
+  and `hasu_r2_sync_errors` (runs of the `campus-web/` mirror, `hasu-campus-sync`, that ended with errors).
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`,
   `POST /read-report`, `POST /viewer-report` (since 2026-12-20), `POST /gacha-report` (since 2026-12-21; the gacha's
   reports had been arriving since 2026-12-19 without it, so their request lines from then are in `_Default` until it
   ages them out), `POST /stage-report` (since 2026-12-26 00:20 UTC; only the rollout's two test lines, 00:17, were stored) and `POST /karaoke-fix`; see "Load reports").
 - The dashboard **hasu-web-reader** (`dashboard.json`): lives opened per day, signer requests, p95
-  latency and instances, hasu bucket sizes, the daily p50 / p95 time to the first line / frame, and (since
-  2026-12-17) the Cloud CDN: asset bytes sent per day from
-  the bucket vs the CDN by cache result, CDN requests by cache result (`HIT`/`MISS`; byte hit ratio = `HIT` bytes
-  over all CDN bytes), origin fill bytes and 403s; since the switch to R2 (2026-12-30) those three only matter after a
-  rollback, and a text tile points to the R2 numbers, beside hasu-cf-watch's alerts per hour.
+  latency and instances, hasu bucket sizes, the daily p50 / p95 time to the first line / frame, the GCS asset bucket's
+  bytes sent per day by request method (near zero since #755: the site's files come from R2), and a text tile pointing to
+  the R2 numbers, beside hasu-cf-watch's alerts per hour. (The Cloud CDN's three tiles, 2026-12-17 to 2026-12-31, went
+  with it.)
 - Alerts, emailed to the given address (default: the gcloud account):
 
 | Alert | Fires when |
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
-| hasu CDN: 403s | (serves nothing since the switch to R2 on 2026-12-30, so quiet unless rolled back) the CDN load balancer (`hasu-assets-cdn`) refused more than 500 requests in 5 minutes (a real signing failure is every request, ~1,900 per 5 minutes at December's pace; scanners probing the public IP stay well under): usually a key the backend bucket doesn't have (rollback: `SIGNING_MODE=gcs`, `docs/asset-server.md`) |
 | hasu R2: traffic alert | hasu-cf-watch flagged the last hour (since 2026-12-30, "Cloudflare" below): 20 or more 5xx from Cloudflare or R2, browsers (`Mozilla/` user agents) blocked by the WAF from 5 or more addresses (one crawler faking a browser into the rate limit is one), R2 reads (Class B) at 300,000 or more, writes and lists (Class A) at 100,000 or more (a full mirror copy is 160k), or the job couldn't read Cloudflare (a blank token included); or no run logged for 3 hours. Blocks of non-browsers are the rules working and never alert |
-| hasu R2: mirror run failed | a run of `hasu-r2-sync` (hourly, or from `update_asset_versions.py`) ended with errors: files that didn't reach R2, or deletes over `--max-deletes` |
-| hasu assets: over 500 GiB sent in 24 h | the bucket's sent bytes or the CDN's response bytes pass 500 GiB over a rolling 24 hours (about $45–60). 2026-12-12 sent about 790 GiB ($85); Dec 13–15 340–500 GiB a day. Since 2026-12-17 |
+| hasu R2: mirror run failed | a run of `hasu-campus-sync` (hourly, `campus-web/` only since #755) ended with errors: files that didn't reach R2, or deletes over `--max-deletes` |
+| hasu assets: GCS bucket sent over 20 GiB in 24 h | `gs://hasu-archive-assets` sends more than 20 GiB over a rolling 24 hours (about $2.40): since #755 nothing should read it from outside Google Cloud but a tool pulling source material, or a checkout from before #755. Until 2026-12-31 "over 500 GiB" with a CDN condition (2026-12-12 sent about 790 GiB, $85). Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
 is replaced, policies are patched. The share metric and alerts went with the share API (removed
@@ -386,9 +384,15 @@ page. Keep IPs out of issues and the repo (they're public).
   `dump/` already stored): emails at 50%, 90%, every 100% from 100% to 3000% (since 2026-12-29, the user's
   ask), and when the month's forecast passes 100%. It alerts only; nothing stops spending. Turning on billing export to
   BigQuery would let the site chart spend, from that day on.
-- **December 2026 ran far over that pace**: about $550–650, estimated on 2026-12-29 from usage, not the bill (bucket
+- **December 2026 ran far over that pace**: the budget's 700% alert ($350) came on 2026-12-31 08:05, so about $350–400
+  (billing lags about a day). On 2026-12-29 it was estimated from usage, not the bill, at $550–650, too high (bucket
   `network/sent_bytes_count`, the load balancer's `response_bytes_count` by `cache_result`, Cloud Run, at the prices in
   `docs/asset-server.md`, "Cloud CDN"). About 3.5 TiB went straight from the buckets, most of it Dec 8–17, before the
   CDN; the CDN served 1.7 TiB from Dec 18. In late December the CDN served 80–380 GB a day, about $15–20 a day. The
   bucket's sent bytes include the CDN's fills (free); what it sends beyond them is GCS-link egress, about 30 GB a day
   since the CDN (#752).
+- **After the move off GCS** (2026-12-30/31, #753, #755), measured from usage on 2026-12-31: the CDN fell to under 1 GB
+  per 6 h (old tabs), the bucket's remaining reads were the mirror's, in-region and free. What GCP still costs: Cloud
+  Run, the source material in Coldline (~557 GB, about $4 a month), `campus-web/` (a few GB, Standard) and
+  `gs://hasu-archive-docs`'s public downloads (2–4 GB a day of docs images, about $10 a month; not moved). Roughly
+  $15–20 a month, inside the $50 budget; R2 bills separately (storage ~$1 a month, reads and writes within the free tier).

@@ -7,7 +7,7 @@ store), then:
   uv run --with pillow --with numpy python -I scripts/diff_costume_thumbs.py --new <new dir> --out <report dir>
 
 --old defaults to the local store (public/assets/live/costume-thumb/; the main checkout's from a worktree), which has to match
-the bucket (compare MD5s with `gcloud storage ls -L` first). Writes <out>/report.json (per costume: the
+the bucket (check with `uv run scripts/check_store.py live/costume-thumb` first). Writes <out>/report.json (per costume: the
 measures below, whether it changed, both MD5s) and <out>/sheet.png (the changed ones, worst first: bucket,
 re-render, difference). scripts/check_costume_thumbs.mjs --record reads the report.
 

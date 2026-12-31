@@ -25,7 +25,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
 ## Ground rules
 
 - **Never pull from or reference hamproductions' `llll-card` GCS bucket.** Missing assets are
-  exported from the raw game data and uploaded to `gs://hasu-archive-assets`.
+  exported from the raw game data and uploaded to the R2 bucket (`uv run scripts/upload_assets.py`; since #755 the site's
+  folders live only there, and `gs://hasu-archive-assets` keeps the private `archive/`, `dump/`, `tools/`).
 - **Never commit game data**: `public/assets/`, `data-inspect/`, `.inspect-tmp/`,
   `data_cache/jmdict/`, `docs/media/` are git-ignored. Images and videos for docs go to the public
   docs bucket (`scripts/upload_docs_media.sh`; link
@@ -64,8 +65,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   downloading, and save downloads there at the same path. Keep working files out of `/tmp`: macOS wipes it on restart.
   - The session's proxy is slow: for more than about 1 GB, ask the user to run `gcloud storage cp` in their Terminal.
   - Another agent may have re-exported a file: run `uv run scripts/check_store.py <prefix>… [--fix]` before trusting
-    a copy for an export or a measurement (`docs/asset-server.md`, "Is the local store current?"). `cp` chunk folders
-    down, never `rsync` (it can't match them and fetches them all).
+    a copy for an export or a measurement (`docs/asset-server.md`, "Is the local store current?"). Fetch chunk folders
+    with `check_store.py --fix`, never by syncing on MD5s (they can't match and all download again).
 - **Share the Mac, and close what you open.** Every session shares this Mac's battery and CPU. Headless Chrome and
   Unity runs queue on `scripts/heavy_lock.mjs`, which starts as many as the free memory fits, one Unity at a time (a new script that starts
   Chrome calls `holdHeavyLock()`, with `{ kind: "exclusive" }` if it measures time or memory), and a hook refuses a
@@ -100,11 +101,10 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   and the admin's Feedback tab has no open blocker.
 - **After writing to the bucket** (upload only what changed):
   - Regenerate and commit `src/assetVersions.ts` and `src/assetVersionsBeta.ts` (the beta lane's folders), then deploy,
-    or the CDN and browsers keep the old files for up to 7 days. `upload_assets_gcs.sh` / `update_store_manifest.sh`
-    regenerate them; after a direct `gcloud storage cp`, run `uv run scripts/update_asset_versions.py`.
-  - Put everything you upload into the local store too, at the same path. `upload_assets_gcs.sh` does it from a
-    worktree; after a direct `cp` or an export written elsewhere, copy the files yourself. Downloading your own
-    uploads back is egress on the user's bill.
+    or Cloudflare and browsers keep the old files for up to 7 days. `upload_assets.py` / `update_store_manifest.sh`
+    regenerate them; after a write with `scripts/r2.py`, run `uv run scripts/update_asset_versions.py`.
+  - Put everything you upload into the local store too, at the same path. `upload_assets.py` does it from a
+    worktree; after an export written elsewhere, copy the files yourself.
 - **Keep the docs current in the same change**: `docs/asset-server.md` when bucket folders, the
   signer's config/IAM, the upload scripts or `src/remoteAssets.ts` change (a hook reminds you);
   `docs/monitoring.md` when the signer's log events or the admin site change; the topic doc below

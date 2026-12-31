@@ -12,12 +12,13 @@ archive's shot cuts (frame-difference peaks in a 96×54 grey copy of the video) 
 timeline camera cut within 2 s; the median pairing is how late the viewer's timelines are against the picture.
 The motion is later still by the live's timelineShift (the client plays motion and timelines on one clock).
 
-Usage (sandbox off: gcloud):
+Usage (sandbox off: R2):
   uv run --with numpy --with pillow --with pygltflib python -I scripts/live_picture_lead.py fes-20251031 [--songs 3]
 """
 from __future__ import annotations
 
 import argparse
+import json
 import statistics
 import subprocess
 import sys
@@ -27,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from compare_archive import BUCKET, read_json  # noqa: E402
+import r2  # noqa: E402
 from withmeets_tv_images import Video  # noqa: E402
 
 W, H = 96, 54
@@ -80,7 +81,7 @@ def main() -> None:
     ap.add_argument("live", help="live folder, e.g. fes-20251031")
     ap.add_argument("--songs", type=int, default=3, help="how many songs to measure (the first ones with a song camera)")
     a = ap.parse_args()
-    index = read_json(f"{BUCKET}/live/{a.live}/index.json")
+    index = json.loads(r2.get_decoded(f"live/{a.live}/index.json"))
     cams = set(index.get("timelineCameras") or [])
     songs = [t for t in index["timelines"] if t.get("kind") == "song" and t["timeline"] in cams][: a.songs]
     if not songs:
@@ -93,7 +94,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory() as td:
         video = Video(hls_dir, Path(td))
         for song in songs:
-            cam = read_json(f"{BUCKET}/live/{a.live}/camera/{song['timeline']}.json")
+            cam = json.loads(r2.get_decoded(f"live/{a.live}/camera/{song['timeline']}.json"))
             ours = camera_cuts(cam, song["start"])
             if not ours:
                 continue

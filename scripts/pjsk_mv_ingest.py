@@ -12,7 +12,7 @@ Each run:
   4. a check: every clip, camera, vocal and stage file mv.json names is there; an MV that fails is left out and retried
      next run
   5. the MV list (build_pjsk_mv_index.py -> pjsk/mv/index.json, which the front page and the player read from the bucket)
-  6. with --publish: uploads the new MVs, their jackets and the list (upload_assets_gcs.sh; the list with no-cache), so
+  6. with --publish: uploads the new MVs, their jackets and the list (upload_assets.py; the list with no-cache), so
      the site shows them without a deploy. Without it, everything stops before the bucket.
   7. when MVs were uploaded and that changed the asset version tables (src/assetVersions*.ts; the MVs' are src/assetVersionsMv.ts): a pull
      request to main with them (branch ingest/mv-versions, updated by later runs while it's open), so a re-exported MV's
@@ -51,7 +51,7 @@ LOGS = Path.home() / "Library" / "Logs" / "hasu-web-reader"
 TABLES = ["musics", "musicVocals", "musicTags", "musicDanceMembers", "gameCharacters", "gameCharacterUnits",
           "outsideCharacters", "unitProfiles", "another3dmvCutIns"]
 PY = [sys.executable, "-I"]
-# the generated asset version tables (scripts/update_asset_versions.py, which upload_assets_gcs.sh runs)
+# the generated asset version tables (scripts/update_asset_versions.py, which upload_assets.py runs)
 VERSION_TABLES = ["src/assetVersions.ts", "src/assetVersionsBeta.ts", "src/assetVersionsGacha.ts", "src/assetVersionsMv.ts"]
 VERSIONS_BRANCH = "ingest/mv-versions"
 
@@ -333,13 +333,13 @@ def main() -> None:
         paths = [f"pjsk/mv/{mv}" for mv in done] + [f"pjsk/jacket/{int(mv)}.webp" for mv in done
                                                     if (STORE / "pjsk" / "jacket" / f"{int(mv)}.webp").exists()]
         if paths:
-            published = uploaded = run(["scripts/upload_assets_gcs.sh", *paths], f"upload {len(done)} MVs")
+            published = uploaded = run(["uv", "run", "scripts/upload_assets.py", *paths], f"upload {len(done)} MVs")
         # the list last, with no-cache: the front page and the player revalidate it each visit
-        env_cmd = ["env", "HASU_ASSET_CACHE_CONTROL=no-cache, max-age=0", "scripts/upload_assets_gcs.sh", "pjsk/mv/index.json"]
+        env_cmd = ["env", "HASU_ASSET_CACHE_CONTROL=no-cache, max-age=0", "uv", "run", "scripts/upload_assets.py", "pjsk/mv/index.json"]
         published = run(env_cmd, "upload the MV list") and (published or not paths)
     re_done = [mv for mv in done if mv in reissued]
-    # (only after MVs went up, even if the list's upload then failed: the list alone is re-uploaded every run,
-    # gzip-timestamped, so its folder's version always moves)
+    # (only after MVs went up, even if the list's upload then failed: the list alone is re-uploaded every run, and its
+    # folder's version moves whenever it changed)
     versions_pr = propose_versions(done, re_done) if uploaded else None
     state["failed"] = {**{k: v for k, v in state["failed"].items() if k not in done}, **failed}
     state["runs"] = (state["runs"] + [{"at": dt.datetime.now().isoformat(timespec="seconds"), "new": done, "reissued": re_done, "failed": failed,

@@ -1,18 +1,15 @@
 import assert from "node:assert/strict";
 import {
   checkRequestOrigin,
-  createCdnSigner,
+  createR2Json,
+  createR2Linker,
   createSignerHandler,
-  createUrlSigner,
   encodeGcsPath,
   extractAuthAndPathname,
-  prepareV4SignInput,
   validateObjectPath,
   verifyDevKey,
   parseVersion,
   parseStableWindowSec,
-  signCdnPrefix,
-  signCdnUrl,
   prefixSigningOff,
   signablePrefixes,
   stableWindow,
@@ -107,27 +104,18 @@ assert.equal(checkRequestOrigin({ origin: "https://evil.example.com" }), false);
 }
 assert.equal(checkRequestOrigin({}), false);
 
-// 3. RFC 3986 path encoding & V4 canonical signing input
+// 3. RFC 3986 path encoding
 assert.equal(
   encodeGcsPath("story/voice/vo_adv_10300101_0001_m1031_01@kaho.webm"),
   "story/voice/vo_adv_10300101_0001_m1031_01%40kaho.webm"
 );
-const v4 = prepareV4SignInput({
-  bucket: "hasu-archive-assets",
-  objectKey: "3d/emotions/emotion_kaho.json",
-  method: "GET",
-  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
-  now: new Date("2026-11-27T04:00:00Z"),
-  expiresSec: 3600,
-});
-assert.equal(v4.resourcePath, "/hasu-archive-assets/3d/emotions/emotion_kaho.json");
 
 // 4. Handler coalescing, dev-key enforcement on a protected prefix, and security rejections
 let signCalls = 0;
-const signUrl = async ({ bucket, objectKey, method }) => {
+const signUrl = async ({ objectKey, method }) => {
   signCalls++;
   await new Promise((r) => setTimeout(r, 10));
-  return `https://storage.googleapis.com/${bucket}/${objectKey}?method=${method}&call=${signCalls}`;
+  return `https://assets.example.com/${objectKey}?method=${method}&call=${signCalls}`;
 };
 const handler = createSignerHandler({ devAccessKey: "super-secret-dev-key", signUrl });
 // the same with a protected prefix (PROTECTED_PREFIXES; none by default)
@@ -155,14 +143,14 @@ const pjskPublic = await invoke(handler, {
 assert.equal(pjskPublic.status, 302);
 assert.equal(
   pjskPublic.headers["location"],
-  "https://storage.googleapis.com/hasu-archive-assets/pjsk/models.json?method=GET&call=2"
+  "https://assets.example.com/pjsk/models.json?method=GET&call=2"
 );
 
 // a key on a public path (a client that still sends one) is ignored: served as the plain path, any key
 for (const k of ["super-secret-dev-key", "stale-key"]) {
   const keyed = await invoke(handler, { url: `/_k/${k}/pjsk/models.json`, headers: { origin: "https://coolguy5530.github.io" } });
   assert.equal(keyed.status, 302);
-  assert.match(keyed.headers["location"], /\/hasu-archive-assets\/pjsk\/models\.json\?method=GET/);
+  assert.match(keyed.headers["location"], /^https:\/\/assets\.example\.com\/pjsk\/models\.json\?method=GET/);
 }
 
 // A protected prefix is blocked without key or with wrong key
@@ -178,13 +166,13 @@ const pjskWrongKey = await invoke(keyedHandler, {
 });
 assert.equal(pjskWrongKey.status, 403);
 
-// ... and allowed with a valid /_k/<key>/, which is stripped from the signed GCS path
+// ... and allowed with a valid /_k/<key>/, which is stripped from the link
 const pjskValidKey = await invoke(keyedHandler, {
   url: "/_k/super-secret-dev-key/pjsk/models.json",
   headers: { origin: "https://coolguy5530.github.io" },
 });
 assert.equal(pjskValidKey.status, 302);
-assert.match(pjskValidKey.headers["location"], /^https:\/\/storage\.googleapis\.com\/hasu-archive-assets\/pjsk\/models\.json\?method=GET&call=\d+$/);
+assert.match(pjskValidKey.headers["location"], /^https:\/\/assets\.example\.com\/pjsk\/models\.json\?method=GET&call=\d+$/);
 
 // gacha/og/ (the card pages' link previews) is served to a crawler that sends no Origin or Referer, or a foreign one;
 // the rest of gacha/ still needs an allowed origin, and a traversal can't reach it through og/
@@ -194,7 +182,7 @@ assert.equal((await invoke(handler, { url: "/gacha/og/1032501.jpg" })).status, 4
 for (const headers of [{}, { referer: "https://www.facebook.com/" }]) {
   const og = await invoke(ogHandler, { url: "/gacha/og/1032501.jpg", headers });
   assert.equal(og.status, 302);
-  assert.match(og.headers["location"], /\/hasu-archive-assets\/gacha\/og\/1032501\.jpg\?method=GET/);
+  assert.match(og.headers["location"], /^https:\/\/assets\.example\.com\/gacha\/og\/1032501\.jpg\?method=GET/);
 }
 assert.equal((await invoke(ogHandler, { url: "/gacha/card-full/10325010.webp" })).status, 403);
 assert.equal((await invoke(ogHandler, { url: "/gacha/og/../card-full/10325010.webp" })).status, 403);
@@ -224,18 +212,8 @@ assert.equal(signCalls - before, 2);
 assert.equal(v1.headers.location, v1again.headers.location);
 assert.notEqual(v1.headers.location, v2.headers.location);
 
-// Versioned links: v is signed in (sorted after the X-Goog-* names), dated at the 6-day window's start
-// with the 7-day maximum expiry, identical for the whole window, and the 302 never outlives the link
-const withV = prepareV4SignInput({
-  bucket: "hasu-archive-assets",
-  objectKey: "3d/a.glb",
-  method: "GET",
-  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
-  now: new Date("2026-11-27T04:00:00Z"),
-  expiresSec: 604800,
-  extraQuery: [["v", "ab12cd34"]],
-});
-assert.ok(withV.canonicalQuery.endsWith("&X-Goog-SignedHeaders=host&v=ab12cd34"));
+// Versioned links: dated at the 6-day window's start with a 7-day expiry, identical for the whole window, and the 302
+// never outlives the link
 const day = 86_400_000;
 const w = stableWindow(Date.UTC(2026, 11, 9, 5, 0, 0));
 assert.equal(w.end - w.start, 6 * day);
@@ -256,7 +234,7 @@ const stable = createSignerHandler({
   clock: () => clockMs,
   signUrl: async (req) => {
     seen.push(req);
-    return `https://storage.googleapis.com/${req.bucket}/${req.objectKey}?d=${req.now?.toISOString() ?? "now"}&v=${req.extraQuery?.[0]?.[1] ?? ""}`;
+    return `https://assets.example.com/${req.objectKey}?d=${req.now?.toISOString() ?? "now"}&v=${req.extraQuery?.[0]?.[1] ?? ""}`;
   },
 });
 const ask = (url) => invoke(stable, { url, headers: { origin: "https://coolguy5530.github.io" } });
@@ -289,158 +267,71 @@ const unv = await ask("/live/x/other.json");
 assert.equal(unv.headers["cache-control"], "private, max-age=900");
 assert.equal(seen.at(-1).now, undefined);
 
-// 5. Share uploads: extra signed headers join host in SignedHeaders (sorted, lowercase), and the
-// default (no extra headers) canonical request is exactly what it was
-const getInput = prepareV4SignInput({
-  bucket: "hasu-archive-assets",
-  objectKey: "3d/a.glb",
-  method: "GET",
-  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
-  now: new Date("2026-11-27T04:00:00Z"),
-  expiresSec: 3600,
-});
-assert.ok(getInput.canonicalRequest.endsWith("\nhost:storage.googleapis.com\n\nhost\nUNSIGNED-PAYLOAD"));
-assert.ok(getInput.canonicalQuery.includes("X-Goog-SignedHeaders=host"));
-const putInput = prepareV4SignInput({
-  bucket: "hasu-web-reader-share",
-  objectKey: "s/abc.mp4",
-  method: "PUT",
-  serviceAccountEmail: "signer@hasu-archive.iam.gserviceaccount.com",
-  now: new Date("2026-11-27T04:00:00Z"),
-  expiresSec: 600,
-  extraHeaders: [["x-goog-content-length-range", "0,15000000"], ["Content-Type", "video/mp4"]],
-});
-assert.ok(putInput.canonicalQuery.includes("X-Goog-SignedHeaders=content-type%3Bhost%3Bx-goog-content-length-range"));
-assert.ok(
-  putInput.canonicalRequest.includes(
-    "content-type:video/mp4\nhost:storage.googleapis.com\nx-goog-content-length-range:0,15000000\n\ncontent-type;host;x-goog-content-length-range\n"
-  )
-);
+// 5. R2 links (#753, the only kind since #755): plain links to R2's public domain, unversioned ones too
+assert.throws(() => createR2Linker({ baseUrl: "" }), /R2_BASE_URL/);
+assert.throws(() => createR2Linker({ baseUrl: "http://assets.example.com" }), /R2_BASE_URL/);
+assert.throws(() => createR2Linker({ baseUrl: "https://assets.example.com/x" }), /R2_BASE_URL/);
+const r2Linker = createR2Linker({ baseUrl: "https://assets.example.com/" });
+assert.equal(await r2Linker({ objectKey: "story/voice/vo_1@kaho.webm", extraQuery: [["v", "ab12cd34"]] }), "https://assets.example.com/story/voice/vo_1%40kaho.webm?v=ab12cd34");
+assert.equal(await r2Linker({ objectKey: "3d/a.glb", method: "GET" }), "https://assets.example.com/3d/a.glb");
+assert.equal(r2Linker.prefixes.base, "https://assets.example.com");
 
-// 6. Cloud CDN signed URLs (SIGNING_MODE=cdn). Vectors from Google's Python sample on
-// cloud.google.com/cdn/docs/using-signed-urls (2026-12-10) with the example key of its PHP sample,
-// expiring 2026-12-15T00:00:00Z (.inspect-tmp/cdn/google_sample.py, not committed)
-const exampleKey = "wpLL7f4VB9RNe_WI0BBGmA==";
-const exampleExpires = Date.UTC(2026, 11, 15) / 1000;
-assert.equal(
-  signCdnUrl("https://cdn.example.com/live/fes-20251031/audio.m4a?v=ab12cd34", "test-key", Buffer.from(exampleKey, "base64url"), exampleExpires),
-  "https://cdn.example.com/live/fes-20251031/audio.m4a?v=ab12cd34&Expires=1797292800&KeyName=test-key&Signature=uoj-UF2ltJvitmXIflLAp5hbymQ="
-);
-const cdnSign = createCdnSigner({ baseUrl: "https://cdn.example.com/", keyName: "test-key", key: exampleKey });
-assert.equal(
-  await cdnSign({
-    bucket: "hasu-archive-assets",
-    objectKey: "story/voice/vo_adv_10300101_0001_m1031_01@kaho.webm",
-    method: "GET",
-    now: new Date((exampleExpires - 3600) * 1000),
-    expiresSec: 3600,
-  }),
-  "https://cdn.example.com/story/voice/vo_adv_10300101_0001_m1031_01%40kaho.webm?Expires=1797292800&KeyName=test-key&Signature=4Vd9xej0NG2jkj57CDlA1MqoufU="
-);
-// a versioned link (the handler's stable window): v before Expires, dated at the window's start
-assert.match(
-  await cdnSign({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }),
-  new RegExp(`^https://cdn\\.example\\.com/3d/a\\.glb\\?v=ab12cd34&Expires=${w.start / 1000 + 604800}&KeyName=test-key&Signature=[A-Za-z0-9_-]{27}=$`)
-);
-// bad settings fail at startup; the default mode is gcs
-assert.throws(() => createCdnSigner({ baseUrl: "", keyName: "k", key: exampleKey }), /CDN_BASE_URL/);
-assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com/assets", keyName: "k", key: exampleKey }), /CDN_BASE_URL/);
-assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "", key: exampleKey }), /CDN_KEY_NAME/);
-assert.throws(() => createCdnSigner({ baseUrl: "https://cdn.example.com", keyName: "k", key: "short" }), /CDN_SIGNING_KEY/);
-assert.throws(() => createUrlSigner({ SIGNING_MODE: "cdn" }), /CDN_BASE_URL/);
-assert.throws(() => createUrlSigner({ SIGNING_MODE: "gcs-v2" }), /SIGNING_MODE/);
-const fakeGcs = async ({ objectKey }) => `https://storage.googleapis.com/hasu-archive-assets/${objectKey}?X-Goog-Signature=x`;
-assert.equal(createUrlSigner({}, { gcs: fakeGcs }), fakeGcs);
-// cdn mode: versioned requests go to the CDN, unversioned ones keep GCS links (nothing would bust 7 days of CDN cache)
-const mixed = createUrlSigner(
-  { SIGNING_MODE: "cdn", CDN_BASE_URL: "https://cdn.example.com", CDN_KEY_NAME: "test-key", CDN_SIGNING_KEY: exampleKey },
-  { gcs: fakeGcs }
-);
-assert.match(await mixed({ objectKey: "3d/a.glb", now: new Date(w.start), expiresSec: 604800, extraQuery: [["v", "ab12cd34"]] }), /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/);
-assert.match(await mixed({ objectKey: "3d/a.glb", method: "GET" }), /^https:\/\/storage\.googleapis\.com\//);
-
-// 6b. URL-prefix signatures (GET /sign-prefixes). Vectors from Google's sign_url_prefix sample (same page, 2026-12-20) with
-// the key and expiry above (.inspect-tmp/prefix-sign/google_sample.py, not committed)
-const exampleKeyBytes = Buffer.from(exampleKey, "base64url");
-assert.equal(
-  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires),
-  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vM2Qv&Expires=1797292800&KeyName=test-key&Signature=wWTk5-D5NMfVgfSDFkGndx5PAV8="
-);
-assert.equal(
-  signCdnPrefix("https://cdn.example.com/live/", "test-key", exampleKeyBytes, exampleExpires),
-  "URLPrefix=aHR0cHM6Ly9jZG4uZXhhbXBsZS5jb20vbGl2ZS8=&Expires=1797292800&KeyName=test-key&Signature=O4EC7zrz0_sY7En9JTueULYxsxw="
-);
-assert.equal(
-  cdnSign.prefixes.sign("3d/", new Date((exampleExpires - 3600) * 1000), 3600),
-  signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, exampleExpires)
-);
-assert.equal(mixed.prefixes.base, "https://cdn.example.com");
-assert.equal(createUrlSigner({}, { gcs: fakeGcs }).prefixes, undefined);
-// only "/"-ended prefixes, none overlapping a protected one
+// 5b. GET /sign-prefixes: R2's domain with an empty signature per prefix (src/assetSigningCore.ts parseSignatures); only
+// "/"-ended prefixes, none overlapping a protected one
 assert.deepEqual(signablePrefixes(["3d/", "assets/", "pjsk", "story/"], ["story/x/"]), ["3d/", "assets/"]);
 assert.deepEqual(signablePrefixes(["3d/", "/"], []), ["3d/"]);
-// the endpoint: one answer per window (dated at its start, like the versioned links), cached until the window ends
+// one answer per window (dated at its start, like the versioned links), cached until the window ends
 let pClock = w.start + 3 * day;
-const prefixHandler = createSignerHandler({ signUrl: mixed, clock: () => pClock, protectedPrefixes: ["pjsk/"] });
+const prefixHandler = createSignerHandler({ signUrl: r2Linker, clock: () => pClock, protectedPrefixes: ["pjsk/"] });
 const askPrefixes = (headers = { origin: "https://coolguy5530.github.io" }, method = "GET") =>
   invoke(prefixHandler, { method, url: "/sign-prefixes", headers });
 const p1 = await askPrefixes();
 assert.equal(p1.status, 200);
 assert.equal(p1.headers["access-control-allow-origin"], "*");
 const p1body = JSON.parse(p1.body);
-assert.equal(p1body.base, "https://cdn.example.com");
+assert.equal(p1body.base, "https://assets.example.com");
 assert.equal(p1body.expires, w.start / 1000 + 604800);
-assert.equal("renew" in p1body, false);
-assert.deepEqual(Object.keys(p1body.prefixes), ["3d/", "assets/", "bgm/", "gacha/", "live/", "sound/", "story/"]); // not pjsk/ (protected)
-assert.equal(p1body.prefixes["3d/"], signCdnPrefix("https://cdn.example.com/3d/", "test-key", exampleKeyBytes, p1body.expires));
+assert.deepEqual(p1body.prefixes, { "3d/": "", "assets/": "", "bgm/": "", "gacha/": "", "live/": "", "sound/": "", "story/": "" }); // not pjsk/ (protected)
 assert.equal(p1.headers["cache-control"], "private, max-age=3600"); // pages ask on every load: an hour at most
 pClock += 3600_000;
 assert.equal((await askPrefixes()).body, p1.body); // the same all window
 pClock = w.end - 600_000;
 assert.equal((await askPrefixes()).headers["cache-control"], "private, max-age=600"); // never past the window
 pClock = w.end + 1000;
-assert.notEqual(JSON.parse((await askPrefixes()).body).prefixes["3d/"], p1body.prefixes["3d/"]);
+assert.notEqual(JSON.parse((await askPrefixes()).body).expires, p1body.expires);
 assert.equal((await askPrefixes({}, "GET")).status, 403); // no Origin
 assert.equal((await askPrefixes(undefined, "HEAD")).body, "");
-const gcsOnly = createSignerHandler({ signUrl: fakeGcs });
-assert.equal((await invoke(gcsOnly, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
-// a versioned redirect under a signed prefix goes to the page's own direct link (one HTTP cache entry either way);
-// unversioned and unsigned-prefix ones keep their links
+// a signer without prefixes (a test double) answers 404
+assert.equal((await invoke(createSignerHandler({ signUrl }), { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+// a versioned redirect under a prefix goes to the page's own direct link (one HTTP cache entry either way, no stray "&")
 pClock = w.start + 3 * day;
 const viaPrefix = await invoke(prefixHandler, { url: "/story/voice/vo_adv_1@kaho.webm?v=ab12cd34", headers: { origin: "https://coolguy5530.github.io" } });
 assert.equal(viaPrefix.status, 302);
-assert.equal(viaPrefix.headers.location, `https://cdn.example.com/story/voice/vo_adv_1%40kaho.webm?v=ab12cd34&${p1body.prefixes["story/"]}`);
+assert.equal(viaPrefix.headers.location, "https://assets.example.com/story/voice/vo_adv_1%40kaho.webm?v=ab12cd34");
 assert.equal(viaPrefix.headers["cache-control"], "private, max-age=86400");
-assert.match((await invoke(prefixHandler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } })).headers.location, /^https:\/\/storage\.googleapis\.com\//);
-// PREFIX_SIGNING=off: 404 (pages drop their signatures), per-file links unchanged
-assert.deepEqual(["off", "OFF", "false", "0", "no", " Off "].map(prefixSigningOff), [true, true, true, true, true, true]);
-assert.deepEqual(["on", "", undefined, "yes"].map(prefixSigningOff), [false, false, false, false]);
-const prefixOff = createSignerHandler({ signUrl: mixed, prefixSigning: "False" });
-assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
-const offLink = await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } });
-assert.match(offLink.headers.location, /^https:\/\/cdn\.example\.com\/3d\/a\.glb\?v=ab12cd34&Expires=/); // the per-file link
-
-// 6c. r2 mode (#753): plain links to R2's public domain, unversioned ones too; /sign-prefixes names it with empty signatures
-assert.throws(() => createUrlSigner({ SIGNING_MODE: "r2" }), /R2_BASE_URL/);
-assert.throws(() => createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "http://assets.example.com" }), /R2_BASE_URL/);
-assert.throws(() => createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com/x" }), /R2_BASE_URL/);
-const r2Linker = createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com/" }, { gcs: fakeGcs });
-assert.equal(await r2Linker({ objectKey: "story/voice/vo_1@kaho.webm", extraQuery: [["v", "ab12cd34"]] }), "https://assets.example.com/story/voice/vo_1%40kaho.webm?v=ab12cd34");
-assert.equal(await r2Linker({ objectKey: "3d/a.glb", method: "GET" }), "https://assets.example.com/3d/a.glb");
-assert.equal(r2Linker.prefixes.base, "https://assets.example.com");
-// dev-key prefixes keep signed GCS links (not mirrored; public on R2)
-const r2Keyed = createUrlSigner({ SIGNING_MODE: "r2", R2_BASE_URL: "https://assets.example.com", PROTECTED_PREFIXES: "pjsk/" }, { gcs: fakeGcs });
-assert.match(await r2Keyed({ objectKey: "pjsk/x.glb", extraQuery: [["v", "1"]] }), /^https:\/\/storage\.googleapis\.com\//);
-assert.equal(await r2Keyed({ objectKey: "3d/x.glb", extraQuery: [["v", "1"]] }), "https://assets.example.com/3d/x.glb?v=1");
-const r2Handler = createSignerHandler({ signUrl: r2Linker, clock: () => w.start + 3 * day });
-const r2Answer = JSON.parse((await invoke(r2Handler, { url: "/sign-prefixes", headers: { origin: "https://coolguy5530.github.io" } })).body);
-assert.equal(r2Answer.base, "https://assets.example.com");
-assert.deepEqual(Object.values(r2Answer.prefixes), Array(Object.keys(r2Answer.prefixes).length).fill(""));
-const r2Versioned = await invoke(r2Handler, { url: "/story/voice/vo_1@kaho.webm?v=ab12cd34", headers: { origin: "https://coolguy5530.github.io" } });
-assert.equal(r2Versioned.headers.location, "https://assets.example.com/story/voice/vo_1%40kaho.webm?v=ab12cd34"); // no stray "&"
-const r2Plain = await invoke(r2Handler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } });
+const r2Plain = await invoke(prefixHandler, { url: "/3d/a.glb", headers: { origin: "http://localhost" } });
 assert.equal(r2Plain.headers.location, "https://assets.example.com/3d/a.glb");
 assert.equal(r2Plain.headers["cache-control"], "private, max-age=900");
+// PREFIX_SIGNING=off: 404 (pages drop what they kept), per-file links unchanged
+assert.deepEqual(["off", "OFF", "false", "0", "no", " Off "].map(prefixSigningOff), [true, true, true, true, true, true]);
+assert.deepEqual(["on", "", undefined, "yes"].map(prefixSigningOff), [false, false, false, false]);
+const prefixOff = createSignerHandler({ signUrl: r2Linker, prefixSigning: "False" });
+assert.equal((await invoke(prefixOff, { url: "/sign-prefixes", headers: { origin: "http://localhost" } })).status, 404);
+assert.equal((await invoke(prefixOff, { url: "/3d/a.glb?v=ab12cd34", headers: { origin: "http://localhost" } })).headers.location, "https://assets.example.com/3d/a.glb?v=ab12cd34");
+
+// 5c. The karaoke fix route's reads from R2: a Mozilla/ user agent (the zone's WAF), null for a missing file
+{
+  const calls = [];
+  const fakeFetch = async (url, opts) => {
+    calls.push([url, opts.headers["User-Agent"]]);
+    return url.includes("/missing.json") ? { status: 404, ok: false } : { status: 200, ok: true, json: async () => ({ songs: [] }) };
+  };
+  const getJson = createR2Json({ baseUrl: "https://assets.example.com/", fetchImpl: fakeFetch, clock: () => 1_200_000 });
+  assert.deepEqual(await getJson("live/x@y/karaoke.json"), { songs: [] });
+  assert.equal(await getJson("live/x/missing.json"), null);
+  assert.equal(calls[0][0], "https://assets.example.com/live/x%40y/karaoke.json?fresh=2"); // a new URL every 10 minutes
+  assert.match(calls[0][1], /^Mozilla\//);
+}
 
 // 7. Load reports (#197): known fields only, clamped; localhost and foreign origins dropped; a cap per minute
 const report = {

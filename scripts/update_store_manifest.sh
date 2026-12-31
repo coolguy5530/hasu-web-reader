@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
-# List the story assets in the reader's GCS bucket into data_cache/asset_store_manifest.txt
-# (one path per line, relative to the bucket root, sorted). build_scenarios.py checks voice
-# clips, icons, motions, props and BGM against it, so the compiled JSON doesn't depend on what
-# happens to be cached in public/assets/. Re-run after uploading assets.
-#
-# Env: HASU_ASSET_BUCKET  bucket to list (default gs://hasu-archive-assets)
+# List the story assets in the R2 bucket (scripts/r2.py) into data_cache/asset_store_manifest.txt (one path per line,
+# relative to the bucket root, sorted). build_scenarios.py checks voice clips, icons, motions, props and BGM against it,
+# so the compiled JSON doesn't depend on what happens to be cached in public/assets/. Re-run after uploading assets.
 set -euo pipefail
 
-BUCKET="${HASU_ASSET_BUCKET:-gs://hasu-archive-assets}"
-OUT="$(cd "$(dirname "$0")/.." && pwd)/data_cache/asset_store_manifest.txt"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+OUT="$DIR/../data_cache/asset_store_manifest.txt"
 
-for prefix in story/voice story/stills story/movies assets/charaicon 3d/motions 3d/ppadv 3d/tears bgm; do
-  gcloud storage ls "$BUCKET/$prefix/**"
-done | sed "s|^$BUCKET/||" | grep -v '/$' | LC_ALL=C sort > "$OUT"
+for prefix in story/voice/ story/stills/ story/movies/ assets/charaicon/ 3d/motions/ 3d/ppadv/ 3d/tears/ bgm/; do
+  uv run "$DIR/r2.py" ls "$prefix"
+done | LC_ALL=C sort > "$OUT"
 echo "$(wc -l < "$OUT" | tr -d ' ') paths -> $OUT"
 
-# asset URLs carry their directory's version: refresh it too (commit src/assetVersions.ts and src/assetVersionsBeta.ts, and deploy)
-uv run "$(dirname "$0")/update_asset_versions.py"
+# asset URLs carry their directory's version: refresh it too (commit the src/assetVersions*.ts tables, and deploy)
+uv run "$DIR/update_asset_versions.py"

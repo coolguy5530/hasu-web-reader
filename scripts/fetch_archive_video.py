@@ -26,9 +26,9 @@ from __future__ import annotations
 import argparse
 import fcntl
 import functools
-import gzip
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -36,10 +36,10 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
+import r2  # noqa: E402
 from archive_transfer import media_files, trim_master  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
-BUCKET = "gs://hasu-archive-assets"
 MEGA_LINK = "https://mega.nz/folder/KSQ2GAjA#DKzVPQBYgMRo1NuvKyMW8A"  # the community dump (Assets/, archive/hls/)
 COMPLETE = ".complete"  # written last into a stream's folder
 
@@ -60,13 +60,11 @@ def store() -> Path:
 
 
 def index_json(live: str) -> dict | None:
-    """A live's index.json from the bucket (stored gzip-encoded); None if there's none."""
+    """A live's index.json from the R2 bucket (scripts/r2.py); None if there's none."""
     try:
-        raw = subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{live}/index.json"],
-                             capture_output=True, check=True).stdout
-    except subprocess.CalledProcessError:
+        return json.loads(r2.get_decoded(f"live/{live}/index.json"))
+    except r2.client().exceptions.NoSuchKey:
         return None
-    return json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)
 
 
 def stream_of(index: dict) -> str | None:
@@ -157,13 +155,12 @@ def main() -> None:
         os.execvp("uv", ["uv", "run", "--with", "pycryptodomex", "python", "-I", __file__, *sys.argv[1:]])
     lives = list(a.lives)
     if a.fes or a.all:
-        paths = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/live/*/index.json"],
-                               capture_output=True, text=True, check=True).stdout.split()
-        lives += [l for l in sorted(p.split("/live/")[1].split("/")[0] for p in paths) if a.all or l.startswith("fes-")]
+        ids = sorted(d.split("/")[1] for d in r2.list_dirs("live/"))
+        lives += [l for l in ids if re.fullmatch(r"(fes|wm)-\d{8}(-\d+)?", l) and (a.all or l.startswith("fes-"))]
     if not lives and not a.stream:
         ap.error("give live ids, --fes, --all or --stream")
     lives = list(dict.fromkeys(lives))
-    with ThreadPoolExecutor(8) as pool:  # one small gcloud cat each
+    with ThreadPoolExecutor(8) as pool:  # one small read each
         indexes = list(pool.map(index_json, lives))
     streams: dict[str, str] = {s: s for s in a.stream}
     failed = 0
