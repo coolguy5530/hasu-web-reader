@@ -649,6 +649,20 @@ export class CampusMember {
     this.stand.updateMatrixWorld(true);
     this.cloth?.reset();
   }
+  /**
+   * Carried with the world through a rigid move of it (`rot`, a turn about the vertical, then `move`): a seamless
+   * doorway's change of space, which puts the room she walks into at the origin. Everything about her goes on as it was:
+   * her cloth (CostumeCloth.rebase), the turn she's making, a step's ease.
+   */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3) {
+    const turn = 2 * Math.atan2(rot.y, rot.w); // (rot is about y)
+    this.stand.position.applyQuaternion(rot).add(move);
+    this.yaw += turn;
+    this.wantYaw += turn;
+    this.stand.rotation.y = this.yaw;
+    this.stand.updateMatrixWorld(true);
+    this.cloth?.rebase(rot, move);
+  }
   /** Moved a little and turned at once (a talk's story camera stepping her to her place): her cloth follows as it would a step. */
   standAt(p: THREE.Vector3, yaw: number) {
     this.stand.position.copy(p);

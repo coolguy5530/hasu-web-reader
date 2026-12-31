@@ -28,8 +28,7 @@ import { DOOR_SPECS, SCENE_TO_SUITE, SUITES, localToSuite, solveSuite, suiteToLo
  * is ever seen from outside, where only its doorways would show it.
  *
  * Not yet (later parts of item 26): the open stairs (the club building's lobby up to the 2F hallway, the classroom
- * corridor up the school stairs), the dorm's stair hand-off between its two floors, the campus's doors; her cloth carried
- * across a switch (it starts again from rest there, as after a teleport).
+ * corridor up the school stairs), the dorm's stair hand-off between its two floors, the campus's doors.
  */
 
 /**
