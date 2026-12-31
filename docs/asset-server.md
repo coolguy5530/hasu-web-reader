@@ -281,6 +281,8 @@ live/
                            characters' rigs, LOD meshes and clips, the seats per area, the penlight meshes and
                            materials, the body atlas; the 8 concert venues (26, 30, 33, 35–39). Their own folder,
                            so uploading them doesn't re-version stage/'s GLBs
+  crowd/3d_stage_NN_figures.glb + .json + _*.webp    the scene's own audience figures (export_live_audience.py
+                           --figures, #818, uploaded 2026-12-30): 01, 02, 04, 18, 19, 21, 22, 23, 25, 1.2 MB in all
   ui/<sprite>.png          the game's live-screen UI sprites the viewer reuses (the camera menu's ic_dynamic,
                            ic_arena, ic_sky, ic_focus, ic_view, ic_close, ic_not_allowed, sellect), from the APK's built-in
                            data (data.unity3d resources.assets); 8 files, ~6 KB

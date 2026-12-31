@@ -28,6 +28,13 @@
  * - A new penlight clip changes the colours seat by seat: a seat takes the new list once rate³ passes a hash of its
  *   index (penlightAt), from the list the crowd was heading for before.
  * Not ported yet: look-at (off in every hall).
+ *
+ * The scene's own audience figures (export_live_audience.py --figures: live/crowd/<stage>_figures.*; the 1st music hall's
+ * 436, the off-campus venues') draw through the same class: plain scene objects, each an Animator on
+ * Mob001_AnimationController over a skinned body and two penlights under its hands. No timeline drives them, so every
+ * one plays the default state (Wait) in step: one bake per frame, instanced per figure. Their body keeps its material's
+ * colour and alpha clip (URP Unlit: _BaseMap × _BaseColor), and the penlights are the scene's own (Effect/rs_penlight),
+ * drawn where they hang under the hands.
  */
 import * as THREE from "three";
 
@@ -50,15 +57,20 @@ type PenlightMeshJson = { position: number[]; uv: number[]; index: number[] };
 
 export interface AudienceStageJson {
   stage: string;
-  /** seats: [x, y, z, euler y, base, euler x, euler z] (Unity space, degrees; x and z absent when both are 0, and in older exports) */
-  areas: { area: number; seats: [number, number, number, number, number, number?, number?][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
+  /** the scene's own figures (<stage>_figures.json), not the crowd: see the top of this file */
+  figures?: boolean;
+  /** the venue's nodes the figures replace, by name (their penlights, exported in the stage GLB under unposed hands) */
+  hide?: string[];
+  /** seats: [x, y, z, euler y, base, euler x, euler z, scale] (Unity space, degrees; x and z absent when both are 0, and in older
+   * exports; the scale (uniform) only on figures whose isn't 1) */
+  areas: { area: number; seats: [number, number, number, number, number, number?, number?, number?][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
   lod: number[];
   /** ownTexture: the base draws with its meshes' own GLB material maps, not the body material's atlas (the play-off arena, the beach) */
   bases: { root: string; lod0?: string; lod1?: string; handL?: string; handR?: string; penlightL?: number; penlightR?: number; ownTexture?: boolean }[];
   body: AudienceMaterialJson;
   card: AudienceMaterialJson;
-  penlightL: AudienceMaterialJson;
-  penlightR: AudienceMaterialJson;
+  penlightL: AudienceMaterialJson | null;
+  penlightR: AudienceMaterialJson | null;
   penlightMeshes: PenlightMeshJson[];
   clips: Record<string, ClipJson>;
   controller: {
@@ -126,6 +138,10 @@ export interface AudienceJson {
   derivedPenlight?: Record<string, [number, number, PenlightClip][]>;
 }
 
+/** A node only the scenes with their own audience figures have (each figure's left penlight; liveVenue.ts loads
+ * <stage>_figures for those). */
+export const FIGURE_PENLIGHT = "Audience_Penlight_have_L";
+
 const MAX_COLORS = 96; // penlight colours over every area's list (uniform array; identical lists are shared)
 const MAX_AREAS = 16; // the play-off arena (3d_stage_30) has 16
 /** The crowd's colour where no AudienceBodyColorTrack clip plays: what every timeline sets (0.149 in songs, up to 0.2
@@ -181,6 +197,21 @@ void main() {
   vArea = int(aArea);
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * uRelative * vec4(position, 1.0);
 }`;
+
+// The figures' penlights (Effect/rs_penlight, a Shader Graph; its Metal program read 2026-12-30): opaque (Blend One Zero),
+// _Color through the graph's linear-to-sRGB conversion (uColor, done once on the CPU) × the texture's rgb; _Emission
+// isn't read
+const FIGURE_PENLIGHT_FRAG = /* glsl */ `
+uniform sampler2D uTex;
+uniform vec3 uColor;
+varying vec2 vUv;
+out vec4 outColor;
+void main() {
+  outColor = vec4(uColor * texture(uTex, vUv).rgb, 1.0);
+}`;
+
+/** The Shader Graph's linear-to-sRGB node, as rs_penlight's program does it. */
+const toSrgb = (c: number) => (c <= 0.0031308 ? c * 12.9232101 : 1.055 * Math.abs(c) ** (1 / 2.4) - 0.055);
 
 // Custom/IndirectUnlit/AudiencePenlight{Left,Right}'s fragment program: the seat index hashed (0xa3c59ac3, three
 // rounds of × 0x9e3779b9 and a 16-bit xor-shift) against _TransitionRate chooses between the current and the next
@@ -309,6 +340,8 @@ interface Base {
   penlights: { mesh: THREE.InstancedMesh; hand: THREE.Object3D; mat: THREE.ShaderMaterial }[];
 }
 
+const WHITE = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+WHITE.needsUpdate = true;
 const TMP_M = new THREE.Matrix4();
 const TMP_V = new THREE.Vector3();
 const TMP_BOX = new THREE.Box3();
@@ -322,6 +355,8 @@ export class Audience {
   /** body and card materials on the bases' own atlases, one per material and texture */
   private ownMats = new Map<string, THREE.ShaderMaterial>();
   private penMats: THREE.ShaderMaterial[] = [];
+  /** the figures' penlights (rs_penlight): their own colour, none of the crowd's lists */
+  private figurePenMats: THREE.ShaderMaterial[] = [];
   private loader = new THREE.TextureLoader();
   private defaultBody: THREE.Vector4;
   private lastCamera = new THREE.Matrix4();
@@ -357,19 +392,21 @@ export class Audience {
       return t;
     };
     const color = (m: AudienceMaterialJson, k: string, d = [1, 1, 1, 1]) => new THREE.Vector4(...((m.colors[k] ?? d) as [number, number, number, number]));
-    this.defaultBody = FALLBACK_BODY.clone();
+    // the figures' body has no AudienceBodyColorTrack: their material's own colour and alpha clip
+    this.defaultBody = data.figures ? color(data.body, "_BaseColor") : FALLBACK_BODY.clone();
+    const bodyCutoff = data.figures && data.body.floats._AlphaClip === 1 ? (data.body.floats._Cutoff ?? 0.5) : -1;
     this.bodyMat = new THREE.ShaderMaterial({
       name: "audience-body",
       vertexShader: BODY_VERT,
       fragmentShader: BODY_FRAG,
-      uniforms: { _MainTex: { value: tex(data.body, "_MainTex") }, _BaseColor: { value: this.defaultBody.clone() }, uCutoff: { value: -1 } },
+      uniforms: { _MainTex: { value: tex(data.body, "_MainTex") }, _BaseColor: { value: this.defaultBody.clone() }, uCutoff: { value: bodyCutoff } },
     });
     this.cardMat = new THREE.ShaderMaterial({
       name: "audience-card",
       vertexShader: BODY_VERT,
       fragmentShader: BODY_FRAG,
       uniforms: {
-        _MainTex: { value: tex(data.card, "_MainTex") },
+        _MainTex: { value: data.figures ? null : tex(data.card, "_MainTex") }, // (the figures have no card)
         _BaseColor: this.bodyMat.uniforms._BaseColor, // one body colour (SetBodyMaterialBaseColor sets both)
         uCutoff: { value: data.card.floats._Cutoff ?? 0.5 },
       },
@@ -401,7 +438,7 @@ export class Audience {
     for (const a of data.areas) {
       const ai = areaIndex.get(a.area) ?? 0;
       const perBase = new Map<number, number>();
-      for (const [x, y, z, ry, bi, rx = 0, rz = 0] of a.seats) {
+      for (const [x, y, z, ry, bi, rx = 0, rz = 0, scale = 1] of a.seats) {
         const base = this.bases[bi];
         seatNo++;
         if (!base) continue;
@@ -409,6 +446,7 @@ export class Audience {
         perBase.set(bi, index + 1);
         const off = a.axisOffset.map(([lo, hi], k) => lo + (hi - lo) * rand(seatNo, k));
         const m = new THREE.Matrix4().makeRotationFromEuler(euler.set(rad(rx), rad(-ry), rad(-rz)));
+        if (scale !== 1) m.scale(TMP_V.setScalar(scale));
         m.setPosition(-(x + off[0]), y + off[1], z + off[2]);
         base.seats.push({ matrix: m, pos: new THREE.Vector3(-x, y, z), area: ai, index });
       }
@@ -431,8 +469,9 @@ export class Audience {
       for (const [side, name] of [["penlightL", b.handL], ["penlightR", b.handR]] as const) {
         const hand = findNamed(base.root, name);
         const src = penGeo[b[side] ?? -1];
-        if (!hand || !src) continue;
-        const mat = this.penlightMaterial(data[side], tex(data[side], "_EmissionTexture"), side === "penlightR" ? 0x4d2 : 0xc8a);
+        const m = data[side];
+        if (!hand || !src || !m) continue;
+        const mat = data.figures ? this.figurePenlightMaterial(m, tex(m, Object.keys(m.textures)[0])) : this.penlightMaterial(m, tex(m, "_EmissionTexture"), side === "penlightR" ? 0x4d2 : 0xc8a);
         const geo = src.clone();
         geo.setAttribute("aSeat", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.index)), 1));
         geo.setAttribute("aArea", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.area)), 1));
@@ -440,7 +479,8 @@ export class Audience {
         base.seats.forEach((s, k) => mesh.setMatrixAt(k, s.matrix));
         mesh.count = n;
         base.penlights.push({ mesh, hand, mat });
-        this.penMats.push(mat);
+        if (data.figures) this.figurePenMats.push(mat);
+        else this.penMats.push(mat);
       }
     }
     this.setPenlightColors(null, null);
@@ -493,6 +533,22 @@ export class Audience {
         uNextOffset: { value: new Array(MAX_AREAS).fill(0) },
         uNextLength: { value: new Array(MAX_AREAS).fill(0) },
         _TransitionRate: { value: 0 },
+      },
+    });
+  }
+
+  /** A figure's penlight (Effect/rs_penlight): _Color, its texture (null: the white the shader falls back to). */
+  private figurePenlightMaterial(m: AudienceMaterialJson, map: THREE.Texture | null): THREE.ShaderMaterial {
+    const [r, g, b] = m.colors._Color ?? [1, 1, 1];
+    return new THREE.ShaderMaterial({
+      name: "audience-figure-penlight",
+      vertexShader: PENLIGHT_VERT,
+      fragmentShader: FIGURE_PENLIGHT_FRAG,
+      glslVersion: THREE.GLSL3,
+      uniforms: {
+        uRelative: { value: new THREE.Matrix4() },
+        uTex: { value: map ?? WHITE },
+        uColor: { value: new THREE.Vector3(toSrgb(r), toSrgb(g), toSrgb(b)) },
       },
     });
   }
@@ -699,7 +755,7 @@ export class Audience {
   }
 
   dispose() {
-    for (const m of [this.bodyMat, this.cardMat, ...this.ownMats.values(), ...this.penMats]) m.dispose();
+    for (const m of [this.bodyMat, this.cardMat, ...this.ownMats.values(), ...this.penMats, ...this.figurePenMats]) m.dispose();
     for (const base of this.bases) {
       base.bodyGeo?.dispose();
       for (const p of base.penlights) p.mesh.geometry.dispose();
