@@ -381,6 +381,11 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md). Public since
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
+`pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 190 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
+picture of each model standing in Kaho's slot in the choreo viewer, rendered by `scripts/render_pjsk_thumbs.mjs` as the Hasu
+costumes' `live/costume-thumb/` are (docs/live-viewer.md, "Thumbnails"). In the main table (`src/assetVersions.ts`), not the
+MV player's. A model exported later has none until it's rendered (its tile keeps the plain card).
+
 `pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the icons of the front page's Project SEKAI view (the song list the stamp opens, since 2026-12-27 on the site): `chr_ts_<1-26>_g2.webp`,
 the game's round character icons, `unit_<unit>.webp`, its square unit icons, and from 2026-12-21 `tab_<unit>_<on|off>.webp`
 (the music select's unit tabs) and `jacket_empty.webp` (its empty jacket), cut from the app's CommonAtlas. They are built into the app rather
