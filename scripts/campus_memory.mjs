@@ -12,7 +12,7 @@
 //   - "off": the switch turned off before the walk is up, so the stage never loads; the baseline.
 // Each sample (after a forced GC) is story_memory.mjs's probe (V8's heap plus ArrayBuffer backing stores; WebGL textures,
 // buffers and renderbuffers allocated and not deleted), the renderer's and GPU process's resident memory (ps), and 120
-// frames at two views (the follow camera at the start spot, and a free camera 60 m from the stage looking at it): the
+// frames at two views (the follow camera at the start spot, and a free camera 40 m from the stage (its sets) looking at it): the
 // interval between frames, the GPU time of the frame's render() calls (EXT_disjoint_timer_query_webgl2), draw calls and
 // triangles (CampusStage.diagnostics()). The "on" page also records every frame's interval and the long tasks from the
 // walk being up to the stage being in and 10 s after (what loading it costs the frames).
@@ -75,7 +75,8 @@ function frameRecorder() {
     if (queries.length && prev) pending.push([prev, queries]);
     queries = [];
     const s = window.__campusStage;
-    const field = s?.field ? 2 : s?.fieldLoading ? 1 : 0;
+    // (the stage: the reference's campus with its festival, and the two sets of its own; fieldStage.ts)
+    const field = s?.field && s.outdoor?.festival && !s.outdoorLoading ? 2 : s?.fieldLoading || s?.outdoorLoading ? 1 : 0;
     const row = [t, t - last, null, field];
     frames.push(row);
     if (frames.length > 20000) frames.splice(0, 10000); // (the recorder's own memory kept small: a few minutes of frames)
@@ -95,6 +96,10 @@ function frameRecorder() {
   };
   requestAnimationFrame(step);
 }
+
+/** The page: the field stage in (the reference's campus with its festival, and fieldStage.ts's two sets), or out. */
+const stageIn = () => { const s = window.__campusStage; return !!(s.field && s.outdoor?.festival && !s.outdoorLoading); };
+const stageOut = () => { const s = window.__campusStage; return !!(s.outdoor && !s.outdoor.festival && !s.outdoorLoading && !s.field); };
 
 const stat = (xs) => {
   const v = xs.filter((x) => x !== null && Number.isFinite(x)).sort((a, b) => a - b);
@@ -168,7 +173,7 @@ async function visit(name) {
     console.log(`[${name}] walk up in ${res.readyS.toFixed(1)} s`);
 
     if (name === "on") {
-      await page.waitForFunction(() => !!window.__campusStage.field, null, { timeout: 600000, polling: 100 });
+      await page.waitForFunction(stageIn, null, { timeout: 600000, polling: 100 });
       await page.waitForTimeout(10000);
       // the frames from the walk up to 10 s after the stage came in, split by where the load was
       const [frames, longTasks] = await page.evaluate(() => [window.__frames, window.__longTasks]);
@@ -203,10 +208,10 @@ async function visit(name) {
           }
         });
         const c = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
-        // 60 m from its middle towards where the camera is now, 12 m up, looking at its middle
+        // 40 m from its middle towards where the camera is now, 12 m up, looking at its middle
         const p = s.camera.position;
         const d = Math.hypot(p.x - c[0], p.z - c[2]) || 1;
-        const at = [c[0] + ((p.x - c[0]) / d) * 60, c[1] + 12, c[2] + ((p.z - c[2]) / d) * 60];
+        const at = [c[0] + ((p.x - c[0]) / d) * 40, c[1] + 12, c[2] + ((p.z - c[2]) / d) * 40];
         const look = [c[0] - at[0], c[1] - at[1], c[2] - at[2]];
         const l = Math.hypot(...look);
         return { at, yaw: Math.atan2(look[0], look[2]), pitch: -Math.asin(look[1] / l), box: { min, max } };
@@ -214,6 +219,7 @@ async function visit(name) {
       res.stageView = stageView;
       await page.waitForTimeout(Math.max(0, settle - 10000));
     } else {
+      await page.waitForFunction(stageOut, null, { timeout: 600000, polling: 100 });
       await page.waitForTimeout(settle);
     }
 
@@ -274,7 +280,7 @@ async function visit(name) {
       const toggle = async (on) => {
         const at = await page.evaluate((on) => (window.__campusStage.calendar.setBloomGardenParty(on), performance.now()), on);
         if (on) {
-          await page.waitForFunction(() => !!window.__campusStage.field, null, { timeout: 600000, polling: 100 });
+          await page.waitForFunction(stageIn, null, { timeout: 600000, polling: 100 });
           await page.waitForTimeout(2000);
           const [frames, longTasks] = await page.evaluate(() => [window.__frames, window.__longTasks]);
           const inAt = cameIn(frames, at);
@@ -287,6 +293,9 @@ async function visit(name) {
           };
           res.toggleLoads.push(l);
           console.log(`[${name}] load from the switch:`, JSON.stringify(l));
+        } else {
+          // (the reference's campus loaded again without the festival)
+          await page.waitForFunction(stageOut, null, { timeout: 600000, polling: 100 });
         }
         await page.waitForTimeout(5000);
       };
