@@ -3,6 +3,15 @@
  * length from its WebM header, and the reader's level of its decoded samples at a time.
  */
 
+import type { CampusLine } from "./npcs";
+
+/** A line's voice: its clip, and the part of it the line has (from, to; to null: the clip's end). */
+export type VoicePart = [string, number, number | null];
+export const voicePart = (line: CampusLine | undefined): VoicePart | null => {
+  const v = line?.[5];
+  return !v ? null : typeof v === "string" ? [v, 0, null] : v;
+};
+
 /** The reader's analyser window (AudioMixer's fftSize), in samples. */
 export const LEVEL_WINDOW = 1024;
 /** The reader's loudness gate for the flap (StageCanvas VOICE_AUDIBLE_LEVEL). */

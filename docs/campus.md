@@ -667,10 +667,10 @@ when (its `ChatStager`, which the stage gives it).
   still loading doesn't hold it.
 - **Its pace** (`lineSeconds`): the line's voice (its part of a shared recording), then 0.8 s (App.tsx's
   `autoPlayDelaySec`), or none where the next line goes on in the same recording; never before its last command has run;
-  3.2 s where the voice's length isn't known. The lengths come from the voices' own files, fetched as a chat starts
-  (6–26 kB each, then in the HTTP cache for when it's heard): a WebM's Duration and TimecodeScale from its first bytes
-  (`webmSeconds`; ffmpeg writes its Info within the first 300 bytes; it matched ffprobe on 41 voices across the local
-  store), as `CampusVoice.Seconds` reads an Ogg's last granule. Until a length is in, the line's is 3.2 s, worked out
+  3.2 s where the voice's length isn't known. The lengths come from the voices' own files, their first 4 kB fetched (a
+  range request) as a chat starts: a WebM's Duration and TimecodeScale (`webmSeconds`; ffmpeg writes its Info within
+  the first 300 bytes; it matched ffprobe on 41 voices across the local store), as `CampusVoice.Seconds` reads an Ogg's
+  last granule; a heard chat's decoded clip gives its length too. Until a length is in, the line's is 3.2 s, worked out
   again each frame.
 - **Heard**: only the chat whose overheard chip shows (the nearest within 10 m, on the walk), as loud as 1 − your
   distance from the pair's middle / 10 m; the others silent (their voices aren't fetched for decoding), mouths still.
@@ -680,6 +680,8 @@ when (its `ChatStager`, which the stage gives it).
   The speaker's mouth flaps while her voice is audible: the reader's gate (the RMS of the last 1024 samples as
   (dB + 48) / 30, over 0.08: `voiceLevel`) read from the decoded clip at the chat's own clock, as `CampusVoice.Level` does,
   rather than from the analyser, which is the talk's. A talk with you silences them (the chip goes).
+- **Off the campus's clock** (a list, a show, a room, a minigame) the staged chats wait where they are, their voices
+  stopped, and go on from where their clock is.
 - **Talked to mid-chat**, its staging ends before the talk's begins (`living.startTalk`, from `setTalking`), so the
   talk takes her from standing and her live face going back.
 - Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store), at Morning by the school front:

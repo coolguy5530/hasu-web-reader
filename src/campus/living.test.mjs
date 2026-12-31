@@ -203,13 +203,14 @@ test("a chat's line stays up for its voice and 0.8 s, as the reader's auto mode 
 /** A stager that records what it's asked (talkStaging.ts's part, in the living campus's terms). */
 function stager() {
   const st = {
-    on: new Map(), heard: null, volume: 0, hold: false, log: [],
+    on: new Map(), heard: null, volume: 0, waits: false, held: false, log: [],
     staged: (c) => st.on.has(c),
     stagedChats: () => [...st.on.keys()],
     begin: (c) => { st.on.set(c, [c.line, c.timer]); st.log.push(["begin", c.line, c.timer]); },
     at: (c) => st.on.set(c, [c.line, c.timer]),
-    holding: () => st.hold,
+    holding: () => st.waits,
     hear: (c, v) => { st.heard = c; st.volume = v; },
+    hold: () => { st.held = true; },
     end: (c) => { st.on.delete(c); st.log.push(["end"]); },
   };
   return st;
@@ -228,11 +229,11 @@ test("a chat near you is staged, held while it loads, heard louder as you near i
   assert.equal(st.heard, chat);
   assert.ok(Math.abs(st.volume - (1 - 5 / AMBIENT_RANGE)) < 1e-6);
   // its clock waits while its line loads
-  st.hold = true;
+  st.waits = true;
   for (let i = 0; i < 50; i++) living.tick(0.1);
   assert.equal(chat.line, 0);
   assert.equal(chat.timer, 0);
-  st.hold = false;
+  st.waits = false;
   living.tick(0.1);
   assert.deepEqual(st.on.get(chat), [0, 0.1]);
   // out of hearing (past 10 m): staged, silent; past 18 m it stays until the band
@@ -277,4 +278,16 @@ test("talked to mid-chat: its staging ends before the talk starts", () => {
   living.startTalk(residents[1]);
   assert.equal(st.on.size, 0);
   assert.equal(residents[0].agent.chatCooldownUntil, host.clock + TALK_COOLDOWN_S);
+});
+
+test("off the campus's clock, the chats wait and go silent", () => {
+  const { living, host } = meeting();
+  const st = stager();
+  Object.assign(host, { stager: st, nearLod: () => 18 });
+  host.you = { x: 4.9, y: -1.2, z: 40.5 };
+  living.tick(0.01);
+  assert.ok(st.heard);
+  living.hold();
+  assert.ok(st.held);
+  assert.equal(st.heard, null);
 });

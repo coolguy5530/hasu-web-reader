@@ -1179,6 +1179,7 @@ export class CampusStage {
 
   /** What plays the members' chats near you (talkStaging.ts), for the living campus. */
   private chatStager(): ChatStager {
+    // (the stage's own npc, for her CampusMember: living.ts knows her as a Walker)
     const member = (r: Resident) => this.npcs.find((n) => n === r)?.member ?? null;
     return {
       staged: (c) => this.staging.staged(c),
@@ -1190,6 +1191,7 @@ export class CampusStage {
       at: (c) => this.staging.chatAt(c, c.line, c.timer),
       holding: (c) => this.staging.chatHolding(c),
       hear: (c, volume) => this.staging.hearChat(c, volume),
+      hold: () => this.staging.holdChats(),
       end: (c) => this.staging.endChat(c),
     };
   }
@@ -1654,7 +1656,8 @@ export class CampusStage {
     this.renderer.info.reset();
     if (p && this.minigames.active) {
       perf.gap(); // (a minigame's place draws its own: its frames aren't the walk's)
-      // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself
+      // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself (the campus held)
+      this.living.hold();
       p.wantSpeed = 0;
       p.step(dt);
       this.minigames.update(dt);

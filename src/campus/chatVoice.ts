@@ -2,7 +2,7 @@ import { AudioMixer } from "../AudioMixerSingleton";
 import { assetUrl } from "../remoteAssets";
 import type * as THREE from "three";
 import type { CampusLine } from "./npcs";
-import { webmSeconds } from "./voiceData";
+import { voicePart, webmSeconds } from "./voiceData";
 
 /**
  * The members' chats' voices (the Unity walk's CampusVoice and TalkStaging's chat sources, #127): a voice's length read
@@ -28,17 +28,23 @@ export function voiceSeconds(id: string): number {
   return typeof s === "number" ? s : -1;
 }
 
-/** Fetch a voice for its length, if it isn't in or coming (into the HTTP cache too, for when it's heard). */
+/** The first bytes of a voice, where its length is (a server that ignores the range sends it all: its head is read). */
+const HEAD_BYTES = 4096;
+
+/** Fetch a voice's head for its length, if it isn't in or coming. */
 export function wantVoiceSeconds(id: string) {
   if (lengths.has(id)) return;
   lengths.set(id, "loading");
-  void fetch(voiceUrl(id), { cache: "force-cache" })
+  void fetch(voiceUrl(id), { headers: { Range: `bytes=0-${HEAD_BYTES - 1}` } })
     .then((r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.arrayBuffer();
     })
     .then(
-      (buf) => lengths.set(id, webmSeconds(new Uint8Array(buf, 0, Math.min(buf.byteLength, 4096)))),
+      (buf) => {
+        // (a clip decoded meanwhile has said already)
+        if (voiceSeconds(id) < 0) lengths.set(id, webmSeconds(new Uint8Array(buf, 0, Math.min(buf.byteLength, HEAD_BYTES))));
+      },
       // (a fetch that failed on a patchy link: tried again when next wanted, a little later)
       () => {
         lengths.set(id, -1);
@@ -50,8 +56,8 @@ export function wantVoiceSeconds(id: string) {
 /** Fetch a talk's voices for their lengths (a chat as it starts: CampusVoice.Seconds reads each line's as it comes). */
 export function wantTalkVoices(talk: { lines: CampusLine[] }) {
   for (const l of talk.lines) {
-    const v = l[5];
-    if (v) wantVoiceSeconds(typeof v === "string" ? v : v[0]);
+    const v = voicePart(l);
+    if (v) wantVoiceSeconds(v[0]);
   }
 }
 
@@ -64,7 +70,10 @@ export async function loadVoiceClip(id: string): Promise<AudioBuffer | null> {
   try {
     const r = await fetch(voiceUrl(id), { cache: "force-cache" });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    return await bus.ctx.decodeAudioData(await r.arrayBuffer());
+    const clip = await bus.ctx.decodeAudioData(await r.arrayBuffer());
+    // (its length for the chat's pace, where its head didn't give one)
+    if (voiceSeconds(id) < 0) lengths.set(id, clip.duration);
+    return clip;
   } catch (e) {
     console.warn(`[campus] the chat voice ${id} didn't load:`, e);
     return null;

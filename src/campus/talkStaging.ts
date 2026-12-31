@@ -4,10 +4,10 @@ import { loadEmotionData } from "../live/storyBlink";
 import * as THREE from "three";
 import { ChatVoice, listenFrom, loadVoiceClip, voiceUrl } from "./chatVoice";
 import type { CampusMember } from "./member";
-import type { CampusEvent, CampusLine, CampusTalk } from "./npcs";
+import type { CampusEvent, CampusTalk } from "./npcs";
 import { loadStandingRule, standing } from "./standing";
 import { TalkTears } from "./talkTears";
-import { VOICE_AUDIBLE_LEVEL, voiceLevel } from "./voiceData";
+import { VOICE_AUDIBLE_LEVEL, voiceLevel, voicePart, type VoicePart } from "./voiceData";
 
 /** The longest a chat's clock is held for its line's motions or voice to load (s, TalkStaging.ChatHoldLimit): a load that hangs doesn't stop it. */
 export const CHAT_HOLD_LIMIT_S = 5;
@@ -17,13 +17,6 @@ export const CHAT_HOLD_LIMIT_S = 5;
  * (a seek skips a playType 0 motion's wait for the old one's @o, and its sounds).
  */
 const LATE_S = 0.25;
-
-/** A line's voice: its clip, and the part of it the line has (from, to; to null: the clip's end). */
-type VoicePart = [string, number, number | null];
-const voicePart = (line: CampusLine): VoicePart | null => {
-  const v = line[5];
-  return !v ? null : typeof v === "string" ? [v, 0, null] : v;
-};
 
 /**
  * A talk on the campus walk, played as the story plays its lines (hasu-campus #129, a port of the Unity walk's
@@ -82,7 +75,7 @@ export class TalkStaging<K = object> {
     this.talk = new Stage(talk, herCid, cast, this.tears);
     this.tears.begin(cast, talk.lines.map((l) => l[4]));
     // the voices, so the lines after the first start as they're shown (decoded where AudioMixer plays decoded clips)
-    const urls = new Set(talk.lines.flatMap((l) => (l[5] ? [voiceUrl(typeof l[5] === "string" ? l[5] : l[5][0])] : [])));
+    const urls = new Set(talk.lines.flatMap((l) => voicePart(l)?.[0] ?? []).map(voiceUrl));
     for (const url of urls) {
       if (!AudioMixer.prefetchClip(url)) {
         void fetch(url, { cache: "force-cache" })
@@ -106,8 +99,9 @@ export class TalkStaging<K = object> {
   /** The talk's over: its voice stops, everyone goes back to standing and her live face. */
   end() {
     if (!this.talk) return;
-    this.talk.end();
+    // (the tears first, while her face is still the talk's: they let go of it)
     this.tears.end();
+    this.talk.end();
     this.talk = null;
   }
 
@@ -149,12 +143,18 @@ export class TalkStaging<K = object> {
     console.info(`[campus] staging ${a.cid} and ${b.cid}'s chat from line ${line + 1} of ${talk.lines.length}, ${clock.toFixed(1)} s in`);
   }
 
-  /** A staged chat's line `line` (a new one is shown) and its clock (s since it was shown). */
+  /** A staged chat's line `line` (a new one is shown) and its clock (s since it was shown); a held one goes on. */
   chatAt(key: K, line: number, clock: number) {
     const s = this.chats.get(key);
     if (!s) return;
+    s.held = false;
     if (line !== s.line && line >= 0 && line < s.talk.lines.length) s.showLine(line, clock);
     s.lineClock = clock;
+  }
+
+  /** The campus's clock stops (a list, a show, a minigame): the chats wait where they are, their voices stopped. */
+  holdChats() {
+    for (const s of this.chats.values()) s.hold();
   }
 
   /** Whether a staged chat's clock should wait: its line's motions or (heard) voice still loading, for at most CHAT_HOLD_LIMIT_S. */
@@ -224,8 +224,9 @@ class Stage {
   private voiceClock = 0;
   private voicePlaying = false;
   private source: ChatVoice | null = null;
-  /** How loud a chat is heard (0: not). */
+  /** How loud a chat is heard (0: not), and whether its clock is stopped (holdChats: until the next chatAt). */
   volume = 0;
+  held = false;
 
   constructor(talk: CampusTalk, herCid: number, cast: Map<number, CampusMember>, tears: TalkTears | null) {
     this.talk = talk;
@@ -295,7 +296,6 @@ class Stage {
     if (this.chat) {
       this.stopChatVoice();
       this.voice = voice;
-      this.startChatVoice();
     } else if (voice) AudioMixer.playVoice(voiceUrl(voice[0]), { startSec: voice[1], endSec: voice[2] });
     else AudioMixer.stopVoice();
     const jump = this.firstLine;
@@ -323,9 +323,20 @@ class Stage {
       for (const ev of cue.ev ?? []) this.timed.push({ at: ev[0], cid, ev });
     }
     this.timed.sort((a, b) => a.at - b.at);
+    // (a chat's voice once its motions are asked for: it waits with the clock while they load)
+    if (this.chat) this.startChatVoice();
+  }
+
+  /** A chat's clock stops: its voice too, to start again from where the clock is when it goes on. */
+  hold() {
+    if (this.held) return;
+    this.held = true;
+    this.source?.stop();
+    this.voicePlaying = false;
   }
 
   update(dt: number) {
+    if (this.held) return;
     if (this.holding) this.heldFor += dt;
     else this.begun = true;
     if (this.chat) this.updateChatVoice(dt);

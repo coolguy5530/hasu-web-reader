@@ -1,6 +1,7 @@
 import type { CampusSchedule, DaySlot } from "./schedule";
 import type { CampusLine, CampusPlace, CampusTalk } from "./npcs";
 import type { PairExchange } from "./pairTalks";
+import { voicePart } from "./voiceData.ts";
 
 /**
  * The living campus (the Unity walk's CampusLiving, the port's item 6): the members you meet go where the school day
@@ -91,6 +92,8 @@ export interface ChatStager {
   holding(c: Chat): boolean;
   /** The one chat heard (null: none) at `volume` (0–1). */
   hear(c: Chat | null, volume: number): void;
+  /** The campus's clock stops: every chat waits where it is (till its next `at`). */
+  hold(): void;
   end(c: Chat): void;
 }
 
@@ -162,15 +165,13 @@ export function lineSeconds(talk: CampusTalk, i: number, seconds: (id: string) =
   const line = talk.lines[i];
   let commands = 0;
   for (const cue of Object.values(line[4] ?? {})) for (const ev of cue.ev ?? []) commands = Math.max(commands, ev[1] === "l" ? ev[0] + ev[2] : ev[0]);
-  const v = line[5];
-  const [id, from, to] = !v ? [null, 0, null] : typeof v === "string" ? [v, 0, null] : v;
-  const clip = id ? seconds(id) : -1;
-  if (clip < 0) return Math.max(CHAT_LINE_S, commands);
+  const v = voicePart(line);
+  const clip = v ? seconds(v[0]) : -1;
+  if (!v || clip < 0) return Math.max(CHAT_LINE_S, commands);
+  const [id, from, to] = v;
   const voice = Math.max(0, (to !== null ? Math.min(to, clip) : clip) - from);
-  const next = talk.lines[i + 1]?.[5];
-  const nextId = !next ? null : typeof next === "string" ? next : next[0];
-  const nextFrom = !next || typeof next === "string" ? 0 : next[1];
-  const goesOn = nextId === id && to !== null && Math.abs(nextFrom - to) < 0.05;
+  const next = voicePart(talk.lines[i + 1]);
+  const goesOn = next?.[0] === id && to !== null && Math.abs(next[1] - to) < 0.05;
   return Math.max(voice + (goesOn ? 0 : AUTO_DELAY_S), commands);
 }
 
@@ -406,6 +407,7 @@ export class CampusLiving {
   hold() {
     this.overheard = null;
     this.host.stager?.hear(null, 0);
+    this.host.stager?.hold();
     for (const s of this.host.residents()) {
       s.agent.stuckTimer = 0;
       const at = this.where(s);
