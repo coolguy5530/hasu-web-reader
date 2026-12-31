@@ -27,7 +27,6 @@ import { CampusLiving, newAgent, type Agent, type LivingHost } from "./living";
 import { PairTalks } from "./pairTalks";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
-import { crowdShown } from "./performance";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
@@ -283,9 +282,8 @@ export class CampusStage {
   /** A show's performers on the campus while it plays (liveShow.ts), and the venue's clock then (its live's time). */
   performers: LiveCast | null = null;
   showTime: number | null = null;
-  /** The crowd's toggle, and whether a show asks for it (setCrowd, setShowCrowd). */
+  /** The crowd's toggle (setCrowd). */
   private crowdToggle = false;
-  private crowdForShow = false;
   /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
   private metWith: CampusData | null = null;
   /** What two members say when they meet (pairTalks.ts): the player's own file, others' fetched as they're wanted. */
@@ -1361,8 +1359,8 @@ export class CampusStage {
 
   /**
    * The Buds' crowd on the road in from the gate (port plan item 14; the Unity walk's `CampusCrowd`): shown while her
-   * toggle has it on (B, the HUD's pill; off by default), or while a show asks for it on a computer, not on a phone
-   * (`Visible = UserEnabled || (PerformanceActive && !IsMobile)`, the user's rule, 2026-12-24). She walks through it
+   * toggle has it on (B, the HUD's pill, or a show's Crowd; off by default, shows too: the user, 2026-12-30, in place of
+   * 2026-12-24's crowd for every show on a computer, the Unity walk's `CampusCrowd.Visible`). She walks through it
    * (the walk's ground is the venue's alone). Loaded the first time it shows (LiveVenue.enableParts), hidden after.
    */
   get crowdOn(): boolean {
@@ -1374,14 +1372,8 @@ export class CampusStage {
     this.applyCrowd();
   }
 
-  /** The venue's crowd for a show (the session's hook), or back as her toggle has it. */
-  setShowCrowd(on: boolean) {
-    this.crowdForShow = on;
-    this.applyCrowd();
-  }
-
   private applyCrowd() {
-    void this.venue?.enableParts({ crowd: crowdShown(this.crowdToggle, this.crowdForShow, this.lowMemory) });
+    void this.venue?.enableParts({ crowd: this.crowdToggle });
   }
 
   /**

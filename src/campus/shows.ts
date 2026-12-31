@@ -69,7 +69,10 @@ export class CampusShows {
       wear: (costume) => void stage.wear(costume),
       hideMembers: (cids) => stage.hideMembers(cids),
       showMembers: () => stage.hideMembers([]),
-      setCrowd: (on) => stage.setShowCrowd(on),
+      get crowdOn() {
+        return stage.crowdOn;
+      },
+      setCrowd: (on) => stage.setCrowd(on),
       showPicker: (title, items) => this.openPicker({ title, items }),
       hidePicker: () => this.openPicker(null),
     };

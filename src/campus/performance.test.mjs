@@ -1,6 +1,7 @@
 // The campus walk's shows (performance.ts) against a fake show and a fake walk, as hasu-campus's
 // CampusPerformanceSessionTest drives the Unity walk's PerformanceSession: gating, the show and song pickers, Replay, Next
-// song and Esc, views and walking in the crowd, cancel while loading, failures giving the walk back, the song's end.
+// song and Esc, views and walking in the crowd, cancel while loading, failures giving the walk back, the song's end;
+// the song list and the crowd's toggle while a show plays.
 // node --experimental-strip-types --test src/campus/performance.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -97,6 +98,7 @@ class Host {
   hidden = new Set();
   calls = [];
   crowd = [];
+  crowdOn = false;
   pickerTitle = null;
   picker = null;
   placeSet = 0;
@@ -136,6 +138,7 @@ class Host {
     this.calls.push("show");
   }
   setCrowd(on) {
+    this.crowdOn = on;
     this.crowd.push(on);
   }
   showPicker(title, items) {
@@ -153,7 +156,7 @@ function setup() {
   const session = new PerformanceSession(host, () => now);
   const clock = { advance: (s) => (now += s) };
   const addVenue = (...shows) => session.venues.add({ id: "fake", place: "38", name: "Fake venue", inReach: (p) => Math.hypot(p.x, p.y, p.z) < 3, shows });
-  /** The walk as it was before the show: the camera, her shown and free, the members, no crowd left on. */
+  /** The walk as it was before the show: the camera, her shown and free, the members. */
   const walkBack = (when) => {
     assert.equal(session.active, false, when);
     assert.equal(host.followEnabled, true, `${when}: follow camera`);
@@ -161,7 +164,6 @@ function setup() {
     assert.equal(host.playerHidden, false, `${when}: she's still hidden`);
     assert.equal(host.camera, "walk", `${when}: camera`);
     assert.equal(host.hidden.size, 0, `${when}: members still hidden`);
-    assert.ok(host.crowd.length === 0 || !host.crowd[host.crowd.length - 1], `${when}: crowd left on`);
   };
   /** A frame: the walk moved (the camera is the show's unless walking), then the session. */
   const frame = () => {
@@ -218,7 +220,7 @@ test("gating, the picker, Replay, Next song and Esc", () => {
   assert.ok(host.stoodStill > 0, "leftover stride");
   assert.equal(host.playerHidden, true, "she watches hidden");
   assert.deepEqual([...host.hidden].sort(), [1041, 1042]);
-  assert.deepEqual(host.crowd, [true]);
+  assert.deepEqual(host.crowd, [], "the crowd stays off (B, Crowd)");
   assert.equal(session.venueHere(), null, "no second start");
   assert.equal(session.interact(), false);
 
@@ -289,7 +291,7 @@ test("gating, the picker, Replay, Next song and Esc", () => {
   assert.equal(show.ended, 4);
   assert.equal(show.unloaded, 1);
   assert.ok(show.tracks.every((t) => t.disposed));
-  assert.deepEqual(host.crowd, [true, false]);
+  assert.deepEqual(host.crowd, []);
   assert.deepEqual(host.worn, [], "her outfit didn't change");
   assert.equal(session.venueHere(), venue, "startable again");
 });
@@ -498,7 +500,7 @@ test("cancel, failures and the song's end", () => {
   assert.equal(session.interact(), false);
   assert.match(session.error, /the set fell over/);
   assert.equal(show.last.disposed, true);
-  assert.deepEqual(host.crowd, [true, false]);
+  assert.deepEqual(host.crowd, []);
   walkBack("failed begin");
   show.failBegin = false;
 
@@ -575,12 +577,61 @@ test("cancel, failures and the song's end", () => {
   walkBack("end throwing");
 });
 
-test("the crowd's rule: her toggle, or a show on a computer", async () => {
-  const { crowdShown } = await import("./performance.ts");
-  assert.equal(crowdShown(false, false, false), false, "off by default while walking");
-  assert.equal(crowdShown(true, false, false), true, "the toggle on");
-  assert.equal(crowdShown(false, true, false), true, "a show on a computer");
-  assert.equal(crowdShown(false, true, true), false, "a show on a phone: only with the toggle");
-  assert.equal(crowdShown(true, true, true), true, "a show on a phone with the toggle on");
-  assert.equal(crowdShown(true, false, true), true, "the toggle on, on a phone");
+test("the song list and the crowd's toggle while a show plays", () => {
+  const { host, session, addVenue, walkBack, frame } = setup();
+  const show = new Show("Opening", "Second song", "Finale");
+  show.crowd = true;
+  addVenue(show);
+  host.at = { x: 1, y: 0, z: 1 };
+  session.interact();
+  host.picker[0].pick();
+  assert.equal(session.offersSongs, true);
+
+  // L: the show's songs, the one playing marked; a pick plays it from its start, the walk still locked
+  show.last.seconds = 4;
+  frame();
+  assert.equal(session.key({ code: "KeyL" }), true);
+  assert.equal(host.pickerTitle, "Fake show");
+  assert.deepEqual(host.picker.map((i) => i.current), [true, false, false]);
+  const first = show.last;
+  host.picker[2].pick();
+  assert.equal(host.picker, null, "the list closes");
+  assert.equal(session.songIndex, 2);
+  assert.equal(session.title, "Finale");
+  assert.equal(first.disposed, true);
+  assert.equal(session.seconds, 0);
+  assert.deepEqual(show.begun, [show.songs[0], show.songs[2]]);
+  assert.equal(host.held, true, "still locked");
+
+  // the list open when the song ends: it closes with the show, and a late pick does nothing
+  session.openSongs();
+  const late = host.picker[1];
+  show.last.seconds = 10;
+  frame();
+  assert.equal(session.active, false);
+  assert.equal(host.picker, null);
+  late.pick();
+  assert.equal(session.active, false, "a late pick");
+  walkBack("the song's end with the list open");
+
+  // the crowd: off by default, B or Crowd switch the walk's toggle, which stays so after the show
+  session.interact();
+  host.picker[0].pick();
+  assert.equal(session.offersCrowd, true);
+  assert.equal(session.crowdOn, false);
+  assert.equal(session.key({ code: "KeyB" }), true);
+  assert.equal(session.crowdOn, true);
+  session.leave();
+  assert.deepEqual(host.crowd, [true], "left on as she switched it");
+  assert.equal(session.toggleCrowd(), false, "no show, no toggle");
+
+  // a show without a crowd offers neither the button nor B; one song, no list
+  const lone = new Show("Only");
+  session.venues.add({ id: "fake", place: "38", name: "Fake venue", inReach: () => true, shows: [lone] });
+  session.interact();
+  assert.equal(session.offersCrowd, false);
+  assert.equal(session.key({ code: "KeyB" }), false);
+  assert.equal(session.offersSongs, false);
+  assert.equal(session.openSongs(), false);
+  session.leave();
 });
