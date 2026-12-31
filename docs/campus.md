@@ -1,9 +1,10 @@
 # The campus walk (`campus.html`, `src/campus/`)
 
-Its plans and milestones (`docs/campus-roadmap.md`), the campus issues and the Unity version are in
-[coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22; frozen since 2026-12-31,
-its `docs/wind-down.md`); the members' data generator moved back here on 2026-12-31 (`scripts/make_campus_npcs.py`,
-"Members you meet"). This doc is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
+Its milestones (`docs/campus-roadmap.md`), the three.js port's plan (`docs/campus-port.md`), the open campus issues
+(this repo's Campus walk milestone) and the members' data generator (`scripts/make_campus_npcs.py`, "Members you meet")
+came back here on 2026-12-31 from [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (they had moved
+there on 2026-12-22), which keeps the Unity version, frozen and archived (its `docs/wind-down.md`).
+This doc is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
 twenty Fes×LIVE concerts) this three.js walk is the beta's campus on every device. From 2026-12-27 to then a computer
 played the Unity version's WebGL build (`campus-full.html`), which stays for a while, linked from the walk on computers,
 so testers can compare ("The Unity version", below).
@@ -278,7 +279,7 @@ files byte for byte, which were also byte for byte hasu-campus's committed `data
 
 ### Talks as the story plays them (hasu-campus #129, 2026-12-28)
 
-A talk plays each line as the Unity walk's `TalkStaging.cs` does (hasu-campus's roadmap, M5 and M5b), with the reader's
+A talk plays each line as the Unity walk's `TalkStaging.cs` does (`docs/campus-roadmap.md`, M5 and M5b), with the reader's
 own code (`src/campus/talkStaging.ts`):
 
 - **Motions** (`storyMotion.ts` on each member's mixer, `CampusMember.act`): her and, in an exchange, you. A motion that
@@ -413,7 +414,7 @@ show or in a room they stand where they are, and the clock waits too (it's ticke
 
 ## States, E and the keys (`walkState.ts`, since 2026-12-30)
 
-The first piece of the move from the Unity build to this walk (hasu-campus's `docs/three-js-port.md`, item 18), ported
+The first piece of the move from the Unity build to this walk (`docs/campus-port.md`, item 18), ported
 from `CampusBootstrap.cs` (`State`, `Busy`, `Here`/`Interact`, `CantGo`, `StartAt`, the order its `Update` hands out the
 keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the other parts of the port plug into it:
 
@@ -948,7 +949,7 @@ the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, serve
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
 The Unity walk's four minigames (hasu-campus M10: tea in the club room, carrying boxes into Kaho's room, fishing and
-rafting on 蓮ノ湖), ported for the three.js walk as items 15–17 and 30–32 of hasu-campus's `docs/three-js-port.md`. The
+rafting on 蓮ノ湖), ported for the three.js walk as items 15–17 and 30–32 of `docs/campus-port.md`. The
 game has none, so their rules are other games' (docs/data-not-from-the-dump.md, the four "minigame: its rules" rows,
 approved by the user on 2026-12-24 and 25 for the Unity walk); their sets, props, motions, sounds and cameras are the
 story's.
@@ -1125,7 +1126,7 @@ story's.
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 
-hasu-campus's `docs/three-js-port.md` moves the Unity walk onto this page; item 7 is `CampusHud.cs`'s parts outside a
+`docs/campus-port.md` moves the Unity walk onto this page; item 7 is `CampusHud.cs`'s parts outside a
 show, in `hud/CampusHud.tsx`. Every key is also a button, with the key first as a key cap (`hud/KeyCap.tsx`: School
 Idol Stage's glossy button `ui_sukusute_btn_02_blue`, already served in `gacha/ui/` and nine-sliced 28/28/40/28 as 5.1.0
 has it, the key in Noto Sans JP 800 standing in for Rodin EB; no caps on touch screens, which have no keys).
@@ -1572,7 +1573,7 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
 Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs
 src/campus/places/floors.test.mjs`.
 
-## Story quests (`src/campus/quests/`; M8, hasu-campus #11, since 2026-12-30)
+## Story quests (`src/campus/quests/`; M8, #969 (hasu-campus #11), since 2026-12-30)
 
 A quest is a story part, Chapter 1 first (103期 April, five parts, 737 turns), played as Kaho. J or the Quests button
 lists its parts and a part's steps; the tracker under the clock chip shows the step and what to do.
@@ -1686,7 +1687,7 @@ full campus (Unity) has none of it.
   - **U hide HUD**: only the 3D view (a Show HUD button on touch screens).
   Leaving the debug mode turns the free camera, the views and the clock's speed back off.
 
-## Driving (scoped 2026-12-22, not started: hasu-campus#8)
+## Driving (scoped 2026-12-22, not started: #974, hasu-campus#8 until 2026-12-31)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
 windows (`ppadv028_buswindow` and its dusk/snow versions, `ppadv366_shinkansenwindow`), the one vehicle model is
@@ -1792,4 +1793,4 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
 
 The crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving (hasu-campus #3–#8); the members' own
 chats on the walk (hasu-campus #127), blush and tears in talks (#128); story-mode blink outside talks (the walk keeps the
-old schedule). The three.js port (hasu-campus's `docs/three-js-port.md`) brings most of these over from the Unity walk.
+old schedule). The three.js port (`docs/campus-port.md`) brings most of these over from the Unity walk.
