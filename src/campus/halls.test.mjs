@@ -100,7 +100,7 @@ test("the off-campus venues: seven concerts at the six, each place its stage, no
     assert.equal(placeOf(h.place).kind, "stage");
   }
   assert.deepEqual(hallIn("30").reach, { crowd: "30", area: 2 });
-  assert.deepEqual(hallIn("21").reach, { figures: VENUE_FIGURE, stage: "21" });
+  assert.deepEqual(hallIn("21").reach, { figures: VENUE_FIGURE });
   assert.equal(hallIn("30").note, "No song lighting, crowd tracks or screens in the data");
 });
 
@@ -172,15 +172,16 @@ test("the reference's 2nd hall is stage 26's space, its Bloom Garden Party dress
 
 const venueFiles = HALLS.filter((h) => placeOf(h.place)?.venue).every((h) =>
   "figures" in h.reach ? existsSync(`${STORE}/stage/3d_stage_${h.place}.glb`) : existsSync(`${STORE}/crowd/3d_stage_${h.reach.crowd}_audience.json`));
-test("each venue's reach, from its own figures or crowd, at a floor she can start from where she arrives", { skip: !venueFiles && "no local store here" }, () => {
+test("each venue's reach, from its own figures or crowd: before the stage, short of her arrival, within 2 m of its floor", { skip: !venueFiles && "no local store here" }, () => {
   for (const h of HALLS.filter((x) => placeOf(x.place)?.venue)) {
     const r = "figures" in h.reach
-      ? figuresReach(figures(gltfJson(`${STORE}/stage/3d_stage_${h.place}.glb`), h.reach.figures), STAGE_CAMERAS[h.reach.stage].stand.position[2])
+      ? figuresReach(figures(gltfJson(`${STORE}/stage/3d_stage_${h.place}.glb`), h.reach.figures), STAGE_CAMERAS[h.place].stand.position[2])
       : areaReach(JSON.parse(readFileSync(`${STORE}/crowd/3d_stage_${h.reach.crowd}_audience.json`, "utf8")), h.reach.area, REACH_MARGIN);
     assert.ok(r, `${h.id} has a reach`);
     // (her arrival spot, places.ts spawn: within the inReach height of the reach's floor, so she can walk on into it)
     const spawn = placeOf(h.place).spawn;
     assert.ok(Math.abs(spawn.y - r.y) < 2, `${h.id}: reach y ${r.y.toFixed(2)} against her floor ${spawn.y}`);
-    assert.ok(r.x0 < 0 && r.x1 > 0 && r.z0 < spawn.z, `${h.id}: before the stage, across its centre line`);
+    // (between the stage's front, z 0, and her arrival behind the audience, across the centre line she arrives on)
+    assert.ok(r.x0 < 0 && r.x1 > 0 && r.z0 > 0 && r.z1 < spawn.z, `${h.id}: z ${r.z0.toFixed(2)}…${r.z1.toFixed(2)}, arriving at ${spawn.z}`);
   }
 });

@@ -757,8 +757,9 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
   crowd's centre block on the arena floor (area 2, `Arena_A3`: its area 0 is a side block lower down), the beach from its
   front block (area 0). The dome's and the beach's crowds show while a song plays, in their own colours: the dome's
   defaults are black and dark blue in all 16 areas, so in its own colours it hardly shows. Measured from the local
-  store (`halls.test.mjs`): each reach lies before its stage across its centre line, within 2 m of her arrival spot's
-  floor.
+  store (`halls.test.mjs`): each reach lies across the centre line between the stage's front (z 0) and her arrival
+  spot, within 2 m of its floor, so she walks on into it. A concert's line in the picker gives its date and the version
+  it was held in, the version left out where it's the picker's own title (a venue, the undecorated 2nd hall).
 
 Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store, with the reference's backup as
 `live/campus-mirror/`, which the bucket doesn't have yet): in the 1st hall at (0, 12) "Start performance", the picker's

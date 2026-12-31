@@ -89,8 +89,10 @@ export class HallConcerts {
     const shows = reach ? (await Promise.all(hall.lives.map((id) => this.concert(hall, id, reach)))).filter((s): s is LiveShow => s !== null) : [];
     this.registering = false;
     if (this.disposed || this.at !== place) return;
-    // (those that didn't load tried again in a while, the others meanwhile in reach)
-    this.partial = shows.length < hall.lives.length;
+    // (those that didn't load tried again in a while, the others meanwhile in reach; a stage without figures in front of
+    // its Stand camera won't have them later)
+    if (!reach && "figures" in hall.reach) console.warn(`[campus] ${hall.name}'s concerts unavailable: no audience figures before its Stand camera`);
+    this.partial = reach ? shows.length < hall.lives.length : !("figures" in hall.reach);
     this.retryAt = performance.now() + REGISTER_RETRY_MS;
     if (!reach || !shows.length) return;
     const venue: Venue = {
@@ -98,7 +100,8 @@ export class HallConcerts {
       start: (show, song) => this.start(hall, venue, show as LiveShow, song),
     };
     this.venue = this.session.venues.add(venue);
-    console.info(`[campus] ${hall.name}: ${shows.length} of ${hall.lives.length} concerts`);
+    const f = (v: number) => v.toFixed(3);
+    console.info(`[campus] ${hall.name}: ${shows.length} of ${hall.lives.length} concerts, reach x ${f(reach.x0)}…${f(reach.x1)}, z ${f(reach.z0)}…${f(reach.z1)} at y ${f(reach.y)}`);
   }
 
   /**
@@ -112,7 +115,7 @@ export class HallConcerts {
       return layout && areaReach(layout, r.area, REACH_MARGIN);
     }
     if ("figures" in r) {
-      const stand = stageCameras(r.stage)?.stand;
+      const stand = stageCameras(hall.place)?.stand;
       return stand ? figuresReach(this.stage.figurePositions(r.figures), stand.position[2]) : null;
     }
     return r;
@@ -125,11 +128,12 @@ export class HallConcerts {
     if (!index) return null;
     const n = index.stage?.match(/^3d_stage_(\d+)$/)?.[1];
     if (!n || !hall.stages.includes(n)) {
-      console.warn(`[campus] ${id} unavailable here: its stage ${index.stage} isn't a version of the ${hall.name}`);
+      console.warn(`[campus] ${id} unavailable here: its stage ${index.stage} isn't one of ${hall.name}'s`);
       return null;
     }
     const lit = hall.lit.includes(id);
-    const subtitle = [dateOf(id), STAGE_NAMES[n]].filter(Boolean).join("  ·  ");
+    // (the version it was held in, where that says more than the picker's title)
+    const subtitle = [dateOf(id), STAGE_NAMES[n] !== hall.name ? STAGE_NAMES[n] : null].filter(Boolean).join("  ·  ");
     try {
       return new LiveShow(this.stage, index, base, id, index.title, subtitle, index.title, reach, hall.crowd, { note: lit ? null : hall.note, lit });
     } catch (e) {

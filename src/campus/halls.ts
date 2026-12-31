@@ -1,5 +1,6 @@
 import type { AudienceStageJson } from "../live/audience";
 import type { VenueParts } from "../live/liveVenue";
+import { PLACES, placeOf } from "./places.ts";
 
 /**
  * The concerts the walk plays where they were held (port plan item 23, docs/campus.md "Hall concerts"): the Unity walk's
@@ -51,7 +52,7 @@ export interface Hall {
   /** Its venue's id on the session, and its name (the picker's title). */
   id: string;
   name: string;
-  /** The place it's in (places.ts): a reference hall (in any of its lights). */
+  /** The place it's in (places.ts): a reference hall (in any of its lights), or a venue's own stage. */
   place: string;
   /** The stages its concerts may be on (`CampusSeason.IsVersionOf`): a concert on another is left out. */
   stages: readonly string[];
@@ -72,11 +73,12 @@ export interface Hall {
   reach: Reach | CrowdBlock | Figures;
 }
 
-/** The floor where a stage's own audience figures stand (`figuresReach`), read from the stage as loaded. */
+/**
+ * The floor where the place's own audience figures stand (`figuresReach`), read from its stage as loaded (a venue: its
+ * place is its stage, whose Stand camera bounds them).
+ */
 export interface Figures {
   figures: string;
-  /** The stage whose Stand camera bounds them (stageCameras.json). */
-  stage: string;
 }
 
 /** A block of a stage's crowd (`3d_stage_<stage>_audience.json`'s `area`): `HallConcerts.CrowdBlockReach`. */
@@ -163,13 +165,8 @@ export const STAGE_NAMES: Readonly<Record<string, string>> = {
   "35": "2nd music hall, 2025-06",
   "37": "2nd music hall, 2025-10",
   "39": "2nd music hall, 2026-03",
-  // (the venues' as places.ts has them)
-  "21": "Kanazawa Castle Park",
-  "23": "Prefectural library",
-  "04": "Mt. Utatsu",
-  "02": "Kanazawa Station east plaza",
-  "30": "The dome",
-  "36": "Tokumitsu beach",
+  // (the venues' as places.ts names them)
+  ...Object.fromEntries(PLACES.filter((p) => p.venue && p.stage).map((p) => [p.stage!, p.en])),
 };
 
 export const HALLS: readonly Hall[] = [
@@ -184,22 +181,21 @@ export const HALLS: readonly Hall[] = [
     lit: ["fes-20251031", "fes-20260330"], note: UNLIT, crowd: true, shift: 0, reach: { crowd: "26", area: 0 },
   },
   // the off-campus venues, in the order of their concerts' dates
-  venue("castle", "21", ["fes-20231129"], UNLIT, false, { figures: VENUE_FIGURE, stage: "21" }),
-  venue("library", "23", ["fes-20240131"], UNLIT, false, { figures: VENUE_FIGURE, stage: "23" }),
-  venue("utatsu", "04", ["fes-20240429"], UNLIT, false, { figures: VENUE_FIGURE, stage: "04" }),
-  venue("station", "02", ["fes-20240731"], UNLIT, false, { figures: VENUE_FIGURE, stage: "02" }),
+  venue("castle", "21", ["fes-20231129"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("library", "23", ["fes-20240131"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("utatsu", "04", ["fes-20240429"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("station", "02", ["fes-20240731"], UNLIT, false, { figures: VENUE_FIGURE }),
   venue("dome", "30", ["fes-20250126", "fes-20250126-2"], "No song lighting, crowd tracks or screens in the data", true, { crowd: "30", area: 2 }),
   venue("beach", "36", ["fes-20250829"], UNLIT, true, { crowd: "36", area: 0 }),
 ];
 
 /** An off-campus venue: its stage is its place (places.ts names it), one version, no song lighting, no shift. */
 function venue(id: string, stage: string, lives: string[], note: string, crowd: boolean, reach: Hall["reach"]): Hall {
-  return { id, name: STAGE_NAMES[stage], place: stage, stages: [stage], lives, lit: [], note, crowd, shift: 0, reach };
+  return { id, name: placeOf(stage)!.en, place: stage, stages: [stage], lives, lit: [], note, crowd, shift: 0, reach };
 }
 
 /** The hall in a place, or null. */
 export const hallIn = (place: string) => HALLS.find((h) => h.place === place) ?? null;
-
 
 /**
  * What of a concert's stage loads with it: the venue's own particles and time-driven objects always; its song lighting
