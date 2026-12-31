@@ -268,7 +268,8 @@ with the voice `null` where a shot follows a line without one.
 
 `uv run scripts/make_campus_npcs.py`, in a worktree off an up-to-date `origin/beta`, makes them from that checkout's
 scenarios, `story_index.json` and `src/characters/storySets.ts` and the asset store's The Buds `index.json` and
-`3d/metadata/motions.json`, and removes the `npcs*.json` files there it no longer makes. Until 2026-12-31 the generator
+`3d/metadata/motions.json` (check them first: `uv run scripts/check_store.py live/fes-20251228 3d/metadata`), and
+removes the `npcs*.json` files there it no longer makes; it refuses to run in the main checkout. Until 2026-12-31 the generator
 was hasu-campus's `tools/make_campus_npcs.py`, whose `--site` copied its committed `data/campus/` here (last on
 2026-12-30, from hasu-campus 3ba4411). It moved here unchanged but for its paths: on 2026-12-31, with the same inputs
 (this repo's beta a8d18fc5, a store checked against R2), hasu-campus's copy at 5a1c54a and this one made the same nine

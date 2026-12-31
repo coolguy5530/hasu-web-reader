@@ -42,9 +42,10 @@ Made in coolguy5530/hasu-campus (tools/make_campus_npcs.py, copied here with its
 2026-12-31 (hasu-campus's docs/wind-down.md, step 1); the Unity walk, its roadmap's milestones (M5, M13) and its issue
 numbers below are hasu-campus's (but for this repo's #780).
 
-Usage: uv run scripts/make_campus_npcs.py (in a worktree off an up-to-date origin/beta: it reads that checkout's
-scenarios, story index and story sets, and writes its public/data/campus/, removing the npcs*.json files there it no
-longer makes)
+Usage: uv run scripts/make_campus_npcs.py (in a worktree off an up-to-date origin/beta, never the main checkout: it
+reads that checkout's scenarios, story index and story sets, and writes its public/data/campus/, removing the npcs*.json
+files there it no longer makes). Check the store's copies first: uv run scripts/check_store.py live/fes-20251228
+3d/metadata (CLAUDE.md, "Workflow").
 """
 
 from __future__ import annotations
@@ -602,5 +603,15 @@ def main():
         print(f"removed {', '.join(f.name for f in stale)}: the generator no longer makes them")
 
 
+def refuse_main_checkout():
+    """Never write the main checkout's public/data/campus/ (CLAUDE.md: don't edit it; --site refused it too)."""
+    import subprocess
+    main_checkout = subprocess.run(["git", "-C", str(REPO), "worktree", "list", "--porcelain"], capture_output=True,
+                                   text=True, check=True).stdout.splitlines()[0].removeprefix("worktree ")
+    if Path(main_checkout).resolve() == REPO.resolve():
+        raise SystemExit(f"{REPO} is hasu-web-reader's main checkout: run it in a worktree")
+
+
 if __name__ == "__main__":
+    refuse_main_checkout()
     main()
