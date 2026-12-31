@@ -263,6 +263,7 @@ export class TimelineCameraPlayer {
   /** Load the timelines playing now and next, and drop the others (0.5–1.7 MB each). */
   keep(current: string | null, next: string | null) {
     for (const k of [...this.ready.keys()]) if (k !== current && k !== next && this.ready.get(k)) this.ready.delete(k);
+    if (current) this.load(current);
     if (next) this.load(next);
   }
 

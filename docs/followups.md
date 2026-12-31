@@ -34,9 +34,6 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
-- **Export MP4 doesn't wait for the on-air camera files** (#913) (2026-12-30, from #911's review): `exportReady` →
-  `timedReady` leaves out the on-air camera (`OnAirCamera.loaded(t)`), so an On air export starting in or crossing into a song whose camera
-  file hasn't arrived may hold the last view for its first frames. Not reproduced yet.
 - **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
   `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
   (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms

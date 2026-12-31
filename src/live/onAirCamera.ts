@@ -78,9 +78,20 @@ export class OnAirCamera {
   }
 
   /**
+   * Ask for the song camera files of the timeline playing at t and the next one within 30 s, whichever camera the
+   * switcher shows: only asked for by the song camera's own pose, a song the switcher cuts to after a fixed camera
+   * (an MC) held the last view until its file came, and an offline render waiting on loaded() never asked (#913).
+   * LiveStage.needsUpdate calls it every frame while On air.
+   */
+  prefetch(t: number) {
+    const { current, next, nextStart } = this.songAt(t);
+    this.timelines?.keep(current, next && nextStart - t < 30 ? next : null);
+  }
+
+  /**
    * Whether the files the camera at t needs have arrived: the switcher's track, and the song's camera file while
-   * the switcher is on it (a 404 counts as arrived; the stage's own pose asks for that file). For the headless
-   * captures (scripts/headless_live.mjs), which wait for it before reading the canvas.
+   * the switcher is on it (a 404 counts as arrived; prefetch asks for it). What LiveStage.timedReady (Export MP4,
+   * the headless captures) waits for while On air.
    */
   loaded(t: number): boolean {
     if (this.index.camera && !this.track) return this.trackMissing;
@@ -114,8 +125,8 @@ export class OnAirCamera {
   private timelinePose(t: number, bone: BoneLookup): CameraPose | null {
     const cams = this.timelines;
     if (!cams) return null;
-    const { current, next, start, nextStart } = this.songAt(t);
-    cams.keep(current, next && nextStart - t < 30 ? next : null);
+    this.prefetch(t);
+    const { current, start } = this.songAt(t);
     if (!current) return null;
     return cams.pose(current, t - start, start, bone);
   }
