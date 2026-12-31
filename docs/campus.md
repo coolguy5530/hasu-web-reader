@@ -630,6 +630,64 @@ blocks round the stairs, not the gap. Nothing puts her inside the box (she arriv
 restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
 closing the gap: the gap is the set's, and its cameras never look there.
 
+### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`; port item 26, part 1, 2026-12-31)
+
+D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
+`portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
+doors stay the default) until the campus's doors and the stairs come and phones are checked.
+
+- **Streaming**: in a room of one of the reference's buildings (its suites: the school, the club building with the 2F
+  hallway, the dorm's two floors), the rooms behind its doors load beside it, as far as the memory budget goes, those
+  first whose door she could be at soonest (`roomScheduler.ts`: seconds to the door at the reference's 4.5 m/s, 1.5 times
+  as far for one not in view, a room that's here counted nearer; the reference's `share`), two at a time, a room wanted no
+  longer kept till its memory's needed for another (the least wanted, then the least recently near, goes). E at a door
+  that's still shut asks for its room at once (the reference's `openDoor`) instead of teleporting.
+- **The budget** is the reference's (MEMORY_BUDGETS): on a phone (`isTouch`) 75 MB and every room's textures at most
+  512 px, else 170 MB and 1024 px; 11 rooms. A room's cost is the reference's estimate from the manifest's measured texels
+  (4 bytes a texel and a third more for mipmaps, plus 20 a triangle): the dorm corridor at 1024 px is 98 MB, more than a
+  phone's whole budget, so the rooms next door start with 256 px textures and grow (512, 1024) as she nears them and
+  there's room, the room she's in as large as it goes, and shrink when the memory's short (`sizeRoomTextures`: each
+  picture drawn down from its full size, which three.js keeps, so nothing loads again; made off the frame with
+  `createImageBitmap`, a canvas where it can't resize, and a room coming in is placed only once its pictures are small). Measured 2026-12-31: on a desktop
+  the dorm corridor and all nine of its rooms at 256–512 px, 163 MB; on a phone (390 × 844) the corridor at 512 px and all
+  nine, 73 MB (teleport doors load the corridor alone at 1024 px, 98 MB).
+- **Doors open** once the rooms on both their sides are here: the open leaf swings in (0.7 s, the reference's prism
+  leaves in the doors' measured sizes and colours, `DOOR_SPECS`), and the room behind is seen through the doorway from
+  the first moment: each other room is drawn in a scene of its own, into one shared target (its longer side 512 px on a
+  phone, 768 else) with the walk's camera, clipped 0.16 m behind its door plane (its own shut leaf and wall), framed by a
+  reveal, and laid over the shut door modelled in the wall by a mark that samples it in screen space and takes the depth
+  of a plane 0.2 m in front of the door (so people and the open leaf stand in front of it). Rooms that overlap in space
+  never show in each other.
+- **Walking through**: her floor and walls are every loaded room's own surfaces (`Ground`, placed where the suite puts
+  each room, `place`), each counted only on its own side of its open doorways, and in an open doorway the walls (the
+  shut leaf modelled there) don't stop her (`setAccept`), as the reference's `_support` and `clampMove` count its rooms.
+  She's in another room once she's 0.2 m past its door plane (past the shut leaf modelled in it), the smallest room whose
+  own floor carries her, as the reference decides; then it's her place, with no loading: the room she's in stays at the
+  origin as the walk keeps every room, so everything turns round onto the new one (her, the camera's yaw), and its doors,
+  hosts, wardrobe and light are found as after a teleport.
+- **Seen from behind her** (the reference is seen from her eyes): the room drawn is the one the camera is in, not
+  necessarily hers. Walking through a door she's in the next room before the camera behind her is: the room the camera's
+  still in stays drawn round it, and she's drawn into the doorway's picture of the next room with it, till the camera
+  follows her through. The camera comes into another room only through an open doorway (its line to her crossing the
+  opening 6 cm in from the jambs), never through a wall: a room that's here is drawn only through its doorways, so from
+  outside it would be void (first seen in the dorm corridor, the camera backing out through the wall into Rurino's room).
+  Which room a point is in is the smallest room whose box holds it, here or not: the dorm corridor's box holds all nine
+  members' rooms.
+- **Open leaves and the camera**: the dorm's doors swing 105° out into its corridor (`DORM_SWING`), across the line behind
+  her at the next door: a leaf between her and the camera is hidden for that picture (`clearLeaves`), as a wall drawn
+  towards her lets the camera through, and a member's room's door stops the camera only while it's shut.
+- **Checked** in headless Chrome (2026-12-31): the 2F hallway's club room and lesson room streamed and their doors open
+  with the rooms seen through them; into the lesson room through L12 and back, and into Kaho's room through door 23 and
+  back out on a phone (390 × 844, its budget), step by step, the camera following through the doorway.
+  While the camera's still in the room she's left, the next room's picture shows its other doors shut (their modelled
+  leaves: only the doorway's own open leaf goes into the picture).
+- **Not yet** (item 26's next parts): the open stairs (the club building's lobby up to the 2F hallway, the classroom
+  corridor up the school stairs), the dorm's stair hand-off between its two floors (the reference's guest suite), the
+  campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
+  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips; her
+  cloth carried across a switch (#938: `placeAt` starts it again from rest).
+  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`.
+
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 
 Where the game has a room both as a With×MEETS stream set (`3d_stage_NN`) and a story set (`ppadv…`), the walk has the

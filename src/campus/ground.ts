@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
-import { slices } from "./referenceTasks";
+import { slices } from "./referenceTasks.ts"; // (.ts: ground.test.mjs runs it in node)
 
 /**
  * Where she can walk on the campus: one bounding volume tree (three-mesh-bvh) over the venue's solid surfaces in world
@@ -21,6 +21,8 @@ export const RADIUS = 0.25;
 export const LEVEL = 0.6;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
+const normal = new THREE.Vector3(), spot = new THREE.Vector3(), inverse = new THREE.Matrix4();
+const IDENTITY = new THREE.Matrix4(), isIdentity = (m: THREE.Matrix4) => m.equals(IDENTITY);
 
 /** A floor built elsewhere: its triangles in world space, their tree (MeshBVH.serialize's roots, the index it reordered), the box round them. */
 export interface BuiltFloor {
@@ -42,6 +44,11 @@ interface Part {
    * tree reorders the triangles but not the vertices).
    */
   twoSided: Uint8Array;
+  /**
+   * Which of its hits count (a point in the ground's space, and whether it's on a level surface, a floor): all, or for a
+   * room among others (seamless doors, suiteStream.ts), only those on its own side of its doorways.
+   */
+  accept: ((p: THREE.Vector3, level: boolean) => boolean) | null;
 }
 
 export class Ground {
@@ -82,7 +89,7 @@ export class Ground {
       geometry.boundingBox = this.box.clone();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
       mesh.raycast = acceleratedRaycast;
-      this.parts = [{ geometry, mesh, twoSided }];
+      this.parts = [{ geometry, mesh, twoSided, accept: null }];
       this.meshes = [mesh];
       return;
     }
@@ -142,8 +149,36 @@ export class Ground {
     this.box.copy(geometry.boundingBox!);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     mesh.raycast = acceleratedRaycast;
-    this.parts = [{ geometry, mesh, twoSided }];
+    this.parts = [{ geometry, mesh, twoSided, accept: null }];
     this.meshes = [mesh];
+  }
+
+  /**
+   * Puts its surfaces somewhere else, as a room among others is placed (seamless doors: a neighbouring room's floor where
+   * its suite puts it beside the room she's in): moved by `x, y, z` and turned `yaw` about y, as from its space when built.
+   * The rays find it there (three's raycaster honours its meshes' transforms), and `triangles`, `near` and `drawn` too.
+   */
+  place(x: number, y: number, z: number, yaw: number) {
+    if (!this.owned) return;
+    for (const { mesh } of this.parts) {
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(0, yaw, 0);
+      mesh.updateMatrixWorld(true);
+    }
+  }
+
+  /** Which of its hits count from now on (Part.accept; null: all). Its own surfaces only. */
+  setAccept(accept: ((p: THREE.Vector3, level: boolean) => boolean) | null) {
+    if (!this.owned) return;
+    for (const p of this.parts) p.accept = accept;
+  }
+
+  /** The rays' hits that count (their part's accept), nearest first. */
+  private cast(): THREE.Intersection[] {
+    const hits = this.caster.intersectObjects(this.meshes, false);
+    if (!this.parts.some((p) => p.accept)) return hits;
+    // (a placed part is only ever turned about y: its faces' level is their normal's y as it is)
+    return hits.filter((h) => this.parts.find((p) => p.mesh === h.object)!.accept?.(h.point, !!h.face && Math.abs(h.face.normal.y) >= LEVEL) ?? true);
   }
 
   /**
@@ -171,10 +206,15 @@ export class Ground {
     const keep: number[] = [];
     const kept: Float32Array[] = [];
     let vertices = 0;
-    for (const { geometry } of parts) {
+    for (const { geometry, mesh } of parts) {
       const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
       const idx = geometry.getIndex()!;
-      const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
+      const ix = idx.array as Uint32Array;
+      let p = pos.array as Float32Array;
+      if (!isIdentity(mesh.matrixWorld)) { // (placed: its vertices where it's placed)
+        p = Float32Array.from(p);
+        for (let i = 0; i < p.length; i += 3) spot.fromArray(p, i).applyMatrix4(mesh.matrixWorld).toArray(p, i);
+      }
       const overlaps = (a: number, b: number, c: number) => {
         const [ax, bx, cx, az, bz, cz] = [p[a * 3], p[b * 3], p[c * 3], p[a * 3 + 2], p[b * 3 + 2], p[c * 3 + 2]];
         return Math.max(ax, bx, cx) >= within.minX && Math.min(ax, bx, cx) <= within.maxX
@@ -245,7 +285,7 @@ export class Ground {
   floorsUnder(x: number, z: number, top: number, bottom: number): number[] {
     this.caster.set(new THREE.Vector3(x, top, z), DOWN);
     this.caster.far = top - bottom;
-    return this.caster.intersectObjects(this.meshes, false)
+    return this.cast()
       .filter((h) => h.face && Math.abs(h.face.normal.y) >= LEVEL)
       .map((h) => h.point.y);
   }
@@ -275,7 +315,7 @@ export class Ground {
     this.caster.set(new THREE.Vector3(x, top, z), DOWN);
     this.caster.far = far;
     let low: number | null = null;
-    for (const h of this.caster.intersectObjects(this.meshes, false)) {
+    for (const h of this.cast()) {
       if (h.face && h.face.normal.y > 0.7 && (low === null || h.point.y < low)) low = h.point.y;
     }
     return low;
@@ -293,7 +333,7 @@ export class Ground {
         const o = new THREE.Vector3(from.x + side.x * s, from.y + up, from.z + side.z * s);
         this.caster.set(o, dir);
         this.caster.far = far + RADIUS;
-        for (const h of this.caster.intersectObjects(this.meshes, false)) {
+        for (const h of this.cast()) {
           if (!h.face || Math.abs(h.face.normal.y) >= LEVEL) continue;
           free = Math.min(free, Math.max(0, h.distance - RADIUS));
           break;
@@ -336,8 +376,9 @@ export class Ground {
     const far = dir.length();
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
-    for (const hit of this.caster.intersectObjects(this.meshes, false)) {
-      if (camerasSide && hit.face && hit.face.normal.dot(dir) < 0 && !this.parts.find((p) => p.mesh === hit.object)!.twoSided[hit.face.a]) continue;
+    for (const hit of this.cast()) {
+      // (its face's normal is in its mesh's space: turned as the mesh is, for a placed room's)
+      if (camerasSide && hit.face && normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).dot(dir) < 0 && !this.parts.find((p) => p.mesh === hit.object)!.twoSided[hit.face.a]) continue;
       return hit.distance;
     }
     return null;
@@ -345,15 +386,18 @@ export class Ground {
 
   /** Whether a surface comes within `r` of `p` (m): a camera's near clip in a wall (the talk camera's). */
   near(p: THREE.Vector3, r: number): boolean {
-    return this.parts.some(({ geometry }) =>
-      (geometry.boundsTree as MeshBVH).closestPointToPoint(p, { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r) !== null);
+    // (a placed part: the point into its space as built; it's only moved and turned, so distances stay. The tree's
+    // threshold only skips boxes: a leaf it opens gives its nearest triangle however far)
+    return this.parts.some(({ geometry, mesh }) => ((geometry.boundsTree as MeshBVH).closestPointToPoint(
+      isIdentity(mesh.matrixWorld) ? p : spot.copy(p).applyMatrix4(inverse.copy(mesh.matrixWorld).invert()),
+      { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r)?.distance ?? Infinity) <= r);
   }
 
   /** The first surface along the ray from `from` along `dir` (unit) within `far` (m), as a point (the debug mode's teleport). */
   hit(from: THREE.Vector3, dir: THREE.Vector3, far: number): THREE.Vector3 | null {
     this.caster.set(from, dir);
     this.caster.far = far;
-    return this.caster.intersectObjects(this.meshes, false)[0]?.point ?? null;
+    return this.cast()[0]?.point ?? null;
   }
 
   get triangleCount(): number {
@@ -366,7 +410,12 @@ export class Ground {
    */
   drawn(material: THREE.Material): THREE.Group {
     const g = new THREE.Group();
-    for (const p of this.parts) g.add(new THREE.Mesh(p.geometry, material));
+    for (const p of this.parts) {
+      const m = new THREE.Mesh(p.geometry, material);
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(p.mesh.matrixWorld); // (where it's placed)
+      g.add(m);
+    }
     return g;
   }
 

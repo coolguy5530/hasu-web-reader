@@ -46,6 +46,7 @@ import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from ".
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, roomDoors, type RoomDoor } from "./suiteLayout";
 import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom";
+import { SuiteStream, type Switch } from "./suiteStream";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
@@ -109,6 +110,11 @@ function camerasSideOnly(p: Place | null): boolean {
   if (!p) return false;
   if (p.kind === "room") return !p.id.startsWith("music_hall");
   return p.kind === "storySet" || p.id === "24";
+}
+
+/** What a reference room gets of the walk's own, loaded as the place or beside it (seamless): the 2F hallway the council room's plaque by its door. */
+function dressRoom(room: LoadedRoom) {
+  if (room.meta.id === "hallway_2f") room.group.add(councilPlaque());
 }
 
 /** Where the segment from `from` to `to` first enters `box` (m from `from`), or null; none from inside it (Unity's casts). */
@@ -350,6 +356,17 @@ export class CampusStage {
   private disposed = false;
   private resizeObserver: ResizeObserver;
   private lowMemory = isTouch();
+  /**
+   * Seamless doors between a building's rooms (`?seamless`, port plan item 26, suiteStream.ts): the rooms beside the one
+   * she's in stream in, and their doors open to walk through. Teleport doors without it, the reference's own default.
+   */
+  private seamless = (() => {
+    const q = new URLSearchParams(location.search);
+    return q.has("seamless") && q.get("seamless") !== "0";
+  })();
+  /** The building she's in, streamed (seamless doors), or null. */
+  private stream: SuiteStream | null = null;
+
   /** The way the camera looks (rad about y, as her facing: 0 looks along +z; set to hers at the start) and its pitch. */
   private camYaw = 0;
   private camPitch = FOLLOW.pitch;
@@ -1093,13 +1110,55 @@ export class CampusStage {
   /** The door she's at (doors.ts doorAt), or null (none, or in a minigame). */
   doorHere(): Door | null {
     const p = this.player;
-    return p && !this.minigames.active ? doorAt(this.doors, p.position.x, p.position.y, p.position.z) : null;
+    if (!p || this.minigames.active) return null;
+    // (a seamless doorway that stands open is walked through, not used)
+    const doors = this.stream ? this.doors.filter((d) => !this.stream!.isOpen(d.id)) : this.doors;
+    return doorAt(doors, p.position.x, p.position.y, p.position.z);
+  }
+
+  /**
+   * Seamless doors, each frame: the building's rooms streamed for where she is (and its doors opened), her floor theirs,
+   * the cameras stopped at its open doorways; walked into another room, she's there (switchRoom).
+   */
+  private stepStream(p: CampusMember, dt: number) {
+    const s = this.stream!;
+    const head = p.position.clone();
+    head.y += 1.4;
+    const sw = s.update(dt, { x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw },
+      (x, y, z) => s.walkable.sightline(head, new THREE.Vector3(x, y, z)) === null);
+    if (sw) this.switchRoom(sw);
+    this.walkable = s.walkable;
+  }
+
+  /**
+   * She's walked through a seamless doorway into another room of the building: it's her place now, with no loading
+   * (changePlace's work but the load): her and the camera turned onto its space, its doors, hosts, wardrobe and light.
+   */
+  private switchRoom(sw: Switch) {
+    const p = this.player!;
+    this.placeLoads++; // (what was under way for the last room is dropped)
+    this.setTalking(null);
+    this.freeHosts();
+    const to = sw.toNew(p.position.x, p.position.y, p.position.z, p.yaw);
+    this.camYaw += to.yaw - p.yaw;
+    p.placeAt(new THREE.Vector3(to.x, to.y, to.z), to.yaw);
+    this.indoor = sw.room;
+    this.scene.background = sw.room.background;
+    const place = placeOf(sw.room.meta.id)!;
+    this.place = place.id;
+    this.roomScene = sw.room.meta.id;
+    this.wardrobe = null;
+    this.findWardrobe(place, sw.room.group);
+    void this.findDoors();
+    campusLog(`walked into ${sw.room.meta.id}`);
   }
 
   /** Through a door (`CampusBootstrap.Interact`'s IntoRoom and Exit): to its place, arriving where it says. */
   private useDoor(d: Door): boolean {
     const place = placeOf(d.to);
     if (!place || this.walk.busy) return false;
+    // (seamless: a shut door between two rooms of the building loads the room behind it, then opens)
+    if (this.stream?.openDoor(d.id)) return true;
     const { x, y, z, yaw } = d.arrive;
     void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw, door: true });
     return true;
@@ -1127,7 +1186,7 @@ export class CampusStage {
     if (at !== CAMPUS_PLACE) {
       const outdoor = scene ? [...roomDoors(scene, m)].filter(([id]) => OUTDOOR_PORTALS.some((p) => p.id === id)).map(([, d]) => d) : [];
       const doors = placeOf(at)?.owner ? [...outdoor, DORM_ROOM_DOOR] : outdoor;
-      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w), cos: Math.cos(d.out), sin: Math.sin(d.out) }));
+      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w), cos: Math.cos(d.out), sin: Math.sin(d.out), member: d === DORM_ROOM_DOOR }));
     }
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
     this.makeHosts();
@@ -1249,8 +1308,15 @@ export class CampusStage {
     applyLight(DEFAULT_LIGHT);
     this.place = place.id;
     this.roomScene = id;
-    // (the 2F hallway: the council room's plaque by its door)
-    if (id === "hallway_2f") room.group.add(councilPlaque());
+    // (seamless doors: the rooms beside it stream in; her floor is theirs and hers, each on its own side of its doors)
+    dressRoom(room);
+    const ref = this.seamless ? SuiteStream.suiteOf(id!) : null;
+    if (ref) {
+      this.stream = new SuiteStream(this.renderer, this.loader, await roomManifest(), ref.suiteId, ref.slotId, room, this.walkable, this.lowMemory,
+        () => (this.player ? [this.player.stand, this.player.shadow] : []), dressRoom);
+      this.ground.add(this.stream.host);
+      this.walkable = this.stream.walkable;
+    }
     this.findWardrobe(place, room.group);
     void this.findDoors();
   }
@@ -1383,6 +1449,12 @@ export class CampusStage {
       disposeRoom(this.room);
       this.room.removeFromParent();
       this.room = null;
+    }
+    // (the building's other rooms and every room's surfaces, hers too, with the stream; her room below)
+    if (this.stream) {
+      this.stream.dispose();
+      this.stream = null;
+      this.walkable = null;
     }
     if (this.indoor) {
       this.indoor.group.removeFromParent();
@@ -1989,6 +2061,8 @@ export class CampusStage {
       this.storyDof ??= new StoryDof(this.renderer, InspixBloom.supported(this.renderer));
       this.storyDof.set({ enabled: true, focusDistance: dof[0], focalLength: dof[1], aperture: dof[2] }, 0, now);
     } else this.storyDof?.set(undefined, 0, now);
+    // (seamless: what's behind the open doorways in view, drawn for this camera just before the frame)
+    if (this.stream) this.stream.renderPortals(this.camera);
     if (!this.storyDof?.active) {
       this.setting.render(this.camera, true, v);
       // (the frame's target goes with the talk: a phone's memory; the blur's kept, its programs compiled, as the reader keeps it)
@@ -2659,6 +2733,7 @@ export class CampusStage {
     for (const m of this.members) this.moveMember(m, dt);
     // (a quest scene's cast play their motions where it stands them: no steps of their own)
     for (const m of this.sceneCast) m.step(dt);
+    if (this.stream && p && !this.walk.busy) this.stepStream(p, dt);
     perf.mark("walk");
     this.staging.update(dt);
     for (const m of this.everyone()) m.finish(dt);
@@ -2853,7 +2928,7 @@ export class CampusStage {
   private doorRay = new THREE.Ray();
   private doorAt = new THREE.Vector3();
   /** The room's doors as the cameras meet them (findDoors; none on the campus or before the manifest's in). */
-  private cameraDoors: (RoomDoor & { box: THREE.Box3; cos: number; sin: number })[] = [];
+  private cameraDoors: (RoomDoor & { box: THREE.Box3; cos: number; sin: number; member: boolean })[] = [];
   private doorFrom = new THREE.Vector3();
   private doorTo = new THREE.Vector3();
 
@@ -2861,6 +2936,7 @@ export class CampusStage {
   private roomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
     let first: number | null = null;
     for (const d of this.cameraDoors) {
+      if (d.member && this.stream?.anyOpen) continue; // (seamless: her room's door stands open onto the corridor)
       const hit = entersBox(d.box, toDoorFrame(d, from, this.doorFrom), toDoorFrame(d, to, this.doorTo), this.doorRay, this.doorAt);
       if (hit !== null && (first === null || hit < first)) first = hit;
     }
@@ -2883,11 +2959,17 @@ export class CampusStage {
     // (in rooms only what's drawn towards the camera stops it: a room's wall behind her, seen from inside, lets it through;
     // in a room its doors too: past one the camera would stand outside the room)
     let hit = this.walkable?.sightline(target, eye, this.camerasSide) ?? null;
+    // (seamless: into another room of the building only through an open doorway, never through a wall: that room is
+    // drawn only through its doorways; there every surface stops it)
+    if (this.stream && !this.stream.cameraMay(target, target.clone().addScaledVector(back, hit === null ? d : Math.max(0, hit - 0.15)))) {
+      hit = this.walkable?.sightline(target, eye, false) ?? hit;
+    }
     const door = this.roomDoor(target, eye);
     if (door !== null && (hit == null || door < hit)) hit = door;
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     d = this.inFrontOfLeaves(target, back, d, dt);
     this.camera.position.copy(target).addScaledVector(back, d);
+    this.stream?.clearLeaves(target, this.camera.position); // (seamless: an open leaf between her and the camera)
     // (its own up and lens, which a show's camera may have tilted or zoomed)
     this.camera.up.set(0, 1, 0);
     if (this.camera.fov !== WALK_FOV) {

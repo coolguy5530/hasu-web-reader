@@ -192,6 +192,71 @@ async function remake(from: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial
   return mat;
 }
 
+/** Each texture source's full-size picture, kept while its room lives, to size it again (sizeRoomTextures). */
+const originals = new WeakMap<object, TexImageSource & { width: number; height: number }>();
+
+/** The width each texture source was last asked for (sizeRoomTextures): a picture made for an earlier ask is dropped. */
+const asked = new WeakMap<object, number>();
+
+/**
+ * A room's textures at most `maxTex` pixels along their longer side (seamless doors, suiteStream.ts: the rooms next
+ * door small, as the reference's glb-loader resizes them, the room she's in as large as the budget gives): each picture
+ * drawn down from its full size, kept (as three.js keeps every texture's picture after it's uploaded), so a room grows
+ * back without loading again. Its lightmaps share their pictures with their textures (clones), so they follow. The
+ * pictures are made off the frame (createImageBitmap; a canvas where it can't resize) and swapped in when `done`
+ * resolves. `texels`: what it has then (a texture's mipmaps on top: the reference's estimate counts 4/3).
+ */
+export function sizeRoomTextures(group: THREE.Object3D, maxTex: number): { texels: number; done: Promise<void> } {
+  const sources = new Set<{ data: unknown; needsUpdate: boolean }>();
+  group.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const mat = m as THREE.MeshLambertMaterial;
+      for (const t of [mat.map, mat.lightMap, mat.emissiveMap]) if (t?.source) sources.add(t.source as unknown as { data: unknown; needsUpdate: boolean });
+    }
+  });
+  let texels = 0;
+  const jobs: Promise<void>[] = [];
+  for (const src of sources) {
+    const full = originals.get(src) ?? (src.data as (TexImageSource & { width: number; height: number }) | null);
+    if (!full?.width || !full.height) continue;
+    originals.set(src, full);
+    const k = Math.min(1, maxTex / Math.max(full.width, full.height));
+    const w = Math.max(1, Math.round(full.width * k)), h = Math.max(1, Math.round(full.height * k));
+    texels += w * h;
+    asked.set(src, w);
+    const now = src.data as { width?: number; height?: number };
+    if (now?.width === w && now.height === h) continue;
+    const swap = (data: TexImageSource & { width: number; height: number }) => {
+      if (asked.get(src) !== w) {
+        if (data !== full && data instanceof ImageBitmap) data.close();
+        return;
+      }
+      const old = src.data;
+      src.data = data;
+      src.needsUpdate = true;
+      if (old !== full && old instanceof ImageBitmap) old.close(); // (its own smaller picture, made here)
+    };
+    if (k === 1) { swap(full); continue; }
+    const drawn = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext("2d")!.drawImage(full as CanvasImageSource, 0, 0, w, h);
+      return canvas;
+    };
+    jobs.push(createImageBitmap(full as ImageBitmapSource, { resizeWidth: w, resizeHeight: h, resizeQuality: "high", premultiplyAlpha: "none", colorSpaceConversion: "none" })
+      .then((b) => {
+        if (b.width === w && b.height === h) return b;
+        b.close(); // (a browser that doesn't resize)
+        return drawn();
+      }, drawn)
+      .then(swap));
+  }
+  return { texels, done: Promise.all(jobs).then(() => undefined) };
+}
+
 /** Free a room's GPU memory: its geometries, materials and every texture on them (its lightmaps too). */
 export function disposeReferenceRoom(group: THREE.Object3D) {
   group.traverse((o) => {
