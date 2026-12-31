@@ -27,7 +27,7 @@ interface Part {
   /** A mesh that's never drawn, for the raycaster (it asks the tree through the geometry's boundsTree). */
   mesh: THREE.Mesh;
   /**
-   * Per vertex: its mesh is drawn from both sides (a double-sided material), for sightline's frontOnly (per vertex, as the
+   * Per vertex: its mesh is drawn from both sides (a double-sided material), for sightline's camerasSide (per vertex, as the
    * tree reorders the triangles but not the vertices).
    */
   twoSided: Uint8Array;
@@ -91,7 +91,7 @@ export class Ground {
         v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
         positions.set([v.x, v.y, v.z], (base + i) * 3);
       }
-      // (a mirrored mesh's triangles turned back round, so each faces the way it's drawn: sightline's frontOnly)
+      // (a mirrored mesh's triangles turned back round, so each faces the way it's drawn: sightline's camerasSide)
       const index = mesh.geometry.getIndex();
       const flip = mesh.matrixWorld.determinant() < 0;
       const corner = (i: number) => (index ? index.getX(i) : i);
@@ -245,16 +245,17 @@ export class Ground {
 
   /**
    * The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it).
-   * `frontOnly`: only a surface whose drawn side faces `target` (a room seen from inside: what's behind a one-sided
-   * shell or a room's open side doesn't stop it).
+   * `camerasSide`: only a surface whose drawn side faces the camera (`eye`), which would draw over her; one drawn towards
+   * her alone (a room's wall behind her, seen from inside) doesn't stop it, as the camera behind it sees through its back
+   * (the Unity walk's camera collider in rooms, `CampusColliders.Load` forCamera: the faces' backs only, #798).
    */
-  sightline(target: THREE.Vector3, eye: THREE.Vector3, frontOnly = false): number | null {
+  sightline(target: THREE.Vector3, eye: THREE.Vector3, camerasSide = false): number | null {
     const dir = eye.clone().sub(target);
     const far = dir.length();
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
     for (const hit of this.caster.intersectObjects(this.meshes, false)) {
-      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0 && !this.parts.find((p) => p.mesh === hit.object)!.twoSided[hit.face.a]) continue;
+      if (camerasSide && hit.face && hit.face.normal.dot(dir) < 0 && !this.parts.find((p) => p.mesh === hit.object)!.twoSided[hit.face.a]) continue;
       return hit.distance;
     }
     return null;
