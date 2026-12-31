@@ -693,9 +693,14 @@ doors stay the default) until the campus's doors and the stairs come and phones 
 - **Not yet** (item 26's next parts): the open stairs (the club building's lobby up to the 2F hallway, the classroom
   corridor up the school stairs), the dorm's stair hand-off between its two floors (the reference's guest suite), the
   campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
-  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips; her
-  cloth carried across a switch (#938: `placeAt` starts it again from rest).
+  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
   Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`.
+- **Her cloth through a doorway** (#938, 2026-12-31): the switch moves her into the next room's space with
+  `CampusMember.rebase` (the turn and shift between the two rooms' spaces: where `toNew` puts the origin), which carries her cloth with her
+  (`CostumeCloth.rebase`, main's #955) instead of starting it again from rest as `placeAt` did. Measured on a phone
+  walking through door 23: her cloth particles move at most 28.9 mm in her own frame on the switch frame, against a
+  median of 27.7 mm and a 95th percentile of 44.0 mm on the other frames; with `placeAt` that frame was 455 mm. No test
+  here covers it (main's `tests_sim.rs` and `cloth_check.ts rebase` cover the cloth's part).
 
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 

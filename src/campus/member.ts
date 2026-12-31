@@ -58,6 +58,7 @@ const SAMPLE_HZ = 120;
  * games ease a character over steps. Ours alone: the game has no walk, and the Unity walk's FollowCamera doesn't ease.
  */
 const STEP_EASE_S = 0.1;
+const _up = new THREE.Vector3(0, 1, 0);
 const LIFT_REST = [0];
 
 /**
@@ -671,6 +672,20 @@ export class CampusMember {
     this.stand.rotation.y = yaw;
     this.stand.updateMatrixWorld(true);
     this.cloth?.reset();
+  }
+  /**
+   * Carried with the world through a rigid move of it (`turn` rad about the vertical, as rotation.y turns, then `move`):
+   * a seamless doorway's change of space, which puts the room she walks into at the origin. Everything about her goes on
+   * as it was: her cloth (CostumeCloth.rebase), the turn she's making, a step's ease.
+   */
+  rebase(turn: number, move: THREE.Vector3) {
+    const rot = new THREE.Quaternion().setFromAxisAngle(_up, turn);
+    this.stand.position.applyQuaternion(rot).add(move);
+    this.yaw += turn;
+    this.wantYaw += turn;
+    this.stand.rotation.y = this.yaw;
+    this.stand.updateMatrixWorld(true);
+    this.cloth?.rebase(rot, move);
   }
   /** Moved a little and turned at once (a talk's story camera stepping her to her place): her cloth follows as it would a step. */
   standAt(p: THREE.Vector3, yaw: number) {

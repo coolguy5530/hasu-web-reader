@@ -1140,9 +1140,11 @@ export class CampusStage {
     this.placeLoads++; // (what was under way for the last room is dropped)
     this.setTalking(null);
     this.freeHosts();
-    const to = sw.toNew(p.position.x, p.position.y, p.position.z, p.yaw);
-    this.camYaw += to.yaw - p.yaw;
-    p.placeAt(new THREE.Vector3(to.x, to.y, to.z), to.yaw);
+    // (the new room's space is the old one's turned about the vertical and moved, where its origin goes: she and her cloth
+    // go on in it, #938)
+    const o = sw.toNew(0, 0, 0, 0);
+    this.camYaw += o.yaw;
+    p.rebase(o.yaw, new THREE.Vector3(o.x, o.y, o.z));
     this.indoor = sw.room;
     this.scene.background = sw.room.background;
     const place = placeOf(sw.room.meta.id)!;
