@@ -35,11 +35,14 @@ export const daySkyAt = (slot: DaySlot) => slot !== "Night";
 /**
  * Where a set's root stands on stage 38, in glTF space (`CampusStoryGround`'s frames, x mirrored and the turn reversed,
  * as make_collision.py's FRAMES), and its own pieces the walk hides (paths under its scene root: the gate set models the
- * courtyard side coarsely and rings it with far trees; the courtyard set has a row of the avenue's trees).
+ * courtyard side coarsely and rings it with far trees; the courtyard set has a row of the avenue's trees). The gate's
+ * `lamp` is one mesh of the school front's lamps, steps and rails (z −28 to 11, all on the courtyard's ground): a second,
+ * wider flight over the courtyard's steps up to the school's door, and a second pair of lamps on its lawn. Ours, not the
+ * Unity walk's (2026-12-31, seen from the walk).
  */
 export const FRAMES = {
   courtyard: { at: [-35.532, -4.497, 35.865] as const, yaw: -77.351, hide: ["trees/tree_big"] },
-  gate: { at: [0.057, -1.268, 6.174] as const, yaw: 0, hide: ["shcool", "watari", "trees/tree", "trees/tree_far"] },
+  gate: { at: [0.057, -1.268, 6.174] as const, yaw: 0, hide: ["shcool", "watari", "lamp", "trees/tree", "trees/tree_far"] },
 };
 
 /** Stage 38's pieces the courtyard set stands in for: [group under Sc_bg038_Gakuen_all_00, name; null for the whole group]. */

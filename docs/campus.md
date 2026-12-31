@@ -110,7 +110,9 @@ laid on the campus walk"): one campus, no separate story areas.
   cut), with the gate road's December dressing under a gate set and the night sky (its moon, clouds and snow: the venue
   particles under `pt_Snow` and `SkyEffectSet2512`) and far scenery under a day or evening courtyard, whose own sky dome
   is scaled 3× round the walk (the day's dome, "By day and through the year", steps aside for it). Each set hides its own
-  pieces that are the other's. Hides are shared with the day's (`hides.ts`): a renderer shows once neither holds it.
+  pieces that are the other's (`FRAMES`' `hide`). The gate's also include `lamp` (2026-12-31, ours, not the Unity walk's):
+  one mesh of the school front's lamps, steps and rails, which drew a second, wider flight over the courtyard's steps up to
+  the school's door and a second pair of lamps on its lawn. Hides are shared with the day's (`hides.ts`): a renderer shows once neither holds it.
   The courtyard also takes (2026-12-30, seen from the walk) the school's dark see-through shadow cards
   (`SCHOOL_SHADOWS`: `Sc_bg038_kousyaShadow`, `Sc_bg038_PillarShadow`, beside the groups under `Sc_bg038_Gakuen_all_00`,
   not in them, so matched by name), which
