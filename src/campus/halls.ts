@@ -25,7 +25,7 @@ import { PLACES, placeOf } from "./places.ts";
  * Party have their songs' timelines in the game's bundles: their own lighting, moving lights, screens, effects and song
  * cameras, and On air. The other six keep the stage's own materials, and their crowd its own penlight colours (the
  * exports' stand-ins left out, as the Unity walk leaves them: D4, D5, the user's decision of 2026-12-25). The hall's crowd
- * shows while a song plays, as the walk shows crowds. Start performance is on the crowd's front block, the floor right
+ * shows while a song plays with the walk's toggle on (the bar's Crowd, off by default). Start performance is on the crowd's front block, the floor right
  * before the stage (`3d_stage_NN_audience.json`'s area 0, the same in all five versions). The reference's `music_hall_2`
  * is stage 26's space and its Bloom Garden Party dressing stage 39's, so no shift.
  *
@@ -35,7 +35,7 @@ import { PLACES, placeOf } from "./places.ts";
  * (30) the play-off and its exhibition, Tokumitsu beach (36) A Day in Summer Light. None has song lighting in the data.
  * The four without a crowd layout start from the floor where their scene's own audience figures (`Mob001…`) stand, read
  * from the stage as loaded (`Figures`); the dome from its crowd's centre block on the arena floor (area 2: its area 0
- * is a side stand), the beach from its front block (area 0), their crowds showing while a song plays. The place is the
+ * is a side stand), the beach from its front block (area 0), their crowds showing as the hall's do. The place is the
  * stage, so no shift: a song swaps the place's still stage for the concert's.
  */
 

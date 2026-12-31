@@ -646,17 +646,20 @@ The site's concerts watched where they stand on the walk, ported from the Unity 
   several songs (each song's subtitle, length and note chip). The Buds' stage is the first venue (item 13).
 - **The walk locked and given back**: the session saves the walk (her place and facing, the follow camera's angle and
   distance, the camera's pose and lens) and holds it busy (`performing`: no talks or Walk as meanwhile); the show's
-  performers' walking copies are hidden (`CampusStage.hideMembers`), and the venue's crowd shown where the show asks
-  (`setShowCrowd`, `LiveVenue.enableParts`, item 10). Leaving (the song's end, Leave, a failure) puts it back: the camera
+  performers' walking copies are hidden (`CampusStage.hideMembers`); the venue's crowd stays as the walk's toggle has
+  it (off by default; the show's Crowd button, below). Leaving (the song's end, Leave, a failure) puts it back: the camera
   and lens always, her place only if she walked in the crowd. A failure's words show for 4 s.
 - **Walking in the crowd**: a walkable show starts with her walking among the crowd (the follow camera and her steps,
   the joystick on touch screens); G (or the bar's button) goes to the show's camera and back. The show's own views
   cycle with V; there a drag turns the view and the wheel zooms, within the show's limits (`onViewInput`).
 - **Keys**: a show has the walk's `show` layer: Esc asks "Leave the performance?" (Enter or Leave go; Esc, Stay or a
-  tap round it play on), R Replay, N Next song, V, G; while she walks in the crowd the movement keys go on to the walk.
+  tap round it play on), L the show's songs, B the crowd, R Replay, N Next song, V, G; while she walks in the crowd the movement keys go on to the walk.
 - **The bar** (`ConcertBar`): the song's title, subtitle, clock and progress and its note chip at the top left, the
   buttons on the right (each with its key cap, none on touch screens); "Getting ready…" (or the show's own words) in the
-  middle while it prepares. The walk's HUD and minimap are hidden meanwhile.
+  middle while it prepares. The walk's HUD and minimap are hidden meanwhile. **Songs** (L, where the show has more than
+  one) opens the show's songs in the picker, the one playing marked; the one picked plays from its start without leaving
+  the show (the user, 2026-12-30). **Crowd** (B, where the show has a crowd) switches the venue's crowd: the walk's own
+  toggle, so it stays as left after the show (just "Crowd" on touch screens, its colour saying on or off).
 
 - **The Buds after Snowmelt** (`liveShow.ts`, item 13; the Unity walk's `LiveShow` and `BudsShow`): fes-20251228's six
   songs (the index's song timelines: the English title, or the label's first word, "Overture"; under it the Japanese
@@ -675,9 +678,9 @@ The site's concerts watched where they stand on the walk, ported from the Unity 
 - **The crowd on the road in from the gate** (item 14; the Unity walk's `CampusCrowd`): stage 38's own crowd
   (`3d_stage_38_audience.json`, audience.ts, the venue's `crowd` part), off by default; B or the HUD's pill (just
   "Crowd" on touch screens, its colour saying on or off, the Characters button an icon there, so the row fits beside the
-  minimap at 390 px) shows it while walking. A show that has the crowd shows it too, on a computer only: on a phone it
-  shows during a show only if the toggle has it on (`Visible = UserEnabled || (PerformanceActive && !IsMobile)`, the
-  user's rule, 2026-12-24). She walks through it. It loads the first time it shows, and then stays loaded (hidden) for
+  minimap at 390 px) shows it while walking, and the concert bar's Crowd during a show. Shows keep it off by default
+  too (the user, 2026-12-30; until then a show turned it on on a computer, the Unity walk's
+  `Visible = UserEnabled || (PerformanceActive && !IsMobile)`, 2026-12-24). She walks through it. It loads the first time it shows, and then stays loaded (hidden) for
   the visit. Outside a show it plays The Buds' house-lights stretch before the show (`kyakuden_2512` from the walk's 0 s, looped
   over 600 s), so it moves as it waits. Checked
   2026-12-30 in headless Chrome on a computer and at 390 × 844: off at the start, on with B (or the pill), off again; a
@@ -740,8 +743,8 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
   other six keep the stage's materials. **Start performance** is on the crowd's front block (`3d_stage_26_audience.json`'s
   area 0, its seats' footprint with their axis offsets and 0.5 m round: x −10.523 to 10.571, z 4.239 to 12.566, the same
   in all five versions' layouts), in either of the reference's rooms (the switch's Bloom Garden Party dressing or not:
-  both are their stage's space, no shift). The hall's crowd shows while a song plays, as the walk shows crowds (on a
-  computer; on a phone with the toggle on). It plays only what the dump gives (`VenueHost.crowdFromDumpOnly`, as the Unity
+  both are their stage's space, no shift). The hall's crowd shows while a song plays with the toggle on (the bar's
+  Crowd, off by default). It plays only what the dump gives (`VenueHost.crowdFromDumpOnly`, as the Unity
   walk does: the user, 2026-12-25): the concert's own tracks and the operator's reactions over them, else the hall's own
   penlight colours; the exports' stand-ins (timelines copied from another live: 撫子祭's ten and ALC 第2部's three, all
   of theirs; penlights from the roster or a unit's singers; the stand-in clip over a reaction) are left out
@@ -755,7 +758,7 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
   broadcast are left out, D5). The four without a crowd layout start from the floor where the stage's own figures stand
   (`Mob001…`, read from the still stage as loaded: `CampusStage.figurePositions`, `figuresReach`), the dome from its
   crowd's centre block on the arena floor (area 2, `Arena_A3`: its area 0 is a side block lower down), the beach from its
-  front block (area 0). The dome's and the beach's crowds show while a song plays, in their own colours: the dome's
+  front block (area 0). The dome's and the beach's crowds show (with the toggle on) in their own colours: the dome's
   defaults are black and dark blue in all 16 areas, so in its own colours it hardly shows. Measured from the local
   store (`halls.test.mjs`): each reach lies across the centre line between the stage's front (z 0) and her arrival
   spot, within 2 m of its floor, so she walks on into it. A concert's line in the picker gives its date and the version
