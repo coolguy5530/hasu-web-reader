@@ -21,9 +21,10 @@ export const CAMPUS = "campus";
  * - `room`: one of the reference's rooms (its GLBs, in the light versions `scenes` lists).
  * - `stage`: a game stage scene (`3d_stage_<stage>`): a With×MEETS room or an off-campus venue.
  * - `storySet`: a story 3D set (`set`, src/characters/storySets.ts).
+ * - `council`: the student council room, composed (councilRoom.ts; port plan item 28).
  * - `minigame`: a minigame's own place (port plan items 15–17, 30, 32).
  */
-export type PlaceKind = "campus" | "room" | "stage" | "storySet" | "minigame";
+export type PlaceKind = "campus" | "room" | "stage" | "storySet" | "council" | "minigame";
 
 export interface Place {
   /**
@@ -146,6 +147,10 @@ export const PLACES: readonly Place[] = [
   memberRoom("12", "ppadv241_megumiroom", "慈自室", "Megumi's room", 1023, { named: ["cloth_stand"] }),
   // on the Places list only (the user, 2026-12-30); the story sets have no names in the dump but their ids (the Unity
   // walk's names)
+  // the student council room (D8: kept; composed, the Unity walk's), behind the 2F hallway's middle south door where the
+  // Unity walk has it (the user, 2026-12-30); she comes in 0.87 m inside its sliding doors, facing in (councilRoom.ts
+  // COUNCIL_ENTRY, in the room's own space)
+  { id: "council", ja: "生徒会室", en: "Council room", kind: "council", reach: "door", parent: "hallway_2f", spawn: { x: -2.15, y: 0, z: -2.32, yaw: Math.PI / 2 } },
   { id: "ppadv141_hall", en: "Hall", kind: "storySet", set: "ppadv141_hall", reach: "list", parent: CAMPUS },
   { id: "ppadv111_bath", en: "Bath", kind: "storySet", set: "ppadv111_bath", reach: "list", parent: CAMPUS },
   stage("24", "撮影スタジオ", "Studio", {}),

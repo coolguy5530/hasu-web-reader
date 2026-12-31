@@ -80,8 +80,8 @@ export function campusDoors(m: DoorManifest): Door[] {
  */
 export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
   const room = m.scenes.find((s) => s.id === scene);
-  if (!room) return gameRoomDoors(m, scene);
-  return [...gameRoomDoors(m, scene), ...room.portals.flatMap((q): Door[] => {
+  if (!room) return [...gameRoomDoors(m, scene), ...councilDoors(scene)];
+  return [...gameRoomDoors(m, scene), ...councilDoors(scene), ...room.portals.flatMap((q): Door[] => {
     const at = { x: q.pos[0], y: q.pos[1], z: q.pos[2] };
     if (q.target && q.arrive) {
       const [x, y, z] = q.arrive.pos;
@@ -149,6 +149,25 @@ export function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
       arrive: { x, y: y - EYE, z, yaw: facing(ref.out.arrive!.yaw) },
     }];
   });
+}
+
+/**
+ * The student council room's doors (councilRoom.ts; the user, 2026-12-30): in the 2F hallway, the middle door of its south
+ * wall where the Unity walk has it (`CampusHallway.CouncilDoor` (10.915, 0, 1.60), x mirrored: the reference's hallway is
+ * the story's ppadv148 the Unity walk used), within its reach (`CampusHallway.Door.Reach`, 1.35 m), in at the room's
+ * entry (its place's spawn); in the room, its sliding doors' face ((3.02, 0, −2.32), x mirrored), within 0.8 m (the
+ * entry, 0.87 m in, just out of reach), out to 1.05 m into the hallway facing along it (the Unity walk's threshold).
+ */
+export function councilDoors(scene: string): Door[] {
+  const council = placeOf("council")!, hallway = placeOf("hallway_2f")!;
+  if (scene === "hallway_2f") {
+    const s = council.spawn!;
+    return [{ id: "council", at: { x: -10.915, y: 0, z: 1.6 }, radius: 1.35, to: "council", name: council.en, sign: council.en, arrive: { ...s } }];
+  }
+  if (scene === "council") {
+    return [{ id: "council", at: { x: -3.02, y: 0, z: -2.32 }, radius: 0.8, to: "hallway_2f", name: hallway.en, sign: hallway.en, arrive: { x: -10.915, y: 0, z: 0.55, yaw: Math.PI / 2 } }];
+  }
+  return [];
 }
 
 /** The door she's at: the nearest within its radius on the flat and LEVELS above or below (main.js nearestWithin). */

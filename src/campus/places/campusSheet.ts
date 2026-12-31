@@ -1,7 +1,7 @@
 import { CAMPUS, PLACES, placeOf, type Place } from "../places.ts";
 import { OUTDOOR_PORTALS, STAIR_HANDOFFS, localToSuite } from "../suiteLayout.ts";
 import { toWalk } from "../referenceSpace.ts";
-import { gameRoomDoors, GAME_ROOM_DOORS } from "../doors.ts";
+import { councilDoors, gameRoomDoors, GAME_ROOM_DOORS } from "../doors.ts";
 import type { RoomManifest, RoomMeta } from "../referenceRoom";
 import type { AtlasNode, AtlasSheet, DoorKind } from "./atlas.ts";
 import { FLOORS, arrowTurnOn, behindDormDoor, floorOfSuite, floorRooms, planUv, roomMiddle, type FloorDef, type FloorPlans } from "./floors.ts";
@@ -167,6 +167,12 @@ function floorSheet(
       const d = doors.find((x) => x.id === `door${door}`), p = placeOf(place);
       if (d && p && kaho) nodes.push(node(p, { at: behindDormDoor(door, d.at.z, middle), mapLabel: roomOwnerName(p) }));
     }
+  }
+  if (f.suite === "club") {
+    // (the council room behind the 2F hallway's middle south door, doors.ts councilDoors; the hallway is the building's
+    // anchor, so in its space; not drawn, a node a metre and a half behind the door)
+    const door = councilDoors("hallway_2f")[0], p = placeOf("council");
+    if (door && p) nodes.push(node(p, { at: [door.at.x, door.at.z + 1.5] }));
   }
   // the dormitory's stairs: its other floor's sheet, at the stairs' end on this one (STAIR_HANDOFFS: the stairs' two ends)
   for (const s of STAIR_HANDOFFS) {
