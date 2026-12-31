@@ -45,10 +45,12 @@ import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
-import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, roomDoors, type RoomDoor } from "./suiteLayout";
+import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, makeOutdoorPortalTransform, roomDoors, type RoomDoor } from "./suiteLayout";
 import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom";
 import { SuiteStream, type Switch } from "./suiteStream";
-import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
+import { OutdoorDoors } from "./outdoorDoors";
+import { toWalk } from "./referenceSpace";
+import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom, type RoomManifest } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
 import { moodOf } from "./daylightLook";
@@ -367,6 +369,10 @@ export class CampusStage {
   })();
   /** The building she's in, streamed (seamless doors), or null. */
   private stream: SuiteStream | null = null;
+  /** On the campus, its doors into the buildings, seamless (outdoorDoors.ts), or null. */
+  private outdoorDoors: OutdoorDoors | null = null;
+  /** The campus's own floor (useGround's), without the rooms behind its open doors. */
+  private campusGround: Ground | null = null;
 
   /** The way the camera looks (rad about y, as her facing: 0 looks along +z; set to hers at the start) and its pitch. */
   private camYaw = 0;
@@ -803,7 +809,7 @@ export class CampusStage {
     const sets = this.field && outdoor?.festival && standing ? this.field : null;
     if (this.field) this.field.group.visible = !!sets;
     const extra = [...(outdoor?.floorGrounds() ?? []), ...(sets?.floors() ?? [])];
-    this.walkable = base && extra.length ? Ground.join([base, ...extra]) : base;
+    this.walkable = this.campusGround = base && extra.length ? Ground.join([base, ...extra]) : base;
     const g = this.walkable;
     if (!g) return;
     // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders, and
@@ -860,7 +866,7 @@ export class CampusStage {
       // (the story ground steps aside or back this frame too: its useGround then takes both)
       if (!(this.story && this.story.shown === show)) this.useGround();
     }
-    if (this.pathsDue && performance.now() >= this.pathsDue && this.walkable && this.place === CAMPUS_PLACE) this.buildPaths(this.walkable, true);
+    if (this.pathsDue && performance.now() >= this.pathsDue && this.campusGround && this.place === CAMPUS_PLACE) this.buildPaths(this.campusGround, true);
   }
 
   /**
@@ -1140,7 +1146,8 @@ export class CampusStage {
     const p = this.player;
     if (!p || this.minigames.active) return null;
     // (a seamless doorway that stands open is walked through, not used)
-    const doors = this.stream ? this.doors.filter((d) => !this.stream!.isOpen(d.id)) : this.doors;
+    const open = this.stream ?? this.outdoorDoors;
+    const doors = open ? this.doors.filter((d) => !open.isOpen(d.id)) : this.doors;
     return doorAt(doors, p.position.x, p.position.y, p.position.z);
   }
 
@@ -1156,6 +1163,69 @@ export class CampusStage {
       (x, y, z) => s.walkable.sightline(head, new THREE.Vector3(x, y, z)) === null);
     if (sw) this.switchRoom(sw);
     this.walkable = s.walkable;
+  }
+
+  /**
+   * Seamless doors on the campus, each frame (outdoorDoors.ts): the rooms behind the doors she walks up to loaded and
+   * their doors opened, her floor the campus's and theirs; while the reference's buildings stand (not while a show has
+   * stage 38 as it was), made again if they've loaded again.
+   */
+  private stepOutdoorDoors(p: CampusMember, dt: number) {
+    const out = this.outdoor, campus = this.campusGround;
+    if (!this.seamless || !out || !out.standsOn || !campus || (this.outdoorDoors && this.outdoorWorld !== out.group)) {
+      if (this.outdoorDoors) {
+        this.outdoorDoors.dispose();
+        this.outdoorDoors = null;
+        if (campus) this.walkable = campus;
+      }
+      if (!this.seamless || !out || !out.standsOn || !campus) return;
+    }
+    if (!this.outdoorDoors) {
+      const manifest = this.manifestNow;
+      if (!manifest) return void roomManifest().then((m) => (this.manifestNow = m), () => {});
+      this.outdoorWorld = out.group;
+      this.outdoorDoors = new OutdoorDoors(this.renderer, this.loader, manifest, this.lowMemory, out.group, () => out.meshesByName,
+        (target) => this.sceneFor(placeOf(target) ?? ({ id: target } as Place), target) ?? target,
+        () => (this.player ? [this.player.stand, this.player.shadow] : []), dressRoom);
+    }
+    const head = p.position.clone();
+    head.y += 1.4;
+    this.outdoorDoors.update(dt, { x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw },
+      (x, y, z) => campus.sightline(head, new THREE.Vector3(x, y, z)) === null);
+    this.walkable = this.outdoorDoors.walkable(campus);
+  }
+  /** The outdoor group the campus's doors were made on, and the rooms' manifest once it's in. */
+  private outdoorWorld: THREE.Object3D | null = null;
+  private manifestNow: RoomManifest | null = null;
+
+  /**
+   * She's walked in through a campus door and the camera's followed (outdoorDoors.ts entered): the room behind it, loaded
+   * ahead, is her place now with no loading, the campus freed as a door would free it; she (and her cloth) and the
+   * camera's yaw turned into the room's own space. Whether it went.
+   */
+  private walkIn(door: string): boolean {
+    const p = this.player, od = this.outdoorDoors;
+    const entry = od?.take(door);
+    if (!p || !entry) return false;
+    const place = placeOf(entry.room.meta.id);
+    if (!place) {
+      disposeReferenceRoom(entry.room.group);
+      entry.ground.dispose();
+      return false;
+    }
+    const out = OUTDOOR_PORTALS.find((x) => x.id === door)!, n = makeOutdoorPortalTransform(out).nO;
+    // (back on the campus, if by a teleport door: just outside this one, facing out, as a door out of the room puts her)
+    const back = toWalk(out.outdoor.at[0] + n[0] * 1.2, out.outdoor.y, out.outdoor.at[1] + n[1] * 1.2);
+    this.returnAt = { at: new THREE.Vector3(back.x, back.y, back.z), yaw: out.outdoor.inYaw };
+    this.setTalking(null);
+    for (const npc of this.npcs) this.freeNpc(npc);
+    this.unloadPlace();
+    this.placeRoom(place, entry.room, entry.ground, this.manifestNow);
+    const o = entry.toRoom(0, 0, 0, 0);
+    p.rebase(o.yaw, new THREE.Vector3(o.x, o.y, o.z));
+    this.camYaw += o.yaw;
+    campusLog(`walked in through ${door} into ${entry.room.meta.id}`);
+    return true;
   }
 
   /**
@@ -1188,7 +1258,7 @@ export class CampusStage {
     const place = placeOf(d.to);
     if (!place || this.walk.busy) return false;
     // (seamless: a shut door between two rooms of the building loads the room behind it, then opens)
-    if (this.stream?.openDoor(d.id)) return true;
+    if (this.stream?.openDoor(d.id) || this.outdoorDoors?.openDoor(d.id)) return true;
     const { x, y, z, yaw } = d.arrive;
     void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw, door: true });
     return true;
@@ -1326,23 +1396,33 @@ export class CampusStage {
     }
     if (place.kind === "stage" || place.kind === "storySet" || place.kind === "council") return this.loadGamePlace(place);
     const room = await loadReferenceRoom(this.loader, id!);
+    const manifest = this.seamless ? await roomManifest() : null;
     if (this.disposed) {
       disposeReferenceRoom(room.group);
       return;
     }
+    dressRoom(room);
+    this.placeRoom(place, room, new Ground(room.group, null), manifest);
+  }
+
+  /**
+   * A reference room as the place she's in, loaded here or walked into from the campus (outdoorDoors.ts: dressed already,
+   * its floor built): its light, its doors and wardrobe, and with seamless doors (a manifest given) the building's other
+   * rooms streamed in beside it, her floor theirs and hers, each on its own side of its doors.
+   */
+  private placeRoom(place: Place, room: LoadedRoom, ground: Ground, manifest: RoomManifest | null) {
+    const id = room.meta.id;
     this.indoor = room;
     this.ground.add(room.group);
-    this.walkable = new Ground(room.group, null);
+    this.walkable = ground;
     this.scene.background = room.background;
     // (the members in the site's own light for rooms, the character viewer's; the campus's tracks set theirs again)
     applyLight(DEFAULT_LIGHT);
     this.place = place.id;
     this.roomScene = id;
-    // (seamless doors: the rooms beside it stream in; her floor is theirs and hers, each on its own side of its doors)
-    dressRoom(room);
-    const ref = this.seamless ? SuiteStream.suiteOf(id!) : null;
+    const ref = manifest ? SuiteStream.suiteOf(id) : null;
     if (ref) {
-      this.stream = new SuiteStream(this.renderer, this.loader, await roomManifest(), ref.suiteId, ref.slotId, room, this.walkable, this.lowMemory,
+      this.stream = new SuiteStream(this.renderer, this.loader, manifest!, ref.suiteId, ref.slotId, room, this.walkable, this.lowMemory,
         () => (this.player ? [this.player.stand, this.player.shadow] : []), dressRoom);
       this.ground.add(this.stream.host);
       this.walkable = this.stream.walkable;
@@ -1467,6 +1547,9 @@ export class CampusStage {
     this.daylight = null;
     this.outdoorLoading?.stop.abort();
     this.outdoorLoading = null;
+    this.outdoorDoors?.dispose();
+    this.outdoorDoors = null;
+    this.campusGround = null;
     this.outdoor?.dispose();
     this.outdoor = null;
     this.dropFieldStage();
@@ -2141,6 +2224,7 @@ export class CampusStage {
     } else this.storyDof?.set(undefined, 0, now);
     // (seamless: what's behind the open doorways in view, drawn for this camera just before the frame)
     if (this.stream) this.stream.renderPortals(this.camera);
+    else if (this.outdoorDoors) this.outdoorDoors.renderPortals(this.camera);
     if (!this.storyDof?.active) {
       this.setting.render(this.camera, true, v);
       // (the frame's target goes with the talk: a phone's memory; the blur's kept, its programs compiled, as the reader keeps it)
@@ -2812,6 +2896,7 @@ export class CampusStage {
     // (a quest scene's cast play their motions where it stands them: no steps of their own)
     for (const m of this.sceneCast) m.step(dt);
     if (this.stream && p && !this.walk.busy) this.stepStream(p, dt);
+    else if (this.place === CAMPUS_PLACE && p && !this.walk.busy) this.stepOutdoorDoors(p, dt);
     perf.mark("walk");
     this.staging.update(dt);
     for (const m of this.everyone()) m.finish(dt);
@@ -2823,7 +2908,14 @@ export class CampusStage {
     if (this.freeCam) this.flyCamera(dt);
     else if (this.followEnabled) {
       // (not while the story's cameras hold a talk: the blend back starts from where the follow camera puts it)
-      if (!this.talkCam.holds && !this.questScene?.holds) this.placeCamera(dt);
+      if (!this.talkCam.holds && !this.questScene?.holds) {
+        this.placeCamera(dt);
+        // (seamless: the camera's followed her in through a campus door: she's in the room, the campus freed)
+        if (this.outdoorDoors && p && !this.walk.busy) {
+          const door = this.outdoorDoors.entered(p.position, this.camera.position);
+          if (door && this.walkIn(door)) this.placeCamera(0);
+        }
+      }
       // (watching a chat: a list, the map, a place loading or leaving the campus blends back)
       if (this.talkCam.watching && (this.walk.top !== "walk" || this.walk.busy || this.place !== CAMPUS_PLACE)) this.endWatch(true);
       // (a quest's scene through the story's cameras, or the blend back from it)

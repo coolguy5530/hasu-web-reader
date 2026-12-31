@@ -49,7 +49,12 @@ interface Part {
    * room among others (seamless doors, suiteStream.ts), only those on its own side of its doorways.
    */
   accept: ((p: THREE.Vector3, level: boolean) => boolean) | null;
+  /** The Ground it was built for (a joined Ground's filter tells them apart). */
+  owner: Ground;
 }
+
+/** Which hits of a joined Ground count, besides each part's own accept: by the point, whether it's level, and whose it is. */
+export type JoinFilter = (p: THREE.Vector3, level: boolean, owner: Ground) => boolean;
 
 export class Ground {
   private parts: Part[];
@@ -57,6 +62,8 @@ export class Ground {
   private caster = new THREE.Raycaster();
   /** Whether its parts are its own to free (a joined Ground's belong to the Grounds it joins). */
   private owned = true;
+  /** A joined Ground's own filter (Ground.join), or null. */
+  private filter: JoinFilter | null = null;
   readonly box = new THREE.Box3();
 
   /**
@@ -67,7 +74,7 @@ export class Ground {
    * `{ joined }`: several Grounds asked as one (Ground.join). `{ built }`: one built elsewhere (Ground.built).
    */
   constructor(
-    scenes: THREE.Object3D | THREE.Object3D[] | { joined: readonly Ground[] } | { built: BuiltFloor },
+    scenes: THREE.Object3D | THREE.Object3D[] | { joined: readonly Ground[]; filter?: JoinFilter | null } | { built: BuiltFloor },
     skip: RegExp | null = SKIP,
     leaveOut?: (mesh: THREE.Mesh) => boolean,
     drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null,
@@ -76,6 +83,7 @@ export class Ground {
       this.parts = scenes.joined.flatMap((x) => x.parts);
       this.meshes = this.parts.map((p) => p.mesh);
       this.owned = false;
+      this.filter = scenes.filter ?? null;
       for (const x of scenes.joined) this.box.union(x.box);
       return;
     }
@@ -89,7 +97,7 @@ export class Ground {
       geometry.boundingBox = this.box.clone();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
       mesh.raycast = acceleratedRaycast;
-      this.parts = [{ geometry, mesh, twoSided, accept: null }];
+      this.parts = [{ geometry, mesh, twoSided, accept: null, owner: this }];
       this.meshes = [mesh];
       return;
     }
@@ -109,7 +117,7 @@ export class Ground {
     this.box.copy(geometry.boundingBox!);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     mesh.raycast = acceleratedRaycast;
-    this.parts = [{ geometry, mesh, twoSided, accept: null }];
+    this.parts = [{ geometry, mesh, twoSided, accept: null, owner: this }];
     this.meshes = [mesh];
   }
 
@@ -136,17 +144,20 @@ export class Ground {
   /** The rays' hits that count (their part's accept), nearest first. */
   private cast(): THREE.Intersection[] {
     const hits = this.caster.intersectObjects(this.meshes, false);
-    if (!this.parts.some((p) => p.accept)) return hits;
+    if (!this.filter && !this.parts.some((p) => p.accept)) return hits;
     // (a placed part is only ever turned about y: its faces' level is their normal's y as it is)
-    return hits.filter((h) => this.parts.find((p) => p.mesh === h.object)!.accept?.(h.point, !!h.face && Math.abs(h.face.normal.y) >= LEVEL) ?? true);
+    return hits.filter((h) => {
+      const part = this.parts.find((p) => p.mesh === h.object)!, level = !!h.face && Math.abs(h.face.normal.y) >= LEVEL;
+      return (part.accept?.(h.point, level) ?? true) && (this.filter?.(h.point, level, part.owner) ?? true);
+    });
   }
 
   /**
    * One ground made of several (the campus's and the reference's buildings on it, referenceOutdoor.ts), asked as one:
    * nothing is copied, and it frees nothing (each of them is freed by whoever made it, after this is no longer used).
    */
-  static join(grounds: readonly Ground[]): Ground {
-    return new Ground({ joined: grounds });
+  static join(grounds: readonly Ground[], filter: JoinFilter | null = null): Ground {
+    return new Ground({ joined: grounds, filter });
   }
 
   /**
