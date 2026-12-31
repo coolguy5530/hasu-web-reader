@@ -412,8 +412,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
 - **Shadows on the reference's buildings** (#858) (2026-12-31, #853): its programs read its `pipeline.js` shadow maps; step 1
   leaves everything in the sun.
-- **The reference's night against the game's** (#859) (2026-12-31, #853): at Night its buildings are lit by its lamp map and
-  night exposure, stage 38 round them by the game's dark night **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
