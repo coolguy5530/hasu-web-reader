@@ -383,7 +383,7 @@ class StageAudience:
         or penlight track for these venues), so every Animator plays the controller's default state (Wait) from the
         scene's start, all in step, and the materials keep their own values. Written as a crowd (audience.ts) with
         "figures": true: a base per kind of figure (the first one's hierarchy, its root at the origin), a seat per figure
-        (its root's world position and euler; their scale is 1), LOD0 only (as export_live_stage.py, which skips
+        (its root's world position, euler and uniform scale: 14 at 04 and 02 aren't 1), LOD0 only (as export_live_stage.py, which skips
         renderers in LOD 1+), and handL / handR naming the penlight objects themselves, which the scene draws where they
         hang under the hands. "hide" names the stage GLB's nodes the figures replace (the penlights, exported there under
         the scene's unposed hands)."""
@@ -397,6 +397,8 @@ class StageAudience:
             root = self.transform_of(o)
             if not self.active(root):
                 continue
+            if not tt.get("m_Enabled", 1):
+                raise SystemExit(f"{stage}: {self.name_of(o)}'s Animator is disabled (it would stand unposed: not handled)")
             name = ctrl.read_typetree()["m_Name"] if ctrl is not None else ""
             trs = self.under(root)
             comps = [self.resolve(t, c["component"]) for t in trs
@@ -416,6 +418,8 @@ class StageAudience:
             if body is None:
                 raise SystemExit(f"{stage}: figure {self.name_of(o)} has {len(skinned)} skinned meshes and no LOD 0 to pick")
             pens = [c for c in comps if c is not None and c.type.name == "MeshRenderer" and "Penlight" in self.name_of(c)]
+            if any(not r.read_typetree().get("m_Enabled", 1) for r in (body, *pens)):
+                raise SystemExit(f"{stage}: figure {self.name_of(o)} has a disabled renderer (not handled)")
             figures.append((root, body, pens, ctrl))
         if not figures:
             raise SystemExit(f"{stage}: no audience figures (no Animator on Mob001_AnimationController)")
@@ -451,6 +455,11 @@ class StageAudience:
             if abs(scale[0] - 1) > 1e-4:  # 104期OPENING!'s and the station plaza's figures are 0.96 and 0.947
                 row += [0, 0][len(row) - 5:] + [r5(scale[0])]
             seats.append(row)
+        # one body and one penlight material go into the JSON: every kind must share them
+        mats = {k[1] for k in kinds}
+        pen_mats = {tuple(p.read_typetree()["m_Materials"][0]["m_PathID"] for p in f[2]) for f in templates}
+        if len(mats) > 1 or len({m for t in pen_mats for m in t}) > 1:
+            raise SystemExit(f"{stage}: the figures' bodies or penlights have more than one material (one of each is written)")
         roots, renderers = [], []
         for root, body, pens, _ in templates:
             roots.append(root)
@@ -481,6 +490,7 @@ class StageAudience:
         prefix = f"{stage}_figures"
         body_mat = self.material_values(templates[0][1], templates[0][1].read_typetree()["m_Materials"][0], prefix)
         pen = self.material_values(pen_mat[0], pen_mat[1], prefix) if pen_mat else None
+        pen_tex = None
         if pen_mat:
             # a Shader Graph's texture set on a node (not a property) is the shader's own (m_NonModifiableTextures),
             # bound whatever the material holds: rs_penlight's AudiencePenlight_Emit, which 21's and 23's materials lack
@@ -492,6 +502,7 @@ class StageAudience:
                     name = f"{prefix}_{tex.read().m_Name}"
                     self.textures[name] = tex
                     pen["textures"][slot] = name
+                    pen_tex = slot
         ctrl_obj = templates[0][3]
         clip_objs = [self.resolve(ctrl_obj, p) for p in ctrl_obj.read_typetree()["m_AnimationClips"]]
         names = [c.read().m_Name if c is not None else None for c in clip_objs]
@@ -508,7 +519,8 @@ class StageAudience:
                            "penlightColors": [], "lookAt": False}],
                 "lod": [0, 0], "bases": bases, "body": body_mat, "card": body_mat,
                 "penlightL": pen, "penlightR": pen, "penlightMeshes": penlight_meshes,
-                "clips": clips, "controller": ctrl, "hide": hide}
+                "clips": clips, "controller": ctrl, "hide": hide,
+                **({"penlightTexture": pen_tex} if pen_tex else {})}
         (out_dir / f"{stage}_figures.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
         print(f"{stage}: {len(seats)} figures, {len(bases)} kinds, {len(clips)} clips (default state "
               f"{data['controller']['default']}, {ctrl_obj.read_typetree()['m_Name']}) -> {glb_path} "

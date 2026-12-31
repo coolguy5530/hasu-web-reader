@@ -61,6 +61,8 @@ export interface AudienceStageJson {
   figures?: boolean;
   /** the venue's nodes the figures replace, by name (their penlights, exported in the stage GLB under unposed hands) */
   hide?: string[];
+  /** the figures' penlight texture: the slot of penlightL / penlightR's textures that rs_penlight samples */
+  penlightTexture?: string;
   /** seats: [x, y, z, euler y, base, euler x, euler z, scale] (Unity space, degrees; x and z absent when both are 0, and in older
    * exports; the scale (uniform) only on figures whose isn't 1) */
   areas: { area: number; seats: [number, number, number, number, number, number?, number?, number?][]; axisOffset: [number, number][]; penlightColors: number[][]; lookAt: boolean }[];
@@ -471,7 +473,7 @@ export class Audience {
         const src = penGeo[b[side] ?? -1];
         const m = data[side];
         if (!hand || !src || !m) continue;
-        const mat = data.figures ? this.figurePenlightMaterial(m, tex(m, Object.keys(m.textures)[0])) : this.penlightMaterial(m, tex(m, "_EmissionTexture"), side === "penlightR" ? 0x4d2 : 0xc8a);
+        const mat = data.figures ? this.figurePenlightMaterial(m, data.penlightTexture ? tex(m, data.penlightTexture) : null) : this.penlightMaterial(m, tex(m, "_EmissionTexture"), side === "penlightR" ? 0x4d2 : 0xc8a);
         const geo = src.clone();
         geo.setAttribute("aSeat", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.index)), 1));
         geo.setAttribute("aArea", new THREE.InstancedBufferAttribute(new Float32Array(base.seats.map((s) => s.area)), 1));

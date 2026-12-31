@@ -1098,10 +1098,14 @@ export class LiveVenue {
   private async loadAudience(id: string) {
     if (!this.parts.crowd) return;
     const base = `${this.assetBase}/crowd`;
-    const file = this.venue?.getObjectByName(FIGURE_PENLIGHT) ? `${id}_figures` : `${id}_audience`;
-    const data: AudienceStageJson | null = await fetch(`${base}/${file}.json`)
-      .then((r) => (r.ok ? r.json() : null))
-      .catch(() => null);
+    const get = (file: string): Promise<AudienceStageJson | null> =>
+      fetch(`${base}/${file}.json`)
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null);
+    // (the crowd venues' GLBs have the marker too, under their crowd's rigs: the crowd first)
+    let file = `${id}_audience`;
+    let data = await get(file);
+    if (!data && !this.disposed && this.venue?.getObjectByName(FIGURE_PENLIGHT)) data = await get((file = `${id}_figures`));
     if (!data || this.disposed) return;
     const [gltf, tracks] = await Promise.all([
       this.host.loader.loadAsync(`${base}/${file}.glb`).catch((e) => (console.warn(`[live] audience ${id}:`, e), null)),
@@ -1115,9 +1119,10 @@ export class LiveVenue {
       });
     }
     this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
-    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions; nothing drives the
+    // figures (no AudienceAnimationTrack for their venues, which the reactions interrupt)
     const reactions = this.index.audienceReactions ?? [];
-    if (tracks || (reactions.length && this.index.timelines?.length)) {
+    if (!data.figures && (tracks || (reactions.length && this.index.timelines?.length))) {
       const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
       this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions);
     }
