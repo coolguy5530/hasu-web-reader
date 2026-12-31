@@ -434,9 +434,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (`SeatedCloth`).
 - **The talk camera's "where you stand" checks** (#910) (2026-12-30): `talkCamera.ts` checks where you can stand with
   the camera's one-sided rule; the Unity walk's `WalkMask` sees both sides.
-- **Seamless doors: her cloth starts again from rest at every doorway** (#938) (2026-12-31, #936's review): `switchRoom`
-  moves her into the next room's space with `placeAt`, which resets her cloth. Needs a rigid re-base in each solver (the
-  TS MagicaCloth port, the WASM one, UTJ spring bones).
 
 ## Story reader (`index.html`)
 
