@@ -105,22 +105,26 @@ displayed under each playable voice line on the card page (credited and linked b
   voices under `クロスボイス`; `whisper-large-v3-mlx` was run over the short `gacha_0001` and `spappeal_0101` clips solely
   to locate the exact split boundary inside the human-written text (keeping 100% of the human transcription), and to
   transcribe the 2 unused duet cues on `1021506` (`spappeal_0101` / `spduet_0101`).
-- **English voice translations** (beta only until LLLL Voices' owner agrees, 2026-12-23): 4,216/4,216 cues
-  (`data_cache/card_voices_en.json`, `scripts/import_card_voices_en.py`, `voiceEn` / `voiceEnHuman`): 907 human
-  translations across 187 cards from **LLLL Voices** (`ginkle.top`; Afi, Penggu, Alex, Riimuda, Toad, Luna; no
-  per-card or per-line translator names published), the other 3,309 by AI, each line labelled with its source. None of
-  it is on `main`, not even inside the subtitle data.
+- **English voice translations**: 4,216/4,216 cues (`data_cache/card_voices_en.json`, `scripts/import_card_voices_en.py`,
+  `voiceEn`). On `main` (since 2026-12-30, the user's call: "launch all translations that are ours") every line is the
+  site's own, AI-translated (`import_card_voices_en.py --ai-only`: the AI batches, which held our own translation of 895 of
+  the 907 lines LLLL Voices also translated, and hand-written fills, 12 of them that day for the two graduation cards'
+  lines); each row says AI, and the credit adds "Lines marked AI were translated with AI and may have mistakes." The beta
+  (`beta-slice/gacha`'s own copy of both data files) keeps the 907 human translations across 187 cards from **LLLL
+  Voices** (`ginkle.top`; Afi, Penggu, Alex, Riimuda, Toad, Luna; no per-card or per-line translator names published),
+  labelled "LLLL Voices" (`voiceEnHuman`), until their owner agrees; none of their text is on `main`, not even inside
+  the subtitle data (3 short lines read the same in both, independently: "Come on, let's run, Kaho-san!").
 - **Subtitles** (main since 2026-12-23): each line's phrases timed by forced-aligning the transcript to the card's own
   voice file with the Fes×LIVE karaoke's aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn`, no Demucs: the
   voices are dry). `scripts/align_card_voices.py --ja-only` writes `data_cache/card_voice_subs_ja.json` (19,464
   phrases, at most 53 characters; 14 min on this Mac's GPU (MPS) for 24.7 h of audio), which `card_details.py` stores as
-  `voiceSubs` (about 0.5 KB gzipped a card). Beta's `data_cache/card_voice_subs.json` is that same file with each
+  `voiceSubs` (about 0.5 KB gzipped a card). `data_cache/card_voice_subs.json` (main's from the AI English, the beta's from its own) is that same file with each
   phrase given its own piece of the English (since 2026-12-29, #744; `align_card_voices.py` without `--ja-only`,
   3.5 min, no audio): the Japanese phrasing is the source of truth, and the English line is cut at its punctuation and
   conjunctions into one piece per phrase. The cuts come from a DP scored by break quality, how the phrase ends
   (。/？ against . / ?), length drift, names and quotes, and a multilingual sentence embedding
   (`paraphrase-multilingual-MiniLM-L12-v2`, pinned, from the local Hugging Face cache) matching each piece's
-  meaning to its phrase. Of 17,333 phrases, 43 get no English (a phrase the translator folded into a neighbour, or
+  meaning to its phrase. Of 17,333 phrases, 41 get no English on `main` (43 on the beta) (a phrase the translator folded into a neighbour, or
   ふふっ left out); the page shows their Japanese alone. The earlier pairing merged Japanese phrases to fit English
   sentences and could slip a sentence, showing the previous phrase's English (AURORA FLOWER's message line). Lines
   with several speakers carry each phrase's speaker for its colour.
@@ -195,8 +199,8 @@ displayed under each playable voice line on the card page (credited and linked b
   track fills with the download and its time shows the percentage (pulsing while there's no size to go by, or while it
   decodes), its play button spins, and the tapped Voices row spins with a thin download line (`lineLoading`). The gacha's popup has no bar
   or list (the user's call).
-- Beta only besides the English: the playing line's subtitles inside its Voices row with the phrase highlighted, and
-  transcripts collapsed by default, and a replay button (↺, from #459) with the picture's buttons while a get or
+- On `main` with the English since 2026-12-30: the playing line's subtitles inside its Voices row with the phrase
+  highlighted, and transcripts collapsed by default. Beta only: a replay button (↺, from #459) with the picture's buttons while a get or
   training movie is full screen. The beta's full screen is `main`'s (below) since 2026-12-26, in place of #459's own
   (a fixed overlay on an iPhone, a close button at the top right).
 

@@ -292,7 +292,7 @@ export function CardViewer({ series, lang, save, titles, onClose, gachaHref, nav
             }
           />
           {/* above the loading pill in the bottom-right corner (the get movie's loop loads while its line plays) */}
-          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lift={56} />
+          <HeroVoiceSubtitles series={series} detail={detail} defaultCid={card.m[0] ?? null} lang={lang} lift={56} />
           <CornerLoading waiting={held.waiting} progress={held.progress} />
           <button type="button" onClick={onClose} aria-label={v.close} title={v.close} className={`absolute right-2 top-2 flex h-10 w-10 items-center justify-center rounded-full bg-black/50 text-white hover:bg-black/70 ${FOCUS}`}>
             <X size={18} />
