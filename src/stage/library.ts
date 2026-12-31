@@ -22,6 +22,9 @@ export interface StageRef {
    *  that opens it (0: none) and whether it may be skipped */
   level?: number;
   clear?: number[];
+  /** a Grade Challenge stage's medallion (StageIconId) and member (CharacterId) */
+  icon?: number;
+  chara?: number;
   after?: number;
   skip?: number;
 }
@@ -49,6 +52,13 @@ export interface StageGroup {
   skills?: number[];
   /** a Live Grand Prix's own data */
   grandPrix?: GrandPrix;
+  /** a Grade Challenge season's: its period (masterdata's UTC), background (BgImageId) and the season's total LOVE each prize needs */
+  times?: [string, string];
+  bg?: number;
+  prizes?: number[];
+  /** a Dream Live member's card (the series' first) and its focus for the member popup (CardCoordinates, eCardCoordSceneType 4) */
+  card?: number;
+  focus?: [number, number, number];
   stages: StageRef[];
 }
 interface LiveStage {
@@ -59,6 +69,9 @@ interface LiveStage {
   collectCooldown: number;
   stageSkills: NonNullable<StageSet["stageSkills"]>;
   text: string;
+  /** the LIVE準備 window's dots, how many of three lit: 盛り上がりやすさ (VoltageStepClass), 疲れやすさ (MentalStepClass) */
+  voltageStep: number;
+  mentalStep: number;
 }
 /** What scripts/build_stage_data.py writes to public/data/idol-stage/ */
 export interface Library {

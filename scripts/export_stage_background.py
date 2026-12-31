@@ -2,6 +2,7 @@
 """School Idol Stage's stage backgrounds for the browser (docs/school-idol-stage.md): quest_bg_<BackGroundId>.
 
   uv run --group data scripts/export_stage_background.py [<id> ...]    # default: every set in build_stage_data.py
+  uv run --group data scripts/export_stage_background.py --venues [<id> ...]   # their venue pictures only (below)
 
 QuestLiveBackground.Initialize (0x42E4704) puts the prefab on the live's StageCanvas: a RawImage and a few particle
 systems that play as soon as they're there. Writes public/assets/live/idol-stage/bg/<id>.json and bg/<id>/<texture>.webp:
@@ -146,9 +147,30 @@ def background(index: BundleIndex, bg: int) -> dict:
     return {"image": image, "systems": systems, "meshes": meshes}
 
 
+def venue(index: BundleIndex, bg: int) -> None:
+    """The venue's picture at the top of the LIVE準備 window (QuestLiveStandbyStageView.Init 0x4040D1C: imageStageBack, from
+    LiveStagesRecord.GetLiveStageBackgroundAssetAddress 0x4ECB8B8, `live_stage_image_<BackGroundId:D6>`): bg/<id>/<that>.webp."""
+    name = f"live_stage_image_{bg:06d}"
+    env = index.load_env(name)
+    sprite = next((o.read() for o in env.objects if o.type.name == "Sprite" and o.peek_name() == name), None)
+    if sprite is None:
+        raise SystemExit(f"{bg}: no sprite {name}")
+    out = OUT / str(bg)
+    out.mkdir(parents=True, exist_ok=True)
+    # a picture shown at most 980 units wide (360 px on a phone): lossy, as the Quest Live maps are (export_stage_maps.py), not save_webp's
+    # lossless, which made the 28 of them 14 MB
+    img = sprite.image
+    (img if img.mode == "RGBA" and img.getextrema()[3][0] < 255 else img.convert("RGB")).save(out / f"{name}.webp", "WEBP", quality=80, method=6)
+    print(f"  {name}: {img.size[0]} x {img.size[1]}")
+
+
 if __name__ == "__main__":
     index = BundleIndex(DATA / ".inspect-tmp" / "ios_index.jsonl")
-    for bg in [int(a) for a in sys.argv[1:]] or sorted({v["bg"] for v in json.loads((DATA_OUT / "sections.json").read_text())["lives"].values()}):
+    args = [a for a in sys.argv[1:] if a != "--venues"]
+    for bg in [int(a) for a in args] or sorted({v["bg"] for v in json.loads((DATA_OUT / "sections.json").read_text())["lives"].values()}):
+        if "--venues" in sys.argv:
+            venue(index, bg)
+            continue
         print(bg)
         d = background(index, bg)
         (OUT / f"{bg}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")))

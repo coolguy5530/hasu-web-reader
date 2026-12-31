@@ -96,7 +96,7 @@ const loadSheet = () => sheetLoad ??= fetch(assetUrl(`${CARDS}/cards.json`)).the
 }).then((s) => (sheetHere = s));
 
 /** the cards' sheet the live screen draws hands with (frames, AP digits: scripts/export_stage_cards.py); null until it's here */
-function useCardSheet(): Sheet | null {
+export function useCardSheet(): Sheet | null {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -159,7 +159,7 @@ export async function loadFaces(cards: LibraryCard[], lib: Library, extra: strin
 }
 
 /** one of the sheet's pictures over `box` (fractions of the card), its packed part where it sits in the whole (DataUtility.GetPadding) */
-function SheetPicture({ sheet, name, box }: { sheet: Sheet; name: string; box: [x: number, y: number, w: number, h: number] }) {
+export function SheetPicture({ sheet, name, box }: { sheet: Sheet; name: string; box: [x: number, y: number, w: number, h: number] }) {
   const sp = sheet.sprites[name];
   if (!sp) return null;
   const [page, pw, ph] = sheet.pages[sp.pg];

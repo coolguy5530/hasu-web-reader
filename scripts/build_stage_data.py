@@ -225,7 +225,9 @@ def section_rows() -> dict[str, list[dict]]:
 def live_stage(sid: str) -> dict:
     st = rows("LiveStages")[sid]
     return {"place": st["Name"], "bg": int(st["BackGroundId"]), "mental": int(st["BaseUseMental"]), "voltage": int(st["BaseGainVoltage"]),
-            "stageSkills": st["StageSkillSetIds"], "collectCooldown": int(st["IsHeartCollectCTAvailable"])}
+            "stageSkills": st["StageSkillSetIds"], "collectCooldown": int(st["IsHeartCollectCTAvailable"]),
+            # the LIVE準備 window's dots, how many of three lit (QuestLiveStandbyStageView.Init 0x4040D1C): 盛り上がりやすさ, 疲れやすさ
+            "voltageStep": int(st["VoltageStepClass"]), "mentalStep": int(st["MentalStepClass"])}
 
 
 def shared() -> dict:
@@ -394,11 +396,36 @@ def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
         for g in table(group):
             groups[g["Id"]]["name"] = f"{season[g['GradeQuestSeasonId']]['Name']} {g['Name']}"
             groups[g["Id"]]["skills"] = ids(g["DefaultGradeAddSkillsId"])
+    # a Grade Challenge season's screen (GradeChallengeSceneView, level52): its period (masterdata's UTC), its background
+    # (image_grade_challenge_background_<BgImageId>) and its prize ladder, the season's total LOVE each prize needs
+    # (GradeChalTotalScoreRewards); each stage's medallion (image_grade_challenge_stage_icon/frame_<StageIconId>) and member
+    # a Dream Live member's card (DreamLiveStageSelectMemberData's ctor 0x4B871F4: the series is digits 1-7 of the stage's id, the card
+    # its first CardDatas row) and its CardCoordinates row for TPopupDreamLiveDetail's CardFullFocusView (eCardCoordSceneType 4)
+    if mode == "dream":
+        first = {}
+        for c in sorted(table("CardDatas"), key=lambda r: int(r["Id"])):
+            first.setdefault(c["CardSeriesId"], c)
+        signed = lambda v: int(v) - (1 << 32) if int(v) >= 1 << 31 else int(v)
+        get = {r["CardDatasId"]: [signed(r[k]) for k in ("XCoord", "YCoord", "Scale")] for r in table("CardCoordinates") if r["CardCoordSceneType"] == "4"}
+        for r in table(kind):
+            g = groups.get(r[key])
+            if g is None or "card" in g:
+                continue
+            card = first[r["Id"][1:8]]
+            g["card"] = int(card["Id"])
+            if any(get.get(card["Id"], [])):
+                g["focus"] = get[card["Id"]]
+    if mode == "challenge":
+        ladder = grouped("GradeChalTotalScoreRewards", "GradeChalSeasonId")
+        for g in table(group):
+            groups[g["Id"]].update({"times": [g["StartTime"], g["EndTime"]], "bg": int(g["BgImageId"]),
+                                    "prizes": sorted(int(x["TotalScore"]) for x in ladder.get(g["Id"], []))})
     for r in sorted(table(kind), key=lambda r: int(r["Id"])):
         g = owner.get(r["Id"]) if key is None else r[key]
         if g not in groups:
             continue
-        groups[g]["stages"].append(stage_entry(mode, r, used, lives))
+        groups[g]["stages"].append({**stage_entry(mode, r, used, lives),
+                                    **({"icon": int(r["StageIconId"]), "chara": int(r["CharacterId"])} if mode == "challenge" else {})})
     return {"groups": [g for g in groups.values() if g["stages"]]}
 
 

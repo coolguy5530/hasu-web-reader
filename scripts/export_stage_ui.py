@@ -40,7 +40,8 @@ from unity_assets import decode_clip
 from export_stage_scene import Scene, Sheet, digit_sheet, r6
 
 OUT = Path(os.environ["STAGE_UI_OUT"]) if "STAGE_UI_OUT" in os.environ else ROOT / "public" / "assets" / "live" / "idol-stage" / "ui"
-SCENES = {"live": "level5", "result": "level6"}
+# the live, its result, and Grade Challenge's season screen (GradeChallengeSceneView)
+SCENES = {"live": "level5", "result": "level6", "gradechallenge": "level52"}
 # popups over the live: prefabs in resources.assets, by the component at their root, with the list rows they make copies of
 POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu", "QuestLiveDeckHeader", "QuestLiveDeckCards"],
           "appeals": ["TPopupQuestLiveExSpecialAppeal", "QuestLiveExSpecialAppealItem", "QuestLiveExSpecialAppealCardButtonItem", "QuestLiveExSpecialAppealSwitchDeckButtonItem"],
@@ -49,7 +50,11 @@ POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu
           # the Live Grand Prix (docs/grand-prix.md): its top with the select panels, the ranking popup and its rows, the start confirm
           "grandprix": ["TPopupVirtualLoveLiveTop", "VirtualLoveLiveSelectStageCell", "VirtualLoveLiveSelectDifficultyCell"],
           "gpranking": ["TPopupVirtualLoveLiveRanking", "VirtualLoveLiveSoloRankingCell", "VirtualLoveLiveHighScoreCell", "VirtualLoveLiveRankingSelectorCell"],
-          "gpconfirm": ["TPopupLiveGrandPrixStartConfirm"]}
+          "gpconfirm": ["TPopupLiveGrandPrixStartConfirm"],
+          # the stage page's setup: the game's pre-live LIVE準備 window (its stage and song, deck pages, tabs, start and settings)
+          "standby": ["TPopupLiveStandby"],
+          # Dream Live's member popup (its card, limit breaks and release conditions)
+          "dreamdetail": ["TPopupDreamLiveDetail"]}
 BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",
             "GridLayoutGroup", "ContentSizeFitter", "LayoutElement", "GraphicRaycaster", "CanvasScaler", "UniformModifier", "FreeModifier", "RawImage"}
