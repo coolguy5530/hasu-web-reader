@@ -138,6 +138,11 @@ export class VenueActivations {
     return state;
   }
 
+  /** Every switched object back in its scene state (before the venue is batched again, and built again with it). */
+  restore() {
+    for (const list of this.objects.values()) for (const e of list) e.o.visible = e.on;
+  }
+
   /** Show or hide the venue objects for live time t; whether any changed. */
   update(t: number): boolean {
     let changed = false;
