@@ -362,7 +362,7 @@ Other sessions have these. Check before starting something that overlaps.
   page"), each select card opening the viewer on her (`?who=<letter>`). Her name under the card opens a menu of her
   outfits since 2026-12-21 (`src/home/memberOutfits.tsx`). Not done: opening her in a particular motion from there.
 
-## Campus walk (beta: `campus-full.html` on computers, the three.js `campus.html` on phones; `docs/campus.md`)
+## Campus walk (beta: the three.js `campus.html` on every device, the Unity `campus-full.html` a link on computers; `docs/campus.md`)
 
 Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk").
 
@@ -399,8 +399,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
   walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
-- **The full campus at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
-  devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor.
+- **The Unity version at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
+  devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor. Since
+  2026-12-31 the page is only kept to compare (#838), so this lapses with it.
+- **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
+  `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
+  hasu-campus's `web_sync_auto` is the user's call **(ask)**.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
