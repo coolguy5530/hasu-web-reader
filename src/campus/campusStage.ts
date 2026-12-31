@@ -45,6 +45,7 @@ import { moodOf } from "./daylightLook";
 import { FramePhases, phaseWords } from "./debug/framePhases";
 import { campusLog } from "./debug/campusLog";
 import { objectMaterials, materialTextures, texturesBytes } from "../engine/perfInfo";
+import { ReferenceOutdoor } from "./referenceOutdoor";
 
 export type { CampusStatus };
 
@@ -316,6 +317,14 @@ export class CampusStage {
   /** The debug mode's free camera (null: the follow camera): where it looks (rad, as camYaw; pitch down positive). */
   private freeCam: { yaw: number; pitch: number } | null = null;
   private lastSlot: string | null = null;
+  /**
+   * The reference's buildings where stage 38 has none (referenceOutdoor.ts: the club building and the dorm), once in,
+   * their own floor (joined to the walk's: useGround), the load under way, and when to try again after one failed.
+   */
+  private outdoor: ReferenceOutdoor | null = null;
+  private outdoorGround: Ground | null = null;
+  private outdoorLoading: { stop: AbortController; done: Promise<void> } | null = null;
+  private outdoorRetryAt = 0;
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -611,16 +620,28 @@ export class CampusStage {
     void paths.ready.then((ok) => ok && this.paths === paths && this.place === CAMPUS_PLACE && this.living.replanAll());
   }
 
-  /** The story ground up or stepped aside: the walk's ground follows, everyone put on its floor, the day's sky and trees told. */
+  /** The story ground up or stepped aside: the walk's ground follows (useGround), the day's sky and trees told. */
   private showStoryGround(on: boolean) {
     const story = this.story;
     if (!story) return;
     story.shown = on;
-    this.walkable = (on ? story.walkable : null) ?? this.stage38Ground;
+    this.useGround();
+    this.daylight?.storyGround(on && story.daySky, on ? story.cherries : []);
+  }
+
+  /**
+   * The walk's ground now: the story ground's while it shows, else stage 38's, with the reference's buildings on it once
+   * they're in (Ground.join); the members' paths planned over it and everyone put on its floor.
+   */
+  private useGround() {
+    const story = this.story;
+    const base = (story?.shown ? story.walkable : null) ?? this.stage38Ground;
+    this.walkable = base && this.outdoorGround ? Ground.join([base, this.outdoorGround]) : base;
     const g = this.walkable;
     // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders)
     if (g) this.buildPaths(g);
-    // (the courtyard's ground lies up to 0.8 m from stage 38's: on the floor under where each stands, or the nearest open floor)
+    // (the courtyard's ground lies up to 0.8 m from stage 38's, and a building may now stand where someone was: on the
+    // floor under where each stands, or the nearest open floor)
     if (g) {
       for (const m of this.everyone()) {
         const at = m.position;
@@ -633,13 +654,57 @@ export class CampusStage {
       }
       for (const n of this.npcs) if (n.spot && !n.member) n.spot = g.openSpotNear(n.spot.x, n.spot.z, n.spot.y) ?? n.spot;
     }
-    this.daylight?.storyGround(on && story.daySky, on ? story.cherries : []);
+  }
+
+  /**
+   * The reference's club building and dorm (referenceOutdoor.ts), loaded once the walk is up on the campus (not with
+   * what it starts with: phones too, as the story ground), then drawn there, part of its floor, with the doors on their
+   * porches. A load that fails is tried again a minute on.
+   */
+  private keepOutdoor() {
+    if (this.walk.status === "ready" && performance.now() >= this.outdoorRetryAt) void this.loadOutdoor();
+  }
+
+  /** The reference's buildings onto the campus that's in (keepOutdoor), or the load under way; resolves once it's done or failed. */
+  private loadOutdoor(): Promise<void> {
+    const venue = this.venue;
+    if (this.outdoor || !venue?.object || this.place !== CAMPUS_PLACE) return Promise.resolve();
+    if (this.outdoorLoading) return this.outdoorLoading.done;
+    const stop = new AbortController();
+    const gone = () => this.disposed || this.venue !== venue || stop.signal.aborted;
+    const done = ReferenceOutdoor.load(this.lowMemory, stop.signal)
+      .then(async (out) => {
+        if (gone()) return out.dispose();
+        out.setMood(this.mood());
+        await warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone });
+        if (gone()) return out.dispose();
+        this.ground.add(out.group);
+        this.outdoor = out;
+        this.outdoorGround = new Ground(out.group, null);
+        this.useGround();
+        void this.findDoors();
+      }, (e) => {
+        if (stop.signal.aborted) return;
+        console.warn("[campus] the reference's buildings:", e);
+        this.outdoorRetryAt = performance.now() + STORY_RETRY_MS;
+      })
+      .finally(() => {
+        if (this.outdoorLoading?.stop === stop) this.outdoorLoading = null;
+      });
+    this.outdoorLoading = { stop, done };
+    return done;
+  }
+
+  /** The hour the campus is lit for: the game's own night during a show, else the clock's. */
+  private mood() {
+    return this.walk.isHeld("performing") ? "Night" : moodOf(this.schedule.slot);
   }
 
   /** The look the campus wants: the game's own night during a show, else the clock's hour and the month's dressing. */
   private applyDaylight() {
     const show = this.walk.isHeld("performing");
-    this.daylight?.update(show ? "Night" : moodOf(this.schedule.slot), show ? "Winter" : dressingOf(this.calendar.season));
+    this.daylight?.update(this.mood(), show ? "Winter" : dressingOf(this.calendar.season));
+    this.outdoor?.setMood(this.mood());
   }
 
   /**
@@ -781,17 +846,21 @@ export class CampusStage {
     const m = await roomManifest().catch(() => null);
     // (the place it's for may have gone meanwhile)
     if (!m || this.disposed || this.placeLoads !== load) return;
-    // (the campus's doors on its own floor: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its
-    // doors; one with no floor under it, the dorm's, keeps its height and can't be walked to)
+    // (the campus's doors on its own floor, in the walk's space (doors.ts): on the reference's buildings' porches once
+    // they're in, else stage 38's ground under them; one with no floor under it keeps its height and can't be walked to)
     this.doors = at === CAMPUS_PLACE
       ? campusDoors(m).map((d) => ({ ...d, at: { ...d.at, y: this.campusFloor(d.at.x, d.at.z, d.at.y) ?? d.at.y } }))
       : roomDoorsIn(m, scene ?? at);
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
   }
 
-  /** The campus's ground under (x, z), from a step over height y down to CAMPUS_FLOOR_DROP below it (not a canopy), or null. */
+  /**
+   * The campus's floor under (x, z) for a door at height y: the floor within a step of it (a reference building's porch,
+   * the school's roof), else the ground from a step over it down to CAMPUS_FLOOR_DROP below it (not a canopy), or null.
+   */
   private campusFloor(x: number, z: number, y: number): number | null {
-    return this.walkable?.groundUnder(x, z, y + STEP_UP, CAMPUS_FLOOR_DROP + STEP_UP) ?? null;
+    const g = this.walkable;
+    return g ? g.floorAt(x, z, y) ?? g.groundUnder(x, z, y + STEP_UP, CAMPUS_FLOOR_DROP + STEP_UP) : null;
   }
 
   /** Whether going to `id` would load what's loaded now (a reference room: the same scene of it). */
@@ -846,6 +915,9 @@ export class CampusStage {
         await this.loadPlace(placeOf(CAMPUS_PLACE)!, null);
         arrive = undefined;
       }
+      if (this.disposed) return;
+      // (out of a door onto the campus: its porch may be one of the reference's buildings, which come after the campus)
+      if (arrive?.door && this.place === CAMPUS_PLACE) await this.loadOutdoor();
       if (this.disposed) return;
       this.arrive(arrive);
       campusLog(`at ${this.place} (${Math.round(performance.now() - t0)} ms)`);
@@ -970,9 +1042,13 @@ export class CampusStage {
   private unloadPlace() {
     this.talkCam.stop();
     this.placeLoads++;
-    // (the day goes with the campus: the toon shaders' light is the page's again)
+    // (the day goes with the campus: the toon shaders' light is the page's again; the reference's buildings with it)
     this.daylight?.dispose();
     this.daylight = null;
+    this.outdoorLoading?.stop.abort();
+    this.outdoorLoading = null;
+    this.outdoor?.dispose();
+    this.outdoor = null;
     if (this.venue) {
       this.venue.release();
       this.venue = null;
@@ -1004,7 +1080,8 @@ export class CampusStage {
     this.concertBack = null;
     this.paths?.dispose();
     this.paths = null;
-    // (the story ground and stage 38's ground go with the campus; a room's ground with the room)
+    // (the story ground, stage 38's ground and the buildings' go with the campus; a room's ground with the room; the
+    // campus's joined ground frees nothing of its own)
     const roomGround = this.walkable !== this.stage38Ground && !this.story?.shown ? this.walkable : null;
     this.story?.dispose();
     this.story = null;
@@ -1012,6 +1089,8 @@ export class CampusStage {
     this.stage38Ground = null;
     this.stage38Occluders?.dispose();
     this.stage38Occluders = null;
+    this.outdoorGround?.dispose();
+    this.outdoorGround = null;
     roomGround?.dispose();
     this.walkable = null;
     this.roomScene = null;
@@ -1816,6 +1895,8 @@ export class CampusStage {
       // ground for the hour and month, or stage 38 as it was for a show)
       this.applyDaylight();
       this.keepStoryGround();
+      this.keepOutdoor();
+      this.outdoor?.update(this.camera, this.renderer.domElement.height);
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
       // held by day)
       const t = this.showTime ?? CAMPUS_LIGHT.at;

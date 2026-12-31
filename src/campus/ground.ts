@@ -21,16 +21,24 @@ export const LEVEL = 0.6;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
-export class Ground {
-  private bvh: MeshBVH;
-  private geometry: THREE.BufferGeometry;
-  private mesh: THREE.Mesh;
-  private caster = new THREE.Raycaster();
+/** One tree of surfaces: a Ground's own, or one of those a joined Ground asks (Ground.join). */
+interface Part {
+  geometry: THREE.BufferGeometry;
+  /** A mesh that's never drawn, for the raycaster (it asks the tree through the geometry's boundsTree). */
+  mesh: THREE.Mesh;
   /**
    * Per vertex: its mesh is drawn from both sides (a double-sided material), for sightline's frontOnly (per vertex, as the
    * tree reorders the triangles but not the vertices).
    */
-  private twoSided: Uint8Array;
+  twoSided: Uint8Array;
+}
+
+export class Ground {
+  private parts: Part[];
+  private meshes: THREE.Mesh[];
+  private caster = new THREE.Raycaster();
+  /** Whether its parts are its own to free (a joined Ground's belong to the Grounds it joins). */
+  private owned = true;
   readonly box = new THREE.Box3();
 
   /**
@@ -66,7 +74,7 @@ export class Ground {
     // counted first, filled into typed arrays (one copy, in world space)
     const positions = new Float32Array(vertices * 3);
     const indices = new Uint32Array(corners);
-    this.twoSided = new Uint8Array(vertices);
+    const twoSided = new Uint8Array(vertices);
     const v = new THREE.Vector3();
     let base = 0, at = 0;
     for (const mesh of meshes) {
@@ -81,7 +89,7 @@ export class Ground {
       const corner = (i: number) => (index ? index.getX(i) : i);
       const n = index ? index.count : pos.count;
       const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
-      this.twoSided.fill(both, base, base + pos.count);
+      twoSided.fill(both, base, base + pos.count);
       const out = drop?.(mesh) ?? null;
       const at3 = (k: number, j: number) => positions[(base + k) * 3 + j];
       for (let i = 0; i + 2 < n; i += 3) {
@@ -93,16 +101,31 @@ export class Ground {
       }
       base += pos.count;
     }
-    this.geometry = new THREE.BufferGeometry();
-    this.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    this.geometry.setIndex(new THREE.BufferAttribute(at < indices.length ? indices.slice(0, at) : indices, 1));
-    this.bvh = new MeshBVH(this.geometry);
-    this.geometry.boundsTree = this.bvh;
-    this.geometry.computeBoundingBox();
-    this.box.copy(this.geometry.boundingBox!);
-    // a mesh that's never drawn, for the raycaster (it asks the tree through the geometry's boundsTree)
-    this.mesh = new THREE.Mesh(this.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
-    this.mesh.raycast = acceleratedRaycast;
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setIndex(new THREE.BufferAttribute(at < indices.length ? indices.slice(0, at) : indices, 1));
+    geometry.boundsTree = new MeshBVH(geometry);
+    geometry.computeBoundingBox();
+    this.box.copy(geometry.boundingBox!);
+    const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    mesh.raycast = acceleratedRaycast;
+    this.parts = [{ geometry, mesh, twoSided }];
+    this.meshes = [mesh];
+  }
+
+  /**
+   * One ground made of several (the campus's and the reference's buildings on it, referenceOutdoor.ts), asked as one:
+   * nothing is copied, and it frees nothing (each of them is freed by whoever made it, after this is no longer used).
+   */
+  static join(grounds: readonly Ground[]): Ground {
+    const g = Object.create(Ground.prototype) as Ground;
+    g.parts = grounds.flatMap((x) => x.parts);
+    g.meshes = g.parts.map((p) => p.mesh);
+    g.caster = new THREE.Raycaster();
+    g.owned = false;
+    (g as { box: THREE.Box3 }).box = new THREE.Box3();
+    for (const x of grounds) g.box.union(x.box);
+    return g;
   }
 
   /**
@@ -110,27 +133,38 @@ export class Ground {
    * paths' navmesh: copies, the vertices those triangles use renumbered.
    */
   triangles(within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
-    const pos = this.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const idx = this.geometry.getIndex()!;
-    const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
-    const overlaps = (a: number, b: number, c: number) => {
-      const [ax, bx, cx, az, bz, cz] = [p[a * 3], p[b * 3], p[c * 3], p[a * 3 + 2], p[b * 3 + 2], p[c * 3 + 2]];
-      return Math.max(ax, bx, cx) >= within.minX && Math.min(ax, bx, cx) <= within.maxX
-        && Math.max(az, bz, cz) >= within.minZ && Math.min(az, bz, cz) <= within.maxZ;
-    };
-    const remap = new Int32Array(pos.count).fill(-1);
     const keep: number[] = [];
+    const kept: Float32Array[] = [];
     let vertices = 0;
-    for (let t = 0; t < ix.length; t += 3) {
-      if (!overlaps(ix[t], ix[t + 1], ix[t + 2])) continue;
-      for (let k = 0; k < 3; k++) {
-        const i = ix[t + k];
-        if (remap[i] < 0) remap[i] = vertices++;
-        keep.push(remap[i]);
+    for (const { geometry } of this.parts) {
+      const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
+      const idx = geometry.getIndex()!;
+      const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
+      const overlaps = (a: number, b: number, c: number) => {
+        const [ax, bx, cx, az, bz, cz] = [p[a * 3], p[b * 3], p[c * 3], p[a * 3 + 2], p[b * 3 + 2], p[c * 3 + 2]];
+        return Math.max(ax, bx, cx) >= within.minX && Math.min(ax, bx, cx) <= within.maxX
+          && Math.max(az, bz, cz) >= within.minZ && Math.min(az, bz, cz) <= within.maxZ;
+      };
+      const remap = new Int32Array(pos.count).fill(-1);
+      const first = vertices;
+      for (let t = 0; t < ix.length; t += 3) {
+        if (!overlaps(ix[t], ix[t + 1], ix[t + 2])) continue;
+        for (let k = 0; k < 3; k++) {
+          const i = ix[t + k];
+          if (remap[i] < 0) remap[i] = vertices++;
+          keep.push(remap[i]);
+        }
       }
+      const positions = new Float32Array((vertices - first) * 3);
+      for (let i = 0; i < pos.count; i++) if (remap[i] >= 0) positions.set(p.subarray(i * 3, i * 3 + 3), (remap[i] - first) * 3);
+      kept.push(positions);
     }
     const positions = new Float32Array(vertices * 3);
-    for (let i = 0; i < pos.count; i++) if (remap[i] >= 0) positions.set(p.subarray(i * 3, i * 3 + 3), remap[i] * 3);
+    let at = 0;
+    for (const k of kept) {
+      positions.set(k, at);
+      at += k.length;
+    }
     return { positions, indices: Uint32Array.from(keep) };
   }
 
@@ -143,7 +177,7 @@ export class Ground {
   floorsUnder(x: number, z: number, top: number, bottom: number): number[] {
     this.caster.set(new THREE.Vector3(x, top, z), DOWN);
     this.caster.far = top - bottom;
-    return this.caster.intersectObject(this.mesh, false)
+    return this.caster.intersectObjects(this.meshes, false)
       .filter((h) => h.face && Math.abs(h.face.normal.y) >= LEVEL)
       .map((h) => h.point.y);
   }
@@ -158,7 +192,7 @@ export class Ground {
     this.caster.set(new THREE.Vector3(x, top, z), DOWN);
     this.caster.far = far;
     let low: number | null = null;
-    for (const h of this.caster.intersectObject(this.mesh, false)) {
+    for (const h of this.caster.intersectObjects(this.meshes, false)) {
       if (h.face && h.face.normal.y > 0.7 && (low === null || h.point.y < low)) low = h.point.y;
     }
     return low;
@@ -176,7 +210,7 @@ export class Ground {
         const o = new THREE.Vector3(from.x + side.x * s, from.y + up, from.z + side.z * s);
         this.caster.set(o, dir);
         this.caster.far = far + RADIUS;
-        for (const h of this.caster.intersectObject(this.mesh, false)) {
+        for (const h of this.caster.intersectObjects(this.meshes, false)) {
           if (!h.face || Math.abs(h.face.normal.y) >= LEVEL) continue;
           free = Math.min(free, Math.max(0, h.distance - RADIUS));
           break;
@@ -217,8 +251,8 @@ export class Ground {
     const far = dir.length();
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
-    for (const hit of this.caster.intersectObject(this.mesh, false)) {
-      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0 && !this.twoSided[hit.face.a]) continue;
+    for (const hit of this.caster.intersectObjects(this.meshes, false)) {
+      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0 && !this.parts.find((p) => p.mesh === hit.object)!.twoSided[hit.face.a]) continue;
       return hit.distance;
     }
     return null;
@@ -226,27 +260,36 @@ export class Ground {
 
   /** Whether a surface comes within `r` of `p` (m): a camera's near clip in a wall (the talk camera's). */
   near(p: THREE.Vector3, r: number): boolean {
-    return this.bvh.closestPointToPoint(p, { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r) !== null;
+    return this.parts.some(({ geometry }) =>
+      (geometry.boundsTree as MeshBVH).closestPointToPoint(p, { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r) !== null);
   }
 
   /** The first surface along the ray from `from` along `dir` (unit) within `far` (m), as a point (the debug mode's teleport). */
   hit(from: THREE.Vector3, dir: THREE.Vector3, far: number): THREE.Vector3 | null {
     this.caster.set(from, dir);
     this.caster.far = far;
-    return this.caster.intersectObject(this.mesh, false)[0]?.point ?? null;
+    return this.caster.intersectObjects(this.meshes, false)[0]?.point ?? null;
   }
 
   get triangleCount(): number {
-    return (this.geometry.getIndex()?.count ?? 0) / 3;
+    return this.parts.reduce((n, p) => n + (p.geometry.getIndex()?.count ?? 0) / 3, 0);
   }
 
-  /** Its triangles drawn with `material` (the debug mode's collision view): the same geometry, not a copy; never disposes it. */
-  drawn(material: THREE.Material): THREE.Mesh {
-    return new THREE.Mesh(this.geometry, material);
+  /**
+   * Its triangles drawn with `material` (the debug mode's collision view): a mesh for each of its parts, with the same
+   * geometry, not a copy; never disposes them.
+   */
+  drawn(material: THREE.Material): THREE.Group {
+    const g = new THREE.Group();
+    for (const p of this.parts) g.add(new THREE.Mesh(p.geometry, material));
+    return g;
   }
 
   dispose() {
-    this.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    if (!this.owned) return;
+    for (const { geometry, mesh } of this.parts) {
+      geometry.dispose();
+      (mesh.material as THREE.Material).dispose();
+    }
   }
 }

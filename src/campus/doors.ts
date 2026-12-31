@@ -1,5 +1,6 @@
 import { CAMPUS, placeOf } from "./places.ts";
 import { DORM_DOORS, DORM_ROOM_DOOR, OUTDOOR_PORTALS, SCENE_VARIANTS, makeOutdoorPortalTransform } from "./suiteLayout.ts";
+import { toWalk } from "./referenceSpace.ts";
 import type { RoomManifest } from "./referenceRoom";
 
 /**
@@ -50,14 +51,17 @@ export const facing = (cameraYaw: number) => cameraYaw + Math.PI;
 /** The eye's height over the feet in the reference's poses (main.js EYE: feet = a pose's eye less this, then settled). */
 export const EYE = 1.62;
 
-/** The campus's doors: each outdoor door, into the room behind it, arriving just inside facing in (enterPose). */
+/**
+ * The campus's doors: each outdoor door, into the room behind it, arriving just inside facing in (enterPose). In the
+ * walk's space (referenceSpace.ts), where the reference's buildings stand.
+ */
 export function campusDoors(m: DoorManifest): Door[] {
   return OUTDOOR_PORTALS.flatMap((p) => {
     const e = m.entrances.find((x) => x.id === p.id);
     if (!e) return [];
     const nI = makeOutdoorPortalTransform(p).nI;
     return [{
-      id: p.id, at: { x: e.pos[0], y: e.pos[1], z: e.pos[2] }, radius: e.radius, to: p.targetScene,
+      id: p.id, at: toWalk(e.pos[0], e.pos[1], e.pos[2]), radius: e.radius, to: p.targetScene,
       name: placeOf(p.targetScene)?.en ?? english(e.label), sign: english(e.label),
       arrive: { x: p.indoor.at[0] - nI[0] * ARRIVE_IN, y: p.indoor.y, z: p.indoor.at[1] - nI[1] * ARRIVE_IN, yaw: facing(p.indoor.out) },
     }];
@@ -83,7 +87,7 @@ export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
     const nO = makeOutdoorPortalTransform(p).nO;
     return [{
       id: q.id, at, radius: q.radius, to: CAMPUS, name: "Campus", sign: english(q.label),
-      arrive: { x: p.outdoor.at[0] + nO[0] * ARRIVE_OUT, y: p.outdoor.y, z: p.outdoor.at[1] + nO[1] * ARRIVE_OUT, yaw: p.outdoor.inYaw },
+      arrive: { ...toWalk(p.outdoor.at[0] + nO[0] * ARRIVE_OUT, p.outdoor.y, p.outdoor.at[1] + nO[1] * ARRIVE_OUT), yaw: p.outdoor.inYaw },
     }];
   })];
 }
