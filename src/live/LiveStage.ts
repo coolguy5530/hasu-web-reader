@@ -1665,11 +1665,6 @@ export class LiveStage {
     return this.v.lightingPartial;
   }
 
-  /** The stream's camera files at t have arrived (OnAirCamera.loaded), or no On air view needs them. */
-  cameraReady(t: number): boolean {
-    return !this.onAir || !this.onAirCam || this.onAirCam.loaded(t);
-  }
-
   /** Offline export: the screens show the frame for t (true without screens). */
   screensReady(t: number): boolean {
     return this.v.screensReady(t);

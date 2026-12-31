@@ -79,8 +79,8 @@ export class OnAirCamera {
 
   /**
    * Whether the files the camera at t needs have arrived: the switcher's track, and the song's camera file while
-   * the switcher is on it (a 404 counts as arrived; the stage's own pose asks for that file). For
-   * LiveStage.cameraReady.
+   * the switcher is on it (a 404 counts as arrived; the stage's own pose asks for that file). For the headless
+   * captures (scripts/headless_live.mjs), which wait for it before reading the canvas.
    */
   loaded(t: number): boolean {
     if (this.index.camera && !this.track) return this.trackMissing;

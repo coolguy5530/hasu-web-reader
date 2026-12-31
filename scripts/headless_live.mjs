@@ -36,8 +36,10 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
         "full-size textures": !s.topMipsOnStage?.(),
         // a paused landing's cloth run in (LiveStage.clothSettling, #538)
         cloth: !s.clothSettling?.(),
-        // the stream's camera files at t, once a view=onair link has turned On air on (onAir is TypeScript-private)
-        camera: (${JSON.stringify(u.searchParams.get("view") !== "onair")} || s.onAir) && s.cameraReady(${t}),
+        // a view=onair link: On air turned on and the stream's camera files at t there (OnAirCamera.loaded; null = the live
+        // has none). onAir and onAirCam are TypeScript-private: a rename reads as not loaded, so it warns, not skips
+        camera: ${JSON.stringify(u.searchParams.get("view") !== "onair")}
+          || (s.onAir === true && (s.onAirCam === null || s.onAirCam?.loaded(${t}) === true)),
       };
     })()`, 10000).catch(() => null);
     const late = state ? ["venue", "lips", "full-size textures", "camera", "cloth"].filter((k) => !state[k]) : [];
