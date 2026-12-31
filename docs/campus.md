@@ -435,8 +435,9 @@ every door's size (`DOOR_SPECS`). Its space is the site's: the 2nd hall's doors 
 `lounge_night` is `lounge_day`'s) and the game places the walk keeps, as the user decided on 2026-12-30 (rows in
 `docs/data-not-from-the-dump.md`):
 
-- **Kozue's and Megumi's rooms**, the game's With×MEETS rooms (stages 11, 12), behind two more doors of the reference's
-  dorm corridor (which two: item 22).
+- **Kozue's and Megumi's rooms**, the story's sets of their rooms (`ppadv221_kozueroom`, `ppadv241_megumiroom`; until
+  2026-12-30 the game's With×MEETS rooms, stages 11 and 12: item 4 of the leftovers, below), behind two more doors of
+  the reference's dorm corridor (which two: item 22).
 - **On the Places list only**, with no door: the hall (`ppadv141_hall`), the bath (`ppadv111_bath`), the studio (24),
   the 2nd hall's With×MEETS version (31) and the six off-campus Fes×LIVE venues (as the Unity walk had them).
 - **Left out**, the reference's room standing in: the story's classroom, club room, lesson room, lounges and night
@@ -475,10 +476,14 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
   wall's back from its full distance, as a With×MEETS stream's camera stands outside the room's front wall. Until then
   the rule was the other way round (walls from inside stopped it), and in a small room the wall half a metre behind her
   pulled the camera in to its least, 0.39 m, into her hair (Kaho's and Sayaka's rooms at their spawn; the lesson room
-  0.67 m); now every room's is 3.38 m. Kozue's and Megumi's rooms (the game's) also stop it at their door, as Unity's box
-  across `CampusBootstrap.RoomDoor` (0.1 × 2.6 × 1.1 m): the entrance passage beyond is narrow and its end wall
-  one-sided (1.2 m behind her at their spawn). The rule holds where the Unity walk's does (`forCamera`): the reference's
-  rooms but the music halls, the members' With×MEETS rooms, the studio (24) and the story sets; on the campus, in the
+  0.67 m); now every room's is 3.38 m. A member's room also stops it at its door, as Unity's box across its With×MEETS
+  rooms' `CampusBootstrap.RoomDoor` (0.1 × 2.6 × 1.1 m, here at the reference's `DORM_ROOM_DOOR`): the entrance passage
+  before it is narrow and its end wall one-sided, and past it the camera shows the void beside the passage (1.2 m behind
+  her at Kozue's and Megumi's spawn, 1.4 m facing into Kaho's from her door). Kozue's and Megumi's rooms had it from
+  #872; since they're story sets (item 4) every member's room has it, the reference's nine too: all eleven are the same
+  shell with the same passage and door (Unity's story sets never stood in for a member's room). The rule holds where the
+  Unity walk's does (`forCamera`): the reference's rooms but the music halls, the members' rooms, the studio (24) and the
+  story sets; on the campus, in the
   music halls, 31 and the off-campus venues every surface stops it (`camerasSideOnly`). The talk camera's checks follow
   `TalkCamera`'s casts: a shot's camera is blocked by what's drawn towards the head it looks at (its cast runs camera to
   head), its pull-in by what's drawn towards the camera (head to camera), each with the members' rooms' door. Arriving
@@ -522,8 +527,8 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
 
 ### The game's places (`CampusStage.loadGamePlace`; the port's item 22, part 1, 2026-12-30)
 
-- **Kozue's and Megumi's rooms** (the game's With×MEETS rooms, stages 11 and 12) are behind the reference corridor's
-  doors 24 and 10 (the user, 2026-12-30: Kozue between Kaho's 23 and Ginko's 25, Megumi beside Rurino's 11, units
+- **Kozue's and Megumi's rooms** (their story sets since item 4 of the leftovers, below; the game's With×MEETS rooms,
+  stages 11 and 12, before) are behind the reference corridor's doors 24 and 10 (the user, 2026-12-30: Kozue between Kaho's 23 and Ginko's 25, Megumi beside Rurino's 11, units
   together as the reference has them; the corridor's Door mesh models all 33 doors 3.31 m apart, `doors.ts`
   GAME_ROOM_DOORS). The reference's own dorm rooms are the same shell with the door where the With×MEETS rooms have it
   (−3.77, 0.475; the Unity walk's `RoomDoor`, x mirrored, is 4 cm off), so their doors copy the reference's: in from the
@@ -536,14 +541,35 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   updated at 0) but in the stage's own space, where its concerts play (item 23): `loadVenueRoom` moves a concert stage's
   floor to the origin for the viewer's framing, which the walk doesn't. Members are in the site's light for rooms.
 - **Wardrobes** (part 2; Unity's `CampusRooms`): in her own room F and the Wardrobe button open her wardrobe (the side
-  list), and E by it ("Open the wardrobe", within 0.8 m of its footprint, Kozue's 1.1, Kosuzu's 1.2). The reference's
+  list), and E by it ("Open the wardrobe", within 0.8 m of its footprint, Kosuzu's 1.2). The reference's
   nine rooms are the story's own-room sets (`Sc_bg006_Ownroom_Kah…`) laid out as the With×MEETS rooms, so the Unity
   walk's spots (picked by eye with the user, 2026-12-23), x mirrored, land by the same furniture; Sayaka's and Izumi's
   clothes are named in the reference (`SayB_cloth`, `ClothA`/`ClothB`), so theirs are those meshes (the user,
-  2026-12-30); Kozue's and Megumi's are the Unity walk's own (Megumi's `cloth_stand` found as the venue comes in, before
-  it batches). As in Unity, only in her own room: someone walked as who has none (outside the eleven) has no wardrobe.
+  2026-12-30); Kozue's and Megumi's are the Unity walk's own (Megumi's clothes stand, `cloth_stand` in her story set as in
+  her With×MEETS room; Kozue's chest of drawers at her bed's foot, `wood_shelf` in her story set). As in Unity, only in her own room: someone walked as who has none (outside the eleven) has no wardrobe.
   Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
+
+### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
+
+Where the game has a room both as a With×MEETS stream set (`3d_stage_NN`) and a story set (`ppadv…`), the walk has the
+story set (the user, 2026-12-30): the stream sets leave out the sides their camera films from. Under D1 the club room,
+the lesson room and nine members' rooms were already the reference's rooms, which are the story's sets; only Kozue's
+and Megumi's (stages 11 and 12) were still stream sets. Now:
+
+- **Kozue's room** is `ppadv221_kozueroom` (`ppadv223` is the same set, mesh for mesh; 224 is her chair alone) and
+  **Megumi's** `ppadv241_megumiroom` (242 and 244 are it without her chair, `chair_main`; 243 the chair alone), compared
+  piece by piece (#212's rule). Their bounds are the reference's dorm rooms' exactly (x −3.77 to 2.29, z −1.46 to 1.88):
+  the reference's rooms are these story own-room sets. So each loads in its own space (`loadStorySet`'s `ownSpace`, not
+  the character viewer's framing about her) and the doors, the arrival and the door's camera box stay where they were.
+- Their ids stay `11` and `12` (links, `GAME_ROOM_DOORS`) and their names livelocations' (梢自室, 慈自室); their card
+  pictures are the sets' room tiles. Their wardrobes are found by name in the set (`findWardrobe` now runs for story sets
+  too): Megumi's `cloth_stand`, Kozue's `wood_shelf` (the chest of drawers at her bed's foot that the Unity walk picked in her
+  With×MEETS room, the sweets on it), in reach as any wardrobe (0.8 m: no chair stands before it here, as in the
+  With×MEETS room, where Unity gave it 1.1). A story set loads in its own frame only where its place says so (`ownSpace`).
+- Arriving there looks down 6° (a member's room) and the camera rule is the story sets' (`camerasSideOnly`).
+- Checked in the page: in from the corridor's doors 24 and 10 and back out (her spot just inside, the wardrobe found,
+  the camera 1.25 m back framed by the doorway), and each wardrobe looked at.
 
 ### The reference's buildings (`referenceOutdoor.ts`, `referenceSpace.ts`, `packCodec.ts`; since 2026-12-31)
 

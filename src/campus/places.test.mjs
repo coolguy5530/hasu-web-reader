@@ -98,12 +98,24 @@ test("the table's rooms are the manifest's, by its names", { skip: !manifest && 
   }
 });
 
+test("Kozue's and Megumi's rooms are their story sets' most complete versions, behind the dorm corridor (hasu-campus #206)", () => {
+  assert.deepEqual(["11", "12"].map((id) => [placeOf(id).kind, placeOf(id).set, placeOf(id).stage]), [
+    ["storySet", "ppadv221_kozueroom", undefined],
+    ["storySet", "ppadv241_megumiroom", undefined],
+  ]);
+  assert.deepEqual([placeOf("11").owner, placeOf("12").owner], [1021, 1023]);
+  assert.deepEqual([placeOf("11").parent, placeOf("11").reach], ["dorm_corridor_day", "door"]);
+  assert.deepEqual([placeOf("11").wardrobe.named, placeOf("12").wardrobe.named], [["wood_shelf"], ["cloth_stand"]]);
+  assert.deepEqual([placeOf("11").ownSpace, placeOf("12").ownSpace, placeOf("ppadv141_hall").ownSpace], [true, true, undefined]);
+  assert.ok(!PLACES.some((p) => p.kind === "stage" && p.owner), "no member's room is a With×MEETS stream set any more");
+});
+
 test("versions: the 2nd hall under Bloom Garden Party, the halls' concert stages by month", () => {
   assert.equal(sceneOf(placeOf("music_hall_2")), "music_hall_2_bgp");
   assert.equal(sceneOf(placeOf("music_hall_2"), false), "music_hall_2");
   assert.equal(sceneOf(placeOf("lounge_day")), "lounge_day");
   assert.equal(sceneOf(placeOf("11")), null);
-  assert.equal(placeOf("11").en, "Kozue's room"); // (the Unity walk's ids for the game's stages)
+  assert.equal(placeOf("11").en, "Kozue's room"); // (the Unity walk's ids for the game's With×MEETS rooms, kept)
   const months = ["spring", "earlySummer", "autumn", "halloween", "winterDec", "winterFeb", "springMar"];
   assert.deepEqual(months.map((m) => hallStage("music_hall", m)), ["01", "01", "18", "19", "22", "25", "01"]);
   assert.deepEqual(months.map((m) => hallStage("music_hall_2", m, false)), ["33", "35", "37", "37", "26", "26", "26"]);
