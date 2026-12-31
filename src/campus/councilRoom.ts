@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { setUnityLocalTransform } from "../engine/storyItems";
 import { assetUrl } from "../remoteAssets";
-import type { PropState } from "../types/scenario";
+import type { CharacterState, PropState } from "../types/scenario";
 import { loadStoryScene } from "./minigames/frame";
 import { StoryProps } from "./minigames/storyProps";
 import { BACK, DOWN, FORWARD, RIGHT, StageMesh, UP, type UvRect } from "./stageMesh";
@@ -305,9 +305,23 @@ class CouncilInterior {
   }
 }
 
+/**
+ * Sachi at the council table (CouncilRoom.SeatSachi, the Unity walk's #58): her costume and seated loop as 103-ep12-part7
+ * has her on 043 (story character 1011 in costume character 9007's uniform, `mot_00_20911`, 着座通常待機), and her seat:
+ * chair 01's (the script's, hers), in the site's space, facing the table (the chair's +x, Unity's yaw + 90°).
+ */
+export interface CouncilSeat {
+  costume: string;
+  motion: string;
+  at: THREE.Vector3;
+  yaw: number;
+}
+
 /** The council room as loaded: its group (in the site's space), the boxes its floor is built from, and what to free. */
 export interface CouncilRoom {
   group: THREE.Group;
+  /** Sachi's costume, loop and seat, or null where the part has none for her. */
+  sachi: CouncilSeat | null;
   /** Unity's colliders as meshes, never drawn (the place's `Ground`). */
   solids: THREE.Group;
   dispose: () => void;
@@ -343,6 +357,14 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
   const table = find(TABLE), cookies = find(COOKIES), tablet = find(TABLET);
   const chairs = props.filter((p) => p.id === CHAIR);
   if (!table || !cookies || !tablet || !chairs.length) return null;
+  // (her first line on 043: still the seated idle; story character 1011 is Sachi)
+  let her: CharacterState | null = null;
+  for (let t = turn; t < scene.turnCount && !her; t++) {
+    const s = scene.stateAt(t, 0);
+    if (s?.background?.bgId !== ROOM) continue;
+    her = Object.values(s.characters ?? {}).find((c) => c.characterId === 1011) ?? null;
+  }
+  let sachi: CouncilSeat | null = null;
 
   const store = new StoryProps(loader);
   const group = new THREE.Group();
@@ -393,6 +415,12 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
     const seat = async (p: PropState, x: number, z: number) => {
       await place(p, v(x, 0.36, z));
       if (fresh) shell.seat(v(x, 0.36, z), yawOf(p));
+      // (chair 01 is Sachi's: her seat's middle, CouncilInterior.SeatCentre, facing the table, the chair's +x)
+      if (p.alias === "seitokaichair01" && her?.costumeId && her.motionId) {
+        const centre = add(v(x, 0.36, z), turnY(mul(RIGHT, 0.256), yawOf(p)));
+        centre.y = 0;
+        sachi = { costume: her.costumeId, motion: her.motionId, at: toSite(centre), yaw: -THREE.MathUtils.degToRad(yawOf(p) + 90) };
+      }
     };
     const sorted = [...chairs].sort((a, b) => offset(a, table).z - offset(b, table).z);
     const atEnd = (p: PropState) => -Math.sin(THREE.MathUtils.degToRad(yawOf(p))) < -0.5;
@@ -460,6 +488,7 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
   }
   return {
     group,
+    sachi,
     solids,
     dispose: () => {
       for (const g of geometries) g.dispose();
