@@ -2,7 +2,7 @@
 //   node --experimental-strip-types --test src/campus/storyGround.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coverAt, coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
+import { coverAt, coverOf, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
 
 test("the versions by month and hour (CampusStoryGround.VersionsOf)", () => {
   assert.deepEqual(versionsOf("spring", "Morning"), { courtyard: "ppadv139_courtyard", gate: "ppadv164_schoolgate_spring" });
@@ -86,6 +86,30 @@ test("the gate's ground cut off the courtyard's: kept off it, paving kept where 
   assert.equal(paving.ind.length, split(strip(0.1), SEAM).ind.length); // (all of it: on the courtyard's within 0.15 m, or off it)
   const high = cutPiece(strip(0.5), true, c);
   assert.equal(high.ind.length, ground.ind.length); // (0.5 m up isn't on it)
+});
+
+test("the courtyard's grass cut from under the gate's paving: dropped under it, plain across its edges (#860)", () => {
+  // paving: x 2 to 8, z 0 to 4, 0.8 mm over the grass at y 0 (ppadv164's brick over ppadv139's grass)
+  const paving = [2, 0.0008, 0, 8, 0.0008, 4, 8, 0.0008, 0, 2, 0.0008, 0, 2, 0.0008, 4, 8, 0.0008, 4];
+  const at = heightsOf(paving);
+  assert.equal(at(5, 2), 0.0008);
+  assert.ok(Number.isNaN(at(1.9, 2)) && Number.isNaN(at(5, 4.1)), "exact at its edges, not a CELL raster");
+  // grass in 2 m squares from x 0 to 10, z 0 to 4: x 0–2 and 8–10 off the paving, 2–8 under it (corners on its edges)
+  const pos = [], ind = [];
+  for (let x = 0; x <= 10; x += 2) for (const z of [0, 2, 4]) pos.push(x, 0, z);
+  const v = (i, j) => i * 3 + j;
+  for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) ind.push(v(i, j), v(i + 1, j + 1), v(i + 1, j), v(i, j), v(i, j + 1), v(i + 1, j + 1));
+  const n = pos.length / 3;
+  const grass = { pos, nrm: Array(n * 3).fill(0).map((_, k) => (k % 3 === 1 ? 1 : 0)), uv0: Array(n * 2).fill(0), uv1: Array(n * 2).fill(0), ind };
+  const { off, edge } = cutUnderPaving(grass, at);
+  const xsOf = (p) => Array.from({ length: p.ind.length / 3 }, (_, t) => [0, 1, 2].map((k) => p.pos[p.ind[t * 3 + k] * 3]));
+  // (squares x 0–2 and 8–10 touch the paving's edges at x 2 and 8: across them; none lies wholly off it)
+  assert.equal(off.ind.length, 0);
+  assert.equal(edge.ind.length / 3, 8, "the two edge columns' 8 triangles");
+  for (const xs of xsOf(edge)) assert.ok(Math.min(...xs) < 2 || Math.max(...xs) > 8);
+  // the 12 under it dropped; grass well under the paving (0.5 m, more than ON_IT) isn't what it covers
+  const low = { ...grass, pos: pos.map((c, k) => (k % 3 === 1 ? -0.5 : c)) };
+  assert.equal(cutUnderPaving(low, at).off.ind.length, ind.length);
 });
 
 test("what a laid set leaves out of what's walked into", () => {

@@ -195,7 +195,12 @@ live/
                            lightmaps in material extras) and shared/ (73 WebP textures several rooms share, 4.6 MB, which the
                            GLBs point at). campus/ (2026-12-31, the user's OK, #853): its outdoor scene as its viewer reads it,
                            index.json (693 KB) and the packs and pictures the walk's club building and dorm read (26 of its
-                           289 files, 3.7 MB; the rest, 51 MB in all, with #857's streaming). Under live/ for the same reason.
+                           289 files, 3.7 MB), and the lake's for the minigames' fishing and rafting (21 more, 2.3 MB,
+                           2026-12-31, the user's OK, #888); the rest, 51 MB in all, with #857's streaming. Under live/ for
+                           the same reason.
+                           bgp/ (2026-12-31, the user's OK, #914): bgp.glb, the Bloom Garden Party field stage and
+                           festival from the mirror's raw scene (hasu-campus's tools/make_bgp.py → Local/bgp.bin, converted by
+                           scripts/make_campus_bgp.py: KHR_mesh_quantization, WebP pictures), 29.5 MB, 11.1 MB stored (Brotli).
                            plans/: the buildings' floor plans for the walk's Places map (2026-12-30, the user's OK): 4 lossless
                            WebPs (School 1F and 2F, Dormitory 1F and 2F, 3–10 KB each) and plans.json (each one's top and where
                            it lies), 37 KB in all, drawn from interiors/ by scripts/make_campus_plans.py (docs/campus.md on the

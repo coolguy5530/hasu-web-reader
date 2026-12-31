@@ -753,7 +753,7 @@ async function renderTesters() {
           )
           .join("")}</table>`
       : `<p class="dim">No testers yet.</p>`
-  }<p class="dim">Send each person their own link. Opening it lets that browser in for 90 days. Removing someone ends their access within a minute; if a link gets passed around, remove them and add them again for a new one.</p></div>`;
+  }<p class="dim">Send each person their own link. Opening it lets that browser in for 90 days. Removing someone ends their access within a few minutes; if a link gets passed around, remove them and add them again for a new one.</p></div>`;
   const byId = new Map(data.testers.map((t) => [t.id, t]));
   for (const b of el.querySelectorAll("[data-copy]")) {
     b.onclick = async () => {

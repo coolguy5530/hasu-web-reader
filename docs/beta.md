@@ -62,14 +62,27 @@ second or two), server time p50 123 ms and p95 549 ms, and every page and script
   from Cloud Run's `GET /api/edge/testers` (ids only; it answers only to `Bearer` HMAC-SHA256(`SESSION_SECRET`,
   "hasu-beta-edge-testers")). It uses them for a minute, fetches new ones behind requests up to 3 minutes, and after
   that waits for them. A list up to 10 minutes old is used only while Cloud Run can't answer (a failed fetch isn't
-  tried again for 10 s). With no list it can use, or no `SESSION_SECRET`, every request goes on to Cloud Run, which
-  serves the same build from the bucket. Its cache and public-file rules are Cloud Run's (`services/beta/siteRules.mjs`).
+  tried again for 10 s); past that, an unexpired cookie gets the build (its `/api/*` calls still go to Cloud Run).
+  Without `SESSION_SECRET` every request goes on to Cloud Run. Its cache and public-file rules are Cloud Run's
+  (`services/beta/siteRules.mjs`).
+- **Two builds, never mixed:** the edge's build (CI) and the bucket's (`deploy-site.sh`) are separate builds of the same
+  commit, and their hashed file names differ (`__BUILD_ID__` in `vite.config.ts` is the build's time; also the short
+  SHA's length, 7 in CI and 9 here, 2026-12-31). Each address serves only its own: the Worker never sends a tester's
+  file request to Cloud Run, which would 404 a script its page names.
 - **Deploying:** `.github/workflows/beta-edge.yml` builds and deploys the Worker on every push to `beta` (`rebuild.sh`),
   from the same commit `deploy-site.sh` uploads to the bucket. The token is the repo secret `CLOUDFLARE_WORKERS_TOKEN`
   (the user's; Workers Scripts and Workers Routes, Edit). Nothing to run by hand.
 - **Previews:** a PR with base `beta` gets a Preview of its own, `https://pr-<N>-hasu-beta.hasu-archive.workers.dev` (the account's workers.dev subdomain, registered 2026-12-31),
   posted as a comment on the PR, updated with each push and deleted when the PR closes. A tester (or you) opens it with
-  their invite link once (`…/?invite=<token>`: a new address is a new site to the browser). Previews run the PR's
+  their invite link once (`…/?invite=<token>`: a new address is a new site to the browser). They need `preview_urls`
+  in `wrangler.jsonc`, which each production deploy applies (first turned on 2026-12-31 through the API's
+  `…/workers/scripts/hasu-beta/subdomain`, `previews_enabled`). Checked 2026-12-31 on a throwaway PR (#932): built,
+  commented, served a tester's page and its script, the signer took its origin (a look-alike on another account got
+  403), and closing the PR deleted it. With preview URLs on, every uploaded version (each production deploy and each
+  Preview push) also answers at its own `<version>-hasu-beta.hasu-archive.workers.dev` while Cloudflare keeps it;
+  each is the same Worker, so the same invite cookie gates it, and the code is public on GitHub anyway. The setting
+  reaches production with the first rebuild after it's on `main`; until then a production deploy from an older `beta`
+  would switch Previews off (turn them on again through the API, above). Previews run the PR's
   Worker and build against the real Cloud Run, tester list and feedback. The Grand Prix doesn't work on them (its
   `GP_ORIGINS` has no pattern).
 - **The secret:** `SESSION_SECRET` is the Worker's secret and the Previews' base config secret, copied once from
@@ -90,14 +103,17 @@ when they were added). Their name is what their feedback reports carry. **Copy l
 send it to them however you like. Opening it once lets that browser in for 90 days; a new phone or browser needs
 the link again. The owners have no way in of their own: add yourself as a tester too.
 
-A change takes effect within a minute: the beta re-reads the list every 60 s, and a session whose tester is no
-longer on it stops working. If a link gets passed around, remove the tester and add them again: they get a new id
+A change takes effect within a few minutes: Cloud Run re-reads the list every 60 s and the edge within about three
+("At the edge"; while Cloud Run can't be reached for over 10 minutes, the edge lets any unexpired cookie in), and a
+session whose tester is no longer on it stops working. If a link gets passed around, remove the tester and add them again: they get a new id
 (which ends every session the old link started) and a new token. The tokens sit in the private bucket and show only
-on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request), which only the
+on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request; the edge Worker keeps no logs, as
+they would record it), which only the
 project's owners can read.
 
 To send a tester a page (e.g. `…/characters.html?who=g`, Ginko), paste it in the box above the list before **Copy
-link**: the link opens that page. A tester who's already been in can be sent plain page links.
+link**: the link opens that page. A tester who's already been in can be sent plain page links, on the address they
+signed in on: one signed in only on the run.app address needs an invite link once for `beta.hasu-archive.com`.
 
 ## Feedback
 

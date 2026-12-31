@@ -227,6 +227,8 @@ interface Loaded {
 export class TimelineCameraPlayer {
   private pending = new Map<string, Promise<void>>();
   private ready = new Map<string, Loaded | null>();
+  /** Timelines whose fetch failed at least once (retried on the next ask): loaded() stops an export waiting on them. */
+  private failed = new Set<string>();
   private trackers: Tracker[] = [];
   private lastKey = "";
   private lastT = NaN;
@@ -254,7 +256,10 @@ export class TimelineCameraPlayer {
           this.ready.set(timeline, { json, rigs });
           this.onLoad();
         })
-        .catch(() => new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS)))
+        .catch(() => {
+          this.failed.add(timeline);
+          return new Promise<void>((resolve) => setTimeout(resolve, RETRY_MS));
+        })
         .finally(() => this.pending.delete(timeline)),
     );
   }
@@ -268,14 +273,15 @@ export class TimelineCameraPlayer {
     if (timeline === this.lastKey) this.trackers = [];
   }
 
-  /** Whether a timeline's camera file has arrived (or is known missing). */
+  /** Whether a timeline's camera file has arrived, is known missing, or failed to load (still retried). */
   loaded(timeline: string): boolean {
-    return this.ready.has(timeline);
+    return this.ready.has(timeline) || this.failed.has(timeline);
   }
 
   /** Load the timelines playing now and next, and drop the others (0.5–1.7 MB each). */
   keep(current: string | null, next: string | null) {
     for (const k of [...this.ready.keys()]) if (k !== current && k !== next && this.ready.get(k)) this.ready.delete(k);
+    if (current) this.load(current);
     if (next) this.load(next);
   }
 

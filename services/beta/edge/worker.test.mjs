@@ -144,5 +144,28 @@ assert.equal(await (await get("/site.webmanifest")).text(), "{}", "manifests and
   assert.equal((await get("/live.html", { cookie: signedIn, e: { ...env, SESSION_SECRET: "" } })).headers.get("x-from"), "cloud-run", "no secret yet");
   assert.equal((await get("/api/me", { cookie: signedIn })).headers.get("x-from"), "cloud-run");
 }
+// Cloud Run can't give the ids: a valid cookie still gets this build, never the bucket's (whose file names differ)
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (req, init) => {
+    const r = req instanceof Request ? req : new Request(req, init);
+    if (r.url.endsWith("/api/edge/testers")) return new Response("down", { status: 503 });
+    return realFetch(req, init);
+  };
+  const res = await createHandler()(new Request("https://beta.example/live.html", { headers: { Cookie: signedIn } }), env, ctx);
+  assert.equal(await res.text(), "<html>live</html>");
+  globalThis.fetch = realFetch;
+}
+
+// the deploy settings that must stay (wrangler.jsonc): Previews' addresses on through deploys, and no Workers Logs (they'd
+// record invite tokens from the URLs)
+{
+  const { readFileSync } = await import("node:fs");
+  const text = readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const config = JSON.parse(text);
+  assert.equal(config.preview_urls, true);
+  assert.equal(config.observability?.enabled, false);
+  assert.equal(config.assets.run_worker_first, true, "every request is checked first");
+}
 
 console.log("worker tests passed");
