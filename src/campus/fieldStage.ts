@@ -255,11 +255,15 @@ export class FieldStage {
       return p;
     };
     const nodes = [...gltf.scene.children];
+    // (the pictures decoded together, before the pieces need them)
+    const maps = new Map<number, THREE.Texture>();
+    const indices = new Set(nodes.map((n) => (n.userData as PieceExtras).texture).filter((t) => t !== undefined && t >= 0));
+    await Promise.all([...indices].map(async (i) => maps.set(i, await picture(i))));
     for (const node of nodes) {
       const mesh = node as THREE.Mesh;
       const extras = node.userData as PieceExtras;
       if (!mesh.isMesh || extras.group === undefined) continue;
-      const mat = await this.material(extras, extras.texture >= 0 ? await picture(extras.texture) : null);
+      const mat = this.material(extras, maps.get(extras.texture) ?? null);
       const piece: Piece = { extras, objects: [] };
       if (extras.places?.length) {
         // a prop at each of its placements: the place × the node's own transform (its dequantizing translation and scale)
@@ -295,7 +299,7 @@ export class FieldStage {
   }
 
   /** BloomGardenPartyMirror's MaterialFor: one program per shading, picture and cut. */
-  private async material(e: PieceExtras, map: THREE.Texture | null): Promise<THREE.ShaderMaterial> {
+  private material(e: PieceExtras, map: THREE.Texture | null): THREE.ShaderMaterial {
     const key = `${e.shading}:${e.texture}:${e.cut}`;
     let mat = this.materials.get(key);
     if (mat) return mat;
@@ -370,6 +374,20 @@ export class FieldStage {
     return x * x + z * z < 1;
   }
 
+  /**
+   * Whether a point stands where the stage's come-and-go reaches (its pieces' box, 2 m round: the stage, its sets and
+   * flowers), so whoever stands there is put on the floor under them when it comes, goes or changes its set.
+   */
+  covers(at: THREE.Vector3): boolean {
+    if (!this.stageBox) {
+      this.stageBox = new THREE.Box3();
+      for (const p of this.pieces) if (p.extras.group <= Group.Open) for (const o of p.objects) this.stageBox.expandByObject(o);
+      this.stageBox.expandByScalar(2);
+    }
+    return this.stageBox.containsPoint(at);
+  }
+  private stageBox: THREE.Box3 | null = null;
+
   /** Each frame: the flowers' sway and the lights' twinkle (Unity's _Time.y). */
   update(seconds: number) {
     this.time.value = seconds;
@@ -381,7 +399,10 @@ export class FieldStage {
     for (const p of this.pieces) for (const o of p.objects) geos.add(o.geometry);
     for (const g of geos) g.dispose();
     for (const m of this.materials.values()) m.dispose();
-    for (const t of this.textures) t.dispose();
+    for (const t of this.textures) {
+      (t.image as ImageBitmap | null)?.close?.(); // (GLTFLoader decodes to ImageBitmaps where it can)
+      t.dispose();
+    }
     if (this.grounds) {
       this.grounds.stage.dispose();
       for (const g of Object.values(this.grounds.sets)) g.dispose();

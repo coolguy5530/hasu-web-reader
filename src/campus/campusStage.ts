@@ -51,7 +51,7 @@ import { FramePhases, phaseWords } from "./debug/framePhases";
 import { campusLog } from "./debug/campusLog";
 import { objectMaterials, materialTextures, texturesBytes } from "../engine/perfInfo";
 import { ReferenceOutdoor } from "./referenceOutdoor";
-import { FieldStage } from "./fieldStage";
+import { FieldStage, type FieldSet } from "./fieldStage";
 
 export type { CampusStatus };
 
@@ -411,7 +411,9 @@ export class CampusStage {
   private field: FieldStage | null = null;
   private fieldLoading: { stop: AbortController; done: Promise<void> } | null = null;
   private fieldRetryAt = 0;
-  private fieldSet: "Opening" | "Closed" | "Open" = "Opening";
+  /** Where whoever stood on the field stage was when it went (its reground). */
+  private fieldBox: THREE.Box3 | null = null;
+  private fieldSet: FieldSet = "Opening";
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -500,9 +502,9 @@ export class CampusStage {
       run: () => {
         if (!this.field) return false;
         this.field.cycle();
-        this.fieldSet = this.field.current;
-        // (the Unity walk's NavMesh kept the set it was built with; her colliders follow the set: the same here)
-        this.useGround(false);
+        // (the Unity walk's NavMesh kept the set it was built with; her colliders follow the set: the same here; whoever
+        // stood on the set that went is put on the floor under them)
+        this.useGround(false, true);
         return true;
       },
     });
@@ -757,8 +759,9 @@ export class CampusStage {
       for (const m of this.everyone()) {
         const at = m.position;
         // (the field stage come or gone under them: CampusBootstrap.Reground, from 6 m above, over its open staircase and
-        // under its trusses, down past it all to the field)
-        const y = regrounding ? (g.floorsUnder(at.x, at.z, at.y + 6, at.y - 7)[0] ?? null) : g.floorAt(at.x, at.z, at.y);
+        // under its trusses, down past it all to the field; only where the stage stands, or stood)
+        const near = regrounding && (this.fieldBox?.containsPoint(at) || this.field?.covers(at));
+        const y = near ? g.topUnder(at.x, at.z, at.y + 6, 13) : g.floorAt(at.x, at.z, at.y);
         if (y !== null) at.y = y;
         else {
           const spot = g.openSpotNear(at.x, at.z, at.y);
@@ -824,8 +827,13 @@ export class CampusStage {
   private keepFieldStage() {
     const want = this.calendar.bloomGardenParty && this.place === CAMPUS_PLACE && this.walk.status === "ready";
     if (!want && (this.field || this.fieldLoading)) {
+      const had = !!this.field;
       this.dropFieldStage();
-      this.reground();
+      // (a load stopped before it was in changed nothing)
+      if (had) {
+        this.reground();
+        this.fieldBox = null;
+      }
     } else if (want && !this.field && !this.fieldLoading && performance.now() >= this.fieldRetryAt) void this.loadFieldStage();
     // (its night pieces by the walk's clock, as the mirror shows them only at night; not while a show has the night)
     if (this.field && !this.walk.isHeld("performing")) this.field.night = this.schedule.slot === "Night";
@@ -846,6 +854,7 @@ export class CampusStage {
         this.ground.add(out.group);
         [this.field, out] = [out, null]; // (the campus's now: unloadPlace frees it)
         this.reground();
+        this.fieldBox = null;
       } catch (e) {
         if (stop.signal.aborted) return;
         console.warn("[campus] the field stage:", e);
@@ -861,7 +870,14 @@ export class CampusStage {
 
   /** The field stage freed (the switch off, or the campus going), or its load stopped. */
   private dropFieldStage() {
-    if (this.field) this.fieldSet = this.field.current;
+    if (this.field) {
+      this.fieldSet = this.field.current;
+      // (where it stood, for the reground after it)
+      this.fieldBox = new THREE.Box3();
+      const at = new THREE.Vector3();
+      for (const m of this.everyone()) if (this.field.covers(m.position)) this.fieldBox.expandByPoint(at.copy(m.position));
+      this.fieldBox.expandByScalar(0.01);
+    }
     this.fieldLoading?.stop.abort();
     this.fieldLoading = null;
     this.field?.dispose();
