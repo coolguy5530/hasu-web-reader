@@ -555,6 +555,23 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
 
+### The library venue's corner (hasu-campus #201; item 5 of the port's leftovers, 2026-12-30)
+
+The Unity walk's void check (`CampusPlacesTest.EveryPlaceLoads`) found a gap in the prefectural library's stage
+(`3d_stage_23`) that shows the void, from a corner the concert's cameras never see. The three.js walk reaches it too:
+her floor flooded from where she arrives with the walk's own step rules (`clearance`, `floorAt`, 0.5 m apart) covers the
+whole set (14,838 points, x ±37.5, z −36 to 35), and of 216 rays round each point at eye height (24 headings, 9 pitches
+from −40° to +20°), 13 points meet nothing: at x 1 to 3.5, z 29.3 to 30.8 (Unity's (−2.5, 0, 29.8), x mirrored),
+towards +x. They're on stairs behind and under the stepped seating that climb from the arena's floor (−1.28 m) at about
+(1, 28.8) to a ledge at 0.4 m and on to 1.6 m, among dark untextured blocks: a backstage corner. She's kept off them:
+`Place.keepOut` boxes (x, z in the place's space) that a step into is refused as against a wall (`moveMember`), here
+x 0.25 to 4.75, z 28.55 to 35.5, the stairs' foot and all they lead to. Flooded again with it: 14,775 points, the corner
+gone, one point at the set's far edge (x −35) with a single ray into nothing left: looked at, the set's dark surround,
+nothing missing. From the open floor beside the stairs (x 5 to 6, z 28.8 to 29.3, facing +x) the follow camera sees the
+blocks round the stairs, not the gap. Nothing puts her inside the box (she arrives at z 12.3, and a concert or a
+restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
+closing the gap: the gap is the set's, and its cameras never look there.
+
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 
 Where the game has a room both as a With×MEETS stream set (`3d_stage_NN`) and a story set (`ppadv…`), the walk has the
@@ -818,8 +835,8 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   `standing.test.mjs`): a cued motion the game's motion list (`3d/metadata/motions.json`, fetched as the walk comes up,
   49 kB compressed) describes as seated, walking, running or lying. On the walk everyone stands, and a seated motion sat
   her on air. She stays in the motion she's in, or standing; her expression, voice, blush and tears go on. Until the
-  list is in, every motion plays (as the Unity walk without its file). 719 of the list's 2,522 motions; in the site's
-  talk files (2026-12-30) 1,361 of the 7,488 cued motions, in 397 of 1,530 talks.
+  list is in, every motion plays (as the Unity walk without its file). 734 of the list's 2,522 motions; in the site's
+  talk files (2026-12-31) 1,363 of the 7,488 cued motions, in 398 of 1,530 talks.
   The words were the Unity walk's (着座, 歩, 走, 座る, 寝, 720 motions) until the user's change on 2026-12-30, for
   hasu-campus too: they missed 体育座り, 女の子座り and 座席に座って, and left out 25 gestures with a step (一歩近づいて抱き着く,
   一歩踏み出す…). Now seated is 着座, 座る, 座り, 座ったまま or に座って (not 座っている人に…, where someone else sits), walking 歩
@@ -827,8 +844,11 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   motion), running 走 or 駆け, lying 寝, 仰向け or うつぶせ (none of the last three's new words is cued in today's talks).
   Then (hasu-campus #208, the user's OK 2026-12-30) falling or lying down, 倒れ込, 倒れこ (ゴールして倒れこむ), 倒れる,
   ゴロゴロ and 膝枕 (her head on someone's lap), and seated with something on her lap, 膝上: seven more motions (50330, 50331, 07220, 50305, 50231, 22420, 22523),
-  none cued in today's talks, so the counts above are the same with or without them. 膝に手を当ててかがむ (a crouch) and
-  机に倒れた人を心配する (someone else fell) still play; the two kneeling ones (04441 膝立ち, 06830 膝をついて) too.
+  none cued in today's talks. 膝に手を当ててかがむ (a crouch) and 机に倒れた人を心配する (someone else fell) still play.
+  Then (the user, 2026-12-31) falls, 転倒, 転ぶ and 転ん (04321, 07132, 50240, 07110–07112, 90180, 90181; not
+  バランスを崩して転びそうになる, she only nearly falls), spread-eagle on the floor, 大の字 and 上半身を起こ (50232–50234),
+  seated against the next one, 肩に頭を乗せ (07450), and kneeling, 膝立ち and 膝をつ (04441, 06830): fifteen more. Two
+  are cued today, Kosuzu's 小鈴アイドルステップから転ぶ (90180, 90181, once each): there she now stays standing.
 
 Both composed, approved for the Unity walk and the browser alike (rows in `docs/data-not-from-the-dump.md`), and the
 members' chats left out the same way (below).

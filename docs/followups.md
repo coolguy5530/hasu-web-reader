@@ -370,7 +370,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Members' rooms, and the wardrobe opens the costume changer** (#414) (2026-12-22, M3). Wardrobe spots **(ask)**.
 - **Story chapters as quests with waypoints, chapter 1 first** (#415) (2026-12-22, M8, scoped).
 - **Minigames from the story: tea, fishing, carrying boxes, rafting** (#416) (2026-12-22, M10). Each game's rules **(ask)**.
-- **Scenes in place with the story's own cameras, no jump to the reader** (#420) (2026-12-22, M13).
+- **Scenes in place with the story's own cameras, no jump to the reader** (#420) (2026-12-22, M13). In the three.js
+  port, item 33: part one (talks with you through each line's story shot, the turn kept clear, the blends: #851) is in
+  (2026-12-30), part two (the depth of field and the pull-in: #867) and part three (members closing to the story's gap,
+  then Watch for their chats: #870, #875).
+- **The follow camera ends up inside the cherry trees' crowns** (#850) (2026-12-30, seen checking #851): its pull-in sees
+  only the walk's ground; the trees and the story ground's leaves are occluders the talk camera sees (`occluders.ts`).
 - **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
 - **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
 - **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
@@ -382,11 +387,14 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   In the three.js port (hasu-campus `docs/three-js-port.md`, 2026-12-30) that's track A's item 6; the chats' staging is
   track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
   motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
-  near). Part 1 (tears, blush, seated motions left out: #770) is in; part 2 waits for item 6's chats to drive it.
+  near). Part 1 (tears, blush, seated motions left out: #770) and part 2 (#846, 2026-12-30) are in.
 - **hasu-campus: the seated and walking words** (#781) (2026-12-30, the user: "in hasu campus too"): the site's are in
   `src/campus/standingWords.ts` (#780: 着座, 座る, 座り, 座ったまま, に座って but not に座っている人; 歩 but not 一歩 or 二歩;
   走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
-  its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data).
+  its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data). Since #878
+  (2026-12-30, the user's OK, hasu-campus #208) the site also has 倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕 and 膝上: hasu-campus
+  needs those too (a note for its session went with #878). Candidates the user hasn't decided: 大の字 (50232–50234),
+  転倒 and 転ぶ (04321, 07132, 50240, 07110–07112, 90180, 90181), 肩に頭を乗せる (07450), the kneeling 04441 and 06830.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
@@ -405,6 +413,15 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
+- **The rest of the reference's outdoor buildings and terrain, streamed by distance** (#857) (2026-12-31, after #853's club
+  building and dorm): its other buildings, terrain, trees, hedges and lake (the lake beta only, D5), `outdoor-stream.js`'s
+  streaming and the rest of its files in the bucket **(ask)**, stage 38's nodes it doesn't keep hidden, its `court_*`/`gate_*`
+  against the story ground. O3_5 stands on its 2nd hall, which it moved (+20.2, +1.46, +25.9 m) against stage 38's, the one
+  the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
+- **Shadows on the reference's buildings** (#858) (2026-12-31, #853): its programs read its `pipeline.js` shadow maps; step 1
+  leaves everything in the sun.
+- **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
+  (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
