@@ -89,6 +89,9 @@ around them, the user's pick of two mockups).
   game's gaps (26 across, 10 down). The rects are copied into the file
   (no `standby.json` in the bucket). The panel, names and card faces are the site's; the game's coloured frames, MAIN/SIDE marks and the
   member icon (bottom left when there's one side card) aren't drawn.
+  The first card drawn is picked as the game's `TPopupAceCard` picks it (#915): the same grid in a popup, a tap picks a card
+  (`OnGridCellCardTap`), and the button sets it or, for the card already set, clears it (`UpdateOkButton`: 決定 / 解除). Its long press
+  for a card's details isn't there.
 - Still plain: Grade Challenge and the rest of the stage setup (#716).
 
 ## How a live works
