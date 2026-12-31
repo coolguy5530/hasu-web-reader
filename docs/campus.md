@@ -110,15 +110,19 @@ laid on the campus walk"): one campus, no separate story areas.
   is scaled 3× round the walk (the day's dome, "By day and through the year", steps aside for it). Each set hides its own
   pieces that are the other's. Hides are shared with the day's (`hides.ts`): a renderer shows once neither holds it.
   The courtyard also takes (2026-12-30, seen from the walk) the school's dark see-through shadow cards
-  (`Sc_bg038_kousyaShadow`, `Sc_bg038_PillarShadow`, beside the groups under `Sc_bg038_Gakuen_all_00`, not in them), which
+  (`SCHOOL_SHADOWS`: `Sc_bg038_kousyaShadow`, `Sc_bg038_PillarShadow`, beside the groups under `Sc_bg038_Gakuen_all_00`,
+  not in them, so matched by name), which
   floated off the set's school as a ghost of the bell tower and the wings, and the gate road's snow along the school's
   front (`snow_seimon.002`, x −19 to 40, z 3 to 13, all on the courtyard's ground), mounds across the courtyard where
   stage 38's gate stays.
 - **The gate's ground** lies over the courtyard's, up to 0.8 m above its banks and steps, so it's drawn from copies cut at
   run time (`cutPiece`, as `make_collision.py` cuts them ahead for the Unity walk): split to 1 m, then only the triangles
-  with a corner off the courtyard's ground kept (its cover: the highest of its ground, steps and rails per 0.5 m cell;
-  without the steps, `nakaniwa_objects`, the gate's road lay over the steps to the west wing as a flat beige sheet), and
-  paving also where it lies within 0.15 m of it; the pieces' own materials and vertex colours.
+  with a corner off the courtyard's ground kept (its cover: the highest of its ground per 0.5 m cell), and paving also
+  where it lies within 0.15 m of it; the pieces' own materials and vertex colours. Since 2026-12-30 (ours, not
+  `make_collision.py`'s) the cover takes in the courtyard's steps too: `nakaniwa_objects`' faces facing up within 45° and
+  no higher than 0.3 m over the ground's highest within 4 m (`STEPS`; the piece also holds the rails, lamps and benches,
+  which stand higher). Without them the gate's road and grass lay over the steps to both wings, a flat beige sheet on the
+  west ones; with the whole piece, its lamp heads cut 60 triangles out of the gate's ground by the gate.
 - **The walk's ground** (`Ground`, now from several roots, a skip rule and a triangle drop) is built again from what shows:
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under

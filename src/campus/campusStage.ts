@@ -38,7 +38,7 @@ import { CAMPUS, WARDROBE_REACH, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
-import { CampusStoryGround } from "./storyGround";
+import { CampusStoryGround, notAborted } from "./storyGround";
 import { moodOf } from "./daylightLook";
 
 export type { CampusStatus };
@@ -909,7 +909,7 @@ export class CampusStage {
     this.gameRoom = group;
     this.still = (group.userData.venue as LiveVenue | undefined) ?? null;
     this.ground.add(group);
-    void (group.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.(); // (a story set's top texture levels)
+    void (group.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.().catch(notAborted); // (a story set's top texture levels)
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as the character viewer draws them)
     this.place = place.id;

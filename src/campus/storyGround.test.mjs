@@ -2,7 +2,7 @@
 //   node --experimental-strip-types --test src/campus/storyGround.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coverAt, coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, split, unwalked, versionsOf, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
+import { coverAt, coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
 
 test("the versions by month and hour (CampusStoryGround.VersionsOf)", () => {
   assert.deepEqual(versionsOf("spring", "Morning"), { courtyard: "ppadv139_courtyard", gate: "ppadv164_schoolgate_spring" });
@@ -23,9 +23,10 @@ test("stage 38's pieces by group and name (CampusStoryGround.PieceOf)", () => {
   assert.deepEqual(pieceOf([root, `${root}_1`, "kousya", "kousya_tile", "x"]), ["kousya", "kousya_tile"]);
   assert.deepEqual(pieceOf([root, root, "enkei"]), ["enkei", "enkei"]);
   assert.equal(pieceOf(["Sky_Moon", "sky"]), null);
-  // (beside the inner root: the school's shadow cards, which go with the courtyard)
-  assert.deepEqual(pieceOf(["3d_stage_38_1", root, "Sc_bg038_kousyaShadow"]), ["Sc_bg038_kousyaShadow", "Sc_bg038_kousyaShadow"]);
-  assert.ok(listed(pieceOf([root, "Sc_bg038_PillarShadow"]), UNDER_COURTYARD));
+  // (beside the inner root: the school's shadow cards, which go with the courtyard; not pieces)
+  assert.equal(pieceOf(["3d_stage_38_1", root, "Sc_bg038_kousyaShadow"]), null);
+  assert.ok(schoolShadow(["3d_stage_38_1", root, "Sc_bg038_kousyaShadow"]) && schoolShadow([root, "Sc_bg038_PillarShadow"]));
+  assert.ok(!schoolShadow([root, "Sc_bg038_CurtainShadow", "curtain_L_1"]) && !schoolShadow([root, `${root}_1`, "kousya"]));
   assert.ok(listed(["snow_seimon", "snow_seimon002"], UNDER_COURTYARD) && !listed(["snow_seimon", "snow_seimon001"], UNDER_COURTYARD));
   assert.ok(listed(["snow_seimon", "snow_seimon002"], UNDER_GATE));
   assert.ok(!listed(["prop", "bush"], UNDER_GATE));
@@ -39,6 +40,19 @@ test("the courtyard's cover: its height on it, NaN off it", () => {
   assert.equal(coverAt(c, 2, 2), 0);
   assert.ok(Number.isNaN(coverAt(c, 7, 2)));
   assert.ok(Number.isNaN(coverAt(c, -50, 2)));
+});
+
+test("the cover with the steps' piece: its faces going down from the ground count, not its rails, lamp heads or walls", () => {
+  // steps down to y −1 beside the square (x 6..9), a rail at y 2 over it, a lamp head far off, a wall at x 10
+  const step = [6, -1, 0, 9, -1, 0, 9, -1, 3, 6, -1, 0, 9, -1, 3, 6, -1, 3];
+  const rail = [1, 2, 0, 1.2, 2, 0, 1.2, 2, 4, 1, 2, 0, 1.2, 2, 4, 1, 2, 4];
+  const lamp = [20, 0.5, 0, 20.5, 0.5, 0, 20.5, 0.5, 0.5];
+  const wall = [10, 0, 0, 10, 3, 0, 10.01, 3, 3];
+  const c = coverOf(square, [...step, ...rail, ...lamp, ...wall]);
+  assert.ok(Math.abs(coverAt(c, 7.5, 1.5) + 1) < 1e-9, "the steps");
+  assert.equal(coverAt(c, 1.1, 2), 0, "the ground under the rail, not the rail");
+  assert.ok(Number.isNaN(coverAt(c, 20.2, 0.1)), "no lamp head with no ground near it");
+  assert.ok(Number.isNaN(coverAt(c, 10, 1.5)), "no wall");
 });
 
 test("split: no edge longer than the seam, the same area, the winding kept", () => {

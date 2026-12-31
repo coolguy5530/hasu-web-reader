@@ -51,10 +51,12 @@ export const UNDER_COURTYARD: readonly [string, string | null][] = [
   // the gate road's snow along the school's front (x −19 to 40, z 3 to 13: all of it on the courtyard's ground, half
   // under it), which stage 38's own gate (December and February by day, most nights) left as mounds across the courtyard
   ["snow_seimon", "snow_seimon002"],
-  // the school's dark see-through shadow cards, laid on its walls and arcade (beside the groups, not under them): on the
-  // courtyard set's school they float off its walls as a ghost of the bell tower and the wings
-  ["Sc_bg038_kousyaShadow", null], ["Sc_bg038_PillarShadow", null],
 ];
+/**
+ * And the school's dark see-through shadow cards, laid on its walls and arcade, beside the groups (not under them, so not
+ * pieces): on the courtyard set's school they floated off its walls as a ghost of the bell tower and the wings. Ours.
+ */
+export const SCHOOL_SHADOWS: readonly string[] = ["Sc_bg038_kousyaShadow", "Sc_bg038_PillarShadow"];
 /** And the gate set's: the gate road, its trees, lights and snow, and the ground out to the gate. */
 export const UNDER_GATE: readonly [string, string | null][] = [
   ["seimon", null], ["snow_seimon", null], ["prop", "seimon_bush"], ["ground", "Ground_outfield_seimon"],
@@ -76,16 +78,19 @@ export const SKY_SCALE = 3;
 
 /**
  * A stage 38 node's [group, name] under Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00 (`CampusStoryGround.PieceOf`; a
- * renderer on the group itself is [group, group]), or, for one beside that inner root (the school's shadow cards),
- * [its name, its name]; else null. `path`: its names from the stage's root down.
+ * renderer on the group itself is [group, group]), or null. `path`: its names from the stage's root down.
  */
 export function pieceOf(path: readonly string[], root = "Sc_bg038_Gakuen_all_00"): [string, string] | null {
   for (let i = 0; i + 2 < path.length; i++) {
     if (path[i] === root && path[i + 1].startsWith(root)) return [path[i + 2], path[i + 3] ?? path[i + 2]];
   }
-  const i = path.indexOf(root);
-  if (i >= 0 && i + 1 < path.length && !path[i + 1].startsWith(root)) return [path[i + 1], path[i + 1]];
   return null;
+}
+
+/** Whether a stage 38 node is one of the school's shadow cards (`SCHOOL_SHADOWS`), straight under the stage's root. */
+export function schoolShadow(path: readonly string[], root = "Sc_bg038_Gakuen_all_00"): boolean {
+  const i = path.indexOf(root);
+  return i >= 0 && SCHOOL_SHADOWS.includes(path[i + 1]);
 }
 
 /** Whether a piece is one of a list's. */
@@ -103,11 +108,14 @@ export const GATE_GROUND: Record<string, boolean> = {
   "ground/grass": false, "ground/road1": false, "ground/polySurface1694": false, "Snow/snow_ground2": false,
   "ground/brick": true, "ground/asphalt1": true, "Snow/brick_snow": true,
 };
+/** The courtyard set's ground pieces (the cover the gate's is cut against). */
+export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground"];
 /**
- * The courtyard set's ground pieces (the cover the gate's is cut against), with its steps and rails (`nakaniwa_objects`):
- * without them the gate's road lay over the steps up to the school's west wing as a flat beige sheet.
+ * And its steps, in one piece with its rails, lamps and benches (`nakaniwa_objects`), so only some of its faces count
+ * (`STEPS`). Ours, not make_collision.py's: without them the gate's road and grass lay over the steps up to the school's
+ * wings, a flat beige sheet on the west ones.
  */
-export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground", "nakaniwa/nakaniwa_objects"];
+export const COURTYARD_STEPS = "nakaniwa/nakaniwa_objects";
 /** The cover's cell (m), the longest edge a cut piece keeps (m), and how near the courtyard's ground paving lies on it (m). */
 export const CELL = 0.5, SEAM = 1.0, ON_IT = 0.15;
 /**
@@ -125,17 +133,67 @@ export interface Cover {
   h: number;
 }
 
-/** The cover of triangles in world space (9 numbers each: three corners' x, y, z), as make_collision.py's courtyard_cover. */
-export function coverOf(tris: ArrayLike<number>): Cover {
+/**
+ * How the steps' piece counts as the courtyard's ground (`coverOf`'s `broad`): its faces facing up within 45° and no higher
+ * than `above` (m) over the ground's highest within `near` (m). The steps go down from the ground round them; the rails and
+ * lamp heads stand 0.8 m and more over it.
+ */
+export const STEPS = { near: 4, above: 0.3 };
+
+/**
+ * The cover of triangles in world space (9 numbers each: three corners' x, y, z), as make_collision.py's courtyard_cover;
+ * with `broad`'s too as `STEPS` has them.
+ */
+export function coverOf(tris: ArrayLike<number>, broad: ArrayLike<number> = []): Cover {
   let xMin = Infinity, xMax = -Infinity, zMin = Infinity, zMax = -Infinity;
-  for (let i = 0; i < tris.length; i += 3) {
-    xMin = Math.min(xMin, tris[i]); xMax = Math.max(xMax, tris[i]);
-    zMin = Math.min(zMin, tris[i + 2]); zMax = Math.max(zMax, tris[i + 2]);
+  for (const list of [tris, broad]) {
+    for (let i = 0; i < list.length; i += 3) {
+      xMin = Math.min(xMin, list[i]); xMax = Math.max(xMax, list[i]);
+      zMin = Math.min(zMin, list[i + 2]); zMax = Math.max(zMax, list[i + 2]);
+    }
   }
   const x0 = xMin - 1, z0 = zMin - 1;
   const w = Math.floor((xMax + 1 - x0) / CELL) + 1, h = Math.floor((zMax + 1 - z0) / CELL) + 1;
+  const grid = raster(tris, x0, z0, w, h, false);
+  if (broad.length) {
+    const up = raster(broad, x0, z0, w, h, true);
+    // the ground's highest within STEPS.near of each cell (a max filter, along the rows then the columns; NaN losing)
+    const r = Math.round(STEPS.near / CELL);
+    const rows = new Float64Array(w * h).fill(NaN), near = new Float64Array(w * h).fill(NaN);
+    for (let gz = 0; gz < h; gz++) {
+      for (let gx = 0; gx < w; gx++) {
+        for (let x = Math.max(0, gx - r); x <= Math.min(w - 1, gx + r); x++) {
+          const y = grid[gz * w + x];
+          if (!(rows[gz * w + gx] >= y)) rows[gz * w + gx] = Number.isNaN(y) ? rows[gz * w + gx] : y;
+        }
+      }
+    }
+    for (let gz = 0; gz < h; gz++) {
+      for (let gx = 0; gx < w; gx++) {
+        for (let z = Math.max(0, gz - r); z <= Math.min(h - 1, gz + r); z++) {
+          const y = rows[z * w + gx];
+          if (!(near[gz * w + gx] >= y)) near[gz * w + gx] = Number.isNaN(y) ? near[gz * w + gx] : y;
+        }
+      }
+    }
+    // (NaN compares false: a face with no ground near it, or none at all, doesn't count)
+    for (let k = 0; k < w * h; k++) {
+      if (up[k] <= near[k] + STEPS.above && !(grid[k] >= up[k])) grid[k] = up[k];
+    }
+  }
+  return { grid, x0, z0, w, h };
+}
+
+/** Triangles' highest height per CELL on a grid (NaN off them); `upOnly`: only those facing up within 45°. */
+function raster(tris: ArrayLike<number>, x0: number, z0: number, w: number, h: number, upOnly: boolean): Float64Array {
   const grid = new Float64Array(w * h).fill(NaN);
   for (let t = 0; t < tris.length; t += 9) {
+    if (upOnly) {
+      const ux = tris[t + 3] - tris[t], uy = tris[t + 4] - tris[t + 1], uz = tris[t + 5] - tris[t + 2];
+      const vx = tris[t + 6] - tris[t], vy = tris[t + 7] - tris[t + 1], vz = tris[t + 8] - tris[t + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      if (Math.abs(ny) < Math.SQRT1_2 * Math.hypot(nx, ny, nz)) continue;
+    }
     const ax = tris[t], ay = tris[t + 1], az = tris[t + 2], bx = tris[t + 3], by = tris[t + 4], bz = tris[t + 5];
     const cx = tris[t + 6], cy = tris[t + 7], cz = tris[t + 8];
     const d = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
@@ -156,7 +214,7 @@ export function coverOf(tris: ArrayLike<number>): Cover {
       }
     }
   }
-  return { grid, x0, z0, w, h };
+  return grid;
 }
 
 /** The courtyard's ground height under a point (NaN off it). */
