@@ -76,7 +76,12 @@ export function campusSheets(
     const f = floorOfSuite(p.suite);
     return (f && floorSheets.find((s) => s.id === f.id)) ?? null;
   };
-  const mapped = new Set(floorSheets.flatMap((s) => s.nodes.map((n) => n.id)));
+  const mapped = new Set(floorSheets.flatMap((s) => s.nodes.filter((n) => !n.area).map((n) => n.id)));
+  /** The floor she's on, and whether she's in a sheet's building: on it, or on a floor its stairs lead to. */
+  const onFloor = floorSheets.find((s) => s.nodes.some((n) => n.here && !n.area));
+  const inBuilding = (s: AtlasSheet) => !!onFloor && (onFloor === s || s.nodes.some((n) => n.area && n.id === onFloor.id));
+  /** The floors a door on the campus already opens (one door each: another into the same floor goes to its own place). */
+  const opened = new Set<string>();
 
   const nodes: AtlasNode[] = [];
   if (!onCampus) nodes.push(node(placeOf(CAMPUS)!, { kind: "Exit", sub: "Back to where you left it", here: false }));
@@ -93,11 +98,13 @@ export function campusSheets(
     if (!p) continue;
     entered.add(p.id);
     const mid: [number, number] = [at.reduce((s, a) => s + a[0], 0) / at.length, at.reduce((s, a) => s + a[1], 0) / at.length];
-    // (into a building with floor plans: its floor's sheet, ringed where she's somewhere on it; CampusAtlas's area nodes)
+    // (into a building with floor plans: its floor's sheet, ringed where she's somewhere in the building; CampusAtlas's
+    // area nodes. The roof's door into the school's stairs stays a door to them: the foyer's opens School 1F)
     const inside = sheetOf(p);
-    nodes.push(inside
-      ? node(p, { at: mid, id: inside.id, area: true, here: inside.nodes.some((n) => n.here), closed: false })
-      : node(p, { at: mid }));
+    if (inside && !opened.has(inside.id)) {
+      opened.add(inside.id);
+      nodes.push(node(p, { at: mid, id: inside.id, area: true, here: inBuilding(inside), closed: false }));
+    } else nodes.push(node(p, { at: mid }));
     // (the 2nd hall's With×MEETS version has no door of its own: in the list, after the 2nd hall)
     if (p.id === "music_hall_2") nodes.push(node(placeOf("31")!));
   }
@@ -170,8 +177,9 @@ function floorSheet(
     const at = localToSuite(frame, side.at[0], 0, side.at[1]);
     nodes.push({ id: to.id, label: to.title, kind: "Dorm", at: [at.x, at.z], area: true });
   }
-  // her arrow while she's in one of its rooms: where she is in its building's space
-  const mine = rooms.find((r) => placeOf(r.scene)?.id === here && placeOf(host.place)?.kind === "room");
+  // her arrow while she's in one of its rooms drawn on it (not the club building's lobby under School 2F): where she is
+  // in its building's space
+  const mine = rooms.find((r) => r.drawn && placeOf(r.scene)?.id === here && placeOf(host.place)?.kind === "room");
   return {
     id: f.id,
     title: f.title,

@@ -117,3 +117,21 @@ test("in a room on a floor: her arrow there, in its building's space, and the ca
   assert.ok(Math.abs(lesson.x - -16.3) < 0.05 && Math.abs(lesson.z - -12) < 0.05, "the lesson room's own space turned into its building's");
   assert.ok(Math.abs(lesson.yaw - (0.5 + Math.PI / 2)) < 1e-9, "and her facing with it");
 });
+
+test("a building's door rings while she's on any of its floors; one door opens a floor, the roof's goes to the stairs", () => {
+  const all = { ...floors, plans: { ...floors.plans, floors: { ...floors.plans.floors, school_1f: floors.plans.floors.dorm_1f } } };
+  const [campus] = campusSheets(host("dorm_room_kaho", ["campus"]), picture, all);
+  const dorm = campus.nodes.find((n) => n.label === "Dormitory entrance");
+  assert.deepEqual([dorm.id, dorm.here], ["dorm_1f", true], "she's on the dorm's 2nd floor: its door, into the 1st, is ringed");
+  const school = campus.nodes.filter((n) => n.at && n.id === "school_1f");
+  assert.equal(school.length, 1, "the foyer's door opens School 1F");
+  assert.equal(school[0].label, "School Foyer");
+  assert.equal(campus.nodes.find((n) => n.label === "School Stairs (rooftop)" || n.id === "school_stair").area, undefined, "the roof's door goes to the stairs");
+});
+
+test("no arrow on a floor from a room drawn a floor below it", () => {
+  const where = { ...host("club_1f", ["campus"]), playerPlace: () => ({ x: 0, z: 0, yaw: 0 }) };
+  const second = campusSheets(where, picture, floors).find((s) => s.id === "school_2f");
+  assert.ok(second.nodes.find((n) => n.id === "club_1f").here, "the lobby is ringed on School 2F");
+  assert.equal(second.me, null, "but she isn't upstairs");
+});

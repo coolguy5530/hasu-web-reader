@@ -1093,10 +1093,11 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
   where its suite puts it (`solveSuite`) and a node at its middle (its bounds' in the manifest), a member's room her
   face named by her first name; Kozue's and Megumi's (the game's rooms) a node behind their doors 24 and 10 where a
   reference dorm room would stand, not drawn; each dormitory floor a node at its stairs' end (`STAIR_HANDOFFS`) that
-  opens the other. On the campus, a door into one of these buildings (the foyer's and the roof's into School 1F, the
-  club building's into School 2F, the dorm's into Dormitory 1F) opens its floor instead of going there, ringed while
-  she's somewhere on it; their rooms leave "Elsewhere". Opened in one of their rooms, Places starts on her floor with
-  her arrow (her place in its building's space). Unity's club room had a sheet because its discs were there; the
+  opens the other. On the campus, a door into one of these buildings (the foyer's into School 1F, the club building's
+  into School 2F, the dorm's into Dormitory 1F) opens its floor instead of going there, ringed while she's on it or a
+  floor its stairs lead to (the dorm's door while she's upstairs); the roof's door still goes to the school's stairs
+  (one door a floor); their rooms leave "Elsewhere". Opened in one of their rooms, Places starts on her floor with
+  her arrow (her place in its building's space; none from the club building's lobby, a floor below School 2F). Unity's club room had a sheet because its discs were there; the
   reference's club room has one door, so it's a node on School 2F.
   - **The pictures** (`live/campus-mirror/plans/`, the user, 2026-12-30): drawn by `scripts/make_campus_plans.py`
     (`uv run --with trimesh python -I scripts/make_campus_plans.py --out <dir>`) from the reference's room GLBs as

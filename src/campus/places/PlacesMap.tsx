@@ -86,12 +86,13 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
   const [view, setView] = useState<HTMLDivElement | null>(null);
   const { ends, page } = useEdgeEnds(pans ? view : null);
 
+  /** A sheet was opened or a place picked (else the floors' sheets, arriving after it opened, open on the one she's on). */
+  const chosen = useRef(false);
   const pick = (i: number, keys: boolean) => {
+    chosen.current = true;
     byKeys.current = keys;
     setSelected(i);
   };
-  /** A sheet was opened by a pick (else the floors' sheets, arriving after it opened, open on the one she's on). */
-  const chosen = useRef(false);
   const show = (id: string) => {
     const s = sheets.find((x) => x.id === id);
     if (!s) return;

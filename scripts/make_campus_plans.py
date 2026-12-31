@@ -97,6 +97,8 @@ def draw(floor: dict, interiors: Path, floor_y: dict[str, float]) -> tuple[Image
         ys = t[:, :, 1] - y0
         fill.append(t[(ny > LEVEL) & (np.abs(ys.mean(axis=1)) < NEAR)])
         stand.append(t[(ny < SIDEWAYS) & (ys.min(axis=1) < HEAD) & (ys.max(axis=1) > KNEE)])
+    if not sum(len(t) for t in fill):
+        raise SystemExit(f"{floor['id']}: no floor drawn (its rooms off its level, or none of their faces at their floor)")
     fill_t, stand_t = np.concatenate(fill), np.concatenate(stand)
     # the sheet's coordinates (m across, m down) of every corner; cropped to the floor and a metre round it
     fx, fy = on_sheet(up, fill_t[:, :, 0], fill_t[:, :, 2])
