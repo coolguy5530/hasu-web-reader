@@ -421,6 +421,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mixes the two **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
+- **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
+  outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
+  streak pictures); likely with #857, whose pieces the lake's pick would then take too.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
