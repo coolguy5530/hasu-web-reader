@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
-  BLEND_S, HEAD, StoryCamera, TalkCamera, arc, cameraFromThree, cameraToThree, euler, fovBetween, inFrame, toCampus, toUnity,
+  BLEND_S, DOF_DEFAULT, HEAD, StoryCamera, TalkCamera, arc, segmentHitsBody, cameraFromThree, cameraToThree, euler, fovBetween, inFrame, toCampus, toUnity,
   turnTowardYou, turnsFrom,
 } from "./talkCamera.ts";
 
@@ -97,7 +97,7 @@ test("the story camera: a cut, a move sought into, eases, a zoom, a turn and the
 
 /** One of the talk, in Unity's space. */
 function actor(at, yaw) {
-  const a = { p: at.clone(), y: yaw, want: yaw, at: () => a.p.clone(), yaw: () => a.y, face: (w) => { a.want = w; }, put: (p, w) => { a.p.copy(p); a.y = w; } };
+  const a = { p: at.clone(), y: yaw, want: yaw, at: () => a.p.clone(), yaw: () => a.y, face: (w) => { a.want = w; }, put: (p, w) => { a.p.copy(p); a.y = w; }, head: () => a.p.clone().add(V(0, HEAD, 0)) };
   return a;
 }
 
@@ -113,7 +113,7 @@ function talk() {
   };
 }
 
-const openHost = (blocked = () => false) => ({ blocked, crowded: () => false, occluded: () => null, floor: (p) => V(p.x, 0, p.z), aspect: () => 16 / 9 });
+const openHost = (blocked = () => false) => ({ blocked, crowded: () => false, occluded: () => null, floor: (p) => V(p.x, 0, p.z), aspect: () => 16 / 9, firstHit: () => null });
 const pose = () => ({ position: V(0, 2, -6), rotation: euler([10, 0, 0]), fov: 45 });
 
 test("a talk placed: you on your side, stepping to your story place, the camera blended in and out", () => {
@@ -201,4 +201,56 @@ test("an occluder over a face (the leaves, the light strings) turns the talk as 
   assert.ok(cam.begin(her, 1032, you, 1031, talk(), pose()));
   assert.equal(cam.turned, true);
   assert.equal(cam.turn, 165);
+});
+
+test("a body in the way: an upright cylinder, entered or started in", () => {
+  // from (0, 1.4, 0) to (0, 1.4, 10) past a body at (0, 0, 5)
+  assert.ok(Math.abs(segmentHitsBody(V(0, 1.4, 0), V(0, 1.4, 10), V(0, 0, 5), 1.52, 0.25) - 4.75) < 1e-9);
+  assert.equal(segmentHitsBody(V(0, 1.4, 0), V(0, 1.4, 10), V(1, 0, 5), 1.52, 0.25), null, "beside it");
+  assert.equal(segmentHitsBody(V(0, 1.8, 0), V(0, 1.8, 10), V(0, 0, 5), 1.52, 0.25), null, "over her head");
+  assert.equal(segmentHitsBody(V(0, 1.4, 0), V(0, 1.4, 4), V(0, 0, 5), 1.52, 0.25), null, "short of it");
+  assert.equal(segmentHitsBody(V(0, 1.4, 5), V(0, 1.4, 10), V(0, 0, 5), 1.52, 0.25), 0, "inside it");
+});
+
+test("something still in the way is pulled in front of, the FOV widened to keep her size", () => {
+  const her = actor(V(10, 0, 10), 90), you = actor(V(8, 0, 10), 90);
+  // someone 2 m from each head toward the camera
+  const cam = new TalkCamera({ ...openHost(), firstHit: (head, c) => (head.distanceTo(c) > 2 ? 2 : null) });
+  assert.ok(cam.begin(her, 1032, you, 1031, talk(), pose()));
+  const p = pose();
+  for (let t = 0; t < BLEND_S + 0.05; t += 0.1) cam.frame(0.1, p);
+  assert.ok(cam.pulledIn);
+  const story = toCampus(V(6, 1.4, -0.5), V(0, 0, 0), V(10, 0, 10), 90);
+  const head = her.head();
+  // 0.15 m short of it, along the line to whichever head that brings nearer
+  const d = p.position.distanceTo(head), was = story.distanceTo(head);
+  assert.ok(d < was && Math.abs(d - 1.85) < 0.6, `${d.toFixed(2)} of ${was.toFixed(2)}`);
+  const t = (f) => Math.tan((f * Math.PI) / 360);
+  assert.ok(Math.abs(t(p.fov) / t(10) - was / p.position.distanceTo(head)) < 0.35, "about her size kept");
+  assert.ok(p.fov > 10);
+});
+
+test("the depth of field fades in with the blend from URP's defaults, and out with Bye", () => {
+  const t = talk();
+  t.lines[0][6].d = [2, 100, 2];
+  const her = actor(V(10, 0, 10), 90), you = actor(V(8, 0, 10), 90);
+  const cam = new TalkCamera(openHost());
+  assert.ok(cam.begin(her, 1032, you, 1031, t, pose()));
+  const p = pose();
+  cam.frame(0.5, p);
+  assert.ok(Math.abs(cam.dofWeight - 0.5) < 1e-9, "smoothstep at half the blend");
+  assert.deepEqual(cam.dof.map((v) => +v.toFixed(3)), [0, 1, 2].map((i) => +((DOF_DEFAULT[i] + [2, 100, 2][i]) / 2).toFixed(3)));
+  for (let i = 0; i < 6; i++) cam.frame(0.1, p);
+  assert.deepEqual(cam.dof, [2, 100, 2]);
+  // the next line has none: off at once
+  cam.line(1);
+  cam.frame(0, p);
+  assert.equal(cam.dof, null);
+  cam.line(0);
+  cam.frame(0, p);
+  cam.end(p);
+  cam.frame(0.5, pose());
+  assert.ok(Math.abs(cam.dofWeight - 0.5) < 1e-9);
+  cam.frame(0.6, pose());
+  assert.equal(cam.dofWeight, 0);
 });

@@ -40,6 +40,14 @@ export const CHEST = 1.12;
 export const NEAR = 0.3;
 /** The ball round a head that must be clear of what's drawn but not walked into (the occluders' `before`, m). */
 export const FACE_RADIUS = 0.12;
+/** How short of what's in the way the pull-in stops, and the nearest to her head it comes (m). */
+const PULL_SHORT = 0.15;
+const PULL_NEAR = NEAR + 0.05;
+/**
+ * URP's DepthOfField defaults (focus distance m, focal length mm, aperture), which a volume's weight blends the story's
+ * values in from: the talk's depth of field fades with the blends as Unity's volume does.
+ */
+export const DOF_DEFAULT: readonly [number, number, number] = [10, 50, 5.6];
 /** How far from her you stand off-shot where the story doesn't show you (the story's median, m). */
 export const BESIDE_M = 1.1;
 
@@ -133,6 +141,26 @@ export function inFrame(camPos: V3, camRot: THREE.Quaternion, fov: number, aspec
   if (d.z < NEAR) return false;
   const t = Math.tan(fov * 0.5 * D) * 1.05;
   return Math.abs(d.y) / d.z <= t && Math.abs(d.x) / d.z <= t * aspect;
+}
+
+/**
+ * Where a segment from `from` to `to` first enters an upright cylinder (feet at `base`, `height` tall, `radius` round): its
+ * distance from `from`, or null (a member's body, for the pull-in: Unity's CharacterController capsule, its ends flat).
+ */
+export function segmentHitsBody(from: V3, to: V3, base: V3, height: number, radius: number): number | null {
+  const dx = to.x - from.x, dz = to.z - from.z, len = from.distanceTo(to);
+  const fx = from.x - base.x, fz = from.z - base.z;
+  const a = dx * dx + dz * dz, b = 2 * (fx * dx + fz * dz), c = fx * fx + fz * fz - radius * radius;
+  let t: number;
+  if (c <= 0) t = 0; // (starting inside it)
+  else {
+    const disc = b * b - 4 * a * c;
+    if (a < 1e-12 || disc < 0) return null;
+    t = (-b - Math.sqrt(disc)) / (2 * a);
+    if (t < 0 || t > 1) return null;
+  }
+  const y = from.y + (to.y - from.y) * t;
+  return y >= base.y && y <= base.y + height ? t * len : null;
 }
 
 /** A story pose: where one stands (story space) and her yaw (degrees). */
@@ -281,6 +309,8 @@ export interface Actor {
   face(yaw: number): void;
   /** Stand her at a point, facing a yaw, at once. */
   put(at: V3, yaw: number): void;
+  /** Where her head is now. */
+  head(): V3;
 }
 
 /** What the talk camera asks of the walk (in Unity's space: the stage converts). */
@@ -295,6 +325,8 @@ export interface TalkCameraHost {
   floor(at: V3): V3 | null;
   /** The picture's width over its height. */
   aspect(): number;
+  /** The first thing solid (the walk's ground, or another member: not `pair`) from a head toward a camera: its distance from the head, or null. */
+  firstHit(head: V3, cam: V3, pair: readonly Actor[]): number | null;
 }
 
 /** A camera pose in Unity's space (the stage's camera converted), read and written each frame. */
@@ -335,6 +367,11 @@ export class TalkCamera {
   turn = 0;
   turned = false;
   clearLines = 0;
+  /** Whether the camera was pulled in front of something this frame. */
+  pulledIn = false;
+  /** The depth of field now: its weight (0 off) and the story's values (focus m, focal length mm, aperture). */
+  dofWeight = 0;
+  private dofFrom = 0;
 
   constructor(host: TalkCameraHost) {
     this.host = host;
@@ -355,6 +392,14 @@ export class TalkCamera {
   /** Where the talk puts you, or null where you stay. */
   get youAt(): V3 | null {
     return this.moveYou ? this.youTo.clone() : null;
+  }
+
+  /** The depth of field as Unity's volume blends it at its weight: the story's values from URP's defaults (null: off). */
+  get dof(): [number, number, number] | null {
+    const w = this.dofWeight;
+    if (w <= 0) return null;
+    const d = this.story.dof;
+    return [0, 1, 2].map((i) => THREE.MathUtils.lerp(DOF_DEFAULT[i], d[i], w)) as [number, number, number];
   }
 
   /**
@@ -412,6 +457,8 @@ export class TalkCamera {
     this.fromRot.copy(camera.rotation);
     this.fromFov = camera.fov;
     this.pivot = this.pivotNow();
+    // (the depth of field fades from where it is: none where the talk ended without one)
+    this.dofFrom = this.dofWeight;
     if (this.moveYou && this.phase === "in") this.you!.put(this.youTo, this.you!.yaw());
     const yaw = yawOf(flat(this.her!.at().sub(this.you!.at())));
     this.blend = 0;
@@ -424,6 +471,7 @@ export class TalkCamera {
   stop() {
     this.phase = "off";
     this.talk = null;
+    this.dofWeight = 0;
   }
 
   /**
@@ -560,9 +608,11 @@ export class TalkCamera {
       camera.position.copy(arc(this.fromPos, camera.position, this.pivot, k));
       camera.rotation.copy(unitySlerp(this.fromRot, camera.rotation, k));
       camera.fov = fovBetween(this.fromFov, this.followFov, k);
+      this.dofWeight = this.dofFrom * (1 - k);
       if (this.blend >= 1) {
         this.phase = "off";
         camera.fov = this.followFov;
+        this.dofWeight = 0;
       }
       return;
     }
@@ -571,6 +621,8 @@ export class TalkCamera {
     let rot = yawQ(this.turn).multiply(this.story.rotation);
     let pos = this.onCampus(this.story.position);
     let fov = this.story.fov;
+    ({ pos, fov } = this.pullIn(pos, rot, fov));
+    let w = 1;
     if (this.phase === "in") {
       this.blend += dt / BLEND_S;
       const k = smooth(Math.min(1, this.blend));
@@ -581,6 +633,7 @@ export class TalkCamera {
       pos = arc(this.fromPos, pos, this.pivot, k);
       rot = unitySlerp(this.fromRot, rot, k);
       fov = fovBetween(this.fromFov, fov, k);
+      w = k;
       if (this.blend >= 1) {
         this.phase = "playing";
         // (the turns the blend was easing them into, now theirs)
@@ -593,5 +646,36 @@ export class TalkCamera {
     camera.position.copy(pos);
     camera.rotation.copy(rot);
     camera.fov = fov;
+    this.dofWeight = this.story.dofOn ? w : 0;
+  }
+
+  /**
+   * The fallback (composed: a row): where something stands between the camera and a framed one's head (another member,
+   * something the turn missed, or over her face an occluder far enough from it to come in front of), the camera comes in
+   * front of it along the line to her head, the FOV widened to keep her the size the story framed her.
+   */
+  private pullIn(pos: V3, rot: THREE.Quaternion, fov: number): { pos: V3; fov: number } {
+    this.pulledIn = false;
+    let scale = 1, pulled = pos;
+    const pair = [this.her!, this.you!];
+    const aspect = this.host.aspect();
+    for (const m of pair) {
+      const head = m.head();
+      if (!inFrame(pos, rot, fov, aspect, head)) continue;
+      const d = pos.distanceTo(head);
+      let h = this.host.firstHit(head, pos, pair);
+      // (an occluder too near her face to come in front of is left: pulled to NEAR, the shot would be lost and it'd still be there)
+      const o = this.host.occluded(head, pos, FACE_RADIUS);
+      if (o !== null && o - PULL_SHORT >= PULL_NEAR && (h === null || o < h)) h = o;
+      if (h === null || d < 0.01) continue;
+      const dn = Math.max(PULL_NEAR, h - PULL_SHORT);
+      if (dn / d < scale) {
+        scale = dn / d;
+        pulled = pos.clone().sub(head).multiplyScalar(scale).add(head);
+      }
+    }
+    if (scale >= 1) return { pos, fov };
+    this.pulledIn = true;
+    return { pos: pulled, fov: Math.min(120, (2 * Math.atan(Math.tan(fov * 0.5 * D) / scale)) / D) };
   }
 }

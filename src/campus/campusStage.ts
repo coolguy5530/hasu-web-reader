@@ -20,8 +20,10 @@ import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel, nearLod } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
+import { StoryDof } from "../engine/storyDof";
+import { InspixBloom, depthStencilTexture } from "../live/bloom";
 import { Occluders, seeThrough } from "./occluders";
-import { TalkCamera, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
+import { TalkCamera, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
 import { CampusPaths } from "./paths";
@@ -96,6 +98,8 @@ const WALK_PUSH = 0.6;
 const MAP = { x: 0, z: 40, size: 420, height: 120 };
 /** Where the members' paths are built (paths.ts): the minimap's square. */
 const PATHS_AREA = { minX: MAP.x - MAP.size / 2, maxX: MAP.x + MAP.size / 2, minZ: MAP.z - MAP.size / 2, maxZ: MAP.z + MAP.size / 2 };
+/** A member's body for the talk camera's pull-in (the Unity walk's CharacterController: 1.5 m tall from 0.02 m, 0.25 m round). */
+const BODY = { height: 1.52, radius: 0.25 };
 /** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
 const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
 /** She can talk to someone this close (m). */
@@ -1434,8 +1438,62 @@ export class CampusStage {
         return y === undefined ? null : new THREE.Vector3(at.x, y, at.z);
       },
       aspect: () => this.camera.aspect,
+      firstHit: (head, cam, pair) => {
+        const h = toUnity(head), c = toUnity(cam);
+        let first = this.walkable?.sightline(h, c, this.place !== CAMPUS_PLACE) ?? null;
+        // (another member in the way: her body, as Unity's CharacterController)
+        const skip = new Set(pair.map((a) => this.actors.get(a)));
+        for (const m of this.everyone()) {
+          if (skip.has(m) || !m.stand.visible) continue;
+          const d = segmentHitsBody(h, c, m.position, BODY.height, BODY.radius);
+          if (d !== null && (first === null || d < first)) first = d;
+        }
+        return first;
+      },
     };
   }
+
+  /** The talk camera's actors, by the member each one moves. */
+  private actors = new WeakMap<Actor, CampusMember>();
+
+  /**
+   * The frame: through the talk's depth of field while the story's cameras have one up (storyDof.ts, URP's Bokeh pass,
+   * after the bloom as the game's post-processing runs it), drawn into a target of its own and the blur over it onto the
+   * canvas; else straight to the canvas. The message window is the page's, over the canvas: never blurred, as in the game.
+   */
+  private draw(now: number) {
+    const v = this.venue ?? this.still;
+    // (not the debug mode's free camera: the shot's focus isn't its)
+    const dof = this.freeCam ? null : this.talkCam.dof;
+    if (dof) {
+      this.storyDof ??= new StoryDof(this.renderer, InspixBloom.supported(this.renderer));
+      this.storyDof.set({ enabled: true, focusDistance: dof[0], focalLength: dof[1], aperture: dof[2] }, 0, now);
+    } else this.storyDof?.set(undefined, 0, now);
+    if (!this.storyDof?.active) {
+      this.setting.render(this.camera, true, v);
+      // (the frame's target goes with the talk: a phone's memory; the blur's kept, its programs compiled, as the reader keeps it)
+      if (!this.talkCam.active && this.dofTarget) {
+        this.dofTarget.dispose();
+        this.dofTarget = null;
+      }
+      return;
+    }
+    const size = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    const w = Math.max(1, Math.floor(size.x)), h = Math.max(1, Math.floor(size.y));
+    if (!this.dofTarget) {
+      this.dofTarget = new THREE.WebGLRenderTarget(w, h, {
+        type: THREE.HalfFloatType, colorSpace: THREE.SRGBColorSpace, stencilBuffer: true,
+        samples: Math.min(2, this.renderer.capabilities.maxSamples), depthTexture: depthStencilTexture(),
+      });
+      // (built-in materials write the canvas's gamma values into it too, as the bloom's and StoryPost's targets: bloom.ts)
+      (this.dofTarget as THREE.WebGLRenderTarget & { isXRRenderTarget: boolean }).isXRRenderTarget = true;
+    } else if (this.dofTarget.width !== w || this.dofTarget.height !== h) this.dofTarget.setSize(w, h);
+    const depth = this.setting.render(this.camera, true, v, this.dofTarget);
+    if (depth) this.storyDof.apply(this.renderer, this.dofTarget.texture, depth, w, h, this.camera, now, null);
+    else this.setting.render(this.camera, true, v);
+  }
+  private storyDof: StoryDof | null = null;
+  private dofTarget: THREE.WebGLRenderTarget | null = null;
 
   /** What the story's cameras see that the walk doesn't walk into, on the campus: stage 38's, the story ground's leaves, the cherry trees. */
   private occluders(): Occluders[] {
@@ -1451,12 +1509,15 @@ export class CampusStage {
 
   /** A member as the talk camera moves her (Unity's space). */
   private actor(m: CampusMember): Actor {
-    return {
+    const a: Actor = {
       at: () => toUnity(m.position),
       yaw: () => yawToUnity(m.yaw),
       face: (yaw) => (m.wantYaw = yawFromUnity(yaw)),
       put: (at, yaw) => m.standAt(toUnity(at), yawFromUnity(yaw)),
+      head: () => toUnity(m.position.clone().setY(m.position.y + m.headHeight())),
     };
+    this.actors.set(a, m);
+    return a;
   }
 
   /** The camera's pose in Unity's space (the talk camera's), and back. */
@@ -1916,7 +1977,7 @@ export class CampusStage {
     if (!this.venue && this.still) this.still.update(0, { playing: false, rate: 1, dt, camera: this.camera });
     this.debugFrame?.(dt);
     perf.mark("venue");
-    this.setting.render(this.camera, true, this.venue ?? this.still);
+    this.draw(now / 1000);
     perf.mark("draw");
     perf.end(now);
     this.onTick?.();
@@ -2088,6 +2149,8 @@ export class CampusStage {
     this.minigames.leave();
     this.staging.dispose();
     this.talkCam.stop();
+    this.storyDof?.dispose();
+    this.dofTarget?.dispose();
     this.walk.onChange = this.walk.onLeaveWalk = undefined;
     for (const m of this.everyone()) m.dispose();
     this.members = [];
