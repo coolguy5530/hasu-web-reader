@@ -24,6 +24,11 @@ export type Act = (typeof ACTS)[number];
 export interface ActHandler {
   prompt(): string | null;
   run(): boolean;
+  /**
+   * Acts later in the order that win over this one where both are here: a talk gives way to a door in its reach
+   * (hasu-campus #196: a minigame's host 0.5 m from the club room's way out took E from it).
+   */
+  yields?: readonly Act[];
 }
 
 /**
@@ -154,12 +159,18 @@ export class WalkState {
     return this._status !== "ready" || this.busy || this.top !== "walk";
   }
 
-  /** What E does here and its button's words, the first act that's here (`CampusBootstrap.Here`, `Prompt`), or null. */
+  /**
+   * What E does here and its button's words, the first act that's here (`CampusBootstrap.Here`, `Prompt`) and doesn't
+   * give way to another that's here too (its `yields`), or null.
+   */
   here(): { act: Act; prompt: string } | null {
     if (this.taken) return null;
     for (const act of ACTS) {
-      const prompt = this.acts.get(act)?.prompt() ?? null;
-      if (prompt != null) return { act, prompt };
+      const h = this.acts.get(act);
+      const prompt = h?.prompt() ?? null;
+      if (prompt == null) continue;
+      if (h!.yields?.some((y) => (this.acts.get(y)?.prompt() ?? null) != null)) continue;
+      return { act, prompt };
     }
     return null;
   }

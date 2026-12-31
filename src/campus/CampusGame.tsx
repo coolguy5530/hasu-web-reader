@@ -8,7 +8,7 @@ import { CampusHud, type HudPrompt } from "./hud/CampusHud";
 import { SIGN_REACH } from "./hud/doorNames";
 import type { SignSource } from "./hud/SignNames";
 import type { KeyHandler } from "./walkState";
-import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk, type TalkOffer } from "./npcs";
+import { campusCostume, loadCampusData, type CampusData, type CampusTalk, type TalkOffer } from "./npcs";
 import { isTouch } from "../live/touch";
 import { runsUnityCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
@@ -141,7 +141,7 @@ export default function CampusGame() {
     setTalk(null);
   }, []);
   const startTalk = useCallback((n: Npc): boolean => {
-    const t = nextTalk(n.data, data?.as);
+    const t = stage.current?.talkOf(n, data?.as) ?? null;
     if (!t || !stage.current) return false;
     const s = stage.current;
     s.setTalking(n, t);
@@ -360,7 +360,7 @@ export default function CampusGame() {
     return s.clock ? clockItems(s.clock, () => setList(null)) : null;
   })();
 
-  // E's first act: talking to the member near her (walkState.ts ACTS)
+  // E's first act: talking to the member near her (walkState.ts ACTS), but a door in its reach wins (hasu-campus #196)
   useEffect(() => {
     const s = stage.current;
     if (!s) return;
@@ -368,12 +368,13 @@ export default function CampusGame() {
       prompt: () => {
         // (only someone with something to say: otherwise E goes on to the next act here)
         const n = s.nearestNpc();
-        return n?.data.talks.length ? `Talk to ${n.data.name}` : null;
+        return n ? s.talkPrompt(n) : null;
       },
       run: () => {
         const n = s.nearestNpc();
         return n ? startTalk(n) : false;
       },
+      yields: ["door", "exit"],
     });
     return () => s.walk.setAct("talk", null);
   }, [startTalk]);

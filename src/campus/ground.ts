@@ -224,9 +224,10 @@ export class Ground {
   /**
    * The nearest open floor to (x, z) within `radius` (m), at about the height `y` (within a step: the floor of that
    * spot, not a roof, an awning or a tree's crown over it): a spot with room to step `room` m each way (not in a flower
-   * bed or a hedge), searched in rings 0.5 m apart. null where there's none.
+   * bed or a hedge), searched in rings 0.5 m apart; `level`: only floor within that much of `y` (a room's own floor, not a
+   * chair's seat or a low table within a step of it). null where there's none.
    */
-  openSpotNear(x: number, z: number, y: number, radius = 8, room = 0.6): THREE.Vector3 | null {
+  openSpotNear(x: number, z: number, y: number, radius = 8, room = 0.6, level = Infinity): THREE.Vector3 | null {
     const dirs = [new THREE.Vector3(1, 0, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, 0, -1)];
     for (let r = 0; r <= radius; r += 0.5) {
       const n = r === 0 ? 1 : Math.ceil((2 * Math.PI * r) / 0.5);
@@ -234,7 +235,7 @@ export class Ground {
         const a = (k / n) * 2 * Math.PI;
         const px = x + r * Math.cos(a), pz = z + r * Math.sin(a);
         const fy = this.floorAt(px, pz, y);
-        if (fy === null) continue;
+        if (fy === null || Math.abs(fy - y) > level) continue;
         const p = new THREE.Vector3(px, fy, pz);
         if (dirs.every((d) => this.clearance(p, d, room) >= room - 1e-3)) return p;
       }

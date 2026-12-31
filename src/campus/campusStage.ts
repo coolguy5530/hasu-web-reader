@@ -18,7 +18,8 @@ import { warmUp } from "../engine/gpuWarmup";
 import { Ground, SKIP, STEP_UP } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel, nearLod } from "./member";
-import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
+import { campusCostume, nextTalk, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
+import { HostVisits, hostFor, hostMember, hostPrompt, hostSpot, hostTalk, hostsIn, type Cast, type Host } from "./hosts";
 import { TalkStaging } from "./talkStaging";
 import { StoryDof } from "../engine/storyDof";
 import { InspixBloom, depthStencilTexture } from "../live/bloom";
@@ -163,6 +164,17 @@ export interface Npc extends Kept {
   agent: Agent;
 }
 
+/**
+ * A minigame's host standing in the place she's in (hosts.ts; CampusBootstrap.HostSlot): the host, who hosts for you, and
+ * where you come back out of her minigame (in front of her, facing her). A member of her own, never one of `npcs`, so the
+ * living campus and the minimap leave her be.
+ */
+interface HostSlot extends Npc {
+  host: Host;
+  cast: Cast;
+  front: Arrival;
+}
+
 /** Where a member is now (built: her body; else her spot), for keeping her (keepMembers.ts) and the minimap. */
 const PLACING: Placing<Npc> = {
   where: (n) => n.member?.position ?? n.spot,
@@ -209,6 +221,14 @@ export class CampusStage {
   /** The members to meet, and the one being talked to (she faces you; you stand still). */
   readonly npcs: Npc[] = [];
   talking: Npc | null = null;
+  /** The minigames' hosts in the place she's in (makeHosts), and the ones talked to in this walk (her next talk is her invitation). */
+  readonly hosts: HostSlot[] = [];
+  private hostsMet = new HostVisits();
+  /** The host whose minigame she's in (she comes back out in front of her), and how many lines the talk has. */
+  private fromHost: HostSlot | null = null;
+  private talkLength = 0;
+  /** Where she comes in on the campus (start's pose): its hosts face it. */
+  private campusSpawn: { x: number; y: number; z: number } | null = null;
   /** The names shown over doors and signs where she is (hud/doorNames.ts); the places to come fill it. */
   readonly signs: CampusSign[] = [];
   /** The HUD's keys while the walk has them (C, K, B, Q: hud/CampusHud.tsx), after moving and E. */
@@ -388,6 +408,11 @@ export class CampusStage {
       menuOpen: () => self.walk.top !== "minigame",
       leave: () => self.leaveMinigame(),
     });
+    // a minigame's host offers it on her talk's last line (hosts.ts)
+    this.offerFor = (n) => {
+      const h = this.hostOf(n);
+      return h ? { label: h.host.offer, accept: () => this.playFromHost(h) } : null;
+    };
     // E at a door: into the place behind it, or back out onto the campus (walkState.ts ACTS: door, exit)
     for (const act of ["door", "exit"] as const) {
       const mine = (d: Door | null) => (d && (d.to === CAMPUS_PLACE) === (act === "exit") ? d : null);
@@ -726,6 +751,7 @@ export class CampusStage {
    */
   async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData, startAt: string | null = null) {
     this.walk.setStatus("loading");
+    this.campusSpawn = { x: at.x, y: at.y, z: at.z };
     // (a place to load in the campus's stead: a room, a stage, a story set; a minigame's starts from the campus)
     const first = startAt && canGo(startAt) ? placeOf(startAt) : null;
     const room = first && first.kind !== "campus" && first.kind !== "minigame" ? first : null;
@@ -761,6 +787,7 @@ export class CampusStage {
         this.camYaw = at.yaw;
       } else this.arrive();
       this.meet(data);
+      this.refreshHosts(); // (a place's hosts made before she was: who hosts for her)
       // the time-of-day list holds the schedule; a slot held or the day run again plans the living campus again
       this.schedule.onReplan = () => {
         // (off the campus, on its first frame back: the room's floor isn't the campus's)
@@ -862,6 +889,7 @@ export class CampusStage {
       ? campusDoors(m).map((d) => ({ ...d, at: { ...d.at, y: this.campusFloor(d.at.x, d.at.z, d.at.y) ?? d.at.y } }))
       : roomDoorsIn(m, scene ?? at);
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
+    this.makeHosts();
   }
 
   /**
@@ -1053,6 +1081,7 @@ export class CampusStage {
   private unloadPlace() {
     this.talkCam.stop();
     this.placeLoads++;
+    this.freeHosts();
     // (the day goes with the campus: the toon shaders' light is the page's again; the reference's buildings with it)
     this.daylight?.dispose();
     this.daylight = null;
@@ -1181,6 +1210,14 @@ export class CampusStage {
     this.place = this.placeBefore;
     this.closeMinigame?.();
     this.closeMinigame = null;
+    // (offered by her host: back out in front of her, facing her, as the Unity walk came out at her threshold)
+    const h = this.fromHost;
+    this.fromHost = null;
+    if (h && this.hosts.includes(h) && this.player) {
+      this.player.placeAt(h.front.at, h.front.yaw);
+      this.camYaw = h.front.yaw;
+      this.camPitch = FOLLOW.pitch;
+    }
   }
 
   /**
@@ -1247,6 +1284,7 @@ export class CampusStage {
       void loadEmotionData(this.player.cid);
       this.ground.add(this.player.stand, this.player.shadow);
       this.meet(data);
+      this.refreshHosts();
       campusLog(`walking as ${playerKey}`);
       return true;
     } catch (e) {
@@ -1389,9 +1427,11 @@ export class CampusStage {
     // (the talk has the keys: its window's, Dialogue.tsx)
     this.closeTalk?.();
     this.closeTalk = n ? this.walk.openLayer("talk", (e) => this.talkKeys?.(e) ?? false) : null;
+    this.talkLength = talk?.lines.length ?? 0;
     if (n && talk) {
       this.staging.begin(talk, n.data.cid, n.member, this.player);
       this.staging.line(0);
+      this.meetHostAt(0);
     }
     if (!n) {
       // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked; after the
@@ -1412,10 +1452,17 @@ export class CampusStage {
     this.camDistance = TALK_VIEW.distance;
   }
 
-  /** The talk's line `index` is shown (from the tap or key that shows it). */
+  /** The talk's line `index` is shown (from the tap or key that shows it); a host's last line meets her. */
   talkLine(index: number) {
     this.staging.line(index);
     this.talkCam.line(index);
+    this.meetHostAt(index);
+  }
+
+  /** A host's last line shown: she's met (her next talk in this walk is her invitation). */
+  private meetHostAt(index: number) {
+    const h = this.hostOf(this.talking);
+    if (h && index === this.talkLength - 1) this.hostsMet.meet(h.host, h.cast);
   }
 
   /** What the talk camera asks of the walk, in Unity's space (talkCamera.ts: the walk's is x negated). */
@@ -1538,12 +1585,144 @@ export class CampusStage {
     const p = this.player;
     if (!p) return null;
     let best: Npc | null = null, bestD = TALK_DISTANCE;
-    for (const n of this.npcs) {
+    for (const n of [...this.npcs, ...this.hosts]) {
       if (!n.member) continue;
       const d = n.member.position.distanceTo(p.position);
       if (d < bestD) [best, bestD] = [n, d];
     }
     return best;
+  }
+
+  /** The host a member is (null: a member met on the campus, or nobody). */
+  hostOf(n: Npc | null): HostSlot | null {
+    return n ? this.hosts.find((h) => h === n) ?? null : null;
+  }
+
+  /** E's words by her: a host's who and what (hosts.ts), else "Talk to <her>" where she has something to say. */
+  talkPrompt(n: Npc): string | null {
+    const h = this.hostOf(n);
+    if (h) return hostPrompt(h.host, h.cast);
+    return n.data.talks.length ? `Talk to ${n.data.name}` : null;
+  }
+
+  /** Her talk: a host's first lines or her invitation (once she's been met in this walk), else the member's next. */
+  talkOf(n: Npc, as?: number): CampusTalk | null {
+    const h = this.hostOf(n);
+    return h ? hostTalk(h.cast, this.hostsMet.has(h.host, h.cast)) : nextTalk(n.data, as);
+  }
+
+  /**
+   * The minigames' hosts of the place just loaded (CampusBootstrap.MakeHosts; its doors known): each on the open floor
+   * by her door, facing where you come in (a room's spawn, the campus's start), with the spot in front of her you come
+   * back out at. Only for the minigames the walk has (frame.ts registerMinigame). Built near her by keepHosts.
+   */
+  private makeHosts() {
+    this.freeHosts();
+    const g = this.walkable;
+    const spawn = this.indoor
+      ? { x: this.indoor.meta.spawn.pos[0], y: this.indoor.meta.spawn.pos[1] - EYE, z: this.indoor.meta.spawn.pos[2] }
+      : this.place === CAMPUS_PLACE ? this.campusSpawn : null;
+    if (!g || !spawn) return;
+    // (on her own floor, a person's room round her: a room's open floor near its furniture, not a seat within a step of it)
+    const openSpot = (q: { x: number; y: number; z: number }) => g.openSpotNear(q.x, q.z, q.y, 3, 0.4, 0.1) ?? g.openSpotNear(q.x, q.z, q.y) ?? q;
+    for (const host of hostsIn(this.place, isMinigame)) {
+      const s = hostSpot(host.at, this.doors, spawn, openSpot);
+      if (!s) {
+        console.warn(`[campus] ${host.place}'s host has no door ${"door" in host.at ? host.at.door : ""} in ${this.place}`);
+        continue;
+      }
+      const cast = hostFor(host, this.player?.cid);
+      const spot = new THREE.Vector3(s.spot.x, s.spot.y, s.spot.z);
+      this.hosts.push({
+        host, cast, data: hostMember(cast, spot, s.yaw), spot, yaw: s.yaw, member: null, agent: newAgent(),
+        building: false, tries: 0, retryAt: 0, failed: false,
+        front: { at: new THREE.Vector3(s.front.x, s.front.y, s.front.z), yaw: s.frontYaw },
+      });
+      campusLog(`${cast.name} hosts ${host.place} at ${s.spot.x.toFixed(2)}, ${s.spot.z.toFixed(2)}`);
+    }
+    this.keepHosts();
+  }
+
+  /** The hosts go with their place. */
+  private freeHosts() {
+    for (const h of this.hosts) this.freeHost(h);
+    this.hosts.length = 0;
+    this.fromHost = null;
+  }
+
+  private freeHost(h: HostSlot) {
+    if (!h.member) return;
+    if (this.talking === h) this.setTalking(null);
+    this.members = this.members.filter((m) => m !== h.member);
+    h.member.dispose();
+    h.member = null;
+  }
+
+  /** Build the hosts near her and free those far off (CampusBootstrap.KeepHosts), with the members' check. */
+  private keepHosts() {
+    const p = this.player;
+    if (!p || this.walk.isHeld("switching") || this.walk.isHeld("moving")) return;
+    const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
+    const far = this.lowMemory ? FAR.phone : FAR.desktop;
+    for (const h of this.hosts) {
+      const d = h.spot!.distanceTo(p.position);
+      if (h.member && h !== this.talking && d > far) this.freeHost(h);
+      else if (!h.member && !h.building && !h.failed && d < near) void this.buildHost(h);
+    }
+  }
+
+  /** A host in her uniform and standing motion at her spot, facing where you come in (CampusBootstrap.BuildingHost). */
+  private async buildHost(h: HostSlot) {
+    h.building = true;
+    const load = this.placeLoads, cast = h.cast;
+    // (her place went, or someone else hosts for you now)
+    const gone = () => this.disposed || this.placeLoads !== load || !this.hosts.includes(h) || h.cast !== cast;
+    let m: CampusMember | null = null;
+    try {
+      m = await CampusMember.build(this.kit, campusCostume(cast.cid));
+      if (gone()) return;
+      const standing = m && ((await m.setIdle(cast.idle)) || (await m.setIdle("mot_00_00010")));
+      if (gone()) return;
+      if (!m || !standing) {
+        h.failed = true;
+        console.warn(`[campus] ${cast.name} didn't ${m ? "stand" : "load"}; she doesn't host ${h.host.place}`);
+        return;
+      }
+      m.placeAt(h.spot!, h.yaw);
+      m.stand.visible = m.shadow.visible = !this.hiddenCids.has(cast.cid);
+      this.ground.add(m.stand, m.shadow);
+      void loadEmotionData(cast.cid); // (her story face in her talk)
+      h.member = m;
+      this.members.push(m);
+      m = null;
+      campusLog(`${cast.name} built, host of ${h.host.place}`);
+    } catch (e) {
+      console.warn(`[campus] ${cast.name}, host of ${h.host.place}:`, e);
+      h.failed = true;
+    } finally {
+      m?.dispose();
+      h.building = false;
+    }
+  }
+
+  /** Walking as someone else: a host who's now you gives way to her backup, and back (CampusBootstrap.RefreshHosts). */
+  private refreshHosts() {
+    for (const h of this.hosts) {
+      const cast = hostFor(h.host, this.player?.cid);
+      if (cast === h.cast) continue;
+      this.freeHost(h);
+      h.cast = cast;
+      h.data = hostMember(cast, h.spot!, h.yaw);
+      h.failed = false;
+    }
+  }
+
+  /** Her Start: into her minigame, to come back out in front of her. */
+  private playFromHost(h: HostSlot) {
+    this.fromHost = h;
+    void this.enterMinigame(h.host.place).then(() => {
+      if (!this.minigames.active && this.fromHost === h) this.fromHost = null;
+    });
   }
 
   /**
@@ -1924,6 +2103,14 @@ export class CampusStage {
     if (this.npcCheck <= 0) {
       this.npcCheck = 0.5;
       this.keepNpcs();
+      this.keepHosts();
+    }
+    // the hosts stand; the one you talk to turns to you, then back to where she faces
+    for (const h of this.hosts) {
+      const m = h.member;
+      if (!m) continue;
+      m.wantSpeed = 0;
+      m.wantYaw = h === this.talking && p ? Math.atan2(p.position.x - m.position.x, p.position.z - m.position.z) : h.yaw;
     }
     for (const n of this.npcs) {
       const m = n.member;
