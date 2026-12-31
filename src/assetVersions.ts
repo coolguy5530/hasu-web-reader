@@ -2394,7 +2394,7 @@ export const ASSET_VERSIONS: Record<string, string> = {
   "pjsk/3d/motions/08shizuku": "bdb2d155",
   "pjsk/3d/motions/17kanade": "4a9d6bc4",
   "pjsk/jacket": "c0f9612f",
-  "pjsk/thumb": "b7920cba",
+  "pjsk/thumb": "0ae111a5",
   "sound/effects": "41ea05b2",
   "story/activity_record/parts": "6bf0642a",
   "story/activity_record/series": "6ddb0fd5",

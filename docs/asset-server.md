@@ -381,9 +381,11 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md). Public since
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
 
-`pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 190 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
+`pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 200 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
 picture of each model standing in Kaho's slot in the choreo viewer, rendered by `scripts/render_pjsk_thumbs.mjs` as the Hasu
-costumes' `live/costume-thumb/` are (docs/live-viewer.md, "Thumbnails"). In the main table (`src/assetVersions.ts`), not the
+costumes' `live/costume-thumb/` are (docs/live-viewer.md, "Thumbnails"), with their camera, so a model is the Hasu members'
+size; the five whose heads would reach the top (Akito, Toya, Tsukasa, Rui, KAITO, 1.72–1.80 m) are framed from just far
+enough back to clear it by 10 px. (The first upload, earlier the same day, framed all 26 from 5% further back.) In the main table (`src/assetVersions.ts`), not the
 MV player's. A model exported later has none until it's rendered (its tile keeps the plain card).
 
 `pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the icons of the front page's Project SEKAI view (the song list the stamp opens, since 2026-12-27 on the site): `chr_ts_<1-26>_g2.webp`,
