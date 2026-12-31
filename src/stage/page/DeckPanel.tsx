@@ -14,12 +14,13 @@ const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-x
 
 /**
  * A member's place as the game's deck screens lay it out (DeckCharaView in DeckEditGridCell and QuestLiveStandbyGridCell, 262 × 400,
- * three to a row): the name at the top right (frameName: 5 from the right, down to 36, the picture kept to its own size against
- * its right edge, so it sits over the main card's column, beside the figure's head), the main card at the top right (CardMain: 10 from the right, 36
+ * three to a row): the name at the top right (frameName: a 245 × 39 box 5 from the right, its middle 14 down; the picture is kept
+ * to its own size against its right edge, so a name sits over the main card's column), the main card at the top right (CardMain: 10 from the right, 36
  * down, 148 wide), the side cards under it from the right (grid: 10 from the right and bottom, 108 wide, 8 apart), the main card's
  * figure (CharaImage: its bottom right corner 107 from the right and 154 up, charaImageScale 0.82). Our panel, names and cards.
  */
-const CELL = { w: 262, h: 400, name: 36, nameRight: 5 };
+const CELL = { w: 262, h: 400 };
+const NAME = { right: 5, middle: 14, w: 245, h: 39 };
 const MAIN = { right: 10, top: 36, w: 148, h: 201 };
 const SIDES = { right: 10, bottom: 10, w: 108, h: 146, gap: 8 };
 const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
@@ -218,10 +219,10 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
                 {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale). Nothing in
                     the cell masks it, so it reaches past the panel's left and top edges as in the game: up to 46 and 64 of its 262 × 400 */}
                 {figure !== undefined && <Figure key={figure} series={figure} />}
-                {/* right-aligned over the main card's column, as the game's name plate sits; leading-none: the band is 12 px tall in a
-                    320 px phone's cell */}
-                <p className="absolute top-0 flex items-center justify-end text-[11px] leading-none text-muted sm:text-xs"
-                  style={{ height: pct(CELL.name / CELL.h), left: pct((CELL.w - MAIN.right - MAIN.w) / CELL.w), right: pct(CELL.nameRight / CELL.w) }}>
+                {/* right-aligned in frameName's box, as the game's name picture sits; leading-none: the box is 13 px tall in a 320 px
+                    phone's cell */}
+                <p className="absolute flex items-center justify-end text-[11px] leading-none text-fg sm:text-xs"
+                  style={{ top: pct((NAME.middle - NAME.h / 2) / CELL.h), height: pct(NAME.h / CELL.h), right: pct(NAME.right / CELL.w), width: pct(NAME.w / CELL.w) }}>
                   <span className="truncate">{name}</span>
                 </p>
                 {!isFree(chara) && face(main, 1, [MAIN.w, MAIN.h], { right: pct(MAIN.right / CELL.w), top: pct(MAIN.top / CELL.h) })}
