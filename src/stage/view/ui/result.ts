@@ -103,10 +103,12 @@ export class ResultScreen {
     this.outcome = o;
     this.t = 0;
     this.clips.length = 0;
-    // SetBG: the clear's or the fail's background, each only where its picture came
+    // SetBG: the clear's or the fail's background, each only where its picture came. A Live Grand Prix rehearsal (or a skipped run)
+    // has the fail's, cleared or not (InitializeSceneAsync 0x42C75B4: SetBG(false) when isSkip or isRehearsal)
     const scene = screen.script("QuestLiveResultSceneView");
-    scene.to("_ClearBGObj").active = o.cleared && !!this.art;
-    scene.to("_FailedBGObj").active = !o.cleared && !!this.stageBg;
+    const clearBg = o.cleared && !o.grandPrix?.rehearsal;
+    scene.to("_ClearBGObj").active = clearBg && !!this.art;
+    scene.to("_FailedBGObj").active = !clearBg && !!this.stageBg;
     const [clear, failed, plain] = v.list("resultObj");
     clear.active = o.cleared;
     failed.active = !o.cleared;

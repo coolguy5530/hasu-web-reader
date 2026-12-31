@@ -4,6 +4,7 @@
  * SetFillAmount 0x4326268, 0x432EC68), the hearts' count (0x433572C), the mood graph (MoodGraphView 0x433BA8C.., QuestLiveAnalyzer
  * 0x4337B30..), the auto buttons (0x433E3C0..) and the special appeal's (0x436C9F4..).
  */
+import { centerCard } from "../../engine/data";
 import type { Live } from "../../engine/live";
 import { inOutFlash, mix, outBack, outQuad } from "../tween";
 import type { CardPictures } from "./cards";
@@ -321,8 +322,7 @@ export class LiveScreen {
     const veil = s.to("_imageCardCharacter").parent!.find("ButtonOverlay").img!;
     let beat = 0;
     this.begin.push((live) => {
-      const { music, deck } = live.set;
-      const card = deck.find((d) => d.chara === music.center)?.main;
+      const card = centerCard(live.set);
       s.node.active = !!live.appeal;
       if (!card || !live.appeal) return;
       s.to("_imageCardCharacter").img!.sprite = this.pictures.art(card);

@@ -284,7 +284,7 @@ def all_cards() -> dict:
     # the result's background (QuestLiveResultSceneController.InitializeSceneAsync 0x42C6FA0): the center's full art, which for a card
     # trained 3 times or more is its series' twice-trained card's (CardDatasMasterExtension.GetCardImageFullAddressExists 0x4B8BF40),
     # framed by its CardCoordinates row for the result (eCardCoordSceneType.Result, 1): signed ints the table keeps unsigned
-    twice = {r["CardSeriesId"]: int(r["Id"]) for r in table("CardDatas") if r["EvolveTimes"] == "2"}
+    twice = {r["CardSeriesId"]: int(r["Id"]) for r in table("CardDatas") if int(r["EvolveTimes"]) == 2}
     signed = lambda v: int(v) - (1 << 32) if int(v) >= 1 << 31 else int(v)
     focus = {r["CardDatasId"]: [signed(r[k]) for k in ("XCoord", "YCoord", "Scale")] for r in table("CardCoordinates") if r["CardCoordSceneType"] == "1"}
     out = []
@@ -299,6 +299,8 @@ def all_cards() -> dict:
         d["limited"] = int(s["LimitedType"])
         d["spine"] = int(r["SpineId"])
         full = int(r["Id"]) if int(r["EvolveTimes"]) < 3 else twice.get(r["CardSeriesId"])
+        if not full:
+            raise SystemExit(f"card {r['Id']}: trained {r['EvolveTimes']} times but its series has no twice-trained card for its full art")
         if full and full != int(r["Id"]):
             d["full"] = full
         if any(focus.get(r["Id"], [])):

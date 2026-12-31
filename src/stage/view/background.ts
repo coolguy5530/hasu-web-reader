@@ -65,6 +65,10 @@ export class Background {
     this.object.add(this.canvas);
   }
 
+  /** one of its pictures, loaded already (the stage's own, image_quest_bg_<id>, for the result's failed background) */
+  texture(name: string): THREE.Texture | undefined {
+    return this.textures.get(name);
+  }
   static async load(id: number): Promise<Background> {
     const base = `/assets/live/idol-stage/bg/${id}`;
     const r = await fetch(assetUrl(`${base}.json`));

@@ -113,6 +113,8 @@ export interface StageSet {
 }
 /** whose place the card borrowed from a friend has: nobody's (DeckCardData.CreateDeckCardDataArray 0x42E8A78) */
 export const FRIEND = 9999;
+/** the song's center's main card in the deck (QuestLiveController's center; the result's _centerCharacterCard), if she's in it */
+export const centerCard = (set: Pick<StageSet, "deck" | "music">): CardDef | null => set.deck.find((d) => d.chara === set.music.center)?.main ?? null;
 /** what the account brought to a live: ログ get_live_info's character_bonus */
 export interface LiveBonus {
   /** love_correction_value, in 1/10000 */
