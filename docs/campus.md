@@ -1,10 +1,11 @@
-# The campus walk (`campus-full.html` on computers, `campus.html` on phones; `src/campus/`)
+# The campus walk (`campus.html`, `src/campus/`)
 
 Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
 version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
-is the browser versions'. Since 2026-12-27 (the user: "campus-full.html will replace the campus walk") the beta's campus
-on a computer is the Unity version's WebGL build, the full campus (below); this three.js walk stays as the phones' and
-touch screens' fallback, which the WebGL build doesn't run on.
+is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
+twenty Fes×LIVE concerts) this three.js walk is the beta's campus on every device. From 2026-12-27 to then a computer
+played the Unity version's WebGL build (`campus-full.html`), which stays for a while, linked from the walk on computers,
+so testers can compare ("The Unity version", below).
 
 A small RPG on the game's own campus (2026-12-22, the user's idea after seeing the unofficial 蓮を散歩,
 hasunosora-campus.com): walk a member round the school at night, meet the other members, and read what the story has
@@ -24,7 +25,8 @@ Decided with the user on 2026-12-22:
   clock lights it by day as the Unity walk does ("By day and through the year", below); Night is still this.
 - **What members say is the story's own**, text only, with a link into the reader at that line.
 - **You play a member, from behind**; the browser rather than a Unity build (Unity can't be a shared link). The Unity
-  version's WebGL build joined the beta on 2026-12-27 as the full campus, for computers ("The full campus" below).
+  version's WebGL build joined the beta on 2026-12-27 for computers, and gave way to this walk on 2026-12-31 ("The Unity
+  version" below).
 
 ## The campus and its light
 
@@ -365,7 +367,8 @@ keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the ot
   20) and the minigames registered so far (tea) are the places she can go to until the game's places load (item 22); any
   other id is refused in the console ("no such place"), and she starts by the gate.
 
-Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foyer`): ready with "Talk to Ginko" on the
+Checked in headless Chrome (2026-12-30, `campus.html?walk=three&place=school_foyer`; `?walk=three` kept a computer on this
+walk until 2026-12-31 and does nothing now): ready with "Talk to Ginko" on the
 button beside her; E opened the talk, and W then moved her 0 m; Esc gave the walk its keys back (W walked 1.3 m); a
 `moving` hold showed the chip and emptied the button; the link's place was refused as no such place.
 
@@ -889,22 +892,32 @@ departure on the site (the user's call). The rest is library work: a ray-cast ve
 `DynamicRayCastVehicleController` or cannon-es's `RaycastVehicle`) on the same floor mesh, a chase camera, the driver in
 one of the story's seated motions (着座), and on phones the joystick to steer with pedal buttons.
 
-## The full campus (`campus-full.html`, `src/campus/full/main.ts`, since 2026-12-27)
+## The Unity version (`campus-full.html`, `src/campus/full/main.ts`, since 2026-12-27)
 
 hasu-campus's Unity version, built for WebGL (its milestone M12w, Unity 2022.3.62f2), played in the beta from the bucket's
 `campus-web/` (docs/asset-server.md, "The campus walk's web build", which also says how it's versioned, purged and
 withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `campus.html`; a link Home at the top.
 
-- **The beta's campus on a computer, the three.js walk on phones** (2026-12-27). One test decides
-  (`src/campus/device.ts`, `playsFullCampus`): a computer is anything that isn't a touch screen (`pointer: coarse`), an
-  iPhone or iPad (`isIOS`: an iPad's Safari says it's a Mac, told by its touch points even with a keyboard's trackpad) or
-  an Android user agent. `campus.html` sends a computer to
-  `campus-full.html` (`campus.html?walk=three` keeps the three.js walk there, for its own checks; it then links the full
-  campus), and `campus-full.html` sends the others to `campus.html`, which says while it loads that the full campus needs
-  a computer. The full campus's card also links the three.js walk ("Or the lighter walk", `campus.html?walk=three`): a
-  much smaller download, and the way in where the WebGL build doesn't run (it's tested only in Chrome on Apple silicon;
-  other browsers and GPUs on a computer get it first). Phones are out of the WebGL build's scope (memory, and its textures are ASTC); tested in desktop Chrome on
-  Apple silicon. The phones' fallback is the recommended default; the user hasn't been asked about phones yet.
+- **Kept beside the three.js walk for a while** (since 2026-12-31). From 2026-12-27 it was the beta's campus on a
+  computer (the front page's Walk the campus opened it, and `campus.html` sent computers to it); on 2026-12-31 the user
+  switched computers to the three.js walk and asked to keep this page for an overlap, so testers can compare. Stopping
+  it (the page, `campus-web/` in the bucket, hasu-campus's `web_sync_auto`) is a later step the user decides. Now the
+  front page links `campus.html` on every device, and the walk's top-right corner has a small **Unity version** link on
+  a computer (in windows 768 px wide and up: the row would reach the minimap below that). One test decides what a computer is (`src/campus/device.ts`, `runsUnityCampus`): anything that isn't a
+  touch screen (`pointer: coarse`), an iPhone or iPad (`isIOS`: an iPad's Safari says it's a Mac, told by its touch
+  points even with a keyboard's trackpad) or an Android user agent. `campus-full.html` sends the others to
+  `campus.html`: phones are out of the WebGL build's scope (memory, and its textures are ASTC). Its card links back
+  ("Back to the campus walk"). Tested only in Chrome on Apple silicon.
+- **The switch was checked** on 2026-12-31 on the deployed beta before it, in headless Chrome at 1440 × 900
+  (`campus.html?walk=three`): Places → Music Hall loaded the reference's `music_hall` (the 1st hall's 4 of 4 concerts
+  registered); E → 103期10月度Fes×LIVE 第1部 → Runway swapped in that concert's own stage and the hall came back after
+  Leave; the campus's Club Building 1F Lobby door loaded `club_1f` from `live/campus-mirror/` on R2 (its
+  `interiors/manifest.json`: 33 rooms). No `[campus]` warning or error. Pictures: the
+  [concert](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-three-default-beta-concert.jpg), the
+  [club building](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-three-default-beta-club.jpg), and
+  after the switch the front page's
+  [link](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-three-default-home-link.jpg) and the
+  [walk](https://storage.googleapis.com/hasu-archive-docs/docs/media/campus-three-default-walk.jpg) at 1440 × 900.
 - **On cellular data or a slow connection** (2026-12-27, the user's ask) it asks first: when `navigator.connection` says
   `type` is `cellular`, `effectiveType` is `slow-2g`, `2g` or `3g`, or `saveData` is on, the page shows "a large download
   … Wi-Fi is recommended" with **Load anyway** and a link Home, and fetches nothing (not even the

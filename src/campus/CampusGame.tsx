@@ -10,7 +10,7 @@ import type { SignSource } from "./hud/SignNames";
 import type { KeyHandler } from "./walkState";
 import { campusCostume, loadCampusData, nextTalk, type CampusData, type CampusTalk, type TalkOffer } from "./npcs";
 import { isTouch } from "../live/touch";
-import { playsFullCampus } from "./device";
+import { runsUnityCampus } from "./device";
 import { characterOf } from "../live/wardrobe";
 import MinigameOverlay from "./minigames/MinigameOverlay";
 import { CampusList, type ListItem } from "./lists/CampusList";
@@ -74,7 +74,7 @@ export default function CampusGame() {
   const [places, setPlaces] = useState(false);
   const [atlasPicture, setAtlasPicture] = useState<ReturnType<CampusStage["renderArea"]>>(null);
   const touch = isTouch();
-  const full = playsFullCampus();
+  const unity = runsUnityCampus();
   const debug = useCampusDebug(madeStage, touch);
   const walk = stage.current?.walk;
   const status = walk?.status ?? "loading";
@@ -86,14 +86,6 @@ export default function CampusGame() {
   const performing = !!session?.active;
   // (the minimap and the crowd are the campus's: `CampusHud.OnCampus`)
   const onCampus = stage.current?.place === CAMPUS_PLACE;
-  // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
-  // the load (it's quick, so the note would otherwise flash by)
-  const [fallbackNote, setFallbackNote] = useState(!full);
-  useEffect(() => {
-    if (status !== "ready" || !fallbackNote) return;
-    const t = setTimeout(() => setFallbackNote(false), 6000);
-    return () => clearTimeout(t);
-  }, [status, fallbackNote]);
 
   useEffect(() => {
     const s = new CampusStage(host.current!);
@@ -392,11 +384,6 @@ export default function CampusGame() {
       {debug.layer}
       {/* (the debug mode's Hide HUD: the 3D view alone) */}
       {!debug.hideHud && <>
-      {fallbackNote && !game && !places && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-1/3 flex justify-center p-6 text-center">
-          <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
-        </div>
-      )}
       {!game && !performing && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} />}
       {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
@@ -450,10 +437,11 @@ export default function CampusGame() {
                   {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}
                 </button>
               )}
-              {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
-              {full && (
-                <a href="./campus-full.html" className="flex min-h-11 items-center rounded-full bg-black/60 px-3 text-sm text-white shadow">
-                  Open the full campus (desktop, about 300 MB)
+              {/* the Unity version (docs/campus.md, "The Unity version"), kept on computers for a while to compare (the user,
+                  2026-12-31); from md up, where the row (unwrapped from sm) still clears the minimap */}
+              {unity && (
+                <a href="./campus-full.html" onPointerDown={(e) => e.stopPropagation()} className="hidden min-h-11 items-center rounded-full bg-black/40 px-3 text-xs text-white/80 shadow md:flex">
+                  Unity version
                 </a>
               )}
               <a href="./" aria-label="Home" className="flex min-h-11 items-center rounded-full bg-white px-3 text-sm text-ink shadow">
