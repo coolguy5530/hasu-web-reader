@@ -10,7 +10,7 @@
  * CharacterModel per MusicVideoData character entry, inserts included (CharacterNode.SetupAndBindCharacter →
  * ModelUtility.CreateCharacterModel, 7.1.1), each from the same face/body prefabs, so the instances share their
  * meshes and textures; a dancer and her insert can be on screen at once. Likewise a clone has its own skeleton,
- * materials and face rig and shares the geometry and textures (hasu-web-reader's LiveStage.cloneRig).
+ * materials and face rig and shares the geometry and textures (hasu-web-reader's LiveCast.cloneRig).
  */
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -623,7 +623,7 @@ async function loadPerformer(costume: string): Promise<HasuPerformer> {
     // face's own shadow step never shows. Without it, under an MV's stage light a face drew a hard painted shadow
     // across it (Needle, 0063).
     concertFaceShadow(costumeLook.slots);
-    // the costume look (LiveStage.applyLook): game material, object-space binding, outline, render order
+    // the costume look (LiveCast.applyLook): game material, object-space binding, outline, render order
     for (const g of costumeLook.meshes) {
       g.mesh.renderOrder = g.order;
       cutouts.push({ mesh: g.mesh, src: [g.src], array: false });
