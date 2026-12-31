@@ -1319,8 +1319,10 @@ and the bucket's r2.dev address (off, R2's default; the provider can neither imp
   fails the daily run), and only the apply job writes it (`-var apply=true`, the same PUT each time).
 - **Tokens**: the repo secret `CLOUDFLARE_PLAN_TOKEN` is read-only; `CLOUDFLARE_APPLY_TOKEN`, the edit one, is a
   secret of the `cloudflare` environment, which only `main` can deploy to, so a PR's workflow never sees it. Both are
-  custom tokens on the zone and the account: Zone, Zone Settings, DNS, Cache Rules, Transform Rules, Zone WAF and
-  (account) Workers R2 Storage, Read for the plan token, Edit for the apply token.
+  custom tokens with the same six permissions, Read for the plan token and Edit for the apply token (dashboard names;
+  checked against Cloudflare's OpenAPI `x-api-token-group` per endpoint, 2026-12-30): Account › Workers R2 Storage (the
+  bucket, its CORS and custom domain); Zone › Zone Settings (the three settings, Smart Tiered Cache), DNS (records,
+  DNSSEC), Cache Rules, Transform Rules, Zone WAF (custom and rate-limit rules), the zone `hasu-archive.com` only.
 - **Don't change the zone with curl any more**: a ruleset write replaces its whole list, and the next apply would undo
   a hand edit. If something has to change by hand in a hurry, put it in `services/cloudflare/` straight after; the
   morning plan fails until then.
