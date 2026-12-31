@@ -1301,7 +1301,13 @@ gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-
 **Moving off GCS, 2026-12-31** (#755): the signer (R2-only, no CDN key) deployed first; then the CDN deleted; the hourly
 job narrowed to `campus-web/` and renamed; `sync.py --check-headers` over every served prefix found R2 complete (no
 copies, no header differences) before the served folders' GCS copies were deleted (soft delete keeps them 7 days);
-`archive/`, `dump/`, `tools/` and `docs/` moved to Coldline, with a lifecycle rule for new objects there.
+`archive/`, `dump/`, `tools/` and `docs/` moved to Coldline, with a lifecycle rule for new objects there. As run that day:
+signer `00026-9n7`; the dry run (Cloud Run, 21 min) compared 165,085 objects' MD5s and headers, nothing to copy; R2 also
+held 25,811 objects of two campus builds hasu-campus had removed from GCS (`2516986dd42f`, `be18cc919855`; the hourly
+mirror had refused that many deletes since), removed by one `hasu-campus-sync --max-deletes=30000` run; the last
+`hasu-r2-sync` run matched GCS and R2 at 165,085 each; then the eight folders' GCS copies were deleted (restorable from
+soft delete until 2027-01-07). One file another session uploaded to GCS through the old flow at 19:29 UTC, after its last
+mirror run had copied it to R2, was deleted from GCS too. `gcp_drift.py`: GCP matches the repo.
 
 **Cost** (Cloudflare's prices on 2026-12-29): storage $0.015/GB-month for subscriptions started before 2027-01-01 until
 2027-03-15, then $0.0185; Class A (writes, lists) $4.50 per million, Class B (reads, HEADs) $0.36 per million, with 10 GB,
