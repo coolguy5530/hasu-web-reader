@@ -114,7 +114,8 @@ test("the council room behind the 2F hallway's middle south door, as the Unity w
   assert.deepEqual([into.arrive.x, into.arrive.z, into.arrive.yaw], [spawn.x, spawn.z, spawn.yaw], "in at the room's entry");
   const [out] = councilDoors("council");
   assert.deepEqual([out.to, doorPrompt(out)], ["hallway_2f", "Enter 2F hallway"]);
-  assert.ok(Math.hypot(out.at.x - spawn.x, out.at.z - spawn.z) > out.radius, "the entry is out of the way back's reach");
+  assert.equal(doorAt([out], spawn.x, 0, spawn.z), null, "the entry is out of the way back's reach");
+  assert.equal(doorAt([out], out.at.x + 0.3, 0, out.at.z + 1.0), out, "by a leaf's outer edge it's in reach (ByDoor's zone)");
   assert.deepEqual([out.arrive.x, out.arrive.z], [-10.915, 0.55], "1.05 m into the hallway from its door");
   assert.ok(doorAt([into], out.arrive.x, 0, out.arrive.z) === into, "back in the hallway, by its door");
   assert.deepEqual(councilDoors("hallway_2f_night"), [], "nowhere else");

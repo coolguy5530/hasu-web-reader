@@ -6,6 +6,7 @@ import type { PropState } from "../types/scenario";
 import { loadStoryScene } from "./minigames/frame";
 import { StoryProps } from "./minigames/storyProps";
 import { BACK, DOWN, FORWARD, RIGHT, StageMesh, UP, type UvRect } from "./stageMesh";
+import { COUNCIL_H as H, COUNCIL_X as X, COUNCIL_Z as Z, DOOR_WIDTH, DOOR_Z, HALLWAY_DOOR, WALL_DEPTH, WALL_X, dotnetRandom } from "./councilLayout";
 
 /**
  * The student council room (生徒会室; port plan item 28, D8: kept), a port of the Unity walk's `CouncilRoom.cs` and
@@ -22,11 +23,7 @@ const PART = "103-ep12-part7";
 const ROOM = "story_bg_image_043", DOOR = "story_bg_image_053";
 const TABLE = "ppadv078_seitokaitable", CHAIR = "ppadv079_seitokaichair", COOKIES = "ppadv084_cookiebox", TABLET = "ppadv085_tablet";
 
-// CouncilInterior's measures (m, Unity's space): the room's half width (x) and depth (z), its height; the walls' depth,
-// the sliding doors' wall, its doorway; the plant's pot.
-const X = 3.5, Z = 3.75, H = 2.8;
-const WALL_DEPTH = 0.56, WALL_X = X - 0.2, DOOR_Z = -2.32, DOOR_WIDTH = 1.92;
-const DOOR_FACE = WALL_X - WALL_DEPTH / 2;
+// (the room's measures, its doors: councilLayout.ts) the plant's pot (CouncilInterior.Pot, Unity's space)
 const POT = new THREE.Vector3(-3.02, 0, -1.07);
 const WALNUT = 0x65321d, TRIM = 0x411e12, CREAM = 0xffebcb, METAL = 0x2e2221;
 /** The cushion's top (where Sachi's seated loop rests), its size across and deep, its thickness (CouncilInterior). */
@@ -35,16 +32,8 @@ const SEAT_WIDTH = 0.508, SEAT_DEPTH = 0.506, CUSHION = 0.091;
 /** The carpet's texture (px a side). */
 const CARPET = 768;
 
-/** Unity's space into the site's (x mirrored) and back. */
-const toSite = (p: THREE.Vector3) => new THREE.Vector3(-p.x, p.y, p.z);
-
-/**
- * Where she comes in, in the site's space, facing in from the sliding doors (CouncilInterior.Entry, 0.87 m in from the
- * doors' face), and the doors' face (the way back to the hallway).
- */
-export const COUNCIL_ENTRY = { at: toSite(new THREE.Vector3(DOOR_FACE - 0.87, 0, DOOR_Z)), yaw: Math.PI / 2 };
-export const COUNCIL_DOOR = { at: toSite(new THREE.Vector3(DOOR_FACE, 0, DOOR_Z)), width: DOOR_WIDTH };
-// (places.ts's spawn and doors.ts's councilDoors copy these two, in numbers: those files have no three.js)
+/** Unity's space into the site's (x mirrored). */
+const toSite = (p: { x: number; y: number; z: number }) => new THREE.Vector3(-p.x, p.y, p.z);
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const add = (...vs: THREE.Vector3[]) => vs.reduce((s, x) => s.add(x), new THREE.Vector3());
@@ -57,15 +46,9 @@ function turnY(p: THREE.Vector3, deg: number): THREE.Vector3 {
   const t = THREE.MathUtils.degToRad(deg), c = Math.cos(t), s = Math.sin(t);
   return v(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
 }
-/** A seeded random number generator (mulberry32): `System.Random(43)`'s sequence doesn't replay in TypeScript. */
-function seeded(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+
+/** The shell as first built (kept between visits). */
+let kept: CouncilInterior | null = null;
 
 /** CouncilInterior: the shell and fittings, and the colliders, in Unity's space. */
 class CouncilInterior {
@@ -245,7 +228,7 @@ class CouncilInterior {
       const stem = (k: number) => add(p, mul(UP, 0.405 + k * 0.043), mul(add(mul(RIGHT, Math.cos(k * 0.64 + Math.PI * i)), mul(FORWARD, Math.sin(k * 0.64 + Math.PI * i))), 0.024));
       for (let k = 0; k < 28; k++) this.solid.rod(stem(k), stem(k + 1), 0.03, 0xb88246);
     }
-    const random = seeded(43);
+    const random = dotnetRandom(43);
     const noise = () => random() - 0.5;
     for (let k = 0; k < 940; k++) {
       const t = k / 940;
@@ -313,8 +296,11 @@ class CouncilInterior {
       light -= 0.45 * clamp01(1 - ((x - POT.x) ** 2 + (z - POT.z) ** 2) * 3);
       const thread = (i + ((((i / 16) | 0) & 1) === 0 ? j : -j)) & 3;
       light += 0.024 * (thread - 1.5);
-      const k = (j * CARPET + i) * 4, byte = (c: number) => Math.round(Math.min(1, Math.max(0, c)) * 255);
-      this.carpet.set([byte(0.83 * light), byte(0.735 * light), byte(0.595 * light), 255], k);
+      const k = (j * CARPET + i) * 4;
+      this.carpet[k] = Math.round(clamp01(0.83 * light) * 255);
+      this.carpet[k + 1] = Math.round(clamp01(0.735 * light) * 255);
+      this.carpet[k + 2] = Math.round(clamp01(0.595 * light) * 255);
+      this.carpet[k + 3] = 255;
     }
   }
 }
@@ -377,7 +363,9 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
     return item;
   };
 
-  const shell = new CouncilInterior();
+  // (the shell built once and kept, as the Unity walk keeps its CouncilInterior: only its data, between visits)
+  const fresh = !kept;
+  const shell = kept ?? new CouncilInterior();
   try {
     // at the close-up's scale the tabletop is 1.16 m high: the whole 078 fitted to 044's seated table, its legs on the carpet
     const desk = await place(table, v(0, 0, 0));
@@ -390,7 +378,7 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
       if (!(o as THREE.Mesh).isMesh || !o.name.startsWith("table")) return;
       const b = unityBounds(o);
       const c = b.getCenter(new THREE.Vector3()), s = b.getSize(new THREE.Vector3());
-      shell.solidBox(v(c.x, b.max.y / 2, c.z), v(s.x, b.max.y, s.z));
+      if (fresh) shell.solidBox(v(c.x, b.max.y / 2, c.z), v(s.x, b.max.y, s.z));
     });
     // the tabletop pair kept together (their authored separation and turn)
     const corner = mul(offset(cookies, table), fit);
@@ -403,9 +391,8 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
     // the backs ordered by their story offsets along the window's side, full-size seats at least 0.60 m apart on the
     // fitted edge (079 shows only its back, semotare)
     const seat = async (p: PropState, x: number, z: number) => {
-      const back = await place(p, v(x, 0.36, z));
-      void back;
-      shell.seat(v(x, 0.36, z), yawOf(p));
+      await place(p, v(x, 0.36, z));
+      if (fresh) shell.seat(v(x, 0.36, z), yawOf(p));
     };
     const sorted = [...chairs].sort((a, b) => offset(a, table).z - offset(b, table).z);
     const atEnd = (p: PropState) => -Math.sin(THREE.MathUtils.degToRad(yawOf(p))) < -0.5;
@@ -421,7 +408,8 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
       const x = THREE.MathUtils.clamp(bounds.min.x + offset(end, middle).x * fit, bounds.min.x + 0.34, bounds.max.x - 0.34);
       await seat(end, x, bounds.max.z + 0.51);
     }
-    shell.build(bounds);
+    if (fresh) shell.build(bounds);
+    kept = shell;
   } catch (e) {
     console.warn("[campus] council room:", e);
     void store.dispose();
@@ -485,8 +473,8 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
 }
 
 /**
- * The 生徒会室 plaque beside that door (`CampusHallway.SchoolDoors`: a 0.16 × 0.435 m card cut from picture 053, 0.70 m
- * along the wall from the door's middle, 1.64 m up), facing into the hallway. Free it with `disposeCouncilPlaque`.
+ * The 生徒会室 plaque beside the council room's door in the 2F hallway (`CampusHallway.SchoolDoors`: a 0.16 × 0.435 m card
+ * cut from picture 053, councilLayout.ts HALLWAY_DOOR.plaque), facing into the hallway; freed with the room it's added to.
  */
 export function councilPlaque(): THREE.Mesh {
   const map = new THREE.TextureLoader().load(assetUrl(`/assets/story/backgrounds/${DOOR}.webp`));
@@ -495,14 +483,7 @@ export function councilPlaque(): THREE.Mesh {
   map.repeat.set(86 / 1940, 234 / 1100);
   const plaque = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.435), new THREE.MeshBasicMaterial({ map }));
   plaque.name = "生徒会室";
-  plaque.position.copy(toSite(new THREE.Vector3(10.915 - 0.7, 1.64, 1.6 + 0.055)));
+  plaque.position.copy(toSite(HALLWAY_DOOR.plaque));
   plaque.rotation.y = Math.PI; // (facing −z, into the hallway)
   return plaque;
-}
-
-export function disposeCouncilPlaque(plaque: THREE.Mesh) {
-  plaque.geometry.dispose();
-  const m = plaque.material as THREE.MeshBasicMaterial;
-  m.map?.dispose();
-  m.dispose();
 }

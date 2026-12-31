@@ -572,8 +572,10 @@ in reach within 1.35 m (`CampusHallway.Door.Reach`), out 1.05 m into the hallway
   sliding doors, a herringbone carpet with soft contact shadows drawn into a 768 px texture), built by `StageMesh`
   (ported: faces batched, coloured ones through a two-colour palette, patches of a picture) and drawn unlit from both
   sides, as the Unity walk's URP Unlit with no culling. Built in Unity's space under a group mirrored in x into the site's.
-  The plant's 940 leaves are scattered by a seeded generator (`System.Random(43)` doesn't replay in TypeScript), so
-  they lie differently from the Unity walk's, alike in kind.
+  The plant's 940 leaves are scattered by `System.Random(43)` as .NET's seeded generator runs it (Knuth's subtractive
+  generator from the .NET reference source, `councilLayout.ts` dotnetRandom, checked against .NET's own first numbers),
+  so they lie as the Unity walk's do. Built once a session and kept (its data, as the Unity walk keeps its
+  `CouncilInterior` between visits).
 - **The game's props** stand as 103-ep12-part7 shows them on 043 (its first turn on that background: the table, four
   chairs, the cookie box, the tablet; `loadStoryScene`, `StoryProps`, as the minigames load them), fitted as the Unity
   walk fits them (`CouncilRoom.Furnish`): turned so the table's two occupied sides face the cabinets and the windows,
@@ -583,7 +585,11 @@ in reach within 1.35 m (`CampusHallway.Door.Reach`), out 1.05 m into the hallway
 - **Its floor and walls** are the Unity walk's colliders (`Solid`: the floor, the ceiling, walls 0.56 m deep so the
   follow camera has room, the table's parts, the cabinets, the plant, each seat), as boxes never drawn that the place's
   `Ground` is built from; every surface stops the camera there (not a `camerasSideOnly` place). She comes in 0.87 m
-  inside the sliding doors facing in (`CouncilInterior.Entry`), the way back within 0.8 m of their face.
+  inside the sliding doors facing in (`CouncilInterior.Entry`); the way back is in reach where the Unity walk's is
+  (`CouncilInterior.ByDoor`: within 0.6 m of the doors' face, along it their width and 9 cm; a door's `zone`). The
+  measures are in `councilLayout.ts`, which the doors and the place read. The Unity walk also lights the room for its
+  lit materials (a warm flat ambient and a low sun through the lace); the site draws the game's props in the story's own
+  shaders and her in its light for rooms, as in every other room of the walk (its row), so those two lights aren't ported.
 - On Places it's a node on School 2F behind its door (not drawn: the plan is the reference's rooms).
 - **Still to come** (part 2): Sachi seated at the table (103-ep12-part7's costume, seated loop and line; the Unity
   walk's #58, `CouncilRoom.SeatSachi`).

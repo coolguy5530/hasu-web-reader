@@ -42,7 +42,7 @@ import "./minigames/games";
 import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, roomDoors, type RoomDoor } from "./suiteLayout";
-import { councilPlaque, disposeCouncilPlaque, loadCouncilRoom } from "./councilRoom";
+import { councilPlaque, loadCouncilRoom } from "./councilRoom";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
@@ -1125,6 +1125,7 @@ export class CampusStage {
     if (this.disposed) {
       this.walkable?.dispose();
       this.walkable = null;
+      (group.userData.__disposeCouncil as (() => void) | undefined)?.();
       disposeRoom(group);
       return;
     }
@@ -1177,8 +1178,6 @@ export class CampusStage {
       this.room = null;
     }
     if (this.indoor) {
-      const plaque = this.indoor.group.getObjectByName("生徒会室") as THREE.Mesh | undefined;
-      if (plaque) disposeCouncilPlaque(plaque);
       this.indoor.group.removeFromParent();
       disposeReferenceRoom(this.indoor.group);
       this.indoor = null;

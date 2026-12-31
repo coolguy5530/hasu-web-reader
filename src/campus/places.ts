@@ -1,4 +1,5 @@
 import { SCENE_TO_SUITE, SCENE_VARIANTS } from "./suiteLayout.ts";
+import { COUNCIL_ENTRY } from "./councilLayout.ts";
 
 /**
  * Every place of the campus walk (port plan item 19, docs/campus.md "Places"): one table for the reference's places
@@ -148,9 +149,8 @@ export const PLACES: readonly Place[] = [
   // on the Places list only (the user, 2026-12-30); the story sets have no names in the dump but their ids (the Unity
   // walk's names)
   // the student council room (D8: kept; composed, the Unity walk's), behind the 2F hallway's middle south door where the
-  // Unity walk has it (the user, 2026-12-30); she comes in 0.87 m inside its sliding doors, facing in (councilRoom.ts
-  // COUNCIL_ENTRY, in the room's own space)
-  { id: "council", ja: "生徒会室", en: "Council room", kind: "council", reach: "door", parent: "hallway_2f", spawn: { x: -2.15, y: 0, z: -2.32, yaw: Math.PI / 2 } },
+  // Unity walk has it (the user, 2026-12-30); she comes in 0.87 m inside its sliding doors, facing in (councilLayout.ts)
+  { id: "council", ja: "生徒会室", en: "Council room", kind: "council", reach: "door", parent: "hallway_2f", spawn: { ...COUNCIL_ENTRY } },
   { id: "ppadv141_hall", en: "Hall", kind: "storySet", set: "ppadv141_hall", reach: "list", parent: CAMPUS },
   { id: "ppadv111_bath", en: "Bath", kind: "storySet", set: "ppadv111_bath", reach: "list", parent: CAMPUS },
   stage("24", "撮影スタジオ", "Studio", {}),

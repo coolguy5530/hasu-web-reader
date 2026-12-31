@@ -42,7 +42,7 @@ export class StageMesh {
   palette(): THREE.DataTexture {
     const data = new Uint8Array(2 * ROWS * 4);
     const put = (i: number, rgb: number, k = 1) => {
-      data.set([((rgb >> 16) & 255) * k, ((rgb >> 8) & 255) * k, (rgb & 255) * k, 255], i * 4);
+      data.set([Math.round(((rgb >> 16) & 255) * k), Math.round(((rgb >> 8) & 255) * k), Math.round((rgb & 255) * k), 255], i * 4);
     };
     for (const { row, a, b } of this.rows.values()) {
       put(row * 2, a);
