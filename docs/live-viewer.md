@@ -534,12 +534,23 @@ streams too (below).
   camera.json while they're on air: the cameraman (type 4, `Prefabs/Camera/Cameraman` ReceivePacket `[position,
   rotation, fov, bool]` at 30 Hz) and the virtual camera (type 3), in one of two forms: `Prefabs/Camera/VirtualCamera`'s
   ReceivePacket, same layout (wm-20231102, wm-20231116), or `VirtualCameraContainer.ReceiveTransform`, ALST's packed
-  position and rotation longs with no fov, so the viewer's 40° (wm-20231231 and the 2025 streams). 11 of the 61 cut to
-  the virtual camera. `mrs_export.py --camera-only` rewrites only camera.json and the index's `cameras` / `camera` on
-  the index's stored clock (2026-12-28; it gives wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
-  for byte). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
+  position and rotation longs (wm-20231231 and the 2025 streams), with its fov as `ReceiveFoV` (a byte, vertical
+  degrees: ALST's `Fov` SyncProperty), one value buffered at every segment's start and never changed. Until
+  2026-12-31 the exporter missed it and the viewer used its 40° default: right for 103期2月度, 3月度 and 104期OPENING,
+  but the recordings say 60° (103期11月度, 12月度), 80° (1月度), 35° (the play-off's exhibition, 105期OPENING), 38°
+  (wm-20231231) and 41° (the 2025 With×MEETS that cut to it). 11 of the 61 With×MEETS cut to the virtual camera. `mrs_export.py --camera-only` rewrites only camera.json and the index's `cameras` / `camera` on
+  the index's stored clock (2026-12-28; it gave wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
+  for byte; since it reads `ReceiveFoV`, wm-20231231's and wm-20250310's gain their `virtualFov`, #939). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
   `props: 1`) but neither file was in the bucket, so On air fetched a 404 and held the view. Both now have them (28
   and 133 switcher changes; fes-20240131's props.json from `--room-only`, its one prop hidden throughout).
+  The other 13 MRS Fes×LIVEs' recordings carry the switcher too (every segment buffers `SyncDynamicCamera`), but
+  their exports had no camera.json, so on 2026-12-31 the same `--camera-only` run gave them theirs (7 to 201
+  switcher changes, 3 to 18 fixed cameras; 6 of them cut to the virtual camera). The switcher sits on Timeline
+  (the song's camera) for 35–58% of 11 of them, 62% of the play-off's exhibition and 97% of the play-off, and none of
+  these lives' song timelines are in the dump. There On air shows the switcher's last fixed, virtual, cameraman or
+  Target shot before the cut (`OnAirCamera.heldShot`, the same after a seek or a shared link as in playback; 撫子祭 and
+  A Day in Summer Light too), and the viewer's note says "Song cameras aren't in the game data." once On air is picked;
+  the rest is the recording's own fixed, Target and virtual cameras.
   Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
   about 18–20 samples a second (index.json fps 15 or 29). The video offset comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline =
   −539.56 s, against `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks
@@ -3479,8 +3490,8 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
   switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
   member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330, and
   fes-20251228 since 2026-12-30);
-  With×MEETS and seven Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131,
-  since 2026-12-28).
+  With×MEETS and all 20 Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131
+  since 2026-12-28, the other 13 MRS concerts since 2026-12-31).
   The song cameras' base points and the Target shots read the
   bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
   dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).
