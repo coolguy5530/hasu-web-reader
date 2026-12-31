@@ -3,7 +3,8 @@
 export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "live/campus-day": "a5e0dd90",
   "live/campus-hud": "295e1e03",
-  "live/campus-mirror/campus": "78078a06",
+  "live/campus-mirror/bgp": "4cec873c",
+  "live/campus-mirror/campus": "0cb4ae6b",
   "live/campus-mirror/interiors": "5b5e8618",
   "live/campus-mirror/interiors/shared": "a88c8b1a",
   "live/campus-mirror/plans": "741bc302",
@@ -51,7 +52,7 @@ export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "live/idol-stage/menu": "b6201fc4",
   "live/idol-stage/sound": "d01de40b",
   "live/idol-stage/spine": "a4b5b59f",
-  "live/idol-stage/ui": "b8304d7a",
+  "live/idol-stage/ui": "fd114172",
   "live/sifas-so1060": "a11f78e3",
   "live/sifas-so1060/lip": "ba854a8b",
   "live/sifas-so1060/motion": "7844acd9",
