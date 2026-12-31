@@ -239,7 +239,8 @@ of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void impor
 
 **Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): School Idol Stage's (`live/idol-stage/`),
 the SIFAS dances (`live/sifas-*`), the campus walk's minigame HUD (`live/campus-hud/`, since 2026-12-30), its places from the
-reference (`live/campus-mirror/`, since 2026-12-30) and its day's sky and cherry sprays (`live/campus-day/`, since 2026-12-30):
+reference (`live/campus-mirror/`, since 2026-12-30), its day's sky and cherry sprays (`live/campus-day/`, since 2026-12-30) and
+its copies of the story's courtyard and gate sets (`3d/ppadv-campus/`, since 2026-12-31):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
 in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
