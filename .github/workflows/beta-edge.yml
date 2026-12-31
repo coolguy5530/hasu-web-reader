@@ -1,0 +1,83 @@
+name: Beta edge
+
+# The beta at Cloudflare's edge (services/beta/edge/, docs/beta.md "At the edge"): each push to `beta` (rebuild.sh) builds
+# it as deploy-site.sh does and deploys the Worker at beta.hasu-archive.com; a PR with base `beta` gets a Preview of its
+# own (pr-<N>), deleted when the PR closes. deploy-site.sh still puts the same build in the bucket for Cloud Run.
+on:
+  push:
+    branches: [beta]
+  pull_request:
+    branches: [beta]
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER: wrangler@4.177.0
+  CONFIG: services/beta/edge/wrangler.jsonc
+
+jobs:
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      pull-requests: write
+    concurrency:
+      group: beta-edge-${{ github.event.pull_request.number || 'production' }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - name: Token present
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::No CLOUDFLARE_WORKERS_TOKEN secret (docs/beta.md, \"At the edge\")"
+            exit 1
+          fi
+      - run: npm ci
+      # as services/beta/deploy-site.sh builds it: every asset from the signer, served at the root
+      - name: Build the beta
+        env:
+          VITE_BETA: "1"
+          VITE_BASE_PATH: /
+          VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
+          VITE_REMOTE_ASSET_PREFIXES: ""
+        run: |
+          VITE_BETA_SHA="$(git rev-parse --short HEAD)" npm run build
+          test -f dist/index.html && test -f dist/data/catalog.json
+      - name: Deploy
+        if: github.event_name != 'pull_request'
+        run: npx --yes "$WRANGLER" deploy --config "$CONFIG"
+      - name: Preview
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          npx --yes "$WRANGLER" preview --config "$CONFIG" --name "pr-$PR" 2>&1 | tee preview.log
+          url="$(grep -oE "https://pr-$PR-hasu-beta\.[a-z0-9-]+\.workers\.dev" preview.log | head -1)"
+          [ -n "$url" ] || { echo "::error::no Preview URL in wrangler's output"; exit 1; }
+          echo "### Preview: $url" >> "$GITHUB_STEP_SUMMARY"
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body \
+            "Preview of $(git rev-parse --short HEAD): $url — testers open it with their invite link once (\`$url/?invite=…\`)."
+
+  delete-preview:
+    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes "$WRANGLER" preview delete --config "$CONFIG" --name "pr-${{ github.event.pull_request.number }}" || true

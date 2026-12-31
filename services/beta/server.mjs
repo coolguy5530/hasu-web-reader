@@ -5,6 +5,7 @@
 // open the invite link, carrying the page's own link-preview tags (chat apps' crawlers have no cookie). POST
 // /api/feedback stores the in-app feedback button's reports (src/beta/), each filed as a GitHub issue too when the
 // service has a token (feedbackIssue.mjs).
+import { createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -60,6 +61,12 @@ const MESSAGES = {
   badInvite: "That invite link doesn't work anymore. Ask for a new one.",
   unavailable: "Couldn't check your invite just now. Try again in a minute.",
 };
+
+/**
+ * The key the edge Worker sends for the tester ids (services/beta/edge/worker.mjs edgeKey): HMAC-SHA256 of a fixed
+ * message under the session secret, so the two share no other secret.
+ */
+export const edgeKey = (secret) => createHmac("sha256", secret).update("hasu-beta-edge-testers").digest("base64url");
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v) => (Number.isFinite(v) ? v : null);
@@ -351,6 +358,17 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       if (req.method === "GET" && path === "/_beta/invite.css") {
         res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", ...COMMON });
         return res.end(await readFile(join(PUBLIC_DIR, "invite.css")));
+      }
+
+      // the edge Worker's tester ids (it serves the build to their sessions and sends everything else here): ids only,
+      // never names or invite tokens
+      if (req.method === "GET" && path === "/api/edge/testers") {
+        const want = Buffer.from(`Bearer ${edgeKey(sessionSecret)}`);
+        const got = Buffer.from(String(req.headers.authorization || ""));
+        if (got.length !== want.length || !timingSafeEqual(got, want)) return send(res, 403, { error: "forbidden" });
+        const list = await testerList();
+        if (!list.until) return send(res, 503, { error: "tester list unavailable" });
+        return send(res, 200, { ids: [...list.byId.keys()] });
       }
 
       const { byId } = await testerList();

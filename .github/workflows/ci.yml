@@ -58,6 +58,7 @@ jobs:
           node services/admin/server.test.mjs
           node services/shared/cloudflare.test.mjs
           node services/beta/server.test.mjs
+          node services/beta/edge/worker.test.mjs
           node services/beta/feedbackIssue.test.mjs
 
       # scripts/check_live_dmx.mjs and check_live_particles.mjs run these under Node's type stripping, which

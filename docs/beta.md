@@ -19,7 +19,10 @@ gives up: a forwarded link lets in whoever gets it, until that tester is removed
 ## How it fits together
 
 ```
-tester's browser ── https://hasu-beta-396219585185.us-central1.run.app/<any page>?invite=<their token>
+tester's browser ── https://beta.hasu-archive.com/<any page>?invite=<their token>   (since 2026-12-31, "At the edge")
+   │ a tester's session: the page or file straight from the Worker's copy of the build
+   │ the rest (an invite, signed out, /api/*): on to Cloud Run, as before
+   ▼                                                  (https://hasu-beta-396219585185.us-central1.run.app still works)
    │ a valid token: a session cookie, and a redirect to the same address without it
    │ no cookie and no token: a page saying to open the invite link
    ▼
@@ -35,12 +38,48 @@ hasu-admin (services/admin/) ── Testers tab edits testers.json and copies in
 | Piece | Where |
 | --- | --- |
 | The `beta` branch | `main` plus the features being tested, merged in (merge commits, not squashes). |
+| The edge | A Cloudflare Worker, `hasu-beta` (`services/beta/edge/`), at `beta.hasu-archive.com`: the build for testers' sessions, the rest on to Cloud Run ("At the edge"). |
 | `hasu-beta` | Cloud Run, `us-central1`, project `hasu-archive`: `services/beta/`. 256 MiB, one instance at most, scales to zero (the first page after a quiet spell waits a second or two for it to start). |
 | `gs://hasu-archive-beta` | Private (public access prevention, uniform access), `us-central1`. `site/` the build, `testers.json`, `reports/` (`services/shared/betaStore.mjs`). |
 | The beta build | `VITE_BETA=1`: `__BETA__` in `vite.config.ts`. Adds `src/beta/` (the feedback button) and sends no load or read reports (they'd skew the admin's Loads and Reading for the real site). The site's own build has none of it: check with `grep -rl "Send feedback" dist` after `npm run build`. |
 | Signed out | Pages get a short page saying to open the invite link (no script, nothing from other sites); other files a 401, except the manifests and icons at the root (`*.webmanifest`, `*.ico`, `*.png`), which browsers fetch without cookies. |
 | Link previews | A crawler has no session, so the signed-out page carries the requested page's own link-preview tags (`<title>`, `description`, `og:*`, `twitter:*`), copied from its head in `site/`: a gacha banner's or a card's own page (`gacha/<id>.html`, `card/<series>.html`, written by the build) shows the banner or card in Discord rather than nothing, and `gacha.html?g=<id>` / `cards.html?c=<series>` get their item's page's tags. Nothing else of the page and no script. `robots.txt` allows those paths (and still disallows the rest), for the crawlers that honour it (Twitterbot; Discord's doesn't read it); pages still say `noindex`. Added 2026-12-19 (docs/gacha.md, "Shared links"). |
 | Invites | `?invite=<token>` on any address, checked against `testers.json`. The cookie is `hasu_beta`: HMAC-signed with the tester's id (`services/shared/auth.mjs`'s session, shared with the admin site), HttpOnly, 90 days, **SameSite=Lax**: a link tapped in a chat app is a cross-site navigation, and a Strict cookie (the admin's) isn't sent on it, so testers would land on the signed-out page every time. An unknown token gets the signed-out page with "doesn't work anymore". Opened and refused invites are logged as `beta-login`. |
+
+## At the edge
+
+Since 2026-12-31 (#912) testers use **`https://beta.hasu-archive.com`**, a Cloudflare Worker (`services/beta/edge/`)
+in front of Cloud Run. Measured over the 7 days before, Cloud Run alone had 88 cold starts (each first page waiting a
+second or two), server time p50 123 ms and p95 549 ms, and every page and script crossed to Iowa.
+- **What it serves:** the built `beta`, from the Worker's static assets, to a request with a valid `hasu_beta` cookie.
+  It checks the cookie the way `auth.mjs` signs it, with the same `SESSION_SECRET`, so one cookie works on both
+  addresses' servers. Headers as Cloud Run's: `no-cache` for pages, a year for `static/`, 5 minutes for the rest,
+  `noindex`. The root's manifests and icons go to anyone, as on Cloud Run.
+- **What it sends on to Cloud Run**, unchanged, with `X-Forwarded-Host` (so a POST's `Origin` checks out): `?invite=`
+  (the cookie it sets is this host's), a signed-out page and its link previews, the 401s, `/api/*`, `/_beta/`,
+  `robots.txt`. The invite logging, the feedback caps and the GitHub issues stay in `server.mjs`.
+- **Taking a tester off** still ends their access within about a minute: the Worker gets the tester ids from Cloud
+  Run's `GET /api/edge/testers` (ids only; it answers only to `Bearer` HMAC-SHA256(`SESSION_SECRET`,
+  "hasu-beta-edge-testers")) and keeps them 60 s, then up to 10 minutes while it fetches new ones. With no list it can
+  use, or no `SESSION_SECRET`, every request goes on to Cloud Run, which serves the same build from the bucket.
+- **Deploying:** `.github/workflows/beta-edge.yml` builds and deploys the Worker on every push to `beta` (`rebuild.sh`),
+  from the same commit `deploy-site.sh` uploads to the bucket. The token is the repo secret `CLOUDFLARE_WORKERS_TOKEN`
+  (the user's; Workers Scripts and Workers Routes, Edit). Nothing to run by hand.
+- **Previews:** a PR with base `beta` gets a Preview of its own, `https://pr-<N>-hasu-beta.<subdomain>.workers.dev`,
+  posted as a comment on the PR, updated with each push and deleted when the PR closes. A tester (or you) opens it with
+  their invite link once (`…/?invite=<token>`: a new address is a new site to the browser). Previews run the PR's
+  Worker and build against the real Cloud Run, tester list and feedback. The Grand Prix doesn't work on them (its
+  `GP_ORIGINS` has no pattern).
+- **The secret:** `SESSION_SECRET` is the Worker's secret and the Previews' base config secret, copied once from
+  Secret Manager's `hasu-beta-session-key` with the Cloudflare API (a new session key needs both copied again):
+  `PUT /accounts/<account>/workers/scripts/hasu-beta/secrets` and a merge-patch of `previews_base_config` on
+  `/accounts/<account>/workers/workers/hasu-beta`.
+- **A new address is a new site to the browser:** each tester opens their invite link once on it (the admin's **Copy
+  link** gives the new address), an installed beta app is installed again from it, and its downloads are fetched again.
+- **Rollback:** the run.app address keeps working as before. Taking the Worker's custom domain off (dashboard, Workers
+  & Pages → hasu-beta → Domains) ends the new one; point the admin's `BETA_SITE_URL` back for invite links.
+- **Not in Terraform** (`services/cloudflare/`): Wrangler owns the Worker and its custom domain, whose DNS record is
+  Cloudflare's, read-only.
 
 ## Testers
 
