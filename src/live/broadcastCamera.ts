@@ -12,7 +12,7 @@
  * Field of view: a created fixed camera uses viewSize as the vertical fov (FixedCamera.
  * ConvertPhysicalCameraParamsIfNeeded), the Cameraman sends it, the virtual camera's is a byte in degrees.
  */
-import { qslerp, type Quat, type Vec3 } from "./humanoid";
+import { qslerp, type Quat, type Vec3 } from "./humanoid.ts";
 
 export interface CameraJson {
   format: string;
