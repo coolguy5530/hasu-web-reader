@@ -470,8 +470,8 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   down, 6.30 m +z: `referenceSpace.ts`, "The reference's buildings" below; until 2026-12-30 they kept the reference's
   numbers, 1.5-2.6 m over stage 38's ground and 6.3 m off). Each then stands on the floor within a step of it (a reference
   building's porch, the school's roof), else on the ground under it (`Ground.groundUnder` within 4 m: the ground, not a
-  canopy). Coming out by a door, the reference's buildings are loaded before she arrives (their porches are the floor
-  there). The roof's door (O8) is on the school's roof and can't be walked to (Places reaches it, item 24; going out by
+  canopy). Coming out by a door where there's no floor yet (the club building's and the dorm's porches), the
+  reference's buildings are loaded before she arrives. The roof's door (O8) is on the school's roof and can't be walked to (Places reaches it, item 24; going out by
   it she comes out where she last left the campus). The music hall's (O2a) moved 6.3 m along the wall it stands at (the
   reference's own hall comes with the rest of its buildings). The 2nd hall's (O3_5) stands where the reference's 2nd hall
   does, which it moved (+20.2, +1.46, +25.9 m in its space) against stage 38's, the one the walk draws: it couldn't be
@@ -538,10 +538,11 @@ distance.
   draws; theirs are set so every point is outside both (in the sun), as its 8-bit path does with the near one. Its night
   is brighter than the game's, which lights stage 38 round it.
 - **When**: after the walk is up on the campus (phones too), as the story ground; and before she arrives when she comes
-  out of any door onto the campus (a porch may be theirs). It goes with the campus (a room frees it; back out, it comes
+  out of a door onto the campus with no floor at her spot yet (their porches). It goes with the campus (a room frees it; back out, it comes
   from the HTTP cache). Small pieces (`detail`) are hidden from 53 m (phones) or 100 m off, or under 6 px on the screen
   (`outdoor-stream.js` cull()). No streaming yet: the 58 pieces load at once.
-- **Floor and paths**: its pieces are a `Ground` of their own, joined to the walk's (`Ground.join`: stage 38's, or the
+- **Floor and paths**: its pieces but the dorm's grass tufts (`dorm-tufts`, upright blades she walks through) are a
+  `Ground` of their own, built on the page as they come in, joined to the walk's (`Ground.join`: stage 38's, or the
   story ground's while it shows; nothing copied, it frees nothing), so she climbs their steps, their walls stop her,
   the camera stays in front of them and the members' paths (built again over the joined floor) go round them.
 - **Checked** in headless Chrome (2026-12-31): pushed forward from 9 m out on the club grounds she walks up the club

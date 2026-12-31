@@ -15,7 +15,9 @@ test("the campus: a node at each outdoor door, one a place, her and the members 
   const onMap = campus.nodes.filter((n) => n.at);
   assert.deepEqual(onMap.map((n) => n.id).sort(), ["club_1f", "dorm_entrance", "music_hall", "music_hall_2", "school_foyer", "school_stair"]);
   const foyer = onMap.find((n) => n.id === "school_foyer");
-  assert.deepEqual(foyer.at, [0, -16.98], "the foyer's two doors (x ±1.46) are one node between them");
+  // (in the walk's space: the reference's z −16.98 less its shift, referenceSpace.ts)
+  assert.equal(foyer.at[0], 0, "the foyer's two doors (x ±1.46) are one node between them");
+  assert.ok(Math.abs(foyer.at[1] - (-16.98 + 6.3)) < 1e-9, `${foyer.at[1]}`);
   assert.equal(foyer.kind, "School");
   assert.equal(onMap.find((n) => n.id === "dorm_entrance").kind, "Dorm");
   assert.equal(onMap.find((n) => n.id === "music_hall_2").kind, "MusicHall");

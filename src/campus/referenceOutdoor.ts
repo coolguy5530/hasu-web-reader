@@ -3,6 +3,7 @@ import { assetUrl } from "../remoteAssets";
 import { MIRROR } from "./referenceRoom";
 import { gunzip, readPack, type PackArray, type PackPart } from "./packCodec";
 import { REF_TO_WALK } from "./referenceSpace";
+import { Ground } from "./ground";
 import type { Mood } from "./daylightLook";
 
 /**
@@ -82,6 +83,9 @@ const taken = (m: OutdoorMesh) =>
 const DOORS = ["O6", "O7"];
 const isDoorPiece = (name: string) => DOORS.some((d) => name === `door-fix-${d}` || name === `door-leaf-${d}L` || name === `door-leaf-${d}R`);
 
+/** Pieces that are neither floor nor wall: the dorm's grass tufts (upright blades, 44k triangles), which she walks through. */
+const NOT_FLOOR = /^dorm-tufts$/;
+
 /** outdoor-stream.js RANGES' detail cut-off (m from a detail's sphere, flat), phones and computers ('mid'); MIN_PX, SHOW_PX: details smaller on the screen are hidden. */
 const DETAIL_CUTOFF = { coarse: 48 + 5, fine: 95 + 5 };
 const MIN_PX = 6, SHOW_PX = 7;
@@ -150,11 +154,13 @@ function uniformValue(x: unknown): unknown {
 /**
  * Its programs in the walk's space. They take positions as the reference's world (most ignore modelMatrix), so the view
  * is moved instead: viewMatrix looks at the reference's space from where the walk's camera is in it, modelMatrix is the
- * reference's own placement (the walk's less the shift), and cameraPosition is the reference's. Shading (its lamp map,
- * its fog, its touches by place) stays in its own space.
+ * reference's own placement (the walk's less the shift), and cameraPosition is the reference's (in both stages: the
+ * dorm's cascade pushes its water towards the camera in its vertex program). Shading (its lamp map, its fog, its touches
+ * by place) stays in its own space.
  */
-const IN_WALK_VERTEX = "uniform mat4 uRefShiftM, uRefUnshiftM;\n#define viewMatrix (viewMatrix * uRefShiftM)\n#define modelMatrix (uRefUnshiftM * modelMatrix)\n";
-const IN_WALK_FRAGMENT = "uniform vec3 uRefShift;\n#define cameraPosition (cameraPosition - uRefShift)\n";
+const IN_REF_CAMERA = "uniform vec3 uRefShift;\n#define cameraPosition (cameraPosition - uRefShift)\n";
+const IN_WALK_VERTEX = `uniform mat4 uRefShiftM, uRefUnshiftM;\n#define viewMatrix (viewMatrix * uRefShiftM)\n#define modelMatrix (uRefUnshiftM * modelMatrix)\n${IN_REF_CAMERA}`;
+const IN_WALK_FRAGMENT = IN_REF_CAMERA;
 /** pipeline.js's lens tone(): its exposure and soft shoulder, then gamma (the walk's picture holds gamma-space colour), kept to 1 so the walk's bloom leaves it. */
 const TONE = `
 uniform float uRefExpo;
@@ -403,6 +409,17 @@ export class ReferenceOutdoor {
     tex.needsUpdate = true;
     this.textures.push(tex);
     return tex;
+  }
+
+  /**
+   * Its floor and walls (ground.ts) from its pieces as loaded, before update() first hides the far details: every piece
+   * but its grass tufts (NOT_FLOOR). Built on the page, as the story ground's is (timed in the console).
+   */
+  floor(): Ground {
+    const t0 = performance.now();
+    const g = new Ground(this.group, null, (mesh) => NOT_FLOOR.test(mesh.name));
+    console.info(`[campus] the reference's buildings' floor: ${g.triangleCount} triangles in ${Math.round(performance.now() - t0)} ms`);
+    return g;
   }
 
   /** Its light for the walk's hour (pipeline.js setMood, and render()'s walking morning: the colours of `dawnWalk`). */

@@ -665,32 +665,38 @@ export class CampusStage {
     if (this.walk.status === "ready" && performance.now() >= this.outdoorRetryAt) void this.loadOutdoor();
   }
 
-  /** The reference's buildings onto the campus that's in (keepOutdoor), or the load under way; resolves once it's done or failed. */
+  /**
+   * The reference's buildings onto the campus that's in (keepOutdoor), or the load under way; resolves once it's in or
+   * has failed (never rejects: they're the walk's extra).
+   */
   private loadOutdoor(): Promise<void> {
     const venue = this.venue;
     if (this.outdoor || !venue?.object || this.place !== CAMPUS_PLACE) return Promise.resolve();
     if (this.outdoorLoading) return this.outdoorLoading.done;
     const stop = new AbortController();
     const gone = () => this.disposed || this.venue !== venue || stop.signal.aborted;
-    const done = ReferenceOutdoor.load(this.lowMemory, stop.signal)
-      .then(async (out) => {
-        if (gone()) return out.dispose();
+    const done = (async () => {
+      let out: ReferenceOutdoor | null = null;
+      try {
+        out = await ReferenceOutdoor.load(this.lowMemory, stop.signal);
+        if (gone()) return;
         out.setMood(this.mood());
         await warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone });
-        if (gone()) return out.dispose();
+        if (gone()) return;
+        const floor = out.floor();
         this.ground.add(out.group);
-        this.outdoor = out;
-        this.outdoorGround = new Ground(out.group, null);
+        [this.outdoor, this.outdoorGround, out] = [out, floor, null]; // (the campus's now: unloadPlace frees them)
         this.useGround();
         void this.findDoors();
-      }, (e) => {
+      } catch (e) {
         if (stop.signal.aborted) return;
         console.warn("[campus] the reference's buildings:", e);
         this.outdoorRetryAt = performance.now() + STORY_RETRY_MS;
-      })
-      .finally(() => {
+      } finally {
+        out?.dispose();
         if (this.outdoorLoading?.stop === stop) this.outdoorLoading = null;
-      });
+      }
+    })();
     this.outdoorLoading = { stop, done };
     return done;
   }
@@ -916,8 +922,9 @@ export class CampusStage {
         arrive = undefined;
       }
       if (this.disposed) return;
-      // (out of a door onto the campus: its porch may be one of the reference's buildings, which come after the campus)
-      if (arrive?.door && this.place === CAMPUS_PLACE) await this.loadOutdoor();
+      // (out of a door onto the campus with no floor at its spot yet: a porch of the reference's buildings, which come
+      // after the campus)
+      if (arrive?.door && this.place === CAMPUS_PLACE && this.campusFloor(arrive.at.x, arrive.at.z, arrive.at.y) === null) await this.loadOutdoor();
       if (this.disposed) return;
       this.arrive(arrive);
       campusLog(`at ${this.place} (${Math.round(performance.now() - t0)} ms)`);

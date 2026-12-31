@@ -46,13 +46,21 @@ export class Ground {
    * sets, storyGround.ts). `skip`: meshes left out by their path's names (SKIP, the venue's lights and effects; null for a
    * room, whose names are its own); `leaveOut`: others left out (the story ground's skies and leaves); `drop`: for a mesh,
    * which of its triangles to leave out by their centre in world space (the gate's bollards), or null: all kept.
+   * `{ joined }`: several Grounds asked as one (Ground.join).
    */
   constructor(
-    scenes: THREE.Object3D | THREE.Object3D[],
+    scenes: THREE.Object3D | THREE.Object3D[] | { joined: readonly Ground[] },
     skip: RegExp | null = SKIP,
     leaveOut?: (mesh: THREE.Mesh) => boolean,
     drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null,
   ) {
+    if ("joined" in scenes) {
+      this.parts = scenes.joined.flatMap((x) => x.parts);
+      this.meshes = this.parts.map((p) => p.mesh);
+      this.owned = false;
+      for (const x of scenes.joined) this.box.union(x.box);
+      return;
+    }
     const roots = Array.isArray(scenes) ? scenes : [scenes];
     for (const r of roots) r.updateMatrixWorld(true);
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
@@ -118,14 +126,7 @@ export class Ground {
    * nothing is copied, and it frees nothing (each of them is freed by whoever made it, after this is no longer used).
    */
   static join(grounds: readonly Ground[]): Ground {
-    const g = Object.create(Ground.prototype) as Ground;
-    g.parts = grounds.flatMap((x) => x.parts);
-    g.meshes = g.parts.map((p) => p.mesh);
-    g.caster = new THREE.Raycaster();
-    g.owned = false;
-    (g as { box: THREE.Box3 }).box = new THREE.Box3();
-    for (const x of grounds) g.box.union(x.box);
-    return g;
+    return new Ground({ joined: grounds });
   }
 
   /**
