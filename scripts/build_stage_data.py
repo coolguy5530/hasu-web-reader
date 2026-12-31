@@ -399,6 +399,22 @@ def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
     # a Grade Challenge season's screen (GradeChallengeSceneView, level52): its period (masterdata's UTC), its background
     # (image_grade_challenge_background_<BgImageId>) and its prize ladder, the season's total LOVE each prize needs
     # (GradeChalTotalScoreRewards); each stage's medallion (image_grade_challenge_stage_icon/frame_<StageIconId>) and member
+    # a Dream Live member's card (DreamLiveStageSelectMemberData's ctor 0x4B871F4: the series is digits 1-7 of the stage's id, the card
+    # its first CardDatas row) and its CardCoordinates row for TPopupDreamLiveDetail's CardFullFocusView (eCardCoordSceneType 4)
+    if mode == "dream":
+        first = {}
+        for c in sorted(table("CardDatas"), key=lambda r: int(r["Id"])):
+            first.setdefault(c["CardSeriesId"], c)
+        signed = lambda v: int(v) - (1 << 32) if int(v) >= 1 << 31 else int(v)
+        get = {r["CardDatasId"]: [signed(r[k]) for k in ("XCoord", "YCoord", "Scale")] for r in table("CardCoordinates") if r["CardCoordSceneType"] == "4"}
+        for r in table(kind):
+            g = groups.get(r[key])
+            if g is None or "card" in g:
+                continue
+            card = first[r["Id"][1:8]]
+            g["card"] = int(card["Id"])
+            if any(get.get(card["Id"], [])):
+                g["focus"] = get[card["Id"]]
     if mode == "challenge":
         ladder = grouped("GradeChalTotalScoreRewards", "GradeChalSeasonId")
         for g in table(group):

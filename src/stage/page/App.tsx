@@ -12,6 +12,7 @@ import { CardPicker } from "./CardPicker";
 import { DeckPanel } from "./DeckPanel";
 import { SetupWindow } from "./SetupWindow";
 import { GradeChallenge } from "./GradeChallenge";
+import { DreamDetail } from "./DreamDetail";
 import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
@@ -170,6 +171,10 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
 }) {
   const colour = modeColour(mode);
   const [q, setQ] = useState("");
+  /** Dream Live's member popup (TPopupDreamLiveDetail), open over the series page for the card tapped */
+  const [dream, setDream] = useState(0);
+  const dreamGroup = dream ? groups.find((g) => g.id === dream) : undefined;
+  const dreamCleared = dreamGroup ? dreamGroup.stages.filter((st) => bestLove(st.id) >= BigInt(st.scores[0])).length : 0;
   const songs = useMemo(() => new Map(lib.songs.map((s) => [s.id, s])), [lib]);
   const gp = useGrandPrix();
   // (the service's clears where it said them; this browser's bests if it didn't answer)
@@ -195,7 +200,7 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
             </label>
           )}
           {mode === "dream" ? (
-            <DreamSeries groups={list} group={group} best={bestLove} onGroup={onGroup} fallback={<GroupRows groups={list} group={group} songs={songs} gp={gp} onGroup={onGroup} />} />
+            <DreamSeries groups={list} group={group} best={bestLove} onGroup={(id) => (onGroup(id), setDream(id))} fallback={<GroupRows groups={list} group={group} songs={songs} gp={gp} onGroup={onGroup} />} />
           ) : mode === "grandprix" ? (
             <GrandPrixCalendar groups={list} group={group} terms={terms} onGroup={onGroup}
               badge={(g) => (gp.season?.id === g.id ? (gp.status === "open" ? "Live now" : gp.status === "results" ? "Results" : "Up next") : null)} />
@@ -244,6 +249,15 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
           ) : <p className="py-10 text-center text-sm text-muted">Pick {mode === "learning" ? "a song" : mode === "standard" ? "an area" : mode === "grandprix" ? "a Grand Prix" : mode === "dream" ? "a card" : "a set"} to see its stages.</p>}
         </div>
       </div>
+      {dreamGroup && (
+        <DreamDetail lib={lib} group={dreamGroup} limitBreaks={dreamCleared ? Math.min(dreamCleared - 1, 4) : null} onClose={() => setDream(0)}
+          onQuest={() => {
+            // the quest: the member's next stage to clear, or the last once they all are
+            const next = dreamGroup.stages.find((st) => bestLove(st.id) < BigInt(st.scores[0])) ?? dreamGroup.stages[dreamGroup.stages.length - 1];
+            setDream(0);
+            onStage(dreamGroup.id, next.id);
+          }} />
+      )}
     </>
   );
 }

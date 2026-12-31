@@ -56,6 +56,9 @@ export interface StageGroup {
   times?: [string, string];
   bg?: number;
   prizes?: number[];
+  /** a Dream Live member's card (the series' first) and its focus for the member popup (CardCoordinates, eCardCoordSceneType 4) */
+  card?: number;
+  focus?: [number, number, number];
   stages: StageRef[];
 }
 interface LiveStage {
