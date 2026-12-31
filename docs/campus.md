@@ -152,9 +152,14 @@ laid on the campus walk"): one campus, no separate story areas.
 - **Steps eased** (since 2026-12-30): the floor under her moves a stair at a time, in one frame, so the camera (aimed
   at her hips) jumped 19 cm a step on the School Stairs. Her stand still takes the floor's height (`moveTo`), but her
   costume eases onto it with Unity's `SmoothDamp` (0.1 s; `STEP_EASE_S` in `member.ts`), and the camera follows the
-  eased hips: at most 6.6 cm a frame on the same stairs (headless Chrome, 2026-12-30). Being set down somewhere new
-  (`placeAt`: doors, jumps, the debug teleport) doesn't ease. This is the walk's own, not the game's (it has no walk) or
-  the Unity walk's (its follow camera doesn't ease).
+  eased hips. On the School Stairs (19 cm steps, headless Chrome, 2026-12-30) the camera's largest move in a frame went
+  from 23 to 5.7 cm walking and from 27 to 10 cm running (the climb itself, no jumps). Her gaits are flat-ground loops,
+  so her planted foot was already off its stair by up to a step (90% of frames within 19 cm in, 20 cm over); easing
+  leaves that walking (median 0.2 cm, 90th percentile 18 cm in) and moves it from floating to sinking running (median
+  19 cm over before, 10 cm in after: SmoothDamp trails a steady climb by its smooth time times the climb's speed). Her
+  skirt and the camera hide her feet there. Being set down somewhere new (`placeAt`: doors, jumps, the debug teleport)
+  doesn't ease. This is the walk's own, not the game's (it has no walk) or the Unity walk's (its follow camera doesn't
+  ease).
 - **Gaits** (since 2026-12-30, the port's item 2: the Unity walk's `CampusMember`): 5.1.0 has no looping 3D walk of its
   own (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`), so the walk and run are story motions'
   own loops, which walk and run in place and close without a seam: `mot_00_40420@l` (歩く, Kaho's in 105-ep12-part13,
