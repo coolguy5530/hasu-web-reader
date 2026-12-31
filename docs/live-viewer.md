@@ -2865,6 +2865,15 @@ runs the WASM one; 2026-12-29, the four 50 Hz captures in `.inspect-tmp/cloth50/
   (`update(0)` after a small step back) carries the cloth rigidly with its center. After a reset, both the velocity
   and the share of the simulation shown ramp in over `stabilizationTime` (0.1 s), the velocity weighted twice per step
   as in MagicaCloth.
+- **A rigid move of the world** (`CostumeCloth.rebase`, #938, 2026-12-31): the campus walk's seamless doorways move her
+  into the next room's space between two frames, a turn about the vertical and a shift. `rebase(rot, move)` moves
+  everything a cloth remembers in world space by the same motion, so it goes on as it was instead of starting from rest:
+  in the TS solver, the WASM one (`cloth_rebase`; a module built before it resets) and the UTJ spring bones.
+  `scripts/cloth_check.ts rebase` checks it on real costumes. All 24 of a sample (13 MagicaCloth, 11 UTJ) stay close to
+  an unmoved copy for the first 5 frames: within 0.03° and 0.012 mm on the TS solver (float32 rounding 14 m out) and
+  within 0.002° on the WASM one (doubles). Moved without a rebase, they're 28–62° and up to 21 cm off. On the TS solver,
+  a contact later in the swing can turn that rounding into 3–5° (3 of the 24), as it does for a copy that stood there
+  from the start.
 - **Seeks and links** (`LiveStage.update`, #538): the cloth steps with the clock. A jump (over 0.25 s ahead, or back) or
   a drag of the play bar (scrub LOD, #167) resets it to the frame's animated pose: the game's reset state, which the game
   itself never shows, since it never seeks. In play the reset stays (the cloth settles as it plays on). Landing paused (a
