@@ -14,7 +14,7 @@ import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 import {
   BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
-  SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
+  PAVING_OFFSET, SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
   coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf, type Piece,
 } from "./storyGroundLook";
 
@@ -253,6 +253,14 @@ export class CampusStoryGround {
         g.setAttribute("uv1", new THREE.Float32BufferAttribute(c.uv1, 2));
         if (c.col) g.setAttribute("color", new THREE.Float32BufferAttribute(c.col, 4));
         g.setIndex(c.ind);
+        // (paving over the courtyard's grass, which is drawn nearer: PAVING_OFFSET)
+        if (paving) {
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = PAVING_OFFSET.factor;
+            m.polygonOffsetUnits = PAVING_OFFSET.units;
+          }
+        }
         const copy = new THREE.Mesh(g, mesh.material);
         copy.name = `${mesh.name} (cut)`;
         copy.renderOrder = mesh.renderOrder;

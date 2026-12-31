@@ -126,6 +126,13 @@ export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground"]
 export const COURTYARD_GRASS = "ground/grass";
 export const GRASS_OFFSET = { factor: -0.25, units: -1 } as const;
 /**
+ * The gate sets' paving, drawn nearer still: the courtyard's grass runs on under the whole gate road, 0.8 mm under the
+ * spring gate's brick (ppadv164), which `cutPiece` keeps there, so `GRASS_OFFSET` drew the grass over the brick from a few
+ * metres off and the two tore along the road between (#860's follow-up, 2026-12-30). Twice the grass's: about 1 cm
+ * looking along the ground 20 m off, under the members' contact shadows (2 cm up).
+ */
+export const PAVING_OFFSET = { factor: -0.5, units: -2 } as const;
+/**
  * And its steps, in one piece with its rails, lamps and benches (`nakaniwa_objects`), so only some of its faces count
  * (`STEPS`). Ours, not make_collision.py's: without them the gate's road and grass lay over the steps up to the school's
  * wings, a flat beige sheet on the west ones.

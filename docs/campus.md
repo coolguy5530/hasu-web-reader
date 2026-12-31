@@ -139,6 +139,12 @@ laid on the campus walk"): one campus, no separate story areas.
   alone (−2) left the tearing; a factor of −1 grows to about 2 cm of height looking along the ground 20 m off and would
   hide the contact shadows (2 cm up); −0.25 (about 5 mm there) and −0.1 both held (headless Chrome, 2026-12-30).
   The gate sets' road and grass never lie level (ppadv165: where they overlap, the grass is 45 mm higher).
+- **The gate's paving over the courtyard's grass** (2026-12-30, ours): the courtyard's grass runs on under the whole gate
+  road, 0.8 mm under the spring gate's brick (ppadv164's lanes: −1.2630 against −1.2638 m), which `cutPiece` keeps
+  there as paving on the courtyard's ground. `GRASS_OFFSET` drew that grass over the brick from a few metres off, so the
+  lanes showed grass farther away, brick near her, and the two tore between. The gate sets' paving (`GATE_GROUND`'s
+  brick and asphalt) is drawn nearer still (`PAVING_OFFSET`, factor −0.5, units −2: about 1 cm looking along the ground
+  20 m off, under the contact shadows), so the lanes are the set's brick at every distance.
 - **The walk's ground** (`Ground`, now from several roots, a skip rule and a triangle drop) is built again from what shows:
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
