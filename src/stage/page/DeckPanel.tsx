@@ -1,0 +1,266 @@
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
+import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
+import { CAST_NAMES_EN } from "../../live/memberColors";
+import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
+import { CardPicker } from "./CardPicker";
+import { FRIEND } from "../engine/data";
+import { type NamedDeck, fill } from "./decks";
+import { CardFace, Words, facesReady, figureUrl, loadFaces, rarityName } from "./parts";
+import { PillView } from "../../components/LoadingPill";
+import { en } from "../english";
+
+const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`;
+
+/**
+ * A member's place as the game's deck screens lay it out (DeckCharaView in DeckEditGridCell and QuestLiveStandbyGridCell, 262 × 400,
+ * three to a row): the name at the top right (frameName: a 245 × 39 box 5 from the right, its middle 14 down; the picture is kept
+ * to its own size against its right edge, so a name sits over the main card's column), the main card at the top right (CardMain: 10 from the right, 36
+ * down, 148 wide), the side cards under it from the right (grid: 10 from the right and bottom, 108 wide, 8 apart), the main card's
+ * figure (CharaImage: its bottom right corner 107 from the right and 154 up, charaImageScale 0.82). Our panel, names and cards.
+ */
+const CELL = { w: 262, h: 400 };
+const NAME = { right: 5, middle: 14, w: 245, h: 39 };
+const MAIN = { right: 10, top: 36, w: 148, h: 201 };
+const SIDES = { right: 10, bottom: 10, w: 108, h: 146, gap: 8 };
+const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
+/** the first card drawn's mark (ImageAceMark: 36 across, its top right corner 5 past the card's) */
+const ACE = { size: 36, out: 5 };
+/**
+ * The grid (QuestLiveStandbyGridView): columns 26 apart, rows 10 apart. Its viewport masks the figures at the grid's edges; here
+ * there's room for the farthest they reach instead (measured from the pictures' own margins: 46 left of a cell, 64 above it), so
+ * the first row's never cover the deck's buttons and the first column's stay on a phone's screen (its page has 1rem each side).
+ * Rows are apart by the cells' top margin, which a grid item takes as a fraction of its cell's width.
+ */
+const GRID = { across: 26, down: 10, left: 46, up: 64 };
+/** the whole row: three cells and two gaps */
+const ROW = 3 * CELL.w + 2 * GRID.across;
+const pct = (v: number) => `${v * 100}%`;
+
+/** the cut-out of a main card's member (`image_deck_frame_chara_<series>`); a card without one shows none */
+function Figure({ series }: { series: number }) {
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img src={figureUrl(series)} alt="" draggable={false} decoding="async" className={`pointer-events-none absolute max-w-none select-none ${size ? "" : "invisible"}`}
+      onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={() => setFailed(true)}
+      style={size ? { right: pct(FIGURE.right / CELL.w), bottom: pct(FIGURE.bottom / CELL.h), width: pct((size.w * FIGURE.scale) / CELL.w), height: pct((size.h * FIGURE.scale) / CELL.h) } : undefined} />
+  );
+}
+
+/** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
+export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
+  lib: Library;
+  /** a Live Grand Prix's start: Fill takes only the cards the game had then */
+  from?: string;
+  term: number;
+  decks: NamedDeck[];
+  deck: NamedDeck;
+  /** the card a friend lends, by id; 0 none */
+  support: number;
+  onChoose: (id: string) => void;
+  onSave: (d: NamedDeck) => void;
+  onDelete: (id: string) => void;
+  onSupport: (id: number) => void;
+  /** a deck's cards are on their way: it isn't the one on show yet, so it can't be played */
+  onLoading: (loading: boolean) => void;
+}) {
+  const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
+  const [lending, setLending] = useState(false);
+  /** the name being typed, while renaming */
+  const [naming, setNaming] = useState<string | null>(null);
+  // Escape leaves the old name: the field's blur as it goes mustn't save it
+  const keepName = useRef(false);
+  // after Enter or Escape the field goes: focus goes back to the rename button, not to the page
+  const renameButton = useRef<HTMLButtonElement>(null);
+  const backToButton = useRef(false);
+  useEffect(() => {
+    if (naming === null && backToButton.current) renameButton.current?.focus();
+    backToButton.current = false;
+  }, [naming]);
+  const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
+  // a deck picked or filled, while its cards' pictures come: the old one stays until they're all here, so the new one shows
+  // at once; `id` is the deck the list shows meanwhile. The deck's buttons and its cards wait too, as they'd change the old one
+  const [coming, setComing] = useState<{ id: string; pct: number } | null>(null);
+  const asked = useRef<object | null>(null);
+  const stalled = useRef(0);
+  const cancel = () => {
+    asked.current = null;
+    clearTimeout(stalled.current);
+    setComing(null);
+  };
+  // (the old deck changed meanwhile, or another song's decks came, or the page went: that one's kept)
+  useEffect(() => cancel, [term, deck]);
+  useEffect(() => onLoading(coming !== null), [coming !== null]);
+  const whenShown = (slots: DeckSlot[], id: string, then: () => void) => {
+    // the cards on show already have their pictures
+    const shown = new Set(deck.slots.flatMap((s) => s.slice(1)));
+    const cards = slots.flatMap((s) => s.slice(1)).filter((c) => !shown.has(c)).map((c) => byId.get(c)).filter((c) => c !== undefined);
+    // and the main cards' figures
+    const figures = new Set(deck.slots.map((s) => byId.get(s[1])?.series));
+    const extra = slots.map((s) => byId.get(s[1])?.series).filter((f): f is number => f !== undefined && !figures.has(f)).map(figureUrl);
+    cancel();
+    if ((!cards.length && !extra.length) || facesReady(cards, lib, extra)) return then();
+    const ticket = {};
+    asked.current = ticket;
+    setComing({ id, pct: 0 });
+    const go = () => {
+      if (asked.current !== ticket) return;
+      cancel();
+      then();
+    };
+    // a slow connection is waited for while pictures keep coming; one where none has come for 15 s doesn't keep the deck from changing
+    stalled.current = window.setTimeout(go, 15_000);
+    void loadFaces(cards, lib, extra, (done, of) => {
+      if (asked.current !== ticket) return;
+      clearTimeout(stalled.current);
+      stalled.current = window.setTimeout(go, 15_000);
+      setComing({ id, pct: of ? Math.round((done / of) * 100) : 0 });
+    }, () => asked.current === ticket).then(go);
+  };
+  // (the one on show again: what was coming is dropped)
+  const choose = (id: string) => (id === deck.id ? cancel() : whenShown(decks.find((d) => d.id === id)?.slots ?? [], id, () => onChoose(id)));
+  const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
+  const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
+  const lent = byId.get(support);
+  const cost = (id: number) => {
+    const c = byId.get(id);
+    return c?.skill ? lib.cards.skills[c.skill].cost : undefined;
+  };
+
+  const mine = (slots: DeckSlot[], ace = deck.ace): NamedDeck => {
+    const kept = slots.some((s) => s.slice(1).includes(ace)) ? ace : 0;
+    if (!deck.lent) return { ...deck, slots, ace: kept };
+    const n = decks.filter((d) => !d.lent).length + 1;
+    return { id: `mine-${Date.now().toString(36)}`, name: `My deck ${n}`, term, ace: kept, slots, lent: false };
+  };
+  const rename = () => {
+    const name = naming?.trim();
+    if (name && name !== deck.name && !keepName.current) onSave({ ...deck, name });
+    keepName.current = false;
+    setNaming(null);
+  };
+  const put = (chara: number, place: 1 | 2 | 3, id: number) => {
+    const series = byId.get(id)?.series;
+    // a card is in a deck once: from wherever it was, it moves
+    const slots = places.map((c): DeckSlot => {
+      const s = [...slot(c)] as DeckSlot;
+      for (const i of [1, 2, 3] as const) if (series && byId.get(s[i])?.series === series) s[i] = 0;
+      if (c === chara) s[place] = id;
+      return s;
+    });
+    onSave(mine(slots));
+    setOpen(null);
+  };
+
+  return (
+    <section aria-label="Deck">
+      <div className="flex flex-wrap items-center gap-2">
+        {naming !== null ? (
+          <form className="flex min-w-[14rem] flex-1 gap-2" onSubmit={(e) => (e.preventDefault(), (backToButton.current = true), rename())}>
+            <input value={naming} onChange={(e) => setNaming(e.target.value.slice(0, 40))} aria-label="Deck name" autoFocus onFocus={(e) => e.target.select()}
+              onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && ((keepName.current = true), (backToButton.current = true), setNaming(null))} onBlur={rename}
+              className={`h-11 min-w-0 flex-1 rounded-md border border-action bg-transparent px-3 font-jp text-sm ${FOCUS}`} />
+            <button type="submit" aria-label="Save name" className={button}><Check size={14} aria-hidden /></button>
+          </form>
+        ) : (
+          <div className="flex min-w-[14rem] flex-1 gap-2">
+            <label className="min-w-0 flex-1">
+              <span className="sr-only">Deck</span>
+              <select value={coming?.id ?? deck.id} onChange={(e) => choose(e.target.value)} className={`h-11 w-full rounded-md border border-line bg-surface px-3 font-jp text-sm ${FOCUS}`}>
+                {decks.map((d) => <option key={d.id} value={d.id}>{en(d.name)}</option>)}
+              </select>
+            </label>
+            {!deck.lent && (
+              <button disabled={!!coming} ref={renameButton} type="button" className={button} aria-label={`Rename ${deck.name}`} title="Rename" onClick={() => ((keepName.current = false), setNaming(deck.name))}><Pencil size={14} aria-hidden /></button>
+            )}
+          </div>
+        )}
+        <button disabled={!!coming} type="button" className={button} onClick={() => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false })}>
+          <Copy size={14} aria-hidden /> Copy
+        </button>
+        <button disabled={!!coming} type="button" className={button} onClick={() => {
+          const filled = mine(fill(lib, deck, from));
+          whenShown(filled.slots, deck.id, () => onSave(filled));
+        }}><Wand2 size={14} aria-hidden /> Fill</button>
+        {!deck.lent && (
+          <button disabled={!!coming} type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && onDelete(deck.id)}><Trash2 size={14} aria-hidden /></button>
+        )}
+      </div>
+      <div className="relative mt-3">
+        <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
+        <ul className={`grid grid-cols-3 transition-opacity ${coming ? "opacity-50" : ""}`}
+          style={{ columnGap: pct(GRID.across / ROW), paddingTop: pct(GRID.up / ROW), paddingLeft: `max(0px, calc(${pct(GRID.left / ROW)} - 1rem))` }}>
+          {places.map((chara, k) => {
+            const [, main, ...sides] = slot(chara);
+            const n = sideSlots(term, chara);
+            const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
+            const figure = byId.get(main)?.series;
+            const face = (id: number, place: 1 | 2 | 3, [w, h]: [number, number], style: CSSProperties) => {
+              const c = byId.get(id);
+              const ace = !!c && id === deck.ace;
+              return (
+                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`absolute block rounded-md ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
+                  aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}${ace ? ", first card drawn" : ""}` : "empty"}`}>
+                  {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
+                    : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+                  {ace && (
+                    <span className="absolute flex aspect-square items-center justify-center rounded-full bg-action text-ink"
+                      style={{ width: pct(ACE.size / w), right: pct(-ACE.out / w), top: pct(-ACE.out / h) }}>
+                      <Star size="60%" fill="currentColor" aria-hidden />
+                    </span>
+                  )}
+                </button>
+              );
+            };
+            return (
+              <li key={chara} className="relative aspect-[262/400] rounded-lg bg-surface" style={k >= 3 ? { marginTop: pct(GRID.down / CELL.w) } : undefined}>
+                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale). Nothing in
+                    the cell masks it, so it reaches past the panel's left and top edges as in the game: up to 46 and 64 of its 262 × 400 */}
+                {figure !== undefined && <Figure key={figure} series={figure} />}
+                {/* right-aligned in frameName's box, as the game's name picture sits; leading-none: the box is 13 px tall in a 320 px
+                    phone's cell */}
+                <p className="absolute flex items-center justify-end text-[11px] leading-none text-fg sm:text-xs"
+                  style={{ top: pct((NAME.middle - NAME.h / 2) / CELL.h), height: pct(NAME.h / CELL.h), right: pct(NAME.right / CELL.w), width: pct(NAME.w / CELL.w) }}>
+                  <span className="truncate">{name}</span>
+                </p>
+                {!isFree(chara) && face(main, 1, [MAIN.w, MAIN.h], { right: pct(MAIN.right / CELL.w), top: pct(MAIN.top / CELL.h) })}
+                {/* the side cards in a row under it, from the right (grid: UpperRight); a free slot has only them */}
+                {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, [SIDES.w, SIDES.h], {
+                  right: pct((SIDES.right + (n - 1 - i) * (SIDES.w + SIDES.gap)) / CELL.w), bottom: pct(SIDES.bottom / CELL.h),
+                }))}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <label className="mt-4 flex items-center gap-2 text-xs text-muted">
+        <Star size={14} aria-hidden /> First card drawn
+        <select disabled={!!coming} value={deck.ace} onChange={(e) => onSave(mine(places.map(slot), Number(e.target.value)))} className={`h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-jp text-xs text-fg ${FOCUS}`}>
+          <option value={0}>Any</option>
+          {places.flatMap((c) => slot(c).slice(1)).map((id) => byId.get(id)).filter((c) => c !== undefined)
+            .map((c) => <option key={c.id} value={c.id}>{en(c.name)} ({CAST_NAMES_EN[c.chara]})</option>)}
+        </select>
+      </label>
+      <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
+        <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent ? en(lent.name) : "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
+          {lent ? <CardFace card={lent} lib={lib} cost={cost(support)} />
+            : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+        </button>
+        <div className="min-w-0 text-xs text-muted">
+          <p className="text-sm font-medium text-fg">Support card</p>
+          <p className="truncate">{lent ? <><Words ja={lent.name} /> ({CAST_NAMES_EN[lent.chara]})</> : "One more card for the deck, from any member"}</p>
+        </div>
+      </div>
+      {lending && (
+        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
+          onPick={(c) => (onSupport(c?.id ?? 0), setLending(false))} />
+      )}
+      {open && (
+        <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
+          onPick={(c, place) => put(open.chara, place, c?.id ?? 0)} />
+      )}
+    </section>
+  );
+}
