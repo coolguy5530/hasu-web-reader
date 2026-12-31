@@ -315,7 +315,8 @@ function MenuToggle({
  * mode its own #9cacb4). `size`: the phone bar's (BAR_ICON), the wide header's (beside 14 px text) or the drawer's */
 function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size: string }) {
   const icon = id === "downloads" ? null : assetUrl(`${UI}/tab_icon_${id}.png`);
-  const maskUrl = useMaskUrl(on ? null : icon);
+  // (fetched for the chosen tab too, so its icon is there when another is chosen)
+  const maskUrl = useMaskUrl(icon);
   // the game had no downloads section, so no icon of its own: Lucide's, in the chosen tab's blue or `muted`
   if (!icon)
     return <Download aria-hidden strokeWidth={2.25} className={`${size} shrink-0 ${on ? "text-action light:text-fg" : "text-muted light:text-game-gray"}`} />;
@@ -330,29 +331,36 @@ function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"];
  * A mask image from another site as a same-origin blob: URL. WebKit (iPhone Safari and every iPhone browser) draws no CSS
  * mask whose fetch was redirected, and a page that has no direct links yet (a first visit, a new signing window:
  * assetSigning.ts) asks the signer, which redirects; Chrome draws it. Checked in the iPhone 18 Pro simulator on
- * 2026-12-31: a mask via the signer blank, the same image direct or as a blob: drawn. Fetched once a page per image.
+ * 2026-12-31: a mask via the signer blank, the same image direct or as a blob: drawn. Fetched once a page per image (a
+ * page's links never change while it's open); a fetch that fails falls back to the URL itself, as before.
  */
-const maskBlobs = new Map<string, Promise<string>>();
+const maskLoads = new Map<string, Promise<string>>();
+/** the masks already in, by URL: a remount (the bar becoming the wide header) draws them at once */
+const masksIn = new Map<string, string>();
+function loadMask(url: string): Promise<string> {
+  let got = maskLoads.get(url);
+  if (!got) {
+    got = fetch(url)
+      .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((blob) => URL.createObjectURL(blob))
+      .catch(() => url)
+      .then((mask) => (masksIn.set(url, mask), mask));
+    maskLoads.set(url, got);
+  }
+  return got;
+}
 function useMaskUrl(url: string | null): string | null {
-  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<{ url: string; mask: string } | null>(null);
   useEffect(() => {
-    if (!url) return;
+    if (!url || masksIn.has(url)) return;
     let live = true;
-    let got = maskBlobs.get(url);
-    if (!got) {
-      got = fetch(url)
-        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`HTTP ${res.status}`))))
-        .then((blob) => URL.createObjectURL(blob));
-      maskBlobs.set(url, got);
-      // a failed fetch is tried again by the next icon that asks
-      got.catch(() => maskBlobs.delete(url));
-    }
-    got.then((u) => live && setBlobUrl(u), () => {});
+    void loadMask(url).then((mask) => live && setLoaded({ url, mask }));
     return () => {
       live = false;
     };
   }, [url]);
-  return url ? blobUrl : null;
+  if (!url) return null;
+  return masksIn.get(url) ?? (loaded?.url === url ? loaded.mask : null);
 }
 /**
  * The phone bar's slots, in order: the tabs left of MENU, MENU, the links, Downloads. The long labels' slots (58 px DOWNLOADS,
