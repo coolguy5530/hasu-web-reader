@@ -1,4 +1,5 @@
 import { CAMPUS, placeOf } from "./places.ts";
+import { COUNCIL_WAY_OUT, HALLWAY_DOOR } from "./councilLayout.ts";
 import { DORM_DOORS, DORM_ROOM_DOOR, OUTDOOR_PORTALS, SCENE_VARIANTS, makeOutdoorPortalTransform } from "./suiteLayout.ts";
 import { toWalk } from "./referenceSpace.ts";
 import type { RoomManifest } from "./referenceRoom";
@@ -24,6 +25,8 @@ export interface Door {
   /** Where it stands (its floor) and how near (on the flat, m) she must be to use it. */
   at: { x: number; y: number; z: number };
   radius: number;
+  /** Where she's by it instead of a circle (x, z bounds: minX, minZ, maxX, maxZ), as the council room's (ByDoor). */
+  zone?: [number, number, number, number];
   /** The place it leads to (a place's id or a room's scene id), its name, and where she arrives there. */
   to: string;
   name: string;
@@ -80,8 +83,8 @@ export function campusDoors(m: DoorManifest): Door[] {
  */
 export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
   const room = m.scenes.find((s) => s.id === scene);
-  if (!room) return gameRoomDoors(m, scene);
-  return [...gameRoomDoors(m, scene), ...room.portals.flatMap((q): Door[] => {
+  if (!room) return [...gameRoomDoors(m, scene), ...councilDoors(scene)];
+  return [...gameRoomDoors(m, scene), ...councilDoors(scene), ...room.portals.flatMap((q): Door[] => {
     const at = { x: q.pos[0], y: q.pos[1], z: q.pos[2] };
     if (q.target && q.arrive) {
       const [x, y, z] = q.arrive.pos;
@@ -151,12 +154,31 @@ export function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
   });
 }
 
+/**
+ * The student council room's doors (councilRoom.ts; the user, 2026-12-30; their measures councilLayout.ts): in the 2F
+ * hallway, the middle door of its south wall where the Unity walk has it (the reference's hallway is the story's ppadv148
+ * the Unity walk used), within its reach, in at the room's entry (its place's spawn); in the room, by its sliding doors
+ * (CouncilInterior.ByDoor's zone), out to 1.05 m into the hallway facing along it (the Unity walk's threshold).
+ */
+export function councilDoors(scene: string): Door[] {
+  const council = placeOf("council")!, hallway = placeOf("hallway_2f")!;
+  if (scene === "hallway_2f") {
+    return [{ id: "council", at: { ...HALLWAY_DOOR.at }, radius: HALLWAY_DOOR.reach, to: "council", name: council.en, sign: council.en, arrive: { ...council.spawn! } }];
+  }
+  if (scene === "council") {
+    const out = COUNCIL_WAY_OUT;
+    return [{ id: "council", at: { ...out.at }, radius: 1.2, zone: out.zone, to: "hallway_2f", name: hallway.en, sign: hallway.en, arrive: { ...HALLWAY_DOOR.out } }];
+  }
+  return [];
+}
+
 /** The door she's at: the nearest within its radius on the flat and LEVELS above or below (main.js nearestWithin). */
 export function doorAt(doors: readonly Door[], x: number, y: number, z: number): Door | null {
   let best: Door | null = null, bestD = Infinity;
   for (const d of doors) {
     const away = Math.hypot(x - d.at.x, z - d.at.z);
-    if (away <= d.radius && Math.abs(y - d.at.y) < LEVELS && away < bestD) [best, bestD] = [d, away];
+    const near = d.zone ? x >= d.zone[0] && x <= d.zone[2] && z >= d.zone[1] && z <= d.zone[3] : away <= d.radius;
+    if (near && Math.abs(y - d.at.y) < LEVELS && away < bestD) [best, bestD] = [d, away];
   }
   return best;
 }

@@ -42,6 +42,7 @@ import "./minigames/games";
 import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, roomDoors, type RoomDoor } from "./suiteLayout";
+import { councilPlaque, loadCouncilRoom } from "./councilRoom";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
@@ -161,7 +162,7 @@ export const CAMPUS_PLACE = CAMPUS;
  */
 const canGo = (id: string) => {
   const kind = placeOf(id)?.kind;
-  return id === CAMPUS_PLACE || isMinigame(id) || kind === "room" || kind === "stage" || kind === "storySet";
+  return id === CAMPUS_PLACE || isMinigame(id) || kind === "room" || kind === "stage" || kind === "storySet" || kind === "council";
 };
 /**
  * How far below a reference door's height (m) the campus's own floor is looked for: its outdoor ground stands 1.5-2.6 m
@@ -1061,7 +1062,7 @@ export class CampusStage {
       void this.findDoors();
       return;
     }
-    if (place.kind === "stage" || place.kind === "storySet") return this.loadGamePlace(place);
+    if (place.kind === "stage" || place.kind === "storySet" || place.kind === "council") return this.loadGamePlace(place);
     const room = await loadReferenceRoom(this.loader, id!);
     if (this.disposed) {
       disposeReferenceRoom(room.group);
@@ -1075,6 +1076,8 @@ export class CampusStage {
     applyLight(DEFAULT_LIGHT);
     this.place = place.id;
     this.roomScene = id;
+    // (the 2F hallway: the council room's plaque by its door)
+    if (id === "hallway_2f") room.group.add(councilPlaque());
     this.findWardrobe(place, room.group);
     void this.findDoors();
   }
@@ -1107,6 +1110,13 @@ export class CampusStage {
         throw new Error(`3d_stage_${place.stage} didn't load`);
       }
       this.walkable = ground;
+    } else if (place.kind === "council") {
+      const room = await loadCouncilRoom(this.loader);
+      if (!room) throw new Error("the council room didn't load");
+      group = room.group;
+      group.userData.__disposeCouncil = room.dispose;
+      // (its floor and walls the Unity walk's colliders: the boxes, never drawn)
+      this.walkable = new Ground(room.solids, null);
     } else {
       const set = STORY_SETS.find((s) => s.id === place.set);
       if (!set) throw new Error(`no story set ${place.set}`);
@@ -1118,6 +1128,7 @@ export class CampusStage {
     if (this.disposed) {
       this.walkable?.dispose();
       this.walkable = null;
+      (group.userData.__disposeCouncil as (() => void) | undefined)?.();
       disposeRoom(group);
       return;
     }
@@ -1176,6 +1187,7 @@ export class CampusStage {
     }
     if (this.gameRoom) {
       this.gameRoom.removeFromParent();
+      (this.gameRoom.userData.__disposeCouncil as (() => void) | undefined)?.();
       disposeRoom(this.gameRoom); // (a stage's venue with it)
       if (this.still) this.setting.releaseBloom(); // (its bloom's targets, if it had a bloom volume)
       this.gameRoom = null;
