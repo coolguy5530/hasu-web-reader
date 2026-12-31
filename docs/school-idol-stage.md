@@ -356,6 +356,6 @@ Japanese font.
 - **Sub-emitters** played by a timeline run twice as fast in Unity once what carried them is gone. Here they don't.
 - **Particle noise** is approximated in `particles.ts` (value noise, no damping): the strength and speed are the data's, the exact paths aren't.
 - **Spine.** The dancers are Spine 4.2.43 skeletons. The official web runtime needs whoever ships it to hold a Spine Editor licence at the
-  time of integration; the user will get one (2026-12-23) and chose to leave the slice on the beta meanwhile (2026-12-24). The page ships
-  the runtime's licence text (`public/data/idol-stage/SPINE-LICENSE.txt`). Anyone building their own site from the beta branches needs their
-  own Spine licence.
+  time of integration; the user holds one (confirmed 2026-12-30), so it no longer keeps the stage off `main`. The page ships the runtime's
+  licence text (`public/data/idol-stage/SPINE-LICENSE.txt`). Anyone building their own site from these branches needs their own Spine
+  licence.
