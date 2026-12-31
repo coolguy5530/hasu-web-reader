@@ -1,0 +1,1717 @@
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { CostumeKit } from "../live/costumeKit";
+import { useLiveLighting } from "../live/memberToon";
+import { setToonTime } from "../engine/gameToonMaterial";
+import { TEXTURE_CAP_PX } from "../live/textureCap";
+import { isTouch } from "../live/touch";
+import { assetUrl } from "../remoteAssets";
+import { LiveSetting } from "../characters/liveSetting";
+import { disposeRoom, loadStorySet } from "../characters/room";
+import { STORY_SETS } from "../characters/storySets";
+import { DEFAULT_LIGHT, applyLight } from "../characters/lightPresets";
+import { LiveVenue, type VenueHost, type VenueParts } from "../live/liveVenue";
+import type { CastHost, LiveCast } from "../live/liveCast";
+import type { LiveIndex } from "../live/motion";
+import { warmUp } from "../engine/gpuWarmup";
+import { Ground, STEP_UP } from "./ground";
+import { loadEmotionData } from "../live/storyBlink";
+import { CampusMember, lodLevel } from "./member";
+import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
+import { TalkStaging } from "./talkStaging";
+import { CampusSchedule } from "./schedule";
+import { cafeteriaFront } from "./scheduleAnchors";
+import { CampusPaths } from "./paths";
+import { CampusLiving, newAgent, type Agent, type LivingHost } from "./living";
+import { PairTalks } from "./pairTalks";
+import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
+import { loadStandingRule } from "./standing";
+import { crowdShown } from "./performance";
+import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
+import type { CampusSign } from "./hud/doorNames";
+import { MinigamePlace, isMinigame } from "./minigames/frame";
+import { CampusCalendar, dressingOf } from "./season";
+import type { ClockModel } from "./lists/pickers";
+import "./minigames/games";
+import { CAMPUS, WARDROBE_REACH, placeOf, sceneOf, type Place } from "./places";
+import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
+import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
+import { CampusDaylight, keepApartByDay } from "./daylight";
+import { CampusStoryGround } from "./storyGround";
+import { moodOf } from "./daylightLook";
+
+export type { CampusStatus };
+
+/**
+ * The campus walk's 3D stage (docs/campus.md): the game's own campus, stage 38 (学校前2512, the school building, gate,
+ * courtyard and grounds that The Buds was performed in front of), drawn as the choreo viewer draws a venue (LiveVenue,
+ * with LiveSetting's bloom) under the lighting The Buds' own timeline gave it before the show (CAMPUS_LIGHT); the
+ * member you walk, from behind; the members you meet.
+ *
+ * Space: the live's stage space, the stage's middle at the origin; +z is towards the gate.
+ */
+
+/** The campus venue: livelocations 38, 学校前2512. */
+export const CAMPUS_STAGE = "38";
+/**
+ * Its light: The Buds (fes-20251228, the one show on stage 38) at a moment of its first timeline, kyakuden_2512
+ * (客電, the house lights, −364 to 645 s), before the show. The venue's materials alone leave it black wherever only
+ * the show's lamps light it (RS_LightBake_Add's light channels, `_A_Lightmap_*`, are all 0 in the scene); this is the
+ * only light the game ever gives the campus outside a song (docs/data-not-from-the-dump.md).
+ */
+const CAMPUS_LIGHT = { live: "fes-20251228", at: 0 };
+/** What of the show comes along: its lighting tracks and the venue's own particles (snow, sky); no show. */
+const CAMPUS_PARTS: VenueParts = {
+  lighting: true, dmx: false, screens: false, effects: false, timelineProps: false, venueFx: true, crowd: false, timed: false, props: false,
+};
+/** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
+const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
+/**
+ * The crowd on the walk plays The Buds' first timeline, kyakuden_2512 (the house lights, −364 to 645 s), from the walk's
+ * time (0 s) on, looped over this many seconds (up to 600 s, inside it).
+ */
+const CROWD_LOOP_S = 600;
+/** A story ground that didn't load is tried again after this long (ms). */
+const STORY_RETRY_MS = 60_000;
+/** The walk's camera's vertical field of view (degrees). */
+const WALK_FOV = 45;
+/** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
+const PINCH_STEP = 40;
+/** How far a drag across the whole canvas turns the camera (rad). */
+const DRAG_TURN = Math.PI * 1.4;
+/** A joystick pushed this far (0-1) walks at full walking speed; beyond, she runs. */
+const WALK_PUSH = 0.6;
+
+/**
+ * The map's square (m, the stage's space): the walkable campus from the gate (z 57) to the outdoor stage (z 136), the
+ * track (x −200) to the 2nd music hall (x 200), seen from above the tallest roof (52 m).
+ */
+const MAP = { x: 0, z: 40, size: 420, height: 120 };
+/** Where the members' paths are built (paths.ts): the minimap's square. */
+const PATHS_AREA = { minX: MAP.x - MAP.size / 2, maxX: MAP.x + MAP.size / 2, minZ: MAP.z - MAP.size / 2, maxZ: MAP.z + MAP.size / 2 };
+/** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
+const TALK_VIEW = { turn: 0.45, pitch: 0.08, distance: 2.4 };
+/** She can talk to someone this close (m). */
+export const TALK_DISTANCE = 2.4;
+/** The campus as a place (`CampusBootstrap.Campus`; places.ts has every place). */
+export const CAMPUS_PLACE = CAMPUS;
+/**
+ * Whether she can go to place `id` (places.ts has every place): the campus, the reference's rooms (by a room's id or one
+ * of its light versions'), the game's stage scenes and story sets, and the minigames registered so far.
+ */
+const canGo = (id: string) => {
+  const kind = placeOf(id)?.kind;
+  return id === CAMPUS_PLACE || isMinigame(id) || kind === "room" || kind === "stage" || kind === "storySet";
+};
+/**
+ * How far below a reference door's height (m) the campus's own floor is looked for: its outdoor ground stands 1.5-2.6 m
+ * over stage 38's at its doors (measured 2026-12-30: O1 1.88, O2a 2.11, O3_5 1.54, O7 2.64, O8 1.48).
+ */
+const CAMPUS_FLOOR_DROP = 4;
+/** The campus's background while it loads and behind it. */
+const CAMPUS_BACKGROUND = "#10131b";
+
+/** Where she arrives in a place, and facing which way (a door's own spot: the port's item 21). */
+export interface Arrival {
+  at: THREE.Vector3;
+  yaw: number;
+  /** Out of a reference door onto the campus: at the reference's height, its floor found under it (campusFloor). */
+  door?: boolean;
+}
+/** The keys that move her (walkState.ts: only while the walk has the keys). */
+const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
+/** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
+const MINIGAME_KEYS = new Set(["Space", "Enter", "Escape", "KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
+
+/** The walk as a show found it (CampusStage.saveWalk), to put back when it's left. */
+export interface WalkSnapshot {
+  at: THREE.Vector3 | null;
+  yaw: number;
+  camYaw: number;
+  camPitch: number;
+  camDistance: number;
+  camera: { position: THREE.Vector3; quaternion: THREE.Quaternion; fov: number };
+}
+
+/**
+ * A member to meet: her data, where she is when she isn't built (her spot, the open floor nearest the data's, found at
+ * load), her model once it's built, and its build's state (keepMembers.ts).
+ */
+export interface Npc extends Kept {
+  data: CampusNpc;
+  spot: THREE.Vector3 | null;
+  /** Her facing while not built (rad; the living campus turns it as it moves her). */
+  yaw: number;
+  member: CampusMember | null;
+  /** Where the school day sends her and her path there (living.ts). */
+  agent: Agent;
+}
+
+/** Where a member is now (built: her body; else her spot), for keeping her (keepMembers.ts) and the minimap. */
+const PLACING: Placing<Npc> = {
+  where: (n) => n.member?.position ?? n.spot,
+  built: (n) => n.member !== null,
+};
+export const npcWhere = PLACING.where;
+/** Whether she's off the map: her costume didn't load and she isn't built (keepMembers.ts). */
+export const unbuildable = (n: Npc) => offMap(n, PLACING);
+
+/** A member's own talks file (npcs-<cid>.json), for the pairs she's in (null: none; a failed fetch throws, to be tried again). */
+async function perPlayerFile(cid: number): Promise<CampusData | null> {
+  const res = await fetch(`${import.meta.env.BASE_URL}data/campus/npcs-${cid}.json`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`npcs-${cid}.json: ${res.status}`);
+  const d = (await res.json()) as CampusData;
+  return d.as === cid && Array.isArray(d.npcs) ? d : null;
+}
+
+export class CampusStage {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly camera = new THREE.PerspectiveCamera(WALK_FOV, 1, 0.05, 900);
+  private scene = new THREE.Scene();
+  private ground = new THREE.Group();
+  private loader = new GLTFLoader();
+  private ktx2 = new KTX2Loader();
+  private kit: CostumeKit;
+  private setting: LiveSetting;
+  private venue: LiveVenue | null = null;
+  private room: THREE.Group | null = null;
+  /** The walk's ground: stage 38's own, or with the story ground laid (storyGround.ts) while it shows. */
+  private walkable: Ground | null = null;
+  /** The members' paths round the campus (paths.ts), once the campus is in. */
+  paths: CampusPaths | null = null;
+  /** Stage 38's own ground (the walk's from the start, and while a show steps the story ground aside). */
+  private stage38Ground: Ground | null = null;
+  /** The story's courtyard and gate laid on the campus (port plan item 27), and the versions being laid now. */
+  private story: CampusStoryGround | null = null;
+  private storyLaying: string | null = null;
+  private storyFailed: { key: string; until: number } | null = null;
+  private player: CampusMember | null = null;
+  private members: CampusMember[] = [];
+  /** The members to meet, and the one being talked to (she faces you; you stand still). */
+  readonly npcs: Npc[] = [];
+  talking: Npc | null = null;
+  /** The names shown over doors and signs where she is (hud/doorNames.ts); the places to come fill it. */
+  readonly signs: CampusSign[] = [];
+  /** The HUD's keys while the walk has them (C, K, B, Q: hud/CampusHud.tsx), after moving and E. */
+  hudKeys: KeyHandler | null = null;
+  /** The message window's keys while a talk is up (its next line, a host's Start, Esc: Dialogue.tsx). */
+  talkKeys: KeyHandler | null = null;
+  /** What a member offers on her talk's last line (a minigame's host: the port's item 31 sets it), or none. */
+  offerFor: ((n: Npc) => TalkOffer | null) | null = null;
+  /** Loading, ready or failed; busy; what E does; who has the keys (walkState.ts). */
+  readonly walk = new WalkState();
+  /** Where she is (a place's id), and the scene of it that's loaded (a reference room's light version; else null). */
+  place = CAMPUS;
+  roomScene: string | null = null;
+  /** The reference room she's in, as loaded (null on the campus). */
+  private indoor: LoadedRoom | null = null;
+  /** The game place she's in (a stage scene or a story set, port plan item 22), and a stage's venue drawn still. */
+  private gameRoom: THREE.Group | null = null;
+  private still: LiveVenue | null = null;
+  /** Where she arrives in it from the Places list or a link (loadGamePlace). */
+  private gameSpawn: Arrival | null = null;
+  /** A concert's own stage in the place's stead (enterConcertStage), and the place to put back after it. */
+  private concertRoom: THREE.Group | null = null;
+  private concertBack: { place: Place; scene: string | null; shift: number } | null = null;
+  /** The doors where she is (doors.ts): on the campus its outdoor doors, in a room its portals. */
+  private doors: Door[] = [];
+  /** Counts the places freed, so a door search for one that's gone is dropped (findDoors). */
+  private placeLoads = 0;
+  /** The wardrobe of the room she's in, where it has one (findWardrobe): its footprint and how near she opens it. */
+  private wardrobe: { box: THREE.Box3; reach: number } | null = null;
+  /** Where she left the campus, to come back to there by Places or a link (`CampusBootstrap.returnAt`). */
+  private returnAt: Arrival | null = null;
+  /** The link's place to start at (`?place=`), until the walk is first free (then tried once). */
+  private startAt: string | null = null;
+  /** Closes the talk's layer over the walk's keys. */
+  private closeTalk: (() => void) | null = null;
+  /** The month and the Bloom Garden Party switch (season.ts): the places and the day listen to it. */
+  readonly calendar = new CampusCalendar();
+  /** The school day's clock and who goes where in it (schedule.ts): the living campus runs it, on the campus. */
+  readonly schedule = new CampusSchedule();
+  /** The members going where the school day sends them (living.ts), on the campus. */
+  private living = new CampusLiving(this.livingHost(), this.schedule);
+  /** The school day's clock for the time-of-day list (the schedule, once the walk is ready; null: no clock, no list). */
+  clock: ClockModel | null = null;
+  /** The minigames' place (minigames/frame.ts): while one runs it's stepped and drawn instead of the walk. */
+  readonly minigames: MinigamePlace;
+  /** Closes the minigame's layer over the walk's keys; where she was before it. */
+  private closeMinigame: (() => void) | null = null;
+  private placeBefore = CAMPUS_PLACE;
+  /** The talk's lines played as the story plays them (motions, faces, voices). */
+  private staging = new TalkStaging();
+  /** Builds of members under way (counted here: one goes on for someone no longer met, after a switch of who you walk as). */
+  private builds = 0;
+  private npcCheck = 0;
+  private raf = 0;
+  private last = performance.now();
+  private disposed = false;
+  private resizeObserver: ResizeObserver;
+  private lowMemory = isTouch();
+  /** The way the camera looks (rad about y, as her facing: 0 looks along +z; set to hers at the start) and its pitch. */
+  private camYaw = 0;
+  private camPitch = FOLLOW.pitch;
+  private camDistance = FOLLOW.distance;
+  /** The camera's pitch and distance before a talk took it over. */
+  private beforeTalk: [number, number] | null = null;
+  private drag: { id: number; x: number; y: number } | null = null;
+  private pinch: Map<number, { x: number; y: number }> = new Map();
+  private pinchFrom: number | null = null;
+  /** The fingers' distance at the last move of a pinch on a show's camera (px). */
+  private pinchLast: number | null = null;
+  /** Movement asked for: the joystick's push (x right, y forward, length 0-1), and the keys held. */
+  stick = { x: 0, y: 0 };
+  private keys = new Set<string>();
+  onTick?: () => void;
+  /** Who goes where changed (the time-of-day picker ran the day again or held a slot): the living campus plans again. */
+  onScheduleChange?: () => void;
+  /**
+   * A show's hold on the walk (shows.ts, the performance session's host): whether the follow camera has the view, whether
+   * she's held in place (no steps, even while a show lets her walk in its crowd), and whose walking copies are hidden.
+   */
+  followEnabled = true;
+  held = false;
+  private hiddenCids = new Set<number>();
+  /** Each frame after the walk has moved, before the venue and the drawing (a show: shows.ts). */
+  onFrame?: (dt: number) => void;
+  /** A drag (degrees: yaw, pitch) or the wheel (notches) while the follow camera doesn't have the view (a show's camera). */
+  onViewInput?: (yaw: number, pitch: number, zoom: number) => void;
+  /** The live whose light the campus is drawn under (CAMPUS_LIGHT), its index as loaded (a show of it uses it again). */
+  liveIndex: { id: string; index: LiveIndex } | null = null;
+  /** A show's performers on the campus while it plays (liveShow.ts), and the venue's clock then (its live's time). */
+  performers: LiveCast | null = null;
+  showTime: number | null = null;
+  /** The crowd's toggle, and whether a show asks for it (setCrowd, setShowCrowd). */
+  private crowdToggle = false;
+  private crowdForShow = false;
+  /** Who's met as she walks now (meet), for putting her back in her clothes (wear). */
+  private metWith: CampusData | null = null;
+  /** What two members say when they meet (pairTalks.ts): the player's own file, others' fetched as they're wanted. */
+  private pairTalks = new PairTalks(perPlayerFile);
+  /** Stage 38 lit and dressed for the hour and month (daylight.ts), once it's in. */
+  private daylight: CampusDaylight | null = null;
+
+  constructor(private container: HTMLElement) {
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("webgl2", {
+      alpha: false, depth: true, antialias: true, stencil: true,
+      preserveDrawingBuffer: false, powerPreference: "default", failIfMajorPerformanceCaveat: false,
+    });
+    if (!context) throw new Error("Error creating WebGL context.");
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    useLiveLighting();
+    applyLight(DEFAULT_LIGHT);
+    this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
+    this.kit = new CostumeKit(this.renderer, this.loader, assetUrl("/assets/live"), {
+      textureCap: this.lowMemory ? TEXTURE_CAP_PX : 0,
+      stillUsed: () => ({ roots: [this.scene], looks: [] }),
+      worn: () => new Set(this.everyone().flatMap((m) => this.kit.scenesOf(m.model))),
+    });
+    canvas.style.display = "block";
+    canvas.style.width = "100%";
+    canvas.style.height = "100%";
+    canvas.style.touchAction = "none";
+    container.appendChild(canvas);
+    this.scene.add(this.ground);
+    this.scene.add(this.camera);
+    this.scene.add(this.staging.tears.fx);
+    this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+    this.setting = new LiveSetting({
+      renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
+      invalidate: () => {},
+      dancers: () => [],
+    });
+    canvas.addEventListener("pointerdown", this.down);
+    window.addEventListener("pointermove", this.move);
+    window.addEventListener("pointerup", this.up);
+    window.addEventListener("pointercancel", this.up);
+    canvas.addEventListener("wheel", this.wheel, { passive: false });
+    window.addEventListener("keydown", this.keyDown);
+    window.addEventListener("keyup", this.keyUp);
+    window.addEventListener("blur", this.blur);
+    this.walk.walkKeys = this.walkKey;
+    const self = this;
+    this.minigames = new MinigamePlace({
+      renderer: this.renderer, loader: this.loader, kit: this.kit,
+      get player() {
+        return self.player!;
+      },
+      member: (cid) => {
+        const d = self.npcs.find((n) => n.data.cid === cid)?.data;
+        return d ? { en: d.name, ja: d.ja } : null;
+      },
+      // (a list or the map opened over the game has the keys)
+      menuOpen: () => self.walk.top !== "minigame",
+      leave: () => self.leaveMinigame(),
+    });
+    // E at a door: into the place behind it, or back out onto the campus (walkState.ts ACTS: door, exit)
+    for (const act of ["door", "exit"] as const) {
+      const mine = (d: Door | null) => (d && (d.to === CAMPUS_PLACE) === (act === "exit") ? d : null);
+      this.walk.setAct(act, {
+        prompt: () => {
+          const d = mine(this.doorHere());
+          return d ? doorPrompt(d) : null;
+        },
+        run: () => {
+          const d = mine(this.doorHere());
+          return d ? this.useDoor(d) : false;
+        },
+      });
+    }
+    // (a talk, a list or a show opening over the walk: she stops, and doesn't walk on when it closes)
+    this.walk.onLeaveWalk = () => {
+      this.keys.clear();
+      this.stick = { x: 0, y: 0 };
+    };
+    this.resizeObserver = new ResizeObserver(() => this.resize());
+    this.resizeObserver.observe(container);
+    this.resize();
+    this.raf = requestAnimationFrame(this.tick);
+    (window as unknown as { __campusStage?: CampusStage }).__campusStage = this; // for debugging in devtools
+  }
+
+  private everyone(): CampusMember[] {
+    return this.player ? [this.player, ...this.members] : this.members;
+  }
+
+  /**
+   * The campus as The Buds' venue lit it before the show (CAMPUS_LIGHT): its model, its lighting tracks and the
+   * venue's own snow and sky, without the show's moving lights, screens, effects, crowd or props. In the live's stage
+   * space, its middle at the origin (where the recordings spawn the members).
+   */
+  private async loadCampus(): Promise<LiveVenue> {
+    const base = assetUrl(`/assets/live/${CAMPUS_LIGHT.live}`);
+    const res = await fetch(`${base}/index.json`);
+    if (!res.ok) throw new Error(`${CAMPUS_LIGHT.live}/index.json: ${res.status}`);
+    const index = (await res.json()) as LiveIndex;
+    this.liveIndex = { id: CAMPUS_LIGHT.live, index };
+    if (index.stage !== `3d_stage_${CAMPUS_STAGE}`) throw new Error(`${CAMPUS_LIGHT.live} isn't on stage ${CAMPUS_STAGE}`);
+    this.room = new THREE.Group();
+    this.room.name = `campus_${CAMPUS_STAGE}`;
+    this.ground.add(this.room);
+    const r = this.renderer;
+    const venue = this.makeVenue(index, base, CAMPUS_PARTS, this.room, {
+      loaded: (scene) => {
+        this.walkable = this.stage38Ground = new Ground(scene);
+        // the schedule's Lunch anchor on this campus (the cafeteria's front; Night's is the dorm door's step as it is)
+        const t0 = performance.now();
+        this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
+        console.info(`[campus] the cafeteria's front at ${this.schedule.cafeteria.map((v) => v.toFixed(1)).join(", ")} (${Math.round(performance.now() - t0)} ms)`);
+        // the members' paths (paths.ts): built in a worker from the same floor over the minimap's square; straight
+        // lines until it's in, then everyone's route planned again (none for a stage already gone)
+        if (!this.disposed) this.buildPaths(this.walkable);
+      },
+      // (the outfield's renderers each take a colour of their own by day)
+      keepApart: keepApartByDay,
+    });
+    venue.show(true);
+    if (!(await venue.whenSettled)) {
+      venue.release();
+      throw new Error(`3d_stage_${CAMPUS_STAGE} didn't load`);
+    }
+    // the hour's light and the month's dressing from the first frame, their programs compiled while it loads
+    if (!this.disposed) {
+      try {
+        this.daylight = new CampusDaylight(r, venue);
+        this.applyDaylight();
+      } catch (e) {
+        // (the day is the walk's extra: without it the campus is the game's night, as before)
+        console.warn("[campus] daylight:", e);
+        this.daylight?.dispose();
+        this.daylight = null;
+      }
+      await warmUp(r, venue.object!, this.camera, this.scene);
+      // (the day's sky comes in after: the walk doesn't wait for it)
+      void this.daylight?.loadSky(this.loader, assetUrl("/assets/live/campus-day/sky.glb")).catch((e) => console.warn("[campus] the day's sky:", e));
+      if (this.walkable) void this.daylight?.loadBlossom(this.loader, this.walkable, assetUrl("/assets/live"), () => {}).catch((e) => console.warn("[campus] the blossom:", e));
+    }
+    return venue;
+  }
+
+  /**
+   * A live's venue (its stage, `parts` of what its timelines play) under `parent`, in the live's stage space, with what it
+   * needs from the walk: a show's performers, while one plays (the timelines' avatar tracks, gobos and aimed lights on
+   * them), and `hooks` (its floor as it loads).
+   */
+  private makeVenue(index: LiveIndex, liveBase: string, parts: VenueParts, parent: THREE.Object3D, hooks: Pick<VenueHost, "loaded" | "keepApart" | "crowdFromDumpOnly">): LiveVenue {
+    const r = this.renderer;
+    return new LiveVenue({
+      ...hooks,
+      renderer: r, parent, scene: this.scene, loader: this.loader, cameras: [this.camera],
+      invalidate: () => {},
+      warm: (root) => warmUp(r, root, this.camera, this.scene),
+      applyAvatarTrack: (track, values) => this.performers?.applyAvatarTrack(track, values),
+      memberMeshes: () => this.performers?.memberMeshes() ?? [],
+      bone: (cid, bone, t) => this.performers?.boneWorldAt(cid, bone, t) ?? null,
+    }, index, assetUrl("/assets/live"), liveBase, parts);
+  }
+
+  /**
+   * Where every node of the game stage she's in whose name starts with `prefix` stands (three.js world positions): its
+   * own audience figures, for the hall concerts' reach (hallConcerts.ts). None outside a stage.
+   */
+  figurePositions(prefix: string): { x: number; y: number; z: number }[] {
+    const room = this.gameRoom;
+    if (!room) return [];
+    room.updateMatrixWorld(true);
+    const out: { x: number; y: number; z: number }[] = [];
+    const v = new THREE.Vector3();
+    room.traverse((o) => {
+      if (o.name.startsWith(prefix)) out.push(o.getWorldPosition(v).clone());
+    });
+    return out;
+  }
+
+  /** Whether a concert's own stage stands in the place's stead now (enterConcertStage). */
+  get onConcertStage(): boolean {
+    return this.concertBack !== null;
+  }
+
+  /**
+   * A concert's own stage loaded in the place's stead (the hall concerts, port plan item 23: hallConcerts.ts; the Unity
+   * walk's `BeginInVersion`), the walk held "moving" meanwhile: the place's model freed and the concert's venue (its
+   * live's index, `parts` of it) loaded in the stage's space, she where she stood (`shift` m back along z: the place's
+   * space less the stage's) on its floor, facing her way, the camera turned as it was. The place stays hers (`place`) and
+   * comes back with leaveConcertStage. A stage that doesn't load puts the place back: resolves whether it's in.
+   */
+  async enterConcertStage(index: LiveIndex, liveBase: string, parts: VenueParts, shift: number): Promise<boolean> {
+    const p = this.player, place = placeOf(this.place);
+    if (!p || !place || place.kind === "campus" || this.walk.busy || this.walk.status !== "ready" || this.concertBack) return false;
+    const done = this.walk.hold("moving");
+    p.wantSpeed = 0;
+    const back = { place, scene: this.roomScene, shift };
+    const stood: Arrival = { at: p.position.clone(), yaw: p.yaw };
+    const view = [this.camYaw, this.camPitch] as const;
+    p.stand.visible = p.shadow.visible = false; // (nowhere to stand till the stage is in)
+    try {
+      this.unloadPlace();
+      const group = new THREE.Group();
+      group.name = `concert_${index.stage}`;
+      this.ground.add(group);
+      this.concertRoom = group;
+      const floor: { ground: Ground | null } = { ground: null };
+      // (its crowd only as the dump has it: the hall concerts' rows)
+      const venue = this.makeVenue(index, liveBase, parts, group, { loaded: (scene) => (floor.ground = new Ground(scene)), crowdFromDumpOnly: true });
+      venue.show(true);
+      const ok = await venue.whenSettled;
+      if (this.disposed || !ok || !floor.ground) {
+        floor.ground?.dispose();
+        venue.release();
+        if (this.disposed) return false;
+        throw new Error(`${index.stage} didn't load`);
+      }
+      this.venue = venue;
+      this.walkable = floor.ground;
+      this.concertBack = back;
+      this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+      applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as in the place it stands in for)
+      this.applyCrowd();
+      await warmUp(this.renderer, venue.object!, this.camera, this.scene);
+      this.arrive({ at: stood.at.clone().setZ(stood.at.z - shift), yaw: stood.yaw });
+      [this.camYaw, this.camPitch] = view;
+      return true;
+    } catch (e) {
+      console.warn("[campus] the concert's stage:", e);
+      // the place as it was, she where she stood (a place that doesn't load: the campus)
+      try {
+        await this.loadPlace(place, back.scene).catch(async (e2) => {
+          console.warn(`[campus] ${place.id} didn't load again; back to the campus`, e2);
+          await this.loadPlace(placeOf(CAMPUS_PLACE)!, null);
+        });
+        if (!this.disposed) this.arrive(this.place === place.id ? stood : undefined);
+      } catch (e3) {
+        console.warn("[campus]", e3);
+        if (!this.disposed) this.walk.setStatus("failed");
+      }
+      return false;
+    } finally {
+      if (!this.disposed) p.stand.visible = p.shadow.visible = true;
+      done();
+    }
+  }
+
+  /**
+   * The place back after a concert's stage (the Unity walk's `VersionBack`), she where she stands now (moved back by its
+   * shift), facing her way, the camera turned as it is.
+   */
+  async leaveConcertStage() {
+    const back = this.concertBack, p = this.player;
+    if (!back || !p) return;
+    const view = [this.camYaw, this.camPitch] as const;
+    await this.changePlace(back.place, back.scene, { at: p.position.clone().setZ(p.position.z + back.shift), yaw: p.yaw });
+    if (this.place === back.place.id) [this.camYaw, this.camPitch] = view;
+  }
+
+  /**
+   * The story's courtyard and gate laid on the campus for the month and the hour (storyGround.ts), once the walk is up
+   * (phones too: the user, 2026-12-30, after the walk starts): laid again when the clock or the month changes them (one
+   * at a time; the old set goes once the new is in), and stepped aside while a show plays on stage 38 as it was.
+   */
+  private keepStoryGround() {
+    const venue = this.venue;
+    if (!venue?.object || this.place !== CAMPUS_PLACE || this.walk.status !== "ready") return;
+    const want = CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot);
+    if (this.story?.key !== want && this.storyLaying === null && !(this.storyFailed?.key === want && performance.now() < this.storyFailed.until)) {
+      this.storyLaying = want;
+      void CampusStoryGround.lay(this.loader, venue, this.calendar.season, this.schedule.slot, this.ground).then((laid) => {
+        this.storyLaying = null;
+        // (a set that didn't load: tried again a minute on, not every frame)
+        if (!laid) return void (this.storyFailed = { key: want, until: performance.now() + STORY_RETRY_MS });
+        // (gone meanwhile: the page, the campus for a room, or the hour or month moved on)
+        if (this.disposed || this.venue !== venue || laid.key !== CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot)) return laid.dispose();
+        this.story?.dispose();
+        this.story = laid;
+        this.showStoryGround(!this.walk.isHeld("performing"));
+      });
+    }
+    const story = this.story;
+    if (story && story.shown === this.walk.isHeld("performing")) this.showStoryGround(!story.shown);
+  }
+
+  /** The members' paths over `g` (paths.ts), the last ones freed; once it's in, everyone's route planned again over it. */
+  private buildPaths(g: Ground) {
+    this.paths?.dispose();
+    const paths = new CampusPaths(g, PATHS_AREA);
+    this.paths = paths;
+    void paths.ready.then((ok) => ok && this.paths === paths && this.place === CAMPUS_PLACE && this.living.replanAll());
+  }
+
+  /** The story ground up or stepped aside: the walk's ground follows, everyone put on its floor, the day's sky and trees told. */
+  private showStoryGround(on: boolean) {
+    const story = this.story;
+    if (!story) return;
+    story.shown = on;
+    this.walkable = (on ? story.walkable : null) ?? this.stage38Ground;
+    const g = this.walkable;
+    // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders)
+    if (g) this.buildPaths(g);
+    // (the courtyard's ground lies up to 0.8 m from stage 38's: on the floor under where each stands, or the nearest open floor)
+    if (g) {
+      for (const m of this.everyone()) {
+        const at = m.position;
+        const y = g.floorAt(at.x, at.z, at.y);
+        if (y !== null) at.y = y;
+        else {
+          const spot = g.openSpotNear(at.x, at.z, at.y);
+          if (spot) at.copy(spot);
+        }
+      }
+      for (const n of this.npcs) if (n.spot && !n.member) n.spot = g.openSpotNear(n.spot.x, n.spot.z, n.spot.y) ?? n.spot;
+    }
+    this.daylight?.storyGround(on && story.daySky, on ? story.cherries : []);
+  }
+
+  /** The look the campus wants: the game's own night during a show, else the clock's hour and the month's dressing. */
+  private applyDaylight() {
+    const show = this.walk.isHeld("performing");
+    this.daylight?.update(show ? "Night" : moodOf(this.schedule.slot), show ? "Winter" : dressingOf(this.calendar.season));
+  }
+
+  /**
+   * Load the campus, then her (a worn key) at `at` (the floor's height there, `y`) facing `yaw`, and the members to meet
+   * (all but her). A stage disposed meanwhile (the page gone, or React's StrictMode mounting it twice in dev) frees what
+   * came in and stops. `startAt`: a place to go straight to once the walk is up (the link's `?place=`); a reference
+   * room is loaded instead of the campus (a shared link on a phone loads only what it shows), with `at` as where she
+   * comes out onto the campus, and a room that doesn't load gives the campus.
+   */
+  async start(playerKey: string, at: { x: number; y: number; z: number; yaw: number }, data: CampusData, startAt: string | null = null) {
+    this.walk.setStatus("loading");
+    // (a place to load in the campus's stead: a room, a stage, a story set; a minigame's starts from the campus)
+    const first = startAt && canGo(startAt) ? placeOf(startAt) : null;
+    const room = first && first.kind !== "campus" && first.kind !== "minigame" ? first : null;
+    this.startAt = room ? null : startAt;
+    if (room) this.returnAt = { at: new THREE.Vector3(at.x, at.y, at.z), yaw: at.yaw };
+    const campus = placeOf(CAMPUS_PLACE)!;
+    let player: CampusMember | null = null;
+    try {
+      try {
+        await this.loadPlace(room ?? campus, room && startAt !== room.id ? startAt : null);
+      } catch (e) {
+        if (!room || this.disposed) throw e;
+        console.warn(`[campus] ${startAt} didn't load; the campus instead`, e);
+        await this.loadPlace(campus, null);
+      }
+      if (this.disposed) return;
+      player = await CampusMember.build(this.kit, playerKey);
+      if (!player) throw new Error(`${playerKey} didn't build`);
+      const [standing] = await Promise.all([player.setIdle("mot_00_00010"), player.loadGaits()]);
+      if (this.disposed) {
+        player.dispose();
+        return;
+      }
+      // without her standing motion she'd stay hidden, without a walk she couldn't move: the page says it failed
+      if (!standing || player.walkSpeed <= 0) throw new Error(`${playerKey}: no standing motion or walk`);
+      this.player = player;
+      player = null;
+      void loadEmotionData(this.player.cid); // (her story face in talks)
+      this.ground.add(this.player.stand, this.player.shadow);
+      if (this.place === CAMPUS_PLACE) {
+        const start = this.walkable?.openSpotNear(at.x, at.z, at.y) ?? new THREE.Vector3(at.x, at.y, at.z);
+        this.player.placeAt(start, at.yaw);
+        this.camYaw = at.yaw;
+      } else this.arrive();
+      this.meet(data);
+      // the time-of-day list holds the schedule; a slot held or the day run again plans the living campus again
+      this.schedule.onReplan = () => {
+        // (off the campus, on its first frame back: the room's floor isn't the campus's)
+        if (this.place === CAMPUS_PLACE) this.living.replanAll();
+        else this.living.forget();
+        this.onScheduleChange?.();
+      };
+      this.clock = this.schedule;
+      this.walk.setStatus("ready");
+      void loadStandingRule(); // (before the first talk: which motions she can play standing)
+    } catch (e) {
+      player?.dispose();
+      console.warn("[campus]", e);
+      if (!this.disposed) this.walk.setStatus("failed");
+    }
+  }
+
+  /**
+   * Straight to a place by its id (`CampusBootstrap.Jump`: the start-at link): false, and logged, when she can't go
+   * (walkState.ts `cantGo`).
+   */
+  jump(id: string): boolean {
+    const why = cantGo(this.walk, id, canGo, (x) => this.isHere(x));
+    if (why) {
+      console.warn(`[campus] can't go straight to ${id}: ${why}`);
+      return false;
+    }
+    this.goTo(id);
+    return true;
+  }
+
+  /** Whether she's in her own room (a member's room whose owner she is): F and the Wardrobe button open her wardrobe there. */
+  get inOwnRoom(): boolean {
+    return !!this.player && placeOf(this.place)?.owner === this.player.cid;
+  }
+
+  /** Whether she's in reach of her wardrobe in her own room (`CampusRooms.Reaches`: from its footprint, on the flat). */
+  atWardrobe(): boolean {
+    const p = this.player, w = this.wardrobe;
+    if (!p || !w || !this.inOwnRoom) return false;
+    const b = w.box, x = THREE.MathUtils.clamp(p.position.x, b.min.x, b.max.x), z = THREE.MathUtils.clamp(p.position.z, b.min.z, b.max.z);
+    return Math.hypot(p.position.x - x, p.position.z - z) < w.reach;
+  }
+
+  /**
+   * The wardrobe of the room just loaded (`CampusRooms.Wardrobe`): its named meshes' bounds (the outermost of each name),
+   * or 0.4 m round its spot.
+   */
+  private findWardrobe(place: Place, root: THREE.Object3D) {
+    const w = place.wardrobe;
+    if (!w) return;
+    const reach = w.reach ?? WARDROBE_REACH;
+    if ("spot" in w) {
+      const [x, z] = w.spot;
+      this.wardrobe = { box: new THREE.Box3(new THREE.Vector3(x - 0.2, 0, z - 0.2), new THREE.Vector3(x + 0.2, 1.6, z + 0.2)), reach };
+      return;
+    }
+    root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    const taken = new Set<THREE.Object3D>();
+    root.traverse((o) => {
+      if (!w.named.includes(o.name) || [...taken].some((t) => isWithin(o, t))) return;
+      taken.add(o);
+      box.expandByObject(o);
+    });
+    if (!box.isEmpty()) this.wardrobe = { box, reach };
+    else console.warn(`[campus] ${place.id}: no ${w.named.join(" or ")} for its wardrobe`);
+  }
+
+  /** The door she's at (doors.ts doorAt), or null (none, or in a minigame). */
+  doorHere(): Door | null {
+    const p = this.player;
+    return p && !this.minigames.active ? doorAt(this.doors, p.position.x, p.position.y, p.position.z) : null;
+  }
+
+  /** Through a door (`CampusBootstrap.Interact`'s IntoRoom and Exit): to its place, arriving where it says. */
+  private useDoor(d: Door): boolean {
+    const place = placeOf(d.to);
+    if (!place || this.walk.busy) return false;
+    const { x, y, z, yaw } = d.arrive;
+    void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw, door: true });
+    return true;
+  }
+
+  /**
+   * The doors of the place she's in, and their names over them (the HUD's door names): from the reference's manifest
+   * (none where it doesn't load).
+   */
+  private async findDoors() {
+    this.doors = [];
+    this.signs.splice(0);
+    const at = this.place, scene = this.roomScene, load = this.placeLoads;
+    const m = await roomManifest().catch(() => null);
+    // (the place it's for may have gone meanwhile)
+    if (!m || this.disposed || this.placeLoads !== load) return;
+    // (the campus's doors on its own floor: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its
+    // doors; one with no floor under it, the dorm's, keeps its height and can't be walked to)
+    this.doors = at === CAMPUS_PLACE
+      ? campusDoors(m).map((d) => ({ ...d, at: { ...d.at, y: this.campusFloor(d.at.x, d.at.z, d.at.y) ?? d.at.y } }))
+      : roomDoorsIn(m, scene ?? at);
+    this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
+  }
+
+  /** The campus's ground under (x, z), from a step over height y down to CAMPUS_FLOOR_DROP below it (not a canopy), or null. */
+  private campusFloor(x: number, z: number, y: number): number | null {
+    return this.walkable?.groundUnder(x, z, y + STEP_UP, CAMPUS_FLOOR_DROP + STEP_UP) ?? null;
+  }
+
+  /** Whether going to `id` would load what's loaded now (a reference room: the same scene of it). */
+  private isHere(id: string): boolean {
+    const p = placeOf(id);
+    if (p?.kind !== "room") return (p?.id ?? id) === this.place;
+    return this.sceneFor(p, id) === this.roomScene;
+  }
+
+  /** The scene a reference room loads when it's asked for by `id`: a light version named, else the one it shows now. */
+  private sceneFor(place: Place, id: string): string | null {
+    return id !== place.id && place.scenes?.includes(id) ? id : sceneOf(place);
+  }
+
+  /** Go to a place: a minigame's (enterMinigame), or another place loaded in place of this one (changePlace). */
+  private goTo(id: string, arrive?: Arrival) {
+    if (isMinigame(id)) {
+      void this.enterMinigame(id);
+      return;
+    }
+    const place = placeOf(id);
+    if (place) void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, id) : null, arrive);
+  }
+
+  /**
+   * Into another place (`CampusBootstrap.Go`; port plan item 20), the walk held "moving" meanwhile: the talk ends, the
+   * members go with the campus (built again near her when she's back), the place she's in is freed and the next one
+   * loaded, with its own floor (Ground), and she arrives: at `arrive` (a door's spot), else where she left the campus,
+   * else at the room's own spawn. A place that doesn't load takes her back to the campus; a campus that doesn't load
+   * fails the walk. `scene`: a reference room's light version (else the one the room shows now: sceneOf).
+   */
+  private async changePlace(place: Place, scene: string | null, arrive?: Arrival) {
+    const p = this.player;
+    if (!p) return;
+    const done = this.walk.hold("moving");
+    this.setTalking(null);
+    p.wantSpeed = 0;
+    if (this.place === CAMPUS_PLACE) {
+      this.returnAt = { at: p.position.clone(), yaw: p.yaw };
+      for (const n of this.npcs) this.freeNpc(n);
+    }
+    p.stand.visible = p.shadow.visible = false; // (nowhere to stand till the next place is in)
+    try {
+      try {
+        await this.loadPlace(place, scene);
+      } catch (e) {
+        if (this.disposed || place.id === CAMPUS_PLACE) throw e;
+        console.warn(`[campus] ${place.id} didn't load; back to the campus`, e);
+        await this.loadPlace(placeOf(CAMPUS_PLACE)!, null);
+        arrive = undefined;
+      }
+      if (this.disposed) return;
+      this.arrive(arrive);
+    } catch (e) {
+      console.warn("[campus]", e);
+      if (!this.disposed) this.walk.setStatus("failed");
+    } finally {
+      if (!this.disposed) p.stand.visible = p.shadow.visible = true;
+      done();
+    }
+  }
+
+  /** The place she's in freed, and `place` loaded instead (its scene `scene`, or the one it shows now). */
+  private async loadPlace(place: Place, scene: string | null) {
+    // (a room the manifest hasn't is known before the campus is freed for it)
+    const id = place.kind === "room" ? scene ?? sceneOf(place) : null;
+    if (place.kind === "room") {
+      if (!id || !(await roomManifest()).scenes.some((s) => s.id === id)) throw new Error(`campus-mirror has no room ${id ?? place.id}`);
+    }
+    this.unloadPlace();
+    if (place.kind === "campus") {
+      const venue = await this.loadCampus();
+      if (this.disposed) {
+        this.daylight?.dispose();
+        this.daylight = null;
+        venue.release();
+        return;
+      }
+      this.venue = venue;
+      this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+      this.place = CAMPUS_PLACE;
+      this.applyCrowd();
+      // (the spots of members met elsewhere: their floor is the campus's)
+      for (const n of this.npcs) if (!n.spot) n.spot = this.walkable?.openSpotNear(n.data.at[0], n.data.at[2], n.data.at[1]) ?? null;
+      void this.findDoors();
+      return;
+    }
+    if (place.kind === "stage" || place.kind === "storySet") return this.loadGamePlace(place);
+    const room = await loadReferenceRoom(this.loader, id!);
+    if (this.disposed) {
+      disposeReferenceRoom(room.group);
+      return;
+    }
+    this.indoor = room;
+    this.ground.add(room.group);
+    this.walkable = new Ground(room.group, null);
+    this.scene.background = room.background;
+    // (the members in the site's own light for rooms, the character viewer's; the campus's tracks set theirs again)
+    applyLight(DEFAULT_LIGHT);
+    this.place = place.id;
+    this.roomScene = id;
+    this.findWardrobe(place, room.group);
+    void this.findDoors();
+  }
+
+  /**
+   * A game place (port plan item 22): a stage scene (a With×MEETS room, an off-campus venue), drawn still as the
+   * character viewer draws a room (LiveSetting.makeVenue without a live) but in the stage's own space, where its concerts
+   * play (item 23; room.ts's loadVenueRoom moves a concert stage's floor to the origin for the viewer's framing); or a story
+   * set as the character viewer shows it (loadStorySet).
+   */
+  private async loadGamePlace(place: Place) {
+    let group: THREE.Group;
+    if (place.kind === "stage") {
+      group = new THREE.Group();
+      group.name = `stage_${place.stage}`;
+      const index = { stage: `3d_stage_${place.stage}`, timelines: [], members: [] } as unknown as LiveIndex;
+      let ground: Ground | null = null;
+      // (its floor and its wardrobe's meshes found as it comes in, before the venue batches its renderers)
+      const venue = this.setting.makeVenue(index, null, group, {
+        loaded: (scene) => {
+          ground = new Ground(scene);
+          this.findWardrobe(place, scene);
+        },
+      });
+      group.userData.venue = venue;
+      venue.show(true);
+      if (!(await venue.whenSettled) || !ground) {
+        (ground as Ground | null)?.dispose();
+        venue.release();
+        throw new Error(`3d_stage_${place.stage} didn't load`);
+      }
+      this.walkable = ground;
+    } else {
+      const set = STORY_SETS.find((s) => s.id === place.set);
+      if (!set) throw new Error(`no story set ${place.set}`);
+      group = await loadStorySet(this.loader, set);
+      this.walkable = new Ground(group, null);
+    }
+    if (this.disposed) {
+      this.walkable?.dispose();
+      this.walkable = null;
+      disposeRoom(group);
+      return;
+    }
+    this.gameRoom = group;
+    this.still = (group.userData.venue as LiveVenue | undefined) ?? null;
+    this.ground.add(group);
+    void (group.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.(); // (a story set's top texture levels)
+    this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+    applyLight(DEFAULT_LIGHT); // (the members in the site's own light for rooms, as the character viewer draws them)
+    this.place = place.id;
+    this.gameSpawn = await this.gameSpawnOf(place);
+    void this.findDoors();
+  }
+
+  /**
+   * Where she arrives in a game place without a door (`CampusBootstrap.Go`): a member's room just inside its door (as its
+   * corridor door puts her there), a venue at its spot, a story set where its characters stand (loadStorySet puts her
+   * there, facing +z: the set taken into her frame), another stage at its origin facing +z (where the game's members
+   * stand, facing the stream's camera).
+   */
+  private async gameSpawnOf(place: Place): Promise<Arrival> {
+    const v = (x: number, y: number, z: number, yaw: number): Arrival => ({ at: new THREE.Vector3(x, y, z), yaw });
+    if (place.spawn) return v(place.spawn.x, place.spawn.y, place.spawn.z, place.spawn.yaw);
+    const m = await roomManifest().catch(() => null);
+    const d = m && gameRoomDoors(m, "dorm_corridor_day").find((x) => x.to === place.id);
+    return d ? v(d.arrive.x, d.arrive.y, d.arrive.z, d.arrive.yaw) : v(0, 0, 0, 0);
+  }
+
+  /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
+  private unloadPlace() {
+    this.placeLoads++;
+    // (the day goes with the campus: the toon shaders' light is the page's again)
+    this.daylight?.dispose();
+    this.daylight = null;
+    if (this.venue) {
+      this.venue.release();
+      this.venue = null;
+      this.setting.releaseBloom();
+    }
+    if (this.room) {
+      disposeRoom(this.room);
+      this.room.removeFromParent();
+      this.room = null;
+    }
+    if (this.indoor) {
+      this.indoor.group.removeFromParent();
+      disposeReferenceRoom(this.indoor.group);
+      this.indoor = null;
+    }
+    if (this.gameRoom) {
+      this.gameRoom.removeFromParent();
+      disposeRoom(this.gameRoom); // (a stage's venue with it)
+      if (this.still) this.setting.releaseBloom(); // (its bloom's targets, if it had a bloom volume)
+      this.gameRoom = null;
+      this.still = null;
+      this.gameSpawn = null;
+    }
+    if (this.concertRoom) {
+      disposeRoom(this.concertRoom); // (its venue released above)
+      this.concertRoom.removeFromParent();
+      this.concertRoom = null;
+    }
+    this.concertBack = null;
+    this.paths?.dispose();
+    this.paths = null;
+    // (the story ground and stage 38's ground go with the campus; a room's ground with the room)
+    const roomGround = this.walkable !== this.stage38Ground && !this.story?.shown ? this.walkable : null;
+    this.story?.dispose();
+    this.story = null;
+    this.stage38Ground?.dispose();
+    this.stage38Ground = null;
+    roomGround?.dispose();
+    this.walkable = null;
+    this.roomScene = null;
+    this.doors = [];
+    this.signs.splice(0);
+    this.wardrobe = null;
+  }
+
+  /** She arrives where `at` says, else where she left the campus (on it), else at the room's own spawn. */
+  private arrive(at?: Arrival) {
+    const p = this.player;
+    if (!p) return;
+    let to = at;
+    if (!to && this.place === CAMPUS_PLACE) to = this.returnAt ?? undefined;
+    if (!to && this.indoor) {
+      const { meta } = this.indoor;
+      const [x, eye, z] = meta.spawn.pos;
+      to = { at: new THREE.Vector3(x, eye - EYE, z), yaw: facing(meta.spawn.yaw) };
+    }
+    if (!to && this.gameRoom) to = this.gameSpawn ?? undefined;
+    if (!to) return;
+    const g = this.walkable;
+    let y: number | null | undefined;
+    if (to.door && this.place === CAMPUS_PLACE) {
+      // out of a reference door: the campus's own ground under it; none (the dorm's door, the roof's): where she last
+      // left the campus
+      y = this.campusFloor(to.at.x, to.at.z, to.at.y);
+      if (y == null && this.returnAt) {
+        to = this.returnAt;
+        y = g?.floorAt(to.at.x, to.at.z, to.at.y);
+      }
+    } else y = g?.floorAt(to.at.x, to.at.z, to.at.y);
+    const spot = y != null ? new THREE.Vector3(to.at.x, y, to.at.z) : g?.openSpotNear(to.at.x, to.at.z, to.at.y) ?? to.at;
+    p.placeAt(spot, to.yaw);
+    this.camYaw = to.yaw;
+    this.camPitch = FOLLOW.pitch;
+  }
+
+  /**
+   * Into a minigame's place (`CampusBootstrap.EnterGame`): the walk held "moving" while it builds, then its layer has the
+   * keys (each press to the game's keys; their release comes from keyup) and the stage steps and draws it.
+   */
+  private async enterMinigame(id: string) {
+    if (!this.player || this.minigames.active) return;
+    const done = this.walk.hold("moving");
+    let ok = false;
+    try {
+      ok = await this.minigames.enter(id);
+    } finally {
+      done();
+    }
+    if (!ok) {
+      if (!this.disposed) console.warn(`[campus] ${id} didn't build`);
+      return;
+    }
+    if (this.disposed) return;
+    this.placeBefore = this.place;
+    this.place = id;
+    this.drag = null;
+    this.pinch.clear();
+    this.pinchFrom = null;
+    this.closeMinigame = this.walk.openLayer("minigame", (e) => {
+      const k = e as KeyLike & { ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean };
+      if (!MINIGAME_KEYS.has(e.code) || k.ctrlKey || k.metaKey || k.altKey) return false;
+      if (!e.repeat) this.minigames.keys.press(e.code);
+      return true;
+    });
+  }
+
+  /** Out of the minigame (Esc, its Back): she's back where she was on the walk. */
+  leaveMinigame() {
+    if (!this.minigames.active) return;
+    this.minigames.leave();
+    this.place = this.placeBefore;
+    this.closeMinigame?.();
+    this.closeMinigame = null;
+  }
+
+  /**
+   * The members to meet: everyone in the data but her, on her talks. Those already met keep their spot and model, with
+   * the new talks; someone no longer met (whom she now walks as) is freed.
+   */
+  private meet(data: CampusData) {
+    this.metWith = data;
+    this.pairTalks.know(data);
+    const cid = this.player?.cid;
+    const had = new Map(this.npcs.map((n) => [n.data.cid, n]));
+    const next: Npc[] = [];
+    for (const d of data.npcs) {
+      if (d.cid === cid) continue;
+      const n = had.get(d.cid);
+      had.delete(d.cid);
+      if (n) {
+        n.data = d;
+        next.push(n);
+        continue;
+      }
+      // her spot: on open floor nearest the one the data gives, at its floor's height (not in a flower bed or a
+      // hedge, nor on a roof over it)
+      const [x, y, z] = d.at;
+      // (met elsewhere: found when she's back on the campus, loadPlace)
+      const spot = this.place === CAMPUS_PLACE ? this.walkable?.openSpotNear(x, z, y) ?? null : null;
+      next.push({
+        data: d, spot, yaw: THREE.MathUtils.degToRad(d.yaw), member: null, agent: newAgent(),
+        building: false, tries: 0, retryAt: 0, failed: false,
+      });
+    }
+    for (const n of had.values()) this.freeNpc(n);
+    this.npcs.splice(0, this.npcs.length, ...next);
+  }
+
+  private freeNpc(n: Npc) {
+    if (!n.member) return;
+    this.living.freed(n);
+    this.members = this.members.filter((m) => m !== n.member);
+    n.member.dispose();
+    n.member = null;
+  }
+
+  /**
+   * Walk as someone else (`playerKey`, a worn key; CampusBootstrap.SwitchTo), held "switching" meanwhile: the talk ends,
+   * the new member is built and put where she stood, facing her way, and she's freed; `data` (the new member's talks)
+   * says who's met. If the new one doesn't build she stays. Resolves whether it switched.
+   */
+  async walkAs(playerKey: string, data: CampusData): Promise<boolean> {
+    if (!this.player || this.walk.isHeld("switching") || this.walk.isHeld("moving")) return false;
+    const done = this.walk.hold("switching");
+    this.setTalking(null);
+    let next: CampusMember | null = null;
+    try {
+      next = await CampusMember.build(this.kit, playerKey);
+      const ok = next && (await Promise.all([next.setIdle("mot_00_00010"), next.loadGaits()]))[0] && next.walkSpeed > 0;
+      if (this.disposed || !next || !ok || !this.player) return false;
+      const old = this.player;
+      next.placeAt(old.position.clone(), old.yaw);
+      this.player = next;
+      next = null;
+      old.dispose();
+      void loadEmotionData(this.player.cid);
+      this.ground.add(this.player.stand, this.player.shadow);
+      this.meet(data);
+      return true;
+    } catch (e) {
+      console.warn("[campus] walk as", playerKey, e);
+      return false;
+    } finally {
+      next?.dispose();
+      done();
+    }
+  }
+
+  /** What the living campus asks of the stage (living.ts): its members, the talk, where you are, the paths. */
+  private livingHost(): LivingHost {
+    return {
+      residents: () => this.npcs,
+      talking: () => this.talking,
+      player: () => this.player?.position ?? null,
+      findPath: (from, to) => this.paths?.findPath(from, to) ?? null,
+      sampleFloor: (at, maxDist) => this.paths?.sampleFloor(at, maxDist) ?? null,
+      openSpot: (at) => this.walkable?.openSpotNear(at.x, at.z, at.y) ?? { x: at.x, y: at.y, z: at.z },
+      now: () => performance.now() / 1000,
+      pairExchange: (a, b, place) => this.pairTalks.next(a, b, place),
+      wantPair: (a, b) => this.pairTalks.want(a, b),
+      placeAt: (at) => this.schedule.placeAt(at.x, at.z),
+      overhearing: () => this.walk.top === "walk",
+    };
+  }
+
+  /** The line of the nearest members' chat within 10 m (living.ts), for the HUD's overheard chip, or null. */
+  overheardLine(): { speakerJa: string; ja: string; en: string | null } | null {
+    const o = this.living.overheard;
+    if (!o) return null;
+    const d = o.chat.exchange.data;
+    const speakerJa = d.npcs.find((n) => n.cid === o.speakerCid)?.ja ?? (d.as === o.speakerCid ? d.asJa : undefined) ?? "";
+    return { speakerJa, ja: o.line[0], en: o.line[1] };
+  }
+
+  /**
+   * Build the members near her (nearest first, three at a time) and free those far behind (CampusBootstrap.KeepMembers:
+   * keepMembers.ts), from where each one is now.
+   */
+  private keepNpcs() {
+    const p = this.player;
+    // (not while you switch who you walk as: who's met is known after it; on the campus only, where their spots are)
+    if (!p || this.walk.isHeld("switching") || this.walk.isHeld("moving") || this.place !== CAMPUS_PLACE) return;
+    const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
+    const far = this.lowMemory ? FAR.phone : FAR.desktop;
+    for (const n of toFree(this.npcs, PLACING, p.position, far, this.talking)) this.freeNpc(n);
+    for (const n of toBuild(this.npcs, PLACING, p.position, near, performance.now() / 1000, this.builds)) void this.buildNpc(n);
+  }
+
+  /** Her, in her uniform and her standing motion, at her spot; a build that fails is tried again later (keepMembers.ts). */
+  private async buildNpc(n: Npc) {
+    n.building = true;
+    this.builds++;
+    let m: CampusMember | null = null;
+    // (a costume that didn't load is tried again; one that loaded but can't stand isn't: CampusBootstrap.Build)
+    let outcome: "built" | "retry" | "give up" | "gone" = "retry";
+    // (the page is gone, she's who you walk as now, or you've left the campus, where her spot is)
+    const gone = () => this.disposed || !this.npcs.includes(n) || this.place !== CAMPUS_PLACE || this.walk.isHeld("moving");
+    try {
+      m = await CampusMember.build(this.kit, campusCostume(n.data.cid));
+      if (gone()) outcome = "gone";
+      else if (m) {
+        // (her standing motion, else the usual standing: without one she'd be hidden, yet offered a talk; and her walk,
+        // no run: CampusBootstrap gives the members you meet none)
+        const [own] = await Promise.all([m.setIdle(n.data.idle), m.loadGaits(false)]);
+        const standing = own || (await m.setIdle("mot_00_00010"));
+        if (gone()) outcome = "gone";
+        else if (!standing) outcome = "give up";
+        else if (m.walkSpeed <= 0) outcome = "retry"; // (her walk didn't come in: she'd stand frozen on her way)
+        else {
+          // (where she is now, on the floor there, facing her way: the living campus moved her spot)
+          const at = n.spot!;
+          m.placeAt(new THREE.Vector3(at.x, this.walkable?.floorAt(at.x, at.z, at.y) ?? at.y, at.z), n.yaw);
+          m.stand.visible = m.shadow.visible = !this.hiddenCids.has(n.data.cid); // (a show's performer: hidden while it plays)
+          this.ground.add(m.stand, m.shadow);
+          void loadEmotionData(n.data.cid); // (her story face in talks)
+          n.member = m;
+          this.members.push(m);
+          m = null;
+          buildDone(n);
+          outcome = "built";
+        }
+      }
+    } catch (e) {
+      console.warn(`[campus] ${n.data.name}:`, e);
+    } finally {
+      m?.dispose();
+      n.building = false;
+      this.builds--;
+      if (outcome === "give up" || (outcome === "retry" && !gone())) {
+        const again = outcome === "retry" && buildFailed(n, performance.now() / 1000);
+        if (!again) n.failed = true;
+        console.warn(`[campus] ${n.data.name} didn't ${outcome === "retry" ? "load" : "stand"}; ${again ? "tried again in 20 s" : "not tried again"}`);
+      }
+    }
+  }
+
+  /**
+   * Talk to her (null: the talk's over): she turns to you, the camera looks at her over your shoulder, and the talk's
+   * first line is played (talkStaging.ts; call it from the tap or key that starts the talk, so a phone lets its voice
+   * play). The talk's over: everyone back to standing and their live faces.
+   */
+  setTalking(n: Npc | null, talk?: CampusTalk) {
+    // (the one talked to before goes on to where she's headed)
+    if (this.talking && this.talking !== n) this.living.endTalk(this.talking);
+    this.talking = n;
+    this.stick = { x: 0, y: 0 };
+    this.staging.end();
+    // (the talk has the keys: its window's, Dialogue.tsx)
+    this.closeTalk?.();
+    this.closeTalk = n ? this.walk.openLayer("talk", (e) => this.talkKeys?.(e) ?? false) : null;
+    if (n && talk) {
+      this.staging.begin(talk, n.data.cid, n.member, this.player);
+      this.staging.line(0);
+    }
+    if (!n) {
+      // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked)
+      if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
+      this.beforeTalk = null;
+      return;
+    }
+    const p = this.player, m = n.member;
+    if (!p || !m) return;
+    this.beforeTalk ??= [this.camPitch, this.camDistance];
+    this.camYaw = Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z) + TALK_VIEW.turn;
+    this.camPitch = TALK_VIEW.pitch;
+    this.camDistance = TALK_VIEW.distance;
+  }
+
+  /** The talk's line `index` is shown (from the tap or key that shows it). */
+  talkLine(index: number) {
+    this.staging.line(index);
+  }
+
+  /** The member near enough to talk to, the nearest (null: nobody). */
+  nearestNpc(): Npc | null {
+    const p = this.player;
+    if (!p) return null;
+    let best: Npc | null = null, bestD = TALK_DISTANCE;
+    for (const n of this.npcs) {
+      if (!n.member) continue;
+      const d = n.member.position.distanceTo(p.position);
+      if (d < bestD) [best, bestD] = [n, d];
+    }
+    return best;
+  }
+
+  /**
+   * The campus from straight above (an orthographic view of MAP's square, the gate at the bottom), drawn once into a
+   * picture for the minimap, without her; `toMap` puts a stage point on it (0-1 across and down).
+   */
+  renderMap(px = 1024): { url: string; toMap: (x: number, z: number) => [number, number] } | null {
+    const half = MAP.size / 2;
+    const m = this.renderArea({ minX: MAP.x - half, maxX: MAP.x + half, minZ: MAP.z - half, maxZ: MAP.z + half }, px / MAP.size);
+    return m && { url: m.url, toMap: m.toUv };
+  }
+
+  /**
+   * The same over an area (m, the stage's space), `pxPerM` pixels to the metre (CampusMap.RenderArea: Places' campus, in
+   * more detail): the picture, its size, and a stage point on it (0-1 across from the left, 0-1 down from the top).
+   */
+  renderArea(area: { minX: number; maxX: number; minZ: number; maxZ: number }, pxPerM: number):
+    { url: string; width: number; height: number; toUv: (x: number, z: number) => [number, number] } | null {
+    if (!this.room) return null;
+    const width = area.maxX - area.minX, depth = area.maxZ - area.minZ;
+    const cx = (area.minX + area.maxX) / 2, cz = (area.minZ + area.maxZ) / 2;
+    const w = Math.round(width * pxPerM), h = Math.round(depth * pxPerM);
+    // looking down with the gate (+z) at the bottom: the picture's right is +x
+    const cam = new THREE.OrthographicCamera(-width / 2, width / 2, depth / 2, -depth / 2, 1, MAP.height + 60);
+    cam.position.set(cx, MAP.height, cz);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(cx, 0, cz);
+    cam.updateMatrixWorld();
+    const target = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
+    const hidden = this.everyone().map((m) => [m.stand, m.shadow] as const);
+    for (const [a, b] of hidden) a.visible = b.visible = false;
+    try {
+      this.renderer.setRenderTarget(target);
+      this.renderer.render(this.scene, cam);
+      const pixels = new Uint8Array(w * h * 4);
+      this.renderer.readRenderTargetPixels(target, 0, 0, w, h, pixels);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d")!;
+      const img = ctx.createImageData(w, h);
+      // (the target's rows are bottom-up)
+      for (let y = 0; y < h; y++) img.data.set(pixels.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+      ctx.putImageData(img, 0, 0);
+      const v = new THREE.Vector3();
+      return {
+        url: canvas.toDataURL("image/jpeg", 0.85),
+        width: w,
+        height: h,
+        toUv: (x, z) => {
+          v.set(x, 0, z).project(cam);
+          return [(v.x + 1) / 2, (1 - v.y) / 2];
+        },
+      };
+    } finally {
+      this.renderer.setRenderTarget(null);
+      target.dispose();
+      for (const [a, b] of hidden) a.visible = b.visible = true;
+    }
+  }
+
+  /** Whether she can go to a place now (`jump` takes her there): canGo, every place but a minigame not registered yet. */
+  canGoTo(id: string): boolean {
+    return canGo(id);
+  }
+
+  // ------------------------------------------------------------------ a show's hold (shows.ts)
+
+  /** Her costume now (a worn key), or null before she's in. */
+  get playerKey(): string | null {
+    return this.player?.key ?? null;
+  }
+
+  /** Back in a costume after a show (the session puts her clothes back as they were). */
+  wear(key: string): Promise<boolean> {
+    return this.metWith && key !== this.playerKey ? this.walkAs(key, this.metWith) : Promise.resolve(false);
+  }
+
+  /** No stride left over from walking (she's held). */
+  standStill() {
+    this.keys.clear();
+    this.stick = { x: 0, y: 0 };
+    if (this.player) this.player.wantSpeed = 0;
+  }
+
+  /** Her model hidden while she watches from a show's camera that hides her, and shown again. */
+  setPlayerHidden(hidden: boolean) {
+    if (this.player) this.player.stand.visible = this.player.shadow.visible = !hidden;
+  }
+
+  /** These members' walking copies hidden (none: all shown again), also any built while they're hidden. */
+  hideMembers(cids: readonly number[]) {
+    this.hiddenCids = new Set(cids);
+    for (const n of this.npcs) {
+      if (n.member) n.member.stand.visible = n.member.shadow.visible = !this.hiddenCids.has(n.data.cid);
+    }
+  }
+
+  /**
+   * The Buds' crowd on the road in from the gate (port plan item 14; the Unity walk's `CampusCrowd`): shown while her
+   * toggle has it on (B, the HUD's pill; off by default), or while a show asks for it on a computer, not on a phone
+   * (`Visible = UserEnabled || (PerformanceActive && !IsMobile)`, the user's rule, 2026-12-24). She walks through it
+   * (the walk's ground is the venue's alone). Loaded the first time it shows (LiveVenue.enableParts), hidden after.
+   */
+  get crowdOn(): boolean {
+    return this.crowdToggle;
+  }
+
+  setCrowd(on: boolean) {
+    this.crowdToggle = on;
+    this.applyCrowd();
+  }
+
+  /** The venue's crowd for a show (the session's hook), or back as her toggle has it. */
+  setShowCrowd(on: boolean) {
+    this.crowdForShow = on;
+    this.applyCrowd();
+  }
+
+  private applyCrowd() {
+    void this.venue?.enableParts({ crowd: crowdShown(this.crowdToggle, this.crowdForShow, this.lowMemory) });
+  }
+
+  /**
+   * The venue's show parts (the moving lights, screens, effects, the timelines' props) switched on for a show, in the
+   * venue already in (LiveVenue.enableParts; resolves when they're in), or off again: the walk's lighting alone.
+   */
+  setShowParts(on: boolean): Promise<void> {
+    return this.venue?.enableParts({ dmx: on, screens: on, effects: on, timelineProps: on }) ?? Promise.resolve();
+  }
+
+  /** The campus as a stage for a show's performers (liveCast.ts): its renderer, scene and camera, at the scene's origin. */
+  castHost(): CastHost {
+    const r = this.renderer;
+    return {
+      renderer: r, parent: this.ground, scene: this.scene, loader: this.loader, camera: this.camera,
+      frameCamera: () => {
+        this.camera.updateMatrixWorld();
+        return this.camera;
+      },
+      invalidate: () => {},
+      warm: (root) => warmUp(r, root, this.camera, this.scene),
+      gobos: () => this.venue?.gobos ?? null,
+    };
+  }
+
+  /** The walk as it is: her place and facing, the follow camera's angle and distance, the camera's pose and lens. */
+  saveWalk(): WalkSnapshot {
+    const p = this.player;
+    return {
+      at: p ? p.position.clone() : null, yaw: p?.yaw ?? 0,
+      camYaw: this.camYaw, camPitch: this.camPitch, camDistance: this.camDistance,
+      camera: { position: this.camera.position.clone(), quaternion: this.camera.quaternion.clone(), fov: this.camera.fov },
+    };
+  }
+
+  /** The walk put back as saved: the camera always, her place and the follow camera's angle where `place` says. */
+  restoreWalk(s: WalkSnapshot, opts: { place: boolean }) {
+    this.camera.position.copy(s.camera.position);
+    this.camera.quaternion.copy(s.camera.quaternion);
+    this.camera.up.set(0, 1, 0);
+    this.camera.fov = s.camera.fov;
+    this.camera.updateProjectionMatrix();
+    if (!opts.place) return;
+    if (s.at && this.player) this.player.placeAt(s.at, s.yaw);
+    [this.camYaw, this.camPitch, this.camDistance] = [s.camYaw, s.camPitch, s.camDistance];
+  }
+
+  /** Where she stands (for the door names), or null before she's in. */
+  get playerPosition(): THREE.Vector3 | null {
+    return this.player?.position ?? null;
+  }
+
+  /** Where she is and which way the camera looks (for the minimap). */
+  get playerPlace(): { x: number; z: number; yaw: number; camYaw: number } | null {
+    const p = this.player;
+    return p ? { x: p.position.x, z: p.position.z, yaw: p.yaw, camYaw: this.camYaw } : null;
+  }
+
+  // ------------------------------------------------------------------ input
+
+  private down = (e: PointerEvent) => {
+    // (a minigame's place has its own camera: drags and pinches don't turn the walk's under it)
+    if (this.minigames.active) return;
+    this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch.size === 2) {
+      const [a, b] = [...this.pinch.values()];
+      this.pinchFrom = Math.hypot(a.x - b.x, a.y - b.y) * this.camDistance;
+      this.drag = null;
+      return;
+    }
+    this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
+
+  private move = (e: PointerEvent) => {
+    if (this.pinch.has(e.pointerId)) this.pinch.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (this.pinch.size === 2 && this.pinchFrom) {
+      const [a, b] = [...this.pinch.values()];
+      const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      if (!this.followEnabled) {
+        // a show's camera: spreading the fingers zooms its view in, a step every PINCH_STEP px
+        const last = this.pinchLast ?? d;
+        this.onViewInput?.(0, 0, (last - d) / PINCH_STEP);
+        this.pinchLast = d;
+        return;
+      }
+      this.camDistance = THREE.MathUtils.clamp(this.pinchFrom / d, FOLLOW.minDistance, FOLLOW.distance * 2);
+      return;
+    }
+    if (!this.drag || e.pointerId !== this.drag.id) return;
+    const w = this.renderer.domElement.clientWidth || 1;
+    if (!this.followEnabled) {
+      // a show's camera: its view turned (right turns right, down looks down), within its own limits
+      const deg = THREE.MathUtils.radToDeg(DRAG_TURN);
+      this.onViewInput?.(((e.clientX - this.drag.x) / w) * deg, ((e.clientY - this.drag.y) / w) * deg, 0);
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+      return;
+    }
+    this.camYaw -= ((e.clientX - this.drag.x) / w) * DRAG_TURN;
+    this.camPitch = THREE.MathUtils.clamp(this.camPitch + ((e.clientY - this.drag.y) / w) * DRAG_TURN, FOLLOW.minPitch, FOLLOW.maxPitch);
+    this.drag.x = e.clientX;
+    this.drag.y = e.clientY;
+  };
+
+  private up = (e: PointerEvent) => {
+    this.pinch.delete(e.pointerId);
+    if (this.pinch.size < 2) this.pinchFrom = this.pinchLast = null;
+    if (this.drag?.id === e.pointerId) this.drag = null;
+  };
+
+  private wheel = (e: WheelEvent) => {
+    e.preventDefault();
+    if (this.minigames.active) return;
+    // (a show's camera: a wheel notch, 100 px or 3 lines, a step of its zoom, down zooming out; a trackpad's small deltas
+    // a share of one)
+    if (!this.followEnabled) return this.onViewInput?.(0, 0, e.deltaMode === 1 ? e.deltaY / 3 : e.deltaY / 100);
+    this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
+  };
+
+  private keyDown = (e: KeyboardEvent) => {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (this.walk.key(e)) e.preventDefault();
+  };
+
+  /** The walk's keys (when nothing's open over it): moving, and E. */
+  private walkKey = (e: KeyLike): boolean => {
+    if (this.moveKey(e)) return true;
+    if (e.code === "KeyE" && !e.repeat) return this.walk.interact();
+    return this.hudKeys?.(e) ?? false;
+  };
+  /** A movement key held (the walk's, and a show's while she walks in its crowd). */
+  moveKey(e: KeyLike): boolean {
+    if (!MOVE_KEYS.has(e.code)) return false;
+    this.keys.add(e.code);
+    return true;
+  }
+  private keyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+    this.minigames.keys.release(e.code);
+  };
+  private blur = () => {
+    this.keys.clear();
+    this.minigames.keys.clear();
+  };
+
+  /** The push asked for, in the camera's frame (x right, y forward, length 0-1), and whether she runs. */
+  private push(): { x: number; y: number; run: boolean } {
+    const k = this.keys;
+    const kx = (k.has("KeyD") || k.has("ArrowRight") ? 1 : 0) - (k.has("KeyA") || k.has("ArrowLeft") ? 1 : 0);
+    const ky = (k.has("KeyW") || k.has("ArrowUp") ? 1 : 0) - (k.has("KeyS") || k.has("ArrowDown") ? 1 : 0);
+    if (kx || ky) {
+      const l = Math.hypot(kx, ky);
+      // keys run; Shift walks
+      return { x: kx / l, y: ky / l, run: !(k.has("ShiftLeft") || k.has("ShiftRight")) };
+    }
+    const l = Math.hypot(this.stick.x, this.stick.y);
+    return { x: this.stick.x, y: this.stick.y, run: l > WALK_PUSH };
+  }
+
+  // ------------------------------------------------------------------ frames
+
+  private moveMember(m: CampusMember, dt: number) {
+    const dist = m.step(dt);
+    const g = this.walkable;
+    if (!g || dist <= 0) return;
+    const from = m.position;
+    // her step along her facing; against a wall or a hedge, what's left of it along each of the two level axes, so she
+    // slides along it instead of stopping dead
+    const dx = Math.sin(m.yaw) * dist, dz = Math.cos(m.yaw) * dist;
+    for (const [sx, sz] of [[dx, dz], [dx, 0], [0, dz]]) {
+      const len = Math.hypot(sx, sz);
+      if (len < 1e-4) continue;
+      const dir = new THREE.Vector3(sx / len, 0, sz / len);
+      const go = Math.min(len, g.clearance(from, dir, len));
+      if (go < len * 0.5) continue;
+      const x = from.x + dir.x * go, z = from.z + dir.z * go;
+      const y = g.floorAt(x, z, from.y);
+      if (y === null) continue; // no floor there within a step: a drop or a wall's top
+      from.set(x, y, z);
+      return;
+    }
+  }
+
+  private tick = (now: number) => {
+    this.raf = requestAnimationFrame(this.tick);
+    const dt = Math.min(0.1, (now - this.last) / 1000);
+    this.last = now;
+    const p = this.player;
+    if (p && this.minigames.active) {
+      // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself
+      p.wantSpeed = 0;
+      p.step(dt);
+      this.minigames.update(dt);
+      p.finish(dt);
+      setToonTime(now / 1000);
+      this.minigames.render();
+      this.onTick?.();
+      return;
+    }
+    if (p) {
+      const push = this.push();
+      const l = Math.min(1, Math.hypot(push.x, push.y));
+      // (a show that lets her walk in its crowd holds the walk busy, but not her)
+      const free = this.walk.isHeld("performing") || (this.walk.top === "walk" && !this.walk.busy);
+      if (l > 0.05 && free && !this.held) {
+        // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
+        // when looking along +z)
+        p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
+        p.wantSpeed = push.run && p.runSpeed > 0 ? p.runSpeed : p.walkSpeed * Math.min(1, l / WALK_PUSH);
+      } else p.wantSpeed = 0;
+      this.moveMember(p, dt);
+    }
+    // the living campus and its clock: on the campus, on the walk, in talks and under the map (CampusBootstrap ticks it
+    // there); under a list, in a show or in a room the members stand where they are
+    const top = this.walk.top;
+    if (this.walk.status === "ready" && this.place === CAMPUS_PLACE && (top === "walk" || top === "talk" || top === "map")) this.living.tick(dt);
+    else this.living.hold();
+    // the link's place, once the walk is free (`CampusBootstrap.GoToStartAt`: tried once)
+    if (this.startAt && this.walk.status === "ready" && !this.walk.busy) {
+      const id = this.startAt;
+      this.startAt = null;
+      this.jump(id);
+    }
+    this.npcCheck -= dt;
+    if (this.npcCheck <= 0) {
+      this.npcCheck = 0.5;
+      this.keepNpcs();
+    }
+    for (const n of this.npcs) {
+      const m = n.member;
+      if (!m) continue;
+      // (where she heads, and how fast, is the living campus's: living.ts)
+      // her cloth and rig thinned out with distance (member.ts lodLevel)
+      if (p) m.setLod(lodLevel(m.lodLevel, m.position.distanceTo(p.position), this.lowMemory));
+    }
+    for (const m of this.members) this.moveMember(m, dt);
+    this.staging.update(dt);
+    for (const m of this.everyone()) m.finish(dt);
+    this.staging.afterMembers(dt);
+    setToonTime(now / 1000);
+    if (this.followEnabled) this.placeCamera(dt);
+    this.onFrame?.(dt);
+    this.camera.updateMatrixWorld();
+    this.daylight?.frame(now / 1000, this.camera);
+    this.staging.draw(this.camera);
+    if (this.venue) {
+      // (the hour's light, or the game's night once a show holds the walk, before the venue's lighting reads it; the story
+      // ground for the hour and month, or stage 38 as it was for a show)
+      this.applyDaylight();
+      this.keepStoryGround();
+      // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
+      // held by day)
+      const t = this.showTime ?? CAMPUS_LIGHT.at;
+      this.venue.update(t, { playing: true, rate: 1, dt, camera: this.camera });
+      // the crowd, once it's on: a show's on its clock; on the walk, the house lights' stretch before the show looped
+      // (CROWD_LOOP_S from the walk's time), so it moves, as it waits for the show
+      this.venue.updateCrowd(this.showTime ?? CAMPUS_LIGHT.at + ((now / 1000) % CROWD_LOOP_S), this.camera);
+    }
+    // (a game room's venue, still, as the character viewer runs it)
+    if (!this.venue && this.still) this.still.update(0, { playing: false, rate: 1, dt, camera: this.camera });
+    this.setting.render(this.camera, true, this.venue ?? this.still);
+    this.onTick?.();
+  };
+
+  /** The camera behind her (camYaw, camPitch), pulled in where something stands between it and her. */
+  private placeCamera(dt: number) {
+    const p = this.player;
+    if (!p) return;
+    const target = p.position.clone();
+    target.y += p.headHeight() - 0.1;
+    const back = new THREE.Vector3(
+      -Math.sin(this.camYaw) * Math.cos(this.camPitch),
+      Math.sin(this.camPitch),
+      -Math.cos(this.camYaw) * Math.cos(this.camPitch),
+    );
+    let d = this.camDistance;
+    const eye = target.clone().addScaledVector(back, d);
+    // (indoors only what faces her stops it: a shell seen from behind, a room's open side, lets it through)
+    const hit = this.walkable?.sightline(target, eye, this.place !== CAMPUS_PLACE);
+    if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
+    this.camera.position.copy(target).addScaledVector(back, d);
+    // (its own up and lens, which a show's camera may have tilted or zoomed)
+    this.camera.up.set(0, 1, 0);
+    if (this.camera.fov !== WALK_FOV) {
+      this.camera.fov = WALK_FOV;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(target);
+    void dt;
+  }
+
+  resize() {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    if (!w || !h) return;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.resizeObserver.disconnect();
+    const canvas = this.renderer.domElement;
+    canvas.removeEventListener("pointerdown", this.down);
+    window.removeEventListener("pointermove", this.move);
+    window.removeEventListener("pointerup", this.up);
+    window.removeEventListener("pointercancel", this.up);
+    canvas.removeEventListener("wheel", this.wheel);
+    window.removeEventListener("keydown", this.keyDown);
+    window.removeEventListener("keyup", this.keyUp);
+    window.removeEventListener("blur", this.blur);
+    this.minigames.leave();
+    this.staging.end();
+    this.staging.tears.dispose();
+    this.walk.onChange = this.walk.onLeaveWalk = undefined;
+    for (const m of this.everyone()) m.dispose();
+    this.members = [];
+    this.player = null;
+    this.unloadPlace();
+    this.setting.dispose();
+    this.kit.dispose();
+    this.ktx2.dispose();
+    this.renderer.dispose();
+    canvas.remove();
+  }
+}
+
+/** Whether `o` is `parent` or under it. */
+function isWithin(o: THREE.Object3D, parent: THREE.Object3D): boolean {
+  for (let n: THREE.Object3D | null = o; n; n = n.parent) if (n === parent) return true;
+  return false;
+}
