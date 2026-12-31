@@ -1,13 +1,14 @@
 import * as THREE from "three";
 import { warmUp } from "../engine/gpuWarmup";
+import { RECEIVE, reachOf } from "./referenceShade";
 
 /**
  * The reference's shadow maps for its buildings in the walk (docs/campus.md "The reference's buildings"; issue #858): its
  * `pipeline.js` (Vb: r(), g(), drawNear, y()'s far map) and `campus.js` makeMaterial's depth materials, below its high
  * quality (its 'mid': a near map of 1024 px, a far one of 1024 on phones and 2048 on computers, the near one drawn again
  * every 18 m). Its programs (referenceOutdoor.ts) read both (`uNear`, `uFar`, sampler2DShadow, and `uNearM`, `uFarM`)
- * in their shadowAt(). Only the reference's own pieces cast into them, as only they read them: stage 38's buildings
- * don't, and the reference's pieces cast nothing onto stage 38 or the members (the walk's light draws those).
+ * in their shadowAt(). Only the reference's own pieces cast into them; by day stage 38's relit surfaces and the members
+ * read them too (referenceShade.ts: RECEIVE, bound here, and where its shadows can fall).
  *
  * Its programs take positions as the reference's world and their vertex stage moves them into the walk's
  * (`viewMatrix * uRefShiftM`), so the maps are drawn by cameras in the walk's space, at the reference's centres moved
@@ -74,6 +75,12 @@ export class ReferenceShadows {
   private farCam = new THREE.OrthographicCamera(...FAR.box);
   private nearCam = new THREE.OrthographicCamera(...NEAR.box);
   private farDue = true;
+  /** The hour is a day's (stage 38 and the members take its shadows; the walk's Night is the game's own). */
+  private byDay: boolean;
+  /** She's on the campus (not in a minigame or a room drawn over it): receivers look only then. */
+  private onCampus = true;
+  /** Its programs have the sun's, sky's and ground's light that receivers need (referenceShade.ts). */
+  private receives: boolean;
   /** Where the near map was drawn from (the walk's space); far off: drawn at the next update(). */
   private nearAt = new THREE.Vector3(1e9, 0, 0);
   private at = new THREE.Vector3();
@@ -85,13 +92,14 @@ export class ReferenceShadows {
 
   /**
    * `shared`: the uniforms all its programs share (the maps', the sun's, the shift's); `group`: its pieces, at the shift,
-   * those that cast with a ShaderMaterial of theirs and no `userData.noShadow`; `choose`: its trees and props chosen for a
-   * map's camera (the walk's space) before it's drawn.
+   * those that cast with a ShaderMaterial of theirs and no `userData.noShadow`; `byDay`: the hour it's lit for is a day's;
+   * `choose`: its trees and props chosen for a map's camera (the walk's space) before it's drawn.
    */
   constructor(
     private renderer: THREE.WebGLRenderer, coarse: boolean, private shared: Record<string, { value: unknown }>, private group: THREE.Object3D,
-    private choose: (mode: "near" | "far", camera: THREE.Camera) => void = () => {},
+    byDay: boolean, private choose: (mode: "near" | "far", camera: THREE.Camera) => void = () => {},
   ) {
+    this.byDay = byDay;
     for (const k of ["uNear", "uFar", "uNearM", "uFarM", "uSunDir", "uLod", "uRefShiftM"]) if (!shared[k]) throw new Error(`campus-mirror's programs have no ${k}`);
     this.far = shadowTarget(coarse ? FAR_SIZE.coarse : FAR_SIZE.fine);
     this.scene.matrixWorldAutoUpdate = false;
@@ -102,6 +110,16 @@ export class ReferenceShadows {
     shared.uNearM.value = (shared.uNearM.value as THREE.Matrix4).clone();
     shared.uFarM.value = (shared.uFarM.value as THREE.Matrix4).clone();
     renderer.domElement.addEventListener("webglcontextrestored", this.restored);
+    const bound = [["uRefNearM", "uNearM"], ["uRefFarM", "uFarM"], ["uRefSunDir", "uSunDir"], ["uRefSun", "uSun"], ["uRefSky", "uSky"], ["uRefGround", "uGround"], ["uRefShift", "uRefShift"]];
+    this.receives = bound.every(([, own]) => shared[own]);
+    if (!this.receives) console.warn("[campus] the reference's programs lack its light: its shadows stay on its own pieces");
+    else {
+      const r = RECEIVE;
+      r.uRefNear.value = this.near.depthTexture;
+      r.uRefFar.value = this.far.depthTexture;
+      for (const [k, own] of bound) r[k].value = shared[own].value; // (the same vectors and matrices, set as its own are)
+    }
+    this.sunMoved();
   }
 
   /** The casters as the group has them now: stand-ins for those that came, those that went let go; returns those that came. */
@@ -156,6 +174,7 @@ export class ReferenceShadows {
     } finally {
       u.uLod.value = 0;
     }
+    this.reach(); // (what came casts where nothing did)
   }
 
   /** Whether a piece stands in what the near map's camera saw when last drawn (pipeline.js castsNear). */
@@ -204,17 +223,25 @@ export class ReferenceShadows {
     }
   }
 
-  /** The sun moved (pipeline.js setMood: both maps drawn anew). */
-  sunMoved() {
+  /** The sun moved (pipeline.js setMood: both maps drawn anew); `byDay`: an hour of the day's, not the walk's Night. */
+  sunMoved(byDay = this.byDay) {
     this.farDue = true;
+    this.byDay = byDay;
+    RECEIVE.uRefDawn.value = this.shared.uDawn?.value ?? 0;
+    RECEIVE.uRefDusk.value = this.shared.uDusk?.value ?? 0;
+    RECEIVE.uRefReachN.value = 0; // (until the far map is drawn for it)
   }
 
   /**
    * Each frame, before the picture (pipeline.js render()): the far map after the sun moved, the near one round the camera
    * once it's come NEAR_STEP from where that was drawn.
    */
-  update(camera: THREE.Camera) {
+  update(camera: THREE.Camera, onCampus: boolean) {
     const u = this.shared, shift = u.uRefShiftM.value as THREE.Matrix4;
+    if (onCampus !== this.onCampus) {
+      this.onCampus = onCampus;
+      if (!this.farDue) this.reach();
+    }
     if (this.farDue) {
       this.farDue = false;
       // (y(): the whole campus, every piece, the details hidden as small included, as campus.js flora.choose('far') shows them)
@@ -225,12 +252,33 @@ export class ReferenceShadows {
         u.uLod.value = 0;
       }
       this.nearAt.set(1e9, 0, 0);
+      this.reach();
     }
     camera.getWorldPosition(this.at);
     if (this.nearAt.distanceTo(this.at) > NEAR_STEP) {
       this.nearAt.copy(this.at);
       this.draw(this.near, this.nearCam, this.at, NEAR.away, u.uNearM.value as THREE.Matrix4, true);
     }
+  }
+
+  /** Where on the campus its shadows can fall now (referenceShade.ts reachOf), by day; none at night. */
+  private reach() {
+    const spheres: THREE.Sphere[] = [];
+    if (this.byDay && this.onCampus && this.receives) {
+      for (const mesh of this.casters.keys()) {
+        if (mesh.name === "land") continue; // (culled details too: the far map has them)
+        const many = mesh as THREE.InstancedMesh;
+        if (many.isInstancedMesh && many.count === 0) continue;
+        // (an instanced one: all its placements; else its model's)
+        if (many.isInstancedMesh && !many.boundingSphere) many.computeBoundingSphere();
+        const s = many.isInstancedMesh ? many.boundingSphere : mesh.geometry.boundingSphere;
+        if (s) spheres.push(s.clone().applyMatrix4(mesh.matrixWorld));
+      }
+    }
+    const boxes = reachOf(spheres, this.shared.uSunDir.value as THREE.Vector3);
+    const out = RECEIVE.uRefReach.value as THREE.Vector4[];
+    boxes.forEach((b, i) => out[i].copy(b));
+    RECEIVE.uRefReachN.value = boxes.length;
   }
 
   /**
@@ -272,6 +320,10 @@ export class ReferenceShadows {
 
   dispose() {
     this.renderer.domElement.removeEventListener("webglcontextrestored", this.restored);
+    if (RECEIVE.uRefNear.value === this.near.depthTexture) { // (not another stage's, made since)
+      RECEIVE.uRefReachN.value = 0;
+      RECEIVE.uRefNear.value = RECEIVE.uRefFar.value = null;
+    }
     for (const t of [this.far, this.near]) {
       t.depthTexture?.dispose();
       t.dispose();

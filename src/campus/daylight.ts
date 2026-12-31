@@ -6,6 +6,7 @@ import type { LiveVenue } from "../live/liveVenue";
 import { CampusBlossom } from "./blossom";
 import type { Occluders } from "./occluders";
 import { Hides } from "./hides";
+import { RECEIVE, receiveInLightbake } from "./referenceShade";
 import type { Ground } from "./ground";
 import {
   DAY_GLSL, DAY_INTENSITY, LIGHTS, RECOLOR, dayColour, percentile90, recolorOf, relit, shade, sunLight,
@@ -267,15 +268,18 @@ export class CampusDaylight {
       Math.min(1, mid[0] / noon[0]), Math.min(1, mid[1] / noon[1]), Math.min(1, mid[2] / noon[2]), THREE.SRGBColorSpace);
   }
 
-  /** A relit renderer's material made ready for the day: DAY_GLSL in its shader, its uniforms at the night's values. */
+  /**
+   * A relit renderer's material made ready for the day: DAY_GLSL in its shader, its uniforms at the night's values; a
+   * lightbake one also takes the reference's buildings' shadows by day (referenceShade.ts).
+   */
   private prepare(m: THREE.Material) {
     if (this.days.has(m)) return;
     const day: DayUniforms = { uDayEven: { value: 0 }, uDayRecolor: { value: RECOLOR.none } };
     this.days.set(m, day);
     const sm = m as THREE.ShaderMaterial;
     if (sm.isShaderMaterial) {
-      Object.assign(sm.uniforms, day);
-      sm.fragmentShader = patchLightbake(sm.fragmentShader);
+      Object.assign(sm.uniforms, day, RECEIVE);
+      sm.fragmentShader = receiveInLightbake(patchLightbake(sm.fragmentShader));
       sm.needsUpdate = true;
       return;
     }

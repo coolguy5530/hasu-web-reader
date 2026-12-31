@@ -74,7 +74,7 @@ export class LakePlace {
 
   /** Each frame: its pieces streamed round the camera, its details shown or hidden by how near and big they are (referenceOutdoor.ts update). */
   update(camera: THREE.PerspectiveCamera) {
-    this.outdoor.update(camera);
+    this.outdoor.update(camera, false); // (not the campus: nothing of the walk takes its shadows here)
   }
 
   dispose() {

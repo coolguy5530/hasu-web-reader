@@ -523,7 +523,8 @@ export class ReferenceOutdoor {
    */
   async castShadows(camera: THREE.Camera, stop: () => boolean): Promise<void> {
     try {
-      this.shadows ??= new ReferenceShadows(this.renderer, this.coarse, this.shared, this.group, (mode, cam) => this.chooseFor(mode, cam));
+      this.shadows ??= new ReferenceShadows(this.renderer, this.coarse, this.shared, this.group, !!this.mood && SITE_MOOD[this.mood] !== "night",
+        (mode, cam) => this.chooseFor(mode, cam));
     } catch (e) {
       console.warn("[campus] the reference's shadows:", e);
       return;
@@ -593,7 +594,7 @@ export class ReferenceOutdoor {
     u.uRefExpo.value = colours.expo;
     this.paneMat.color.set(PANE[site]);
     for (const k of AT_NIGHT) for (const o of this.named[k] ?? []) o.visible = site === "night";
-    this.shadows?.sunMoved();
+    this.shadows?.sunMoved(site !== "night");
   }
 
   /** campus.js turnOf: where a mesh comes in the draw order (null: it keeps its place). */
@@ -634,7 +635,7 @@ export class ReferenceOutdoor {
    * streamed around her asked for (what the camera sees first), its details hidden where they're small or far, its trees,
    * props and grass chosen for the view, and the draw order.
    */
-  update(camera: THREE.PerspectiveCamera) {
+  update(camera: THREE.PerspectiveCamera, onCampus: boolean) {
     if (!this.standing || !this.stream) return;
     const c = this.refCamera, u = this.shared;
     camera.updateMatrixWorld();
@@ -652,7 +653,7 @@ export class ReferenceOutdoor {
     if (this.hold) this.stream.update(this.hold.x, this.hold.z, null);
     else this.stream.update(c.position.x, c.position.z, c);
     // (the shadow maps as due, before the view's details and trees are chosen: they choose their own)
-    this.shadows?.update(camera);
+    this.shadows?.update(camera, onCampus);
     this.stream.cull(c.position, c.fov);
     this.flora?.update(c, this.renderer, this.named);
     this.arrange(c.position);
