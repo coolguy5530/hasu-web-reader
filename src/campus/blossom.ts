@@ -4,8 +4,7 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createLightbakeMaterial } from "../live/stageLighting";
 import { VenueEffects, type EffectsTimelineJson } from "../live/timelineEffects";
 import type { Ground } from "./ground";
-import { CHERRY_TREES, CROWN, crown, petalSystem, seeded } from "./blossomLook";
-import { toWalk } from "./referenceSpace";
+import { CHERRY_TREES, CROWN, cherryTrees, crown, petalSystem, seeded } from "./blossomLook";
 
 /**
  * Spring's blossom on the campus (the Unity walk's `CampusDaylight.Plant` and `Petal`; docs/data-not-from-the-dump.md,
@@ -51,13 +50,12 @@ export class CampusBlossom {
     const random = seeded(38);
     const roots: [number, number, number][] = [];
     const m = new THREE.Matrix4(), place = new THREE.Matrix4(), q = new THREE.Quaternion();
-    for (const [unityX, refZ] of CHERRY_TREES) {
-      // (stage 38's Unity x is the page's -x; the reference's space is the walk's 6.3 m further -z, referenceSpace.ts)
-      const { x, z } = toWalk(-unityX, 0, refZ);
+    for (const { x, z } of cherryTrees()) {
       // (each tree's turns drawn whether it's planted or not, so a tree left out doesn't turn the rest)
       const sprays = crown(random);
       const y = ground.groundUnder(x, z, 30, 60);
       if (y === null) continue;
+      // (the petals' emitters in stage 38's Unity frame: the page's x mirrored)
       roots.push([-x, y + CROWN.up, z]);
       const ids: number[] = [];
       this.planting.push({ x, z, ids });
