@@ -445,7 +445,7 @@ every door's size (`DOOR_SPECS`). Its space is the site's: the 2nd hall's doors 
   rooftop, and With×MEETS's club room (03) and lesson room (07).
 - **The minigames' places** (as the Unity walk's ids): tea's way out goes to the reference's club room, the boxes' to its
   dorm corridor; fishing and rafting are on the mirror's lake, the beta only (D5).
-- The council room and the field stage (kept, D8) come with their own items (28, 28b).
+- The council room (kept, D8) comes with its own item (28); the field stage (28b) is in, "The field stage" below.
 
 Versions: the reference's rooms load their default light for now (the clock and the day pick among them later, items
 4 and 29), except the 2nd hall, in its Bloom Garden Party dressing under the walk's switch (on at the start, as the Unity
@@ -699,6 +699,43 @@ distance.
   flood fill with her step rules reaches O6's porch from stage 38's outfield road at (−200, 170) (30,897 m²).
 - Where the reference's terrain meets stage 38's flat grass west of the club building, the edge is uneven (the
   reference blends the two over the whole campus; the rest of its terrain comes with the next step).
+
+### The field stage (`fieldStage.ts`, `scripts/make_campus_bgp.py`; the port's item 28b, 2026-12-31)
+
+Under the Bloom Garden Party switch (on at the start), the 蓮を散歩 mirror's field stage stands on the running track and
+its festival on the campus, as in the Unity walk (`FieldStage`, `BloomGardenPartyMirror`; hasu-campus #177, #186): not
+the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, served on the beta only (D5).
+
+- **Where from**: hasu-campus's `Local/bgp.bin` (its `tools/make_bgp.py`, from the private backup's raw scene: the
+  site's own colours by day baked into the vertices, its flowers' light per flower), converted by `make_campus_bgp.py`
+  into `live/campus-mirror/bgp/bgp.glb` (uploaded 2026-12-31 with the user's OK): x mirrored into the walk's space, the
+  positions 16-bit over each piece's box (KHR_mesh_quantization, under 2.5 mm), normals as bytes, the flowers' light and
+  cell as bytes, the pictures as lossless WebP. 28 pieces and 8 pictures: 47.6 MB raw, 29.5 MB as the GLB, 11.1 MB as
+  the bucket stores it (Brotli). Not the reference's outdoor scene (above): its `live-sceneB` (the closed curtain) and
+  `live-theme` (the opening set's picture) are `never` there, so it can't give the three sets.
+- **Drawn** as the Unity walk's three shaders draw them, ported to GLSL: `MirrorUnlit` (the vertex colour as it is, a
+  picture lit by it, or a placed prop lit by its normal with the site's day light), `MirrorFlower` (the site's atlas,
+  tinted, swaying 8 mm) and `MirrorFairyLight` (billboards added onto what's behind, twinkling). Without the Unity walk's
+  fog. The stalls, posts, urns, pillars, lanterns and open hatches are instanced at their placements.
+- **Its sets**: the opening set's picture, the closed curtain, the open set's staircase and windows, one at a time. E on
+  the thrust or the field in front of it, within 3 m of its edge (`walkState.ts` ACTS' `curtain`, after a talk and a
+  show's start, before the doors): "Close the curtain", "Open the curtain", "Restore the opening set". The set is kept
+  while she's elsewhere and while the switch is off. The festival's lit hatches and fairy lights show at Night (the
+  walk's clock; not changed while a show holds the walk).
+- **When**: loaded once the walk is up on the campus with the switch on (phones too, as the reference's buildings), in
+  the background; it goes with the campus. The switch turned off takes it away, on brings it back. The Unity walk reloads
+  the campus for the switch; here only the stage comes or goes. On a computer it's about 70 MB of pictures with their
+  mipmaps and 25 MB of models on the GPU (not yet measured on a phone).
+- **Floor and paths**: the stage's colliding pieces (`live-set` and each set's) are `Ground`s of their own, joined to the
+  walk's (the set up now's only: E swaps it without planning the members' paths again, as the Unity walk's NavMesh kept
+  the set it was built with); the paths are planned again when the stage comes or goes (the Unity walk's NavMesh was
+  built again then), and everyone is put on the floor under where they stood, looked for from 6 m above
+  (`CampusBootstrap.Reground`: over the open staircase, under the trusses, down to the field).
+- **Checked** in headless Chrome (2026-12-31), against the Unity walk's pictures (hasu-campus #186's `sets.jpg`,
+  `festival.jpg`): from 40 m out on the field the three sets as E cycles them, the open staircase from its foot
+  ("Restore the opening set" there), the festival's stalls, arches and bunting by day and at Night (the lit hatches and
+  fairy lights on), the switch off (no stage, no floor) and on again. Its floor built in 57 ms. Its one show, Hana Sakeba,
+  stays skipped (the user, 2026-12-30).
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
