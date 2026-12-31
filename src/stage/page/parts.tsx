@@ -12,6 +12,8 @@ import { lookup } from "../english";
 const CARDS = "/assets/live/idol-stage/cards";
 export const jacketUrl = (s: Song) => assetUrl(`${CARDS}/jacket/${s.jacket ?? s.id}.webp`);
 export const artUrl = (card: number) => assetUrl(`${CARDS}/art/${card}.webp`);
+/** a card's member cut out for the deck screens (export_stage_cards.py chara), by the card's series */
+export const figureUrl = (series: number) => assetUrl(`${CARDS}/chara/${series}.webp`);
 export const skillIconUrl = (icon: number) => assetUrl(`${SKILL_ICONS}/${icon}.webp`);
 /** the game marks a skill's own numbers with $…$ and its colours with [..] */
 export const plain = (text: string) => text.replaceAll("$", "").replace(/\[[^\]]*\]/g, "");

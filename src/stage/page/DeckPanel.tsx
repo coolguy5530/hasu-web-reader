@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { MemberBadge } from "../../components/MemberBadge";
 import { FOCUS } from "../../components/readerFocus";
@@ -7,11 +7,38 @@ import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../libra
 import { CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
-import { CardFace, Words, facesReady, loadFaces, rarityName } from "./parts";
+import { CardFace, Words, facesReady, figureUrl, loadFaces, rarityName } from "./parts";
 import { PillView } from "../../components/LoadingPill";
 import { en } from "../english";
 
 const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`;
+
+/**
+ * A member's place as the game's deck screens lay it out (DeckCharaView in DeckEditGridCell and QuestLiveStandbyGridCell, 262 × 400,
+ * three to a row): the name along the top (frameName, to 36 down), the main card at the top right (CardMain: 10 from the right, 36
+ * down, 148 wide), the side cards under it from the right (grid: 10 from the right and bottom, 108 wide, 8 apart), the main card's
+ * figure (CharaImage: its bottom right corner 107 from the right and 154 up, charaImageScale 0.82). Our panel, names and cards.
+ */
+const CELL = { w: 262, h: 400, name: 36 };
+const MAIN = [10, 36, 148] as const;
+const SIDES = [10, 10, 108, 8] as const;
+const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
+/** the first card drawn's mark at a card's top right corner (ImageAceMark, 36 across) */
+const ACE = 36;
+const pct = (v: number) => `${v * 100}%`;
+
+/** the cut-out of a main card's member (`image_deck_frame_chara_<series>`); a card without one shows none */
+function Figure({ series }: { series: number }) {
+  const [size, setSize] = useState<{ series: number; w: number; h: number } | null>(null);
+  const [failed, setFailed] = useState(0);
+  if (failed === series) return null;
+  const shown = size?.series === series ? size : null;
+  return (
+    <img src={figureUrl(series)} alt="" loading="lazy" decoding="async" className={`absolute max-w-none ${shown ? "" : "invisible"}`}
+      onLoad={(e) => setSize({ series, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={() => setFailed(series)}
+      style={shown ? { right: pct(FIGURE.right / CELL.w), bottom: pct(FIGURE.bottom / CELL.h), width: pct((shown.w * FIGURE.scale) / CELL.w), height: pct((shown.h * FIGURE.scale) / CELL.h) } : undefined} />
+  );
+}
 
 /** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
 export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
@@ -151,35 +178,40 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
       </div>
       <div className="relative mt-3">
         <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
-        <ul className={`grid grid-cols-3 gap-x-3 gap-y-4 transition-opacity sm:grid-cols-5 md:grid-cols-3 lg:grid-cols-5 ${coming ? "opacity-50" : ""}`}>
+        <ul className={`grid grid-cols-3 gap-x-3 gap-y-3 transition-opacity ${coming ? "opacity-50" : ""}`}>
           {places.map((chara) => {
             const [, main, ...sides] = slot(chara);
             const n = sideSlots(term, chara);
-            const stacked = !isFree(chara) && n === 2;
             const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
-            const face = (id: number, place: 1 | 2 | 3, className: string) => {
+            const figure = byId.get(main)?.series;
+            const face = (id: number, place: 1 | 2 | 3, width: number, style: CSSProperties) => {
               const c = byId.get(id);
               return (
-                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`block ${className} rounded-md ${FOCUS}`}
+                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`absolute block rounded-md ${FOCUS}`} style={{ ...style, width: pct(width / CELL.w) }}
                   aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
                   {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
                     : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+                  {c && id === deck.ace && (
+                    <span className="absolute -right-1 -top-1 flex aspect-square items-center justify-center rounded-full bg-action text-ink" style={{ width: pct(ACE / width) }}>
+                      <Star size="60%" fill="currentColor" aria-hidden />
+                    </span>
+                  )}
                 </button>
               );
             };
             return (
-              <li key={chara}>
-                <p className="mb-1 flex items-center gap-1.5 text-xs text-muted">
+              <li key={chara} className="relative aspect-[262/400] overflow-hidden rounded-lg bg-surface">
+                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale) */}
+                {figure && <Figure series={figure} />}
+                <p className="absolute inset-x-0 top-0 flex items-center gap-1.5 bg-surface/80 px-[5%] text-xs text-muted" style={{ height: pct(CELL.name / CELL.h) }}>
                   {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
                   <span className="truncate">{name}</span>
                 </p>
-                {/* a member's two side cards (103rd term and before) stack beside the main one; one is as big as it */}
-                <div className="flex items-end gap-1">
-                  {!isFree(chara) && face(main, 1, stacked ? "w-[62%]" : "min-w-0 flex-1")}
-                  <span className={`flex gap-1 ${isFree(chara) ? "w-full" : `min-w-0 flex-1 ${stacked ? "flex-col" : ""}`}`}>
-                    {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, "min-w-0 flex-1"))}
-                  </span>
-                </div>
+                {!isFree(chara) && face(main, 1, MAIN[2], { right: pct(MAIN[0] / CELL.w), top: pct(MAIN[1] / CELL.h) })}
+                {/* the side cards in a row under it, from the right (grid: UpperRight); a free slot has only them */}
+                {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, SIDES[2], {
+                  right: pct((SIDES[0] + (n - 1 - i) * (SIDES[2] + SIDES[3])) / CELL.w), bottom: pct(SIDES[1] / CELL.h),
+                }))}
               </li>
             );
           })}
