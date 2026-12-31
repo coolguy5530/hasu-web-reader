@@ -92,14 +92,14 @@ const ROOM_DOOR_FOR_CAMERA = new THREE.Box3().setFromCenterAndSize(
 
 /**
  * Where a camera is stopped only by what's drawn towards it (the Unity walk's `forCamera` places, `CampusPlaces`: its
- * rooms, the club room and studio, the story sets): the reference's rooms but the music halls, the members' With×MEETS
- * rooms, the studio (24) and the story sets. Elsewhere (the campus, the music halls, 31, the off-campus venues) every
+ * rooms, the club room and studio, the story sets): the reference's rooms but the music halls, the studio (24) and the
+ * story sets (Kozue's and Megumi's rooms among them). Elsewhere (the campus, the music halls, 31, the off-campus venues) every
  * surface stops it.
  */
 function camerasSideOnly(p: Place | null): boolean {
   if (!p) return false;
   if (p.kind === "room") return !p.id.startsWith("music_hall");
-  return p.kind === "storySet" || (p.kind === "stage" && (!!p.owner || p.id === "24"));
+  return p.kind === "storySet" || p.id === "24";
 }
 
 /** Where the segment from `from` to `to` first enters `box` (m from `from`), or null; none from inside it (Unity's casts). */
@@ -1053,10 +1053,10 @@ export class CampusStage {
   }
 
   /**
-   * A game place (port plan item 22): a stage scene (a With×MEETS room, an off-campus venue), drawn still as the
+   * A game place (port plan item 22): a stage scene (the studio, 31, an off-campus venue), drawn still as the
    * character viewer draws a room (LiveSetting.makeVenue without a live) but in the stage's own space, where its concerts
    * play (item 23; room.ts's loadVenueRoom moves a concert stage's floor to the origin for the viewer's framing); or a story
-   * set as the character viewer shows it (loadStorySet).
+   * set as the character viewer shows it (loadStorySet), a member's room in its own frame (`ownSpace`).
    */
   private async loadGamePlace(place: Place) {
     let group: THREE.Group;
@@ -1084,7 +1084,7 @@ export class CampusStage {
       const set = STORY_SETS.find((s) => s.id === place.set);
       if (!set) throw new Error(`no story set ${place.set}`);
       // (a member's room in its own space, as the reference's rooms: its door where theirs are; doors.ts gameRoomDoors)
-      group = await loadStorySet(this.loader, set, { ownSpace: !!place.owner });
+      group = await loadStorySet(this.loader, set, { ownSpace: !!place.ownSpace });
       this.walkable = new Ground(group, null);
       this.findWardrobe(place, group);
     }
@@ -2366,7 +2366,7 @@ export class CampusStage {
 
   /** In a member's room, where a camera's line from `from` to `to` meets its door (m from `from`), or null. */
   private memberRoomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
-    if (!placeOf(this.place)?.owner) return null;
+    if (!(this.indoor || this.gameRoom) || !placeOf(this.place)?.owner) return null;
     return entersBox(ROOM_DOOR_FOR_CAMERA, from, to, this.doorRay, this.doorAt);
   }
 

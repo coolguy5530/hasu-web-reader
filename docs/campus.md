@@ -541,12 +541,12 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   updated at 0) but in the stage's own space, where its concerts play (item 23): `loadVenueRoom` moves a concert stage's
   floor to the origin for the viewer's framing, which the walk doesn't. Members are in the site's light for rooms.
 - **Wardrobes** (part 2; Unity's `CampusRooms`): in her own room F and the Wardrobe button open her wardrobe (the side
-  list), and E by it ("Open the wardrobe", within 0.8 m of its footprint, Kozue's 1.1, Kosuzu's 1.2). The reference's
+  list), and E by it ("Open the wardrobe", within 0.8 m of its footprint, Kosuzu's 1.2). The reference's
   nine rooms are the story's own-room sets (`Sc_bg006_Ownroom_Kah…`) laid out as the With×MEETS rooms, so the Unity
   walk's spots (picked by eye with the user, 2026-12-23), x mirrored, land by the same furniture; Sayaka's and Izumi's
   clothes are named in the reference (`SayB_cloth`, `ClothA`/`ClothB`), so theirs are those meshes (the user,
   2026-12-30); Kozue's and Megumi's are the Unity walk's own (Megumi's clothes stand, `cloth_stand` in her story set as in
-  her With×MEETS room; Kozue's chest of drawers at her bed's foot, `main` in her story set). As in Unity, only in her own room: someone walked as who has none (outside the eleven) has no wardrobe.
+  her With×MEETS room; Kozue's chest of drawers at her bed's foot, `wood_shelf` in her story set). As in Unity, only in her own room: someone walked as who has none (outside the eleven) has no wardrobe.
   Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
 
@@ -564,8 +564,9 @@ and Megumi's (stages 11 and 12) were still stream sets. Now:
   the character viewer's framing about her) and the doors, the arrival and the door's camera box stay where they were.
 - Their ids stay `11` and `12` (links, `GAME_ROOM_DOORS`) and their names livelocations' (梢自室, 慈自室); their card
   pictures are the sets' room tiles. Their wardrobes are found by name in the set (`findWardrobe` now runs for story sets
-  too): Megumi's `cloth_stand`, Kozue's `main`, the chest of drawers at her bed's foot that the Unity walk picked in her
-  With×MEETS room.
+  too): Megumi's `cloth_stand`, Kozue's `wood_shelf` (the chest of drawers at her bed's foot that the Unity walk picked in her
+  With×MEETS room, the sweets on it), in reach as any wardrobe (0.8 m: no chair stands before it here, as in the
+  With×MEETS room, where Unity gave it 1.1). A story set loads in its own frame only where its place says so (`ownSpace`).
 - Arriving there looks down 6° (a member's room) and the camera rule is the story sets' (`camerasSideOnly`).
 - Checked in the page: in from the corridor's doors 24 and 10 and back out (her spot just inside, the wardrobe found,
   the camera 1.25 m back framed by the doorway), and each wardrobe looked at.

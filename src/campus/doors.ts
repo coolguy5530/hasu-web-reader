@@ -93,9 +93,9 @@ export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
 }
 
 /**
- * Kozue's and Megumi's rooms (the game's With×MEETS rooms 11 and 12, places.ts) behind two of the reference corridor's
- * unused doors (the user, 2026-12-30: Kozue between Kaho's 23 and Ginko's 25, Megumi beside Rurino's 11, units together
- * as the reference has them). Each door's z: the corridor's Door mesh has all 33 of its doors 3.31 m apart, these at
+ * Kozue's and Megumi's rooms (places "11" and "12": their story sets, laid out as the reference's rooms; places.ts)
+ * behind two of the reference corridor's unused doors (the user, 2026-12-30: Kozue between Kaho's 23 and Ginko's 25,
+ * Megumi beside Rurino's 11, units together as the reference has them). Each door's z: the corridor's Door mesh has all 33 of its doors 3.31 m apart, these at
  * 2.65 and 3.18 (measured 2026-12-30), the reference's neighbours less that spacing.
  */
 export const GAME_ROOM_DOORS: { door: number; place: string; next: number }[] = [
@@ -106,11 +106,11 @@ export const GAME_ROOM_DOORS: { door: number; place: string; next: number }[] = 
 const DOOR_SPACING = 3.31;
 
 /**
- * The game rooms' doors as the reference's own dorm rooms have theirs (same shell, the door where the With×MEETS rooms
- * have it): in the corridor, a door on its wall (doors 18+ on the −x side, suite-layout.js TA) leading in as the
- * corridor's other doors do (their `arrive`); in the room, its door (`DORM_ROOM_DOOR`) leading back out as the
- * reference's rooms on that side do. From the manifest's own doors (their neighbour's z less the spacing too), so the two
- * follow it.
+ * The game rooms' doors as the reference's own dorm rooms have theirs (the same shell and door: the reference's rooms are
+ * the story's own-room sets, as Kozue's and Megumi's are): in the corridor, a door on its wall (doors 18+ on the −x
+ * side, suite-layout.js TA) leading in as the corridor's other doors do (their `arrive`); in the room, its door
+ * (`DORM_ROOM_DOOR`) leading back out as the reference's rooms on that side do. From the manifest's own doors (their
+ * neighbour's z less the spacing too), so the two follow it.
  */
 export function gameRoomDoors(m: DoorManifest, scene: string): Door[] {
   const corridor = SCENE_VARIANTS.get("dorm_corridor_day")!;

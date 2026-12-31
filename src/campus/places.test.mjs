@@ -105,7 +105,8 @@ test("Kozue's and Megumi's rooms are their story sets' most complete versions, b
   ]);
   assert.deepEqual([placeOf("11").owner, placeOf("12").owner], [1021, 1023]);
   assert.deepEqual([placeOf("11").parent, placeOf("11").reach], ["dorm_corridor_day", "door"]);
-  assert.deepEqual([placeOf("11").wardrobe.named, placeOf("12").wardrobe.named], [["main"], ["cloth_stand"]]);
+  assert.deepEqual([placeOf("11").wardrobe.named, placeOf("12").wardrobe.named], [["wood_shelf"], ["cloth_stand"]]);
+  assert.deepEqual([placeOf("11").ownSpace, placeOf("12").ownSpace, placeOf("ppadv141_hall").ownSpace], [true, true, undefined]);
   assert.ok(!PLACES.some((p) => p.kind === "stage" && p.owner), "no member's room is a With×MEETS stream set any more");
 });
 
