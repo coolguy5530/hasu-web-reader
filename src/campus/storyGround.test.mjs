@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { coverAt, coverOf, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, FRAMES, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
+import { coverAt, coverOf, cutGrounds, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, FRAMES, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
 
 test("the versions by month and hour (CampusStoryGround.VersionsOf)", () => {
   assert.deepEqual(versionsOf("spring", "Morning"), { courtyard: "ppadv139_courtyard", gate: "ppadv164_schoolgate_spring" });
@@ -111,6 +111,27 @@ test("the courtyard's grass cut from under the gate's paving: dropped under it, 
   // the 12 under it dropped; grass well under the paving (0.5 m, more than ON_IT) isn't what it covers
   const low = { ...grass, pos: pos.map((c, k) => (k % 3 === 1 ? -0.5 : c)) };
   assert.equal(cutUnderPaving(low, at).off.ind.length, ind.length);
+});
+
+test("cutGrounds (the worker's job, #964): the gate's pieces cut as cutPiece cuts them, the grass from under the paving kept", () => {
+  const strip = (y) => ({
+    pos: [2, y, 1, 8, y, 1, 8, y, 3, 2, y, 3], nrm: Array(12).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)),
+    uv0: Array(8).fill(0), uv1: Array(8).fill(0), ind: [0, 2, 1, 0, 3, 2],
+  });
+  const tris = (p) => p.ind.flatMap((i) => p.pos.slice(i * 3, i * 3 + 3));
+  // the courtyard's ground: x 0 to 5, z 0 to 4 at y 0; a grass square under the paving strip
+  const courtyard = [0, 0, 0, 5, 0, 4, 5, 0, 0, 0, 0, 0, 0, 0, 4, 5, 0, 4];
+  const grass = { pos: [3, 0, 1.5, 4, 0, 1.5, 4, 0, 2.5, 3, 0, 2.5], nrm: Array(12).fill(0).map((_, i) => (i % 3 === 1 ? 1 : 0)), uv0: Array(8).fill(0), uv1: Array(8).fill(0), ind: [0, 2, 1, 0, 3, 2] };
+  const r = cutGrounds({ courtyard, steps: [], gate: [{ piece: strip(0.5), paving: false }, { piece: strip(0.1), paving: true }], grass: [grass] });
+  const c = coverOf(courtyard);
+  assert.deepEqual(tris(r.gate[0]), tris(cutPiece(strip(0.5), false, c)));
+  assert.deepEqual(tris(r.gate[1]), tris(cutPiece(strip(0.1), true, c)));
+  assert.equal(r.kept, (r.gate[0].ind.length + r.gate[1].ind.length) / 3);
+  // (the paving lies 0.1 m over the grass: within ON_IT, so the grass under it goes)
+  assert.equal(r.grass.length, 1);
+  assert.equal(r.grass[0].off.ind.length + r.grass[0].edge.ind.length, 0);
+  // no paving kept: the grass isn't cut
+  assert.equal(cutGrounds({ courtyard, steps: [], gate: [{ piece: strip(0.5), paving: false }], grass: [grass] }).grass.length, 0);
 });
 
 test("the walk's copies of the sets leave out every piece FRAMES hides (scripts/make_campus_story_sets.py)", () => {

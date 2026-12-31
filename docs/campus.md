@@ -166,6 +166,14 @@ laid on the campus walk"): one campus, no separate story areas.
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
   6: a person passes between them). Everyone is put on its floor when it changes.
+- **Off the page** (since 2026-12-31, #964): the cuts and the floor's bounding volume tree took one frame of 283-317 ms
+  as the story ground was laid (headless Chrome, M5 Max, the Mac to itself: about 140 ms of cutting and 160 of the tree).
+  Now the pieces are gathered a mesh at a time (`referenceTasks.ts` slices), cut in the campus's worker
+  (`storyGroundLook.ts` cutGrounds, run by `referenceJobs.ts` storyCuts), and the floor's two parts (the sets as they'll
+  show, stage 38 but its pieces under them) gathered the same way with their trees built in the worker
+  (`Ground.buildOffPage`), all before it shows. The longest frame round it is now 67-117 ms (the set's GLB parse, still on
+  the page); the frames over 50 ms in the 12 s after the walk is ready add up to 217-384 ms, from 367-684. The floor is
+  the same: 280,391 triangles either way, and the same floor at 2,000 points.
 - **Shows** play on stage 38 as it was: the sets step aside (`shown`) while the walk is held "performing", and stage 38's
   ground comes back.
 - **The day's trees** step aside where a laid set has cherries of its own (the spring gate's: its sakura materials' areas,
