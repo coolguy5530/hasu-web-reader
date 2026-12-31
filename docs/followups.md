@@ -391,8 +391,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
   its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data).
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
-  three.js port's items 10–14: #763, #772, #773, #776, #778), and the music halls' twelve concerts (item 23: #819, #824);
-  left: the off-campus venues' seven (item 23, track F), With×MEETS streams in their rooms;
+  three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
+  #819, #824, #826); left: With×MEETS streams in their rooms;
   other recordings on campus spots **(ask)** per case.
 - **The stages' own audience figures have no bodies** (#818) (2026-12-30, from the port's item 23, PR #819): the stage
   GLBs keep the figures' nodes (`audience_001_Lod3_OneAnimator`, `Mob001`: the 1st hall's start area comes from them) but
