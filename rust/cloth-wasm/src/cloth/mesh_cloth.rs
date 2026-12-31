@@ -77,6 +77,31 @@ pub struct MeshClothSim {
 
 
 impl MeshClothSim {
+    /// The cloth moved by a rigid motion of the world (PbdParticleSystem::rebase), and each particle's rotation from its
+    /// animated neighbourhood to its simulated one with it (both turned: conjugated), the build pose's from it (turned).
+    pub fn rebase(&mut self, rot: Quat, vec: Vec3) {
+        self.sys.rebase(rot, vec);
+        let inv = q_inv(rot);
+        let turn = |a: &mut [f64], conj: bool| {
+            let mut o = 0usize;
+            while o + 3 < a.len() {
+                let mut q = q_mul(rot, [a[o], a[o + 1], a[o + 2], a[o + 3]]);
+                if conj {
+                    q = q_mul(q, inv);
+                }
+                a[o] = q[0];
+                a[o + 1] = q[1];
+                a[o + 2] = q[2];
+                a[o + 3] = q[3];
+                o += 4;
+            }
+        };
+        turn(&mut self.rot, true);
+        if let Some(rb) = self.rot_b.as_mut() {
+            turn(rb, false);
+        }
+    }
+
     pub fn capture_anim(&mut self, node_mats: &[f32]) {
         if self.targets.is_empty() {
             return;

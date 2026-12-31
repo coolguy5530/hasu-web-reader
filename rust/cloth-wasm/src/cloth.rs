@@ -32,7 +32,7 @@ use bone_cloth::BoneClothSim;
 use collider::{ExternalCapsule, PbdCollider};
 use config::ClothCreatePayload;
 use drape::{ThighLiftState, set_up_magica_drape};
-use math::{mat4_from_f32_slice, mat4_scale_x_or_one};
+use math::{Quat, Vec3, mat4_from_f32_slice, mat4_scale_x_or_one};
 use mesh_cloth::MeshClothSim;
 
 pub struct ClothSim {
@@ -203,6 +203,20 @@ impl ClothSim {
         for m in &mut self.mesh_cloths {
             m.sys.needs_reset = true;
             m.restore_meshes();
+        }
+    }
+
+    /// Every cloth and collider moved by a rigid motion of the world (`rot`, a turn about the vertical, then `vec`): the
+    /// body was put down somewhere else (a seamless doorway's change of space) and its cloth goes on as it was.
+    pub fn rebase(&mut self, rot: Quat, vec: Vec3) {
+        for c in &mut self.colliders {
+            c.rebase(rot, vec);
+        }
+        for b in &mut self.bone_cloths {
+            b.sys.rebase(rot, vec);
+        }
+        for m in &mut self.mesh_cloths {
+            m.rebase(rot, vec);
         }
     }
 
@@ -475,6 +489,12 @@ pub extern "C" fn cloth_destroy(handle: u32) {
 #[unsafe(no_mangle)]
 pub extern "C" fn cloth_reset(handle: u32) {
     with_sim(handle, |sim| sim.reset());
+}
+
+/// ClothSim::rebase: the rotation as a quaternion (x, y, z, w), then the translation.
+#[unsafe(no_mangle)]
+pub extern "C" fn cloth_rebase(handle: u32, qx: f64, qy: f64, qz: f64, qw: f64, tx: f64, ty: f64, tz: f64) {
+    with_sim(handle, |sim| sim.rebase([qx, qy, qz, qw], [tx, ty, tz]));
 }
 
 #[unsafe(no_mangle)]

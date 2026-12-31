@@ -6,7 +6,7 @@ use super::config::ColliderInit;
 use super::math::{
     Mat4, QUAT_IDENTITY, Quat, VEC3_ZERO, Vec3, closest_segments, mat4_extract_rotation_quat,
     mat4_scale, mat4_transform_point, q_angle_to, q_inv, q_mul, q_rotate, q_slerp, segment_param,
-    v3_dist_sq, v3_len, v3_lerp, v3_normalize,
+    v3_add, v3_dist_sq, v3_len, v3_lerp, v3_normalize,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -434,5 +434,24 @@ impl PbdCollider {
 
     pub fn reset_prev(&mut self) {
         self.has_prev = false;
+    }
+
+    /// Moves every pose it remembers by a rigid motion of the world (`rot` then `vec`): the body put down somewhere else
+    /// with nothing else changed (cloth.ts PbdCollider.rebase). The next frame's pose, moved the same, is no jump.
+    pub fn rebase(&mut self, rot: Quat, vec: Vec3) {
+        let p = |v: Vec3| v3_add(q_rotate(rot, v), vec);
+        self.world_a = p(self.world_a);
+        self.world_b = p(self.world_b);
+        self.last_a = p(self.last_a);
+        self.cur_a = p(self.cur_a);
+        self.cur_b = p(self.cur_b);
+        self.prev_a = p(self.prev_a);
+        self.prev_b = p(self.prev_b);
+        self.world_normal = q_rotate(rot, self.world_normal);
+        self.cur_normal = q_rotate(rot, self.cur_normal);
+        self.world_q = q_mul(rot, self.world_q);
+        self.last_q = q_mul(rot, self.last_q);
+        self.prev_q = q_mul(rot, self.prev_q);
+        self.cur_q = q_mul(rot, self.cur_q);
     }
 }
