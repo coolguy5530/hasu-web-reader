@@ -17,7 +17,7 @@ export const STEP_UP = 0.45;
 export const STEP_DOWN = 0.9;
 export const RADIUS = 0.25;
 /** A surface this level (normal's y) is floor; steeper is wall. */
-const LEVEL = 0.6;
+export const LEVEL = 0.6;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
 
@@ -222,6 +222,22 @@ export class Ground {
       return hit.distance;
     }
     return null;
+  }
+
+  /** The first surface along the ray from `from` along `dir` (unit) within `far` (m), as a point (the debug mode's teleport). */
+  hit(from: THREE.Vector3, dir: THREE.Vector3, far: number): THREE.Vector3 | null {
+    this.caster.set(from, dir);
+    this.caster.far = far;
+    return this.caster.intersectObject(this.mesh, false)[0]?.point ?? null;
+  }
+
+  get triangleCount(): number {
+    return (this.geometry.getIndex()?.count ?? 0) / 3;
+  }
+
+  /** Its triangles drawn with `material` (the debug mode's collision view): the same geometry, not a copy; never disposes it. */
+  drawn(material: THREE.Material): THREE.Mesh {
+    return new THREE.Mesh(this.geometry, material);
   }
 
   dispose() {

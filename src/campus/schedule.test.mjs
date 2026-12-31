@@ -72,3 +72,10 @@ test("mirrored from the Unity walk's space into npcs.json's", () => {
   assert.equal(s.placeAt(-90, 10), "gym");
   assert.equal(s.placeAt(0, 200), null);
 });
+
+test("the debug mode's clock rate runs the day that many times faster", () => {
+  const s = new CampusSchedule();
+  s.rate = 60;
+  s.advance(SLOT_S / 60);
+  assert.equal(s.slot, "Lunch");
+});
