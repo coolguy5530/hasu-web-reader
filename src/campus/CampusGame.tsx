@@ -33,6 +33,9 @@ import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, ques
 import { QuestTracker } from "./quests/QuestTracker";
 import { QuestSceneWindow } from "./quests/QuestSceneWindow";
 import { sceneTalk } from "./quests/sceneLines";
+import { AudioMixer } from "../AudioMixerSingleton";
+import { voicePart } from "./voiceData";
+import { voiceUrl } from "./chatVoice";
 import { sceneFrame } from "./quests/sceneFrame";
 import { useQuestWaypoint } from "./quests/useQuestWaypoint";
 
@@ -113,13 +116,25 @@ export default function CampusGame() {
     if (!s || !frame || !step || !scenario || s.walk.taken) return false;
     // (each of the cast the step shows, in her costume there; one only heard isn't built)
     const costumes = new Map(Object.entries(step.costumesByCharacter).map(([cid, keys]) => [Number(cid), keys[0]] as const));
+    const talk = sceneTalk(scenario.turns, step);
+    // (its first voice started in this tap and held: the cast loads after it, and a phone plays a voice only from a
+    // gesture; the staging's playVoice of the same part goes on from the hold)
+    const first = voicePart(talk.lines[0]);
+    if (first) {
+      AudioMixer.playVoice(voiceUrl(first[0]), { startSec: first[1], endSec: first[2] });
+      AudioMixer.holdVoice();
+    }
     setScene3d({ ready: false });
-    void s.playQuestScene(sceneTalk(scenario.turns, step), frame, costumes).then((ok) => {
+    void s.playQuestScene(talk, frame, costumes).then((r) => {
       if (stage.current !== s) return;
-      if (ok) setScene3d((was) => (was ? { ready: true } : was));
+      if (r === "started") setScene3d((was) => (was ? { ready: true } : was));
       else {
         setScene3d(null);
-        setNote("Couldn't load the scene.");
+        // (closed while it loaded, or let go: no note)
+        if (r === "failed") {
+          AudioMixer.stopVoice();
+          setNote("Couldn't load the scene.");
+        }
       }
     });
     return true;
@@ -141,6 +156,12 @@ export default function CampusGame() {
     stage.current?.endQuestScene();
     setScene3d(null);
   }, []);
+  // (the stage let the scene go itself, its place going: its window closes)
+  useEffect(() => {
+    if (!madeStage) return;
+    madeStage.onSceneDropped = () => setScene3d(null);
+    return () => void (madeStage.onSceneDropped = undefined);
+  }, [madeStage]);
 
   useEffect(() => {
     const s = new CampusStage(host.current!);

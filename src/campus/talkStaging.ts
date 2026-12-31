@@ -79,13 +79,12 @@ export class TalkStaging<K = object> {
 
   /**
    * A story quest's scene starts (quests/sceneStage.ts, M8): its whole cast by cid, on the story's own set, so every motion
-   * plays, seated ones too (the set's chairs are where the story has them). A line without a speaker is the first
-   * speaker's; the voices are fetched as a talk's.
+   * plays, seated ones too (the set's chairs are where the story has them). A voiced line without a speaker flaps no
+   * one's mouth (no fallback "her": the story names none); the voices are fetched as a talk's.
    */
   beginScene(talk: CampusTalk, cast: Map<number, CampusMember>) {
     this.end();
-    const first = talk.lines.find((l) => l[3])?.[3] ?? cast.keys().next().value ?? 0;
-    this.talk = new Stage(talk, first, cast, this.tears, true);
+    this.talk = new Stage(talk, 0, cast, this.tears, true);
     this.tears.begin(cast, talk.lines.map((l) => l[4]));
     prefetchVoices(talk);
   }

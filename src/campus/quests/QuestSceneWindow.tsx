@@ -143,6 +143,8 @@ export function QuestSceneWindow({ part, scenario, step, walk, touch, scene3d, o
         return true;
       }
       if (enter) {
+        // (nothing's shown while a 3D scene's cast loads: Enter can't complete it then)
+        if (scene.current && !scene.current.ready) return true;
         if (shown.current >= actionsNow.current.n - 1) {
           AudioMixer.stopVoice();
           actionsNow.current.onComplete();

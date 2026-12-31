@@ -24,6 +24,7 @@ import { TalkStaging } from "./talkStaging";
 import { StoryDof } from "../engine/storyDof";
 import { InspixBloom, depthStencilTexture } from "../live/bloom";
 import { Occluders, seeThrough } from "./occluders";
+import { AudioMixer } from "../AudioMixerSingleton";
 import { QuestScene, type SceneActor } from "./quests/sceneStage";
 import type { SceneFrame } from "./quests/sceneFrame";
 import { TalkCamera, canWatch, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
@@ -1295,11 +1296,7 @@ export class CampusStage {
   private unloadPlace() {
     this.talkCam.stop();
     // (a quest's scene goes with its place)
-    if (this.questScene) {
-      this.endQuestScene();
-      this.questScene?.stop();
-      this.questScene = null;
-    }
+    this.dropQuestScene();
     this.watchedChat = null;
     this.placeLoads++;
     this.freeHosts();
@@ -1739,34 +1736,41 @@ export class CampusStage {
     return !!this.questScene?.holds;
   }
 
+  /** Called when the stage lets a quest's scene go itself (its place going), for the page to close its window. */
+  onSceneDropped?: () => void;
+
   /**
    * A quest step's scene where it happens (quests/sceneStage.ts): its cast built in their costumes (`costumes`: a worn
    * key by cid), the walk held while they load, you hidden while it plays; then its first line through the story's
-   * camera, blended in. False where it couldn't start (a costume that didn't build or stand, the place left meanwhile).
+   * camera, blended in. "failed" where it couldn't start (a costume that didn't build or stand), "superseded" where it
+   * was let go meanwhile (ended, another asked for, the place left, the page gone).
    */
-  async playQuestScene(talk: CampusTalk, frame: SceneFrame, costumes: Map<number, string>): Promise<boolean> {
+  async playQuestScene(talk: CampusTalk, frame: SceneFrame, costumes: Map<number, string>): Promise<"started" | "failed" | "superseded"> {
     this.endQuestScene();
     const load = ++this.sceneLoads, at = this.placeLoads;
     const done = this.walk.hold("switching");
-    const built = new Map<number, CampusMember>();
     const t0 = performance.now();
-    try {
-      await Promise.all([...costumes].map(async ([cid, key]) => {
-        const m = await CampusMember.build(this.kit, key);
-        if (!m) return;
-        built.set(cid, m);
-        // (standing first, so she's drawn: the scene's motions take over from it)
-        if (!(await m.setIdle("mot_00_00010"))) built.delete(cid), m.dispose();
-      }));
-    } catch (e) {
-      console.warn("[campus] quest scene cast", e);
-    } finally {
-      done();
+    // (each on its own: one that throws doesn't leave the others to finish unfreed)
+    const results = await Promise.allSettled([...costumes].map(async ([cid, key]) => {
+      const m = await CampusMember.build(this.kit, key);
+      if (!m) return null;
+      // (standing first, so she's drawn: the scene's motions take over from it)
+      if (await m.setIdle("mot_00_00010").catch(() => false)) return [cid, m] as const;
+      m.dispose();
+      return null;
+    }));
+    done();
+    const built = new Map<number, CampusMember>();
+    for (const r of results) {
+      if (r.status === "fulfilled" && r.value) built.set(r.value[0], r.value[1]);
+      else if (r.status === "rejected") console.warn("[campus] quest scene cast", r.reason);
     }
-    if (this.disposed || load !== this.sceneLoads || at !== this.placeLoads || built.size < costumes.size) {
+    const current = !this.disposed && load === this.sceneLoads && at === this.placeLoads;
+    if (!current || built.size < costumes.size) {
       for (const m of built.values()) m.dispose();
-      if (!this.disposed && built.size < costumes.size) campusLog(`quest scene: ${costumes.size - built.size} of its cast didn't build`, "warn");
-      return false;
+      if (!current) return "superseded";
+      campusLog(`quest scene: ${costumes.size - built.size} of its cast didn't build`, "warn");
+      return "failed";
     }
     campusLog(`quest scene: ${talk.lines.length} lines, ${built.size} of its cast built (${Math.round(performance.now() - t0)} ms)`);
     this.setTalking(null);
@@ -1788,7 +1792,7 @@ export class CampusStage {
     this.staging.beginScene(talk, built);
     this.staging.line(0);
     this.questScene.begin(this.cameraPose(), 0);
-    return true;
+    return "started";
   }
 
   /** The scene's line `index` shown (from the tap or key that shows it, so a phone lets its voice play). */
@@ -1799,14 +1803,15 @@ export class CampusStage {
   }
 
   /**
-   * The scene's over (or let go): its staging ends, its cast is freed, and you stand where the story last had Kaho (you,
-   * as the scene played you) on the floor there, else where you were; the camera blends back to behind you.
+   * The scene's over (or its load let go): its voice stops, the camera blends back to behind you, who'll stand where the
+   * story last had Kaho (you, as the scene played you) on the floor there, else where you were. Its cast stay through the
+   * blend, and go when it's done (finishQuestScene). Once it's blending back, nothing more.
    */
   endQuestScene() {
     this.sceneLoads++;
     const q = this.questScene;
-    if (!q) return;
-    this.staging.end();
+    if (!q?.holds) return;
+    AudioMixer.stopVoice();
     const p = this.player;
     const mine = p ? q.poses.get(p.cid) : undefined;
     if (p && mine) {
@@ -1815,14 +1820,31 @@ export class CampusStage {
       p.placeAt(spot, yawFromUnity(mine.yaw));
       this.camYaw = p.yaw;
     }
-    if (p) p.stand.visible = p.shadow.visible = true;
-    this.hideMembers([]);
     if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
     this.beforeTalk = null;
     q.end(this.cameraPose());
+  }
+
+  /** The blend back done (or the scene let go at once): its staging ends, its cast go, you and the members are back. */
+  private finishQuestScene() {
+    if (!this.questScene) return;
+    this.questScene.stop();
+    this.questScene = null;
+    this.staging.end();
     for (const m of this.sceneCast) m.dispose();
     this.sceneCast = [];
-    if (!q.active) this.questScene = null;
+    if (this.player) this.player.stand.visible = this.player.shadow.visible = true;
+    this.hideMembers([]);
+  }
+
+  /** The scene let go at once by the stage (its place going, the page going), the page told. */
+  private dropQuestScene() {
+    this.sceneLoads++;
+    if (!this.questScene) return;
+    if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
+    this.beforeTalk = null;
+    this.finishQuestScene();
+    this.onSceneDropped?.();
   }
 
   /** The talk's line `index` is shown (from the tap or key that shows it); a host's last line meets her. */
@@ -2590,7 +2612,7 @@ export class CampusStage {
         const pose = this.cameraPose();
         this.questScene.frame(dt, pose);
         this.setCameraPose(pose);
-        if (!this.questScene.active) this.questScene = null;
+        if (!this.questScene.active) this.finishQuestScene();
       }
       // (a talk through the story's cameras, or the blend back from one, over the follow camera)
       if (this.talkCam.active) {
@@ -2831,6 +2853,9 @@ export class CampusStage {
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
     this.minigames.leave();
+    // (a quest's scene and its cast first: everyone below is who's left)
+    this.onSceneDropped = undefined;
+    this.dropQuestScene();
     this.staging.dispose();
     this.talkCam.stop();
     this.storyDof?.dispose();
