@@ -1,4 +1,5 @@
-import { placeOf } from "../places.ts";
+import { CAMPUS, placeOf } from "../places.ts";
+import type { CampusPlace } from "../npcs.ts";
 import type { ListItem } from "../lists/CampusList.tsx";
 import type { DaySlot } from "../schedule.ts";
 import type { Season } from "../season.ts";
@@ -16,22 +17,40 @@ const EN_TRANSLATION_ORDER = ["en_curated", "en_riimuda", "en_idolst", "en_hasuk
 const BLANK_BG_ID = "story_bg_image_000";
 
 /**
+ * The outdoor campus spots' names: the campus data's zones (`public/data/campus/npcs.json`, the story's own background
+ * notes' place words; route.test.mjs checks they match), and the cafeteria by its notes' 学食.
+ */
+export const SPOT_NAMES: Readonly<Record<CampusPlace, { ja: string; en: string }>> = {
+  gate: { ja: "正門前", en: "Main gate" },
+  front: { ja: "校舎前", en: "In front of the school" },
+  courtyard: { ja: "中庭", en: "Courtyard" },
+  hall2: { ja: "第二音楽堂前", en: "2nd music hall" },
+  gym: { ja: "体育館前", en: "Gym" },
+  cafeteria: { ja: "学食", en: "Cafeteria" },
+};
+
+/** A step's place as named: its campus spot's, else the place table's. */
+function namesOf(step: QuestStep): { ja?: string; en: string } | null {
+  if (step.mode === "2d" || !step.placeId) return null;
+  if (step.placeId === CAMPUS && step.campusSpot) return SPOT_NAMES[step.campusSpot];
+  return placeOf(step.placeId);
+}
+
+/**
  * Player-facing place label for a step (English-primary, matching `CampusList` / `places.ts`).
  * Never exposes internal scenario-writer `bgNote` comments:
- * - Mapped 3D steps (`step.placeId != null`): `placeOf(step.placeId)?.en`.
+ * - Mapped 3D steps (`step.placeId != null`): its campus spot's name (`SPOT_NAMES`), else `placeOf(step.placeId)?.en`.
  * - Unmapped 2D steps (`step.mode === "2d"`): `""` (never invents a place name).
  */
 export function stepPlaceLabel(step: QuestStep): string {
-  if (step.mode === "2d" || !step.placeId) return "";
-  return placeOf(step.placeId)?.en ?? "";
+  return namesOf(step)?.en ?? "";
 }
 
 /** Secondary Japanese place name from `places.ts` for mapped 3D steps when distinct from `.en`, else null. */
 export function stepPlaceSubLabel(step: QuestStep): string | null {
-  if (step.mode === "2d" || !step.placeId) return null;
-  const place = placeOf(step.placeId);
-  if (!place?.ja || place.ja === place.en) return null;
-  return place.ja;
+  const names = namesOf(step);
+  if (!names?.ja || names.ja === names.en) return null;
+  return names.ja;
 }
 
 /** Display name for a step, falling back to a caller-provided neutral label (e.g. part label) without inventing names. */
@@ -39,10 +58,14 @@ export function stepDisplayName(step: QuestStep, fallbackLabel = ""): string {
   return stepPlaceLabel(step) || fallbackLabel;
 }
 
-/** Concise objective text shown in `QuestTracker`: "Go to <place>" for 3D steps or "Play scene" for 2D steps. */
-export function stepObjectiveText(step: QuestStep): string {
+/**
+ * Concise objective text shown in `QuestTracker`: "Go to <place>" for 3D steps (the place alone once she's `here`), or
+ * "Play scene" for 2D steps.
+ */
+export function stepObjectiveText(step: QuestStep, here = false): string {
   if (step.mode === "2d") return "Play scene";
   const name = stepPlaceLabel(step);
+  if (here && name) return name;
   if (step.placeReach === "list") {
     return name ? `Go to ${name} (Places)` : "Go to place (Places)";
   }

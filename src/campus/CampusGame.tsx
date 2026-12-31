@@ -32,6 +32,7 @@ import { useQuest } from "./quests/useQuest";
 import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, questStepListItems } from "./quests/questUi";
 import { QuestTracker } from "./quests/QuestTracker";
 import { QuestScene2D } from "./quests/QuestScene2D";
+import { useQuestWaypoint } from "./quests/useQuestWaypoint";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
 const DEFAULT_PLAYER = "3d_costume_1006103101";
@@ -89,6 +90,13 @@ export default function CampusGame() {
   const performing = !!session?.active;
   // (the minimap and the crowd are the campus's: `CampusHud.OnCampus`)
   const onCampus = stage.current?.place === CAMPUS_PLACE;
+  // the story quest's way to its step's place (quests/route.ts): the marker in the world, the minimap's pin, the tracker's
+  // next door; while she walks (not in a talk, a list, Places, a minigame or a show, nor with the debug mode's HUD hidden)
+  const way = useQuestWaypoint(
+    madeStage,
+    quest.currentStep,
+    !debug.hideHud && status === "ready" && !game && !performing && !talk && !scene2d && !places && list === null && walk?.top === "walk",
+  );
 
   useEffect(() => {
     const s = new CampusStage(host.current!);
@@ -396,7 +404,7 @@ export default function CampusGame() {
       {debug.layer}
       {/* (the debug mode's Hide HUD: the 3D view alone) */}
       {!debug.hideHud && <>
-      {!game && !performing && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} />}
+      {!game && !performing && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} waypoint={way?.kind === "door" || way?.kind === "spot" ? way.at : null} />}
       {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
@@ -470,6 +478,11 @@ export default function CampusGame() {
           error={quest.error}
           touch={touch}
           onCampus={onCampus}
+          way={way}
+          onGo={() => {
+            const id = quest.currentStep?.placeId;
+            if (id) stage.current?.jump(id);
+          }}
           onPlay2D={() => {
             if (quest.currentStep?.mode === "2d" && quest.activeScenario) setScene2d(true);
           }}
