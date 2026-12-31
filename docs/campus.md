@@ -759,8 +759,9 @@ story's.
     --test src/campus/minigames/boxes/boxes.test.mjs` (the staging, the camera).
 - **The hosts** (`hosts.ts`, the Unity walk's `MinigameHosts` and `CampusBootstrap`'s host slots; port plan item 31,
   2026-12-31): a member by each minigame's way in asks you along: Kozue in the club room for the tea, Kaho beside her
-  door in the dorm corridor for the boxes (Rurino and Kosuzu by the lake come with the fishing and the rafting: a host
-  stands only for a minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
+  door in the dorm corridor for the boxes, Rurino at the outfield track's far end for the fishing (the Unity walk's spot
+  by the lake, x mirrored: (−165, −16.6, −34.5); Kosuzu beside her comes with the rafting: a host stands only for a
+  minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
   Kosuzu: Sayaka; Kozue has none, so walking as her nobody stands for the tea: the Places list still goes there). Each
   is a member of her own in her uniform and standing motion, built near her as the members are (keepMembers.ts, their
   builds counted together, one that didn't load tried again) and freed with her place, never one of the members met on
@@ -778,6 +779,40 @@ story's.
   her it talks; Start plays the minigame and Esc comes back out in front of her; the second talk is her invitation; as
   Kaho (the walk's default) Sayaka hosts the boxes. Tests: `node --experimental-strip-types --test
   src/campus/hosts.test.mjs src/campus/walkState.test.mjs`.
+- **The lake** (`lake/lakePlace.ts`, `lake/lakeParts.ts`; the Unity walk's `LakePlace`; port plan item 32, 2026-12-31):
+  the place the fishing and the rafting play on. The Unity walk built it from the 蓮を散歩 mirror's outdoor scene
+  (`tools/make_lake.py` → `Local/lake.bin`, never on the web) and drew its meshes by their vertex colours under the
+  site's day. Here it's the same reference's outdoor scene as the walk already serves it (`live/campus-mirror/campus/`,
+  D2: a folder only the beta reads, so the lake is on the beta only, D5, and nothing new went up): every piece whose sphere
+  touches the lake's region (make_lake.py's: x −310 to −95, z −265 to −40 in the reference's space), its copies of stage
+  38's ground there (`campus_*`) too (the Unity walk left those to the campus round its lake; a minigame's scene here is
+  its own), loaded by `ReferenceOutdoor.load`'s pick (referenceOutdoor.ts) and drawn with the reference's own
+  programs in its day, without its shadow maps (`castShadows`' depth programs don't build for its `m121`, which defines
+  `HAS_NORMAL` itself: #900): its water (its `m3` shader), streams, the lakeside's pier, its land, reed bank and pond
+  garden, in
+  the walk's space (referenceSpace.ts's shift); her feet on the pier by one ray down there (no floor built: she doesn't
+  walk), and a build left before it's done stops its downloads (`CampusMinigame.abandon`). What's missing next to the Unity walk's: its trees (the reference
+  viewer's instanced trees, index.json's `trees`, which the walk doesn't draw yet) and its sky (its program wants the
+  viewer's cloud and streak pictures; behind the lake is the Unity walk's horizon colour, as there). The members are lit
+  as the Unity walk lit them there: the reference's day sun (`dir`, 0.86/0.80/0.66) and its sky as the ambient, in the
+  walk's own light space. The Unity walk's points on it come into the walk's space x mirrored, then shifted
+  (`fromUnityLake`: the pier's end (185, −18.9, −104.5) is (−185, −20.18, −98.2)). Tests: `node
+  --experimental-strip-types --test src/campus/minigames/lake/lake.test.mjs`.
+- **Fishing** (`fishing/fishParty.ts`, `fishing/FishHud.tsx`; the Unity walk's `FishParty`, `FishHud`; port plan item 32,
+  2026-12-31): from the lake's pier, the story's own fishing: the rod as Tsuzuri holds it with its line out, standing
+  (`mot_00_04311`, `ppadv303` in her right hand at 103-ep17-part5's offsets); the bite's sound (`se_adv_loop_drown_0001`,
+  looped while the bite lasts; a nibble plays it softly for 0.3 s and twitches the rod 5°) and Hime's snatch of the rod
+  (`05270`, the rod in her left hand at 104-ep6-part4's turn 42); the catch's splash (`se_adv_waterrise_0001`), the fish
+  on the line (`ppadv613_getfish` in her right hand), her look at it and holding it up (`05280`, then `05281` once the look
+  has played). The rules are `FishRound`'s (borrowed: a row). As the Unity walk's (composed there): she stands at the
+  pier's end facing out over the lake, and the camera is the walk's own behind her (14° down, 3.2 m from her head, 45°),
+  drawn on the whole screen. The HUD: in the fight the line as the rhythm HUD's bar (the safe zone in the score
+  gradient, the tension the white marker, the orange cap where it snaps) with the catch and the escape as the game's two
+  rings, the bite as BITE! in the speech bubble, CAUGHT with the fish's kind or the loss (TOO SOON, TOO LATE, SNAPPED, GOT
+  AWAY) in the judgements' place, the clock, CAUGHT n and Lv., and the result's CAUGHT and LEVEL. Reached from Rurino,
+  the Places list or `campus.html?place=fishing`. Checked in headless Chrome: a round played by keys (Space at the bite,
+  held while the line's tension was under the safe zone's middle): four fish in 60 s, combo and level rising, no page
+  errors. Tests: `node --experimental-strip-types --test src/campus/minigames/fishing/fishing.test.mjs` (the staging).
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 

@@ -85,6 +85,15 @@ const taken = (m: OutdoorMesh) =>
 const DOORS = ["O6", "O7"];
 const isDoorPiece = (name: string) => DOORS.some((d) => name === `door-fix-${d}` || name === `door-leaf-${d}L` || name === `door-leaf-${d}R`);
 
+/**
+ * Which of its meshes to load instead of the club building and the dorm (a minigame's place: the lake, hosts.ts's
+ * fishing and rafting), by its name and where it stands, and what the console calls them. No doors' window panes.
+ */
+export interface OutdoorPick {
+  name: string;
+  meshes: (m: { name: string; where?: [number, number, number, number] }) => boolean;
+}
+
 /** Pieces that are neither floor nor wall: the dorm's grass tufts (upright blades, 44k triangles), which she walks through. */
 const NOT_FLOOR = /^dorm-tufts$/;
 
@@ -280,13 +289,14 @@ export class ReferenceOutdoor {
 
   /**
    * The club building and the dorm, with their doors, loaded and ready to add to the scene (their programs not compiled:
-   * warm them as the walk's other things are). `coarse`: a phone (the smaller pictures, details hidden nearer).
+   * warm them as the walk's other things are). `coarse`: a phone (the smaller pictures, details hidden nearer). `pick`:
+   * other pieces instead (OutdoorPick).
    */
-  static async load(coarse: boolean, signal: AbortSignal): Promise<ReferenceOutdoor> {
+  static async load(coarse: boolean, signal: AbortSignal, pick?: OutdoorPick): Promise<ReferenceOutdoor> {
     const files = await OutdoorFiles.open(signal);
     const out = new ReferenceOutdoor(coarse);
     try {
-      await out.build(files);
+      await out.build(files, pick);
     } catch (e) {
       out.dispose();
       throw e;
@@ -294,13 +304,14 @@ export class ReferenceOutdoor {
     return out;
   }
 
-  private async build(files: OutdoorFiles) {
+  private async build(files: OutdoorFiles, pick?: OutdoorPick) {
     const { index } = files;
-    const meshes = index.meshes.filter((m) => !m.hidden && (taken(m) || isDoorPiece(m.name)));
-    if (!meshes.some((m) => m.name === "club-details") || !meshes.some((m) => m.name === "dorm-details")) throw new Error("campus-mirror has no club building or dorm");
+    const meshes = index.meshes.filter((m) => !m.hidden && (pick ? m.geo && pick.meshes(m) : taken(m) || isDoorPiece(m.name)));
+    if (pick ? !meshes.length : !meshes.some((m) => m.name === "club-details") || !meshes.some((m) => m.name === "dorm-details"))
+      throw new Error(`campus-mirror has no ${pick?.name ?? "club building or dorm"}`);
     // the window panes in the doorways, in place of the dark panel behind each door (campus.js: a pane and its door-back
     // were made for the same door, in the same place)
-    const backs = index.meshes.filter((m) => DOORS.some((d) => m.name === `door-back-${d}`) && m.matrix);
+    const backs = pick ? [] : index.meshes.filter((m) => DOORS.some((d) => m.name === `door-back-${d}`) && m.matrix);
     const panes = index.panes.filter((p) => backs.some((b) => [12, 13, 14].every((j) => Math.abs(b.matrix![j] - p.matrix[j]) < 0.01)));
 
     // the uniforms all of them share, their pictures, the noise table, the shift's
@@ -399,7 +410,7 @@ export class ReferenceOutdoor {
       this.group.add(mesh);
     }
     this.group.updateMatrixWorld(true);
-    console.info(`[campus] the reference's club building and dorm: ${meshes.length} pieces, ${panes.length} windows, ${this.materials.length} programs, ${textures.size} pictures`);
+    console.info(`[campus] the reference's ${pick?.name ?? "club building and dorm"}: ${meshes.length} pieces, ${panes.length} windows, ${this.materials.length} programs, ${textures.size} pictures`);
   }
 
   private dress(tex: THREE.Texture, id: string, t: OutdoorTexture): THREE.Texture {
