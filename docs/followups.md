@@ -420,8 +420,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
 - **Shadows on the reference's buildings** (#858) (2026-12-31, #853): its programs read its `pipeline.js` shadow maps; step 1
   leaves everything in the sun.
-- **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
-  (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
