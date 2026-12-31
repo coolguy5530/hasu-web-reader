@@ -2,7 +2,7 @@
 //   node --experimental-strip-types --test src/campus/standing.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describesNotStanding } from "./standingWords.ts";
+import { describesNotStanding, notStandingIds } from "./standingWords.ts";
 
 test("seated, walking, running and lying are left out", () => {
   for (const d of [
@@ -25,5 +25,16 @@ test("standing ones play: someone else seated, a step or two, the stage's 座標
     "座っている人の頭を撫でる", "座ってる人に耳打ちする", "座っている瑠璃乃に抱き着く姫芽", "一歩進んで抱きしめる泉",
     "一歩踏み出す", "一歩後ろ待機", "二歩前に出て抱きしめる", "ぶつかった位置から座標に戻る", "通常立ち",
     "膝に手を当ててかがむ", "机に倒れた人を心配する差分", "バランスを崩して転びそうになる", "回転拍手激しめ", "地上2回転ジャンプ",
+    "さやかアイドルステップから支える",
   ]) assert.ok(!describesNotStanding(d), d);
+});
+
+test("Kosuzu's idol-step fall plays anyway (Sayaka catches her), by its ids only", () => {
+  const fall = "小鈴アイドルステップから転ぶ";
+  const ids = notStandingIds([
+    { id: "mot_00_90180", description: fall }, { id: "mot_00_90181", description: fall },
+    { id: "mot_00_90182", description: "さやかアイドルステップから支える" },
+    { id: "mot_00_99999", description: fall }, { id: "mot_00_04321", description: "バランスを崩して転倒" }, { id: "mot_00_00010" },
+  ]);
+  assert.deepEqual([...ids].sort(), ["mot_00_04321", "mot_00_99999"]);
 });
