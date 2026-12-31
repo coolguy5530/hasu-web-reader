@@ -1299,15 +1299,18 @@ since 2026-12-30 described in `services/cloudflare/` ("Cloudflare as code" below
   - Left out: a Referer rule (the crawlers already fake `Origin`, so it stops nothing, and it risks the installed app
     and embeds), and Bot Fight Mode (it can challenge asset fetches, and no rule can skip it).
 
-**Cloudflare as code** (since 2026-12-30, #757). `services/cloudflare/` describes everything above in Terraform, run
-with OpenTofu: the bucket and its custom domain, CORS, the four rulesets, Smart Tiered Cache, the zone settings,
-DNSSEC and the three mail records. Not in it: the custom domain's CNAME (Cloudflare's, read-only) and the bucket's
-r2.dev address (off, R2's default; the provider can neither import nor read it).
-- **Only in GitHub Actions** (`.github/workflows/cloudflare.yml`): Santa kills `terraform` and `tofu` on the Mac, the
-  HashiCorp-signed build too (exit 137, 2026-12-30). A plan runs on every PR that touches the folder (the job summary
-  shows it) and every morning at 06:23 UTC, which fails, and so emails the user, when Cloudflare and the repo differ.
-  Apply: Actions → Cloudflare → Run workflow on `main` with "apply" ticked, **only with the user's OK**; the apply job
-  waits in the `cloudflare` environment for an approval and applies the plan its plan job showed.
+**Cloudflare as code** (since 2026-12-30, #757). `services/cloudflare/` describes everything above in Terraform
+(1.17.3, the cloudflare provider 5.30.0): the bucket and its custom domain, CORS, the four rulesets, Smart Tiered Cache,
+the zone settings, DNSSEC and the three mail records. Not in it: the custom domain's CNAME (Cloudflare's, read-only)
+and the bucket's r2.dev address (off, R2's default; the provider can neither import nor read it).
+- **Applied only from GitHub Actions** (`.github/workflows/cloudflare.yml`). A plan runs on every PR that touches the
+  folder (the job summary shows it) and every morning at 06:23 UTC, which fails, and so emails the user, when Cloudflare
+  and the repo differ. Apply: Actions → Cloudflare → Run workflow on `main` with "apply" ticked, **only with the user's
+  OK**; the apply job waits in the `cloudflare` environment for an approval and applies the plan its plan job showed.
+- **Plans on the Mac**: Santa allows the HashiCorp-signed `terraform` (the user, 2026-12-30; kept in
+  `~/.cache/hasu-tools/terraform-1.17.3/`), but the provider is only ad-hoc signed and Santa kills it (exit 137) until
+  its SHA-256 is allowed too, again for each provider version. Then, in `services/cloudflare/`: `terraform init`, and
+  `CLOUDFLARE_API_TOKEN=$(cat ~/.config/hasu/cloudflare-api-token) terraform plan -lock=false`. Never `apply` locally.
 - **No state is kept** (the user's choice): every run imports everything from `imports.tf`, so nothing is stored,
   locked or left stale by another session's run. Removing a whole resource from the config doesn't delete it in
   Cloudflare (remove it there too); a new one is created by its first apply and then needs an import block. A rule

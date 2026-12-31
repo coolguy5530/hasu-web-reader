@@ -1,6 +1,6 @@
 name: Cloudflare
 
-# Plans services/cloudflare/ (Terraform, run with OpenTofu) against the live zone: on PRs that touch it, and every
+# Plans services/cloudflare/ (Terraform) against the live zone: on PRs that touch it, and every
 # morning as a drift check that fails when Cloudflare and the repo differ. Applies only when run by hand with "apply"
 # ticked, from main, in the `cloudflare` environment, the only place the edit token is. Apply only with the user's OK.
 # docs/asset-server.md, "Cloudflare as code".
@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TOFU_VERSION: "1.13.14"
+  TERRAFORM_VERSION: "1.17.3"
 
 jobs:
   plan:
@@ -41,13 +41,13 @@ jobs:
       APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: opentofu/setup-opentofu@v1
+      - uses: hashicorp/setup-terraform@v3
         with:
-          tofu_version: ${{ env.TOFU_VERSION }}
-          tofu_wrapper: false
-      - run: tofu fmt -check -diff
-      - run: tofu init -input=false
-      - run: tofu validate
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - run: terraform fmt -check -diff
+      - run: terraform init -input=false
+      - run: terraform validate
       - name: Preconditions
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
@@ -61,8 +61,8 @@ jobs:
       - name: Plan
         id: plan
         run: |
-          tofu plan -input=false -lock=false -no-color -var "apply=$APPLY" -out=plan.bin | tee plan.txt
-          tofu show -json plan.bin > plan.json
+          terraform plan -input=false -lock=false -no-color -var "apply=$APPLY" -out=plan.bin | tee plan.txt
+          terraform show -json plan.bin > plan.json
           # Every run imports everything (no state), so an import alone isn't a change.
           changes=$(jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] | length' plan.json)
           failed=$(jq '[.checks[]? | select(.status == "fail" or .status == "error")] | length' plan.json)
@@ -74,7 +74,7 @@ jobs:
               echo "$changes resource(s) to change, $failed check(s) failing."
             fi
             echo
-            echo '<details><summary>tofu plan</summary>'
+            echo '<details><summary>terraform plan</summary>'
             echo
             echo '```'
             grep -vE ': (Reading\.\.\.|Read complete|Preparing import|Refreshing state)' plan.txt | head -c 60000
@@ -109,14 +109,14 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_APPLY_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - uses: opentofu/setup-opentofu@v1
+      - uses: hashicorp/setup-terraform@v3
         with:
-          tofu_version: ${{ env.TOFU_VERSION }}
-          tofu_wrapper: false
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
       - uses: actions/download-artifact@v4
         with:
           name: cloudflare-plan
           path: services/cloudflare
-      - run: tofu init -input=false
+      - run: terraform init -input=false
       # The plan the plan job showed, not a fresh one.
-      - run: tofu apply -input=false -lock=false plan.bin
+      - run: terraform apply -input=false -lock=false plan.bin

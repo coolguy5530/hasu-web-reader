@@ -560,7 +560,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
 - **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: the Cloudflare half started
-  2026-12-30 at the user's word: `services/cloudflare/` (Terraform run by OpenTofu in Actions, no stored state;
+  2026-12-30 at the user's word: `services/cloudflare/` (Terraform, applied from Actions, no stored state;
   `docs/asset-server.md`, "Cloudflare as code"). Left: the user makes the two tokens, then a clean plan on `main`. The GCP
   half (still to decide): GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN
   and alert settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand
