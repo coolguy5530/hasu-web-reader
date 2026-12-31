@@ -314,16 +314,45 @@ function MenuToggle({
 /** A tab's icon: the game's line icon in its gradient when chosen, else its shape in `muted` (the game's _gray twin; in light
  * mode its own #9cacb4). `size`: the phone bar's (BAR_ICON), the wide header's (beside 14 px text) or the drawer's */
 function TabIcon({ id, on, size }: { id: HomeTab | (typeof LINKS)[number]["id"]; on: boolean; size: string }) {
+  const icon = id === "downloads" ? null : assetUrl(`${UI}/tab_icon_${id}.png`);
+  const maskUrl = useMaskUrl(on ? null : icon);
   // the game had no downloads section, so no icon of its own: Lucide's, in the chosen tab's blue or `muted`
-  if (id === "downloads")
+  if (!icon)
     return <Download aria-hidden strokeWidth={2.25} className={`${size} shrink-0 ${on ? "text-action light:text-fg" : "text-muted light:text-game-gray"}`} />;
-  const icon = assetUrl(`${UI}/tab_icon_${id}.png`);
-  const mask = { mask: `url(${icon}) center / contain no-repeat`, WebkitMask: `url(${icon}) center / contain no-repeat` };
-  return on ? (
-    <img src={icon} alt="" draggable={false} className={`${size} shrink-0 object-contain`} />
-  ) : (
-    <span aria-hidden className={`${size} shrink-0 bg-muted light:bg-game-gray`} style={mask} />
-  );
+  if (on) return <img src={icon} alt="" draggable={false} className={`${size} shrink-0 object-contain`} />;
+  // (until the icon's here, an empty slot of its size rather than a block of `muted`)
+  if (!maskUrl) return <span aria-hidden className={`${size} shrink-0`} />;
+  const mask = { mask: `url(${maskUrl}) center / contain no-repeat`, WebkitMask: `url(${maskUrl}) center / contain no-repeat` };
+  return <span aria-hidden className={`${size} shrink-0 bg-muted light:bg-game-gray`} style={mask} />;
+}
+
+/**
+ * A mask image from another site as a same-origin blob: URL. WebKit (iPhone Safari and every iPhone browser) draws no CSS
+ * mask whose fetch was redirected, and a page that has no direct links yet (a first visit, a new signing window:
+ * assetSigning.ts) asks the signer, which redirects; Chrome draws it. Checked in the iPhone 18 Pro simulator on
+ * 2026-12-31: a mask via the signer blank, the same image direct or as a blob: drawn. Fetched once a page per image.
+ */
+const maskBlobs = new Map<string, Promise<string>>();
+function useMaskUrl(url: string | null): string | null {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    let got = maskBlobs.get(url);
+    if (!got) {
+      got = fetch(url)
+        .then((res) => (res.ok ? res.blob() : Promise.reject(new Error(`HTTP ${res.status}`))))
+        .then((blob) => URL.createObjectURL(blob));
+      maskBlobs.set(url, got);
+      // a failed fetch is tried again by the next icon that asks
+      got.catch(() => maskBlobs.delete(url));
+    }
+    got.then((u) => live && setBlobUrl(u), () => {});
+    return () => {
+      live = false;
+    };
+  }, [url]);
+  return url ? blobUrl : null;
 }
 /**
  * The phone bar's slots, in order: the tabs left of MENU, MENU, the links, Downloads. The long labels' slots (58 px DOWNLOADS,
