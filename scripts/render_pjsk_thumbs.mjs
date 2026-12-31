@@ -34,7 +34,8 @@ const t = 900;
 const slot = 1031;
 const size = [300, 400];
 // the camera: the costume driver's (aimed 0.84 m up from 3.2 m), so the models come out the Hasu members' size, except
-// that a model whose head comes within MARGIN px of the top (Rui, Toya, KAITO at 1.75–1.80 m) is framed from further back
+// that a model whose head comes within MARGIN px of the top (on 2026-12-31 Akito, Toya, Tsukasa, Rui, KAITO, 1.72–1.80 m)
+// is framed from just far enough back to clear it
 const MARGIN = 10;
 // the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), as upload_assets_gcs.sh finds it
 const here = dirname(fileURLToPath(import.meta.url));
@@ -92,12 +93,13 @@ const setup = `(async () => {
       const src = stage.renderer.domElement; // read in the same task as the render (no preserveDrawingBuffer)
       const sw = (src.height * crop.width) / crop.height;
       crop.getContext("2d").drawImage(src, (src.width - sw) / 2, 0, sw, src.height, 0, 0, crop.width, crop.height);
-      // her first and last rows off the backdrop
+      // her first and last rows off the backdrop (top === height: nothing drawn)
       const px = crop.getContext("2d").getImageData(0, 0, crop.width, crop.height).data;
+      const bg = stage.scene.background.getHex(); // sRGB, as the canvas holds it
       const off = (y) => {
         for (let x = 0; x < crop.width; x++) {
           const i = (y * crop.width + x) * 4;
-          if (Math.abs(px[i] - 0x1c) + Math.abs(px[i + 1] - 0x22) + Math.abs(px[i + 2] - 0x30) > 30) return true;
+          if (Math.abs(px[i] - (bg >> 16)) + Math.abs(px[i + 1] - ((bg >> 8) & 255)) + Math.abs(px[i + 2] - (bg & 255)) > 30) return true;
         }
         return false;
       };
@@ -107,15 +109,19 @@ const setup = `(async () => {
       while (foot > top && !off(foot)) foot--;
       return { top, foot };
     };
-    // the Hasu tiles' camera; back off only as far as a tall model's head needs to clear the top (her feet stay put:
-    // the camera scales about the floor). A head cut off by the top shows less than it needs, so again until it clears
+    // the Hasu tiles' camera; back off only as far as a tall model's head needs to clear the top, assuming her feet stay
+    // about where they were (roughly: the camera scales about the hips' height on the floor, its 0.1 m lift doesn't). A
+    // head cut off by the top shows less than it needs, and the feet move a little, so again until it clears
     let fit = 1;
-    for (let r = shoot(fit), n = 0; r.top < ${MARGIN} && n < 6; n++) {
+    let r = shoot(fit);
+    for (let n = 0; r.top < ${MARGIN} && r.foot > ${MARGIN} * 2 && n < 6; n++) {
       fit *= (r.foot - r.top) / (r.foot - ${MARGIN});
       r = shoot(fit);
     }
     // the next setPjskCast frees this one's GPU side; its parsed GLTF (images too) would stay cached for the page's life
     stage.pjskGltfs.clear();
+    // nothing drawn, or a head that still reaches the top: a failure, not a picture
+    if (r.top >= crop.height || r.top < ${MARGIN}) return null;
     return crop.toDataURL("image/webp", 0.85);
   };
   return true;
