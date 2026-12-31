@@ -67,7 +67,7 @@ function Season({ s, group, songs, best, onStage }: { s: Standby; group: StageGr
           <>
             {sp(`${PRIZE}/NextImage`)}
             {/* its two Texts: あと, then LOVE */}
-            <Words s={s} i={n(`${PRIZE}/Text`)} box={b[n(`${PRIZE}/Text`)]} text={en("あと")} className="whitespace-nowrap" />
+            {words(`${PRIZE}/Text`, en("あと"))}
             {words(`${PRIZE}/NextPrizeLoveText`, loves(BigInt(next) - total))}
             <Words s={s} i={n(`${PRIZE}/Text`, 1)} box={b[n(`${PRIZE}/Text`, 1)]} text="LOVE" />
           </>

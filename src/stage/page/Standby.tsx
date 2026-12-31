@@ -4,7 +4,7 @@
  * stretches with it, as its anchors say), its pictures cut from the exported sheet, its words in the page's text. The parts that do
  * something (the deck, its name, the buttons) are the page's own, placed where the window has them.
  */
-import { type CSSProperties, type ReactNode, useEffect, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { assetUrl } from "../../remoteAssets";
 import type { ScreenJson } from "../view/ui/data";
 
@@ -164,6 +164,26 @@ const FONTS: Record<string, CSSProperties> = {
  */
 export function Words({ s, i, box, text, className = "", style }: { s: Standby; i: number; box: Box; text: ReactNode; className?: string; style?: CSSProperties }) {
   const t = s.json.nodes[i].txt;
+  const ref = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(1);
+  // one line, shrunk until it fits, as TMP's auto size does (its min where it has one, else half the size): the boxes are the
+  // Japanese's, and English runs longer. Sizes are in container units, so the ratio holds at every width: measured once the fonts are in
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !t) return;
+    let live = true;
+    const fit = () => {
+      const span = el.firstElementChild as HTMLElement;
+      const was = el.style.fontSize;
+      el.style.fontSize = u(t.size);
+      const natural = span.offsetWidth;
+      el.style.fontSize = was;
+      if (live && natural > 0) setK(Math.max((t.auto?.[0] ?? t.size / 2) / t.size, Math.min(1, el.clientWidth / natural)));
+    };
+    fit();
+    void document.fonts.ready.then(fit);
+    return () => void (live = false);
+  }, [t, text]);
   if (!t) return null;
   const ow = t.mat?._OutlineWidth ?? 0;
   const oc = t.matc?._OutlineColor;
@@ -171,9 +191,9 @@ export function Words({ s, i, box, text, className = "", style }: { s: Standby; 
   const across = t.ha === 1 ? "flex-start" : t.ha === 4 ? "flex-end" : "center";
   const down = t.va === 256 ? "flex-start" : t.va === 1024 ? "flex-end" : "center";
   return (
-    <div className={`pointer-events-none flex select-none leading-none ${className}`} style={{
-      ...at(box), ...FONTS[t.font ?? ""], fontSize: u(t.size), color: rgba(t.c), justifyContent: across, alignItems: down,
-      textAlign: t.ha === 1 ? "left" : t.ha === 4 ? "right" : "center", whiteSpace: t.wrap ? "normal" : "nowrap",
+    <div ref={ref} className={`pointer-events-none flex select-none whitespace-nowrap leading-none ${className}`} style={{
+      ...at(box), ...FONTS[t.font ?? ""], fontSize: u(t.size * k), color: rgba(t.c), justifyContent: across, alignItems: down,
+      textAlign: t.ha === 1 ? "left" : t.ha === 4 ? "right" : "center",
       ...(ow > 0 && oc ? { paintOrder: "stroke fill", WebkitTextStroke: `${(ow * 1.3).toFixed(2)}em ${rgba(oc)}` } : {}), ...style,
     }}>
       <span>{text}</span>
