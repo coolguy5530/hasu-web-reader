@@ -193,7 +193,9 @@ live/
                            (~/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/). interiors/: its
                            manifest.json (57 KB), its 33 room GLBs (47.6 MB: KHR_mesh_quantization, WebP textures, unlit,
                            lightmaps in material extras) and shared/ (73 WebP textures several rooms share, 4.6 MB, which the
-                           GLBs point at). Under live/ for the same reason.
+                           GLBs point at). campus/ (2026-12-31, the user's OK, #853): its outdoor scene as its viewer reads it,
+                           index.json (693 KB) and the packs and pictures the walk's club building and dorm read (26 of its
+                           289 files, 3.7 MB; the rest, 51 MB in all, with #857's streaming). Under live/ for the same reason.
   campus-day/              the campus walk's day pieces (a side quest on the beta only: its code, make_campus_day.py and
                            docs/campus.md "By day and through the year" are on beta-slice/campus-walk; 2026-12-30), copied
                            out of our exports as they are: sky.glb, the story's school yard set's sky dome (ppadv159,
