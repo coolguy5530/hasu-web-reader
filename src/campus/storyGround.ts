@@ -13,7 +13,8 @@ import { Hides } from "./hides";
 import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 import {
-  BOLLARDS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, NIGHT_SKY, SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
+  BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
+  SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
   coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf, type Piece,
 } from "./storyGroundLook";
 
@@ -171,6 +172,17 @@ export class CampusStoryGround {
         return scene;
       };
       const courtyardTop = top(courtyard, FRAMES.courtyard);
+      // (its grass over its road where the two lie level: COURTYARD_GRASS; the grass's material is its own)
+      const grass = pieceAt(courtyardTop, COURTYARD_GRASS);
+      if (grass) {
+        for (const mesh of meshesOf(grass)) {
+          for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+            m.polygonOffset = true;
+            m.polygonOffsetFactor = GRASS_OFFSET.factor;
+            m.polygonOffsetUnits = GRASS_OFFSET.units;
+          }
+        }
+      } else console.warn(`[campus] story ground: ${courtyard.name} has no ${COURTYARD_GRASS}`);
       const gateTop = gate ? top(gate, FRAMES.gate) : null;
       ground.group.updateMatrixWorld(true);
       if (gateTop) ground.cutGround(courtyardTop, gateTop);
