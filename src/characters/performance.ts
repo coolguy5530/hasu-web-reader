@@ -21,7 +21,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
  * SubBoneStore), the humanoid solver, the expression track with expressionRemap onto another character's face, and the
  * hand props the recording spawns (items.ts).
  *
- * Placed where the choreo viewer places her (LiveStage.stageRoot: the costume spawn's root rotation, the height by the
+ * Placed where the choreo viewer places her (LiveCast.stageRoot: the costume spawn's root rotation, the height by the
  * shown body's humanScale and the ground by the recorded one's, so another body keeps the recorded steps), less where
  * she stood when the song began: she dances round the viewer's spot.
  *
@@ -212,7 +212,7 @@ export class Performance {
   stageOffset: Vec3 = [0, 0, 0];
   /**
    * Danced with others (several members on the stage dancing the same song): she stands where her recording puts her
-   * on the live's stage, as LiveStage.stageRoot places her (the spawn's root and rotation, the ground by the recorded
+   * on the live's stage, as LiveCast.stageRoot places her (the spawn's root and rotation, the ground by the recorded
    * body), the stage's own origin on the viewer's spot, so the members keep the recording's formation (the
    * recordings' positions are about −100 m in x and the spawn root +100 m: the stage's middle is its origin). Alone
    * (false) she dances round the viewer's spot, less where the song began.
@@ -413,7 +413,7 @@ export class Performance {
   }
 
   /**
-   * Where a sample puts her (Unity space, the stand's frame), as LiveStage.stageRoot places members: the spawn's root
+   * Where a sample puts her (Unity space, the stand's frame), as LiveCast.stageRoot places members: the spawn's root
    * and rotation, the height by the shown body (`height`, its humanScale) and the ground by the recorded one's. Alone,
    * round where the song began; with others (`centred`), where the stage puts her, the spawn's root and all (the
    * stage's own origin on the viewer's spot). `ownT`: her own body's (at the recorded height), `offset`: the stage's
@@ -424,7 +424,7 @@ export class Performance {
     const root = c?.root ?? LEGACY_ROOT;
     const [ox, , oz] = this.centred ? [0, 0, 0] : this.origin!;
     const shift: Vec3 = this.centred ? [root[0], 0, root[2]] : [0, 0, 0];
-    // the spawn's root plus the song's start (LiveStage.stageRoot)
+    // the spawn's root plus the song's start (LiveCast.stageRoot)
     const start = qrot(rot, [ox * ground, 0, oz * ground]);
     const offset: Vec3 = this.centred ? [0, root[1], 0] : [root[0] + start[0], root[1] + start[1], root[2] + start[2]];
     const rootT = add(shift, qrot(rot, [(s.pos[0] - ox) * ground, s.pos[1] * height, (s.pos[2] - oz) * ground]));
@@ -436,7 +436,7 @@ export class Performance {
    * A bone of hers (a HumanBodyBones name) at video time v on the target's body (Unity space, the stand's frame), as
    * pose() puts it without the hand IK; null where her motion there isn't loaded, she isn't on stage then, or what
    * placing her needs hasn't come yet. The song cameras' base points and the aimed lights read members' bones away
-   * from the playhead (LiveStage.boneWorldAt).
+   * from the playhead (LiveCast.boneWorldAt).
    */
   boneAt(target: PerformanceTarget & { solver: HumanoidSolver }, v: number, human: string): Vec3 | null {
     const node = target.av.bones[human];
