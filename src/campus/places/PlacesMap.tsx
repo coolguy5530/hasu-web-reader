@@ -156,21 +156,25 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
     if (byKeys.current) rows.current[selected]?.scrollIntoView({ block: "nearest" });
   }, [selected, sheetId]);
   // a panning map opens on her arrow where she's on it, else on the place picked; a pick by the keys brings its node into view
-  // (only when the sheet, its size or the pick changes: not on every redraw, which would pull the map back from a drag)
-  const panned = useRef({ sheet: "", pick: -1 });
+  // (only when the sheet, its size or the pick changes: not on every redraw, which would pull the map back from a drag; a
+  // new size keeps what was in the middle of the view there)
+  const panned = useRef({ sheet: "", cw: 0, vw: 0, pick: -1 });
   useLayoutEffect(() => {
+    if (!pans) panned.current.sheet = "";
     if (!view || !pans || !placed.length) return;
-    const key = `${sheetId} ${Math.round(cw)}`;
+    const was = panned.current;
     const node = placed.find((p) => p.i === selected)?.px[0];
-    if (panned.current.sheet !== key) {
-      panned.current = { sheet: key, pick: selected };
+    if (was.sheet !== sheetId) {
       const her = sheet?.me?.();
       const x = her ? sheet!.toUv(her.x, her.z)[0] * cw : node;
       if (x !== undefined) view.scrollLeft = panTo(x, null, vw, cw);
-    } else if (panned.current.pick !== selected) {
-      panned.current.pick = selected;
-      if (byKeys.current && node !== undefined) view.scrollTo({ left: panTo(node, view.scrollLeft, vw, cw), behavior: "smooth" });
+    } else if (was.cw !== cw || was.vw !== vw) {
+      view.scrollLeft = panTo(((view.scrollLeft + was.vw / 2) * cw) / was.cw, null, vw, cw);
+    } else if (was.pick !== selected && byKeys.current && node !== undefined) {
+      const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+      view.scrollTo({ left: panTo(node, view.scrollLeft, vw, cw), behavior });
     }
+    panned.current = { sheet: sheetId, cw, vw, pick: selected };
   }, [view, pans, sheetId, sheet, cw, vw, placed, selected]);
 
   if (!sheet) return null;
@@ -206,8 +210,8 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
         <div ref={frame} className="relative min-h-[40%] flex-1">
           {sheet.picture ? (
             <div className="absolute" style={{ left: (frameSize[0] - vw) / 2, top: (frameSize[1] - ch) / 2, width: vw, height: ch }}>
-              <div ref={setView} className="absolute inset-0 overflow-y-hidden overscroll-contain rounded-3xl bg-[#0d1424] [scrollbar-width:none]" style={{ overflowX: pans ? "auto" : "hidden" }}>
-                <div className="relative" style={{ width: cw, height: ch }}>
+              <div ref={setView} className="absolute inset-0 overflow-y-hidden overscroll-contain rounded-3xl bg-[#0d1424] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style={{ overflowX: pans ? "auto" : "hidden" }}>
+                <div className="relative overflow-hidden" style={{ width: cw, height: ch }}>
                   <img src={sheet.picture.url} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ filter: "brightness(1.25) saturate(0.85)" }} />
                   <svg className="pointer-events-none absolute inset-0 h-full w-full">
                     {placed.filter((p) => Math.hypot(p.px[0] - p.spot[0], p.px[1] - p.spot[1]) >= 4).map((p) => (
@@ -229,7 +233,7 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
                     const hi = p.i === selected;
                     const ring = n.here ? `5px solid ${ACCENT}` : `${n.area ? 4 : 3}px solid #fff`;
                     return (
-                      <button key={p.i} type="button" aria-label={n.label} onPointerEnter={() => pick(p.i, false)} onClick={() => activate(p.i)}
+                      <button key={p.i} type="button" aria-label={n.label} onPointerEnter={(e) => e.pointerType === "mouse" && pick(p.i, false)} onClick={() => activate(p.i)}
                         className="absolute flex items-center justify-center overflow-hidden transition-transform"
                         style={{
                           left: p.px[0] - p.r, top: p.px[1] - p.r, width: 2 * p.r, height: 2 * p.r, zIndex: hi ? 2 : 1,
