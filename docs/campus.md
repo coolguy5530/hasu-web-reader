@@ -803,6 +803,14 @@ when (its `ChatStager`, which the stage gives it).
   rather than from the analyser, which is the talk's. A talk with you silences them (the chip goes).
 - **Off the campus's clock** (a list, a show, a room, a minigame) the staged chats wait where they are, their voices
   stopped, and go on from where their clock is.
+- **Closing to the story's gap** (#164's, the Unity walk's `CampusLiving.BeginApproach` / `Approach`; composed, a row):
+  before a chat's first line, where the two stand more than 0.15 m (or her walk's stopping distance) farther apart than
+  the story first stands them (each one's first pose in the exchange's shots, `storyGap`; at least 0.5 m), the one who
+  was walking as they met (both or neither: the second) walks on toward the other till that gap, the other turned to
+  her. Nothing is said, overheard or staged till she stands there; at most 4 s, or 1 s getting no nearer, before it
+  starts where she is. So watching it through the story's cameras (Q, to come) needn't slide one of them metres to her
+  story place. Checked 2026-12-30 in headless Chrome at Morning by the school front: Ceras closed 1.27–1.54 m to Kosuzu
+  and Hime 1.62 m to Rurino, each to the story's 0.60 m in 2.6–2.9 s, then the chat staged from its first line.
 - **Talked to mid-chat**, its staging ends before the talk's begins (`living.startTalk`, from `setTalking`), so the
   talk takes her from standing and her live face going back.
 - Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store), at Morning by the school front:
