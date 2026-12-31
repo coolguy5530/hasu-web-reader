@@ -52,7 +52,7 @@ export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "live/idol-stage/menu": "b6201fc4",
   "live/idol-stage/sound": "d01de40b",
   "live/idol-stage/spine": "a4b5b59f",
-  "live/idol-stage/ui": "b8304d7a",
+  "live/idol-stage/ui": "fd114172",
   "live/sifas-so1060": "a11f78e3",
   "live/sifas-so1060/lip": "ba854a8b",
   "live/sifas-so1060/motion": "7844acd9",
