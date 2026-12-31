@@ -157,4 +157,15 @@ assert.equal(await (await get("/site.webmanifest")).text(), "{}", "manifests and
   globalThis.fetch = realFetch;
 }
 
+// the deploy settings that must stay (wrangler.jsonc): Previews' addresses on through deploys, and no Workers Logs (they'd
+// record invite tokens from the URLs)
+{
+  const { readFileSync } = await import("node:fs");
+  const text = readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8").replace(/^\s*\/\/.*$/gm, "");
+  const config = JSON.parse(text);
+  assert.equal(config.preview_urls, true);
+  assert.equal(config.observability?.enabled, false);
+  assert.equal(config.assets.run_worker_first, true, "every request is checked first");
+}
+
 console.log("worker tests passed");

@@ -74,7 +74,15 @@ second or two), server time p50 123 ms and p95 549 ms, and every page and script
   (the user's; Workers Scripts and Workers Routes, Edit). Nothing to run by hand.
 - **Previews:** a PR with base `beta` gets a Preview of its own, `https://pr-<N>-hasu-beta.hasu-archive.workers.dev` (the account's workers.dev subdomain, registered 2026-12-31),
   posted as a comment on the PR, updated with each push and deleted when the PR closes. A tester (or you) opens it with
-  their invite link once (`…/?invite=<token>`: a new address is a new site to the browser). Previews run the PR's
+  their invite link once (`…/?invite=<token>`: a new address is a new site to the browser). They need `preview_urls`
+  in `wrangler.jsonc`, which each production deploy applies (first turned on 2026-12-31 through the API's
+  `…/workers/scripts/hasu-beta/subdomain`, `previews_enabled`). Checked 2026-12-31 on a throwaway PR (#932): built,
+  commented, served a tester's page and its script, the signer took its origin (a look-alike on another account got
+  403), and closing the PR deleted it. With preview URLs on, every uploaded version (each production deploy and each
+  Preview push) also answers at its own `<version>-hasu-beta.hasu-archive.workers.dev` while Cloudflare keeps it;
+  each is the same Worker, so the same invite cookie gates it, and the code is public on GitHub anyway. The setting
+  reaches production with the first rebuild after it's on `main`; until then a production deploy from an older `beta`
+  would switch Previews off (turn them on again through the API, above). Previews run the PR's
   Worker and build against the real Cloud Run, tester list and feedback. The Grand Prix doesn't work on them (its
   `GP_ORIGINS` has no pattern).
 - **The secret:** `SESSION_SECRET` is the Worker's secret and the Previews' base config secret, copied once from
