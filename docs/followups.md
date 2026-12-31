@@ -424,7 +424,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
-  (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
+  (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each. The field
+  stage was one (`bgp.glb` stood 6.30 m −z of the reference's): since #948 it's the reference's own, its two extra sets moved.
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
   streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
@@ -445,12 +446,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
   trace should say what it is.
-- **The field stage on phones** (#948) (2026-12-31, measured with `scripts/campus_memory.mjs`, #949; `docs/campus.md`, "The
-  field stage", on the campus-walk slice): on an iPhone-sized touch page the Bloom Garden Party stage adds +91 MB on the
-  GPU (79 MB of it its 8 pictures, without the walk's 512 px phone cap), +32 MB of JS and +1.4M triangles a frame (its 61
-  stalls, 1.0M, culled as one), and its floor's BVH is a 0.45–0.9 s long task as it loads (4× CPU). Too much or not, and
-  what to do (phones skip it, the stalls culled one by one, smaller pictures, the festival only near it, the floor built
-  off the main thread) is the user's call **(ask** for a phone GLB or a split one: bucket writes**)**.
+- **E on the field stage's thrust drops her under the deck** (#965) (2026-12-31, found with #948): the `curtain` act re-grounds
+  whoever stands on the stage with `Ground.topUnder`, which misses the deck (y −14.58) and puts her on the field under it
+  (−16.62); `floorsUnder` finds the deck at the same spot. The same before and after #948. Read the deck as Unity's
+  Physics.Raycast does against the Unity walk's colliders (which way they face), not by tuning the normal test.
 
 - **Sachi's line as a talk, and her skirt's seat, in the council room** (#909) (2026-12-30): she sits at the table
   (#903) without her line (the Unity walk's one-line resident talk, a view across the table) or a seat under her skirt
