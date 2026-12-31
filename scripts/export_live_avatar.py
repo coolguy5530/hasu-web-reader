@@ -79,31 +79,9 @@ def sub_bones(index: UA.BundleIndex, costume: str) -> dict[str, list[str]]:
     return {"move": [], "rotate": []}
 
 
-def avatar_json(av: "UA.Avatar", **extra) -> dict:
-    """An Avatar as the browser's humanoid solver reads it (src/live/humanoid.ts AvatarJson); `extra` goes first."""
-    baker = UA.HumanoidBaker(av)
-    muscles: list = [None] * 95
-    for node, chans in baker.driven.items():
-        for attr, axis in chans:
-            muscles[attr - UA.MUSCLE_BASE] = [node, axis]
-    rnd = lambda xs: [round(float(x), 7) for x in xs]  # noqa: E731
-    bones = {b: int(av.bone_index[i]) for i, b in enumerate(UA.BONES) if av.bone_index[i] >= 0}
-    return {
-        **extra,
-        "avatar": av.name,
-        "scale": float(av.scale),
-        "hips": int(av.hips),
-        "nodes": [{"name": av.node_names[av.h_to_node[i]], "parent": int(av.h_parent[i]),
-                   "t": rnd(av.h_t[i]), "r": rnd(av.h_r[i]), "axes": int(av.h_axes_id[i])}
-                  for i in range(len(av.h_parent))],
-        "axes": [{"pre": rnd(a.pre), "post": rnd(a.post), "sgn": rnd(a.sgn), "min": rnd(a.lo), "max": rnd(a.hi)}
-                 for a in av.axes],
-        "muscles": muscles,
-        "bones": bones,
-        "mass": {b: float(av.mass[i]) for i, b in enumerate(UA.BONES) if av.bone_index[i] >= 0},
-        # share of each limb bone's roll it keeps (upper arm, lower arm, upper leg, lower leg; distribute_twist)
-        "twist": [round(float(av.twist[k]), 4) for k in ("UpperArm", "LowerArm", "UpperLeg", "LowerLeg")],
-    }
+# An Avatar as the browser's humanoid solver reads it (src/live/humanoid.ts AvatarJson); shared with
+# sifas_export.py and export_pjsk_avatars.py
+avatar_json = UA.avatar_json
 
 
 def export(costume: str, index: UA.BundleIndex, rows, by_cab, out: Path) -> Path:
