@@ -365,6 +365,38 @@ export function heightsOf(tris: ArrayLike<number>): (x: number, z: number) => nu
   };
 }
 
+/**
+ * The story ground's cuts in one go (storyGround.ts cutGround, run in a worker: referenceJobs.ts storyCuts): the gate set's
+ * ground pieces cut off the courtyard's ground (`courtyard` and `steps`: their triangles, 9 numbers each, coverOf's), and
+ * where the gate's paving was kept, the courtyard's grass pieces cut from under it (none when no paving was kept).
+ */
+export interface CutAsk {
+  courtyard: ArrayLike<number>;
+  steps: ArrayLike<number>;
+  gate: { piece: Piece; paving: boolean }[];
+  grass: Piece[];
+}
+export interface CutResult {
+  gate: Piece[];
+  grass: { off: Piece; edge: Piece }[];
+  kept: number;
+  grassKept: number;
+}
+export function cutGrounds({ courtyard, steps, gate, grass }: CutAsk): CutResult {
+  const cover = coverOf(courtyard, steps);
+  const paved: number[] = [];
+  let keptTris = 0;
+  const gateCut = gate.map(({ piece, paving }) => {
+    const c = cutPiece(piece, paving, cover);
+    keptTris += c.ind.length / 3;
+    if (paving) for (const i of c.ind) paved.push(c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]);
+    return c;
+  });
+  const pavingAt = paved.length ? heightsOf(paved) : null;
+  const grassCut = pavingAt ? grass.map((p) => cutUnderPaving(p, pavingAt)) : [];
+  return { gate: gateCut, grass: grassCut, kept: keptTris, grassKept: grassCut.reduce((n, g) => n + (g.off.ind.length + g.edge.ind.length) / 3, 0) };
+}
+
 /** A split piece with only the triangles `keep` lists (their vertices' indices); the vertices no triangle uses dropped. */
 function kept(s: Piece, keep: readonly number[]): Piece {
   const remap = new Map<number, number>();

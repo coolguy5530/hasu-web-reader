@@ -1,8 +1,10 @@
 # The campus walk (`campus.html`, `src/campus/`)
 
-Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
-version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
-is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
+Its milestones (`docs/campus-roadmap.md`), the three.js port's plan (`docs/campus-port.md`), the open campus issues
+(this repo's Campus walk milestone) and the members' data generator (`scripts/make_campus_npcs.py`, "Members you meet")
+came back here on 2026-12-31 from [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (they had moved
+there on 2026-12-22), which keeps the Unity version, frozen and archived (its `docs/wind-down.md`).
+This doc is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
 twenty Fes×LIVE concerts) this three.js walk is the beta's campus on every device. From 2026-12-27 to then a computer
 played the Unity version's WebGL build (`campus-full.html`), which stays for a while, linked from the walk on computers,
 so testers can compare ("The Unity version", below).
@@ -164,6 +166,14 @@ laid on the campus walk"): one campus, no separate story areas.
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
   6: a person passes between them). Everyone is put on its floor when it changes.
+- **Off the page** (since 2026-12-31, #964): the cuts and the floor's bounding volume tree took one frame of 283-317 ms
+  as the story ground was laid (headless Chrome, M5 Max, the Mac to itself: about 140 ms of cutting and 160 of the tree).
+  Now the pieces are gathered a mesh at a time (`referenceTasks.ts` slices), cut in the campus's worker
+  (`storyGroundLook.ts` cutGrounds, run by `referenceJobs.ts` storyCuts), and the floor's two parts (the sets as they'll
+  show, stage 38 but its pieces under them) gathered the same way with their trees built in the worker
+  (`Ground.buildOffPage`), all before it shows. The longest frame round it is now 67-117 ms (the set's GLB parse, still on
+  the page); the frames over 50 ms in the 12 s after the walk is ready add up to 217-384 ms, from 367-684. The floor is
+  the same: 280,391 triangles either way, and the same floor at 2,000 points.
 - **Shows** play on stage 38 as it was: the sets step aside (`shown`) while the walk is held "performing", and stage 38's
   ground comes back.
 - **The day's trees** step aside where a laid set has cherries of its own (the spring gate's: its sakura materials' areas,
@@ -220,7 +230,7 @@ laid on the campus walk"): one campus, no separate story areas.
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
 
-## Members you meet (hasu-campus's `tools/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`, copied here with `--site`)
+## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`)
 
 The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
 also goes to is a zone, with the story places whose background notes or 3D sets name it:
@@ -265,13 +275,19 @@ yet (the port's item 9, `storyTears.ts`, `faceFlush.ts`): those lines show their
 A line also has a 7th, its story camera (`CampusShot`, in the story's space; not read yet: the port's talk cameras),
 with the voice `null` where a shot follows a line without one.
 
-The files were last copied on 2026-12-30 from hasu-campus 3ba4411 (its committed `data/campus/`, byte for byte), by a
-copy of the generator run outside hasu-campus with `HASU_WEB_READER` at this repo's worktree and `--site`, so that
-repo's checkout wasn't written to. `src/campus/npcs.test.mjs` checks them against `npcs.ts`'s types.
+`uv run scripts/make_campus_npcs.py`, in a worktree off an up-to-date `origin/beta`, makes them from that checkout's
+scenarios, `story_index.json` and `src/characters/storySets.ts` and the asset store's The Buds `index.json` and
+`3d/metadata/motions.json` (check them first: `uv run scripts/check_store.py live/fes-20251228 3d/metadata`), and
+removes the `npcs*.json` files there it no longer makes; it refuses to run in the main checkout. Until 2026-12-31 the generator
+was hasu-campus's `tools/make_campus_npcs.py`, whose `--site` copied its committed `data/campus/` here (last on
+2026-12-30, from hasu-campus 3ba4411). It moved here unchanged but for its paths: on 2026-12-31, with the same inputs
+(this repo's beta a8d18fc5, a store checked against R2), hasu-campus's copy at 5a1c54a and this one made the same nine
+files byte for byte, which were also byte for byte hasu-campus's committed `data/campus/` and the ones here.
+`src/campus/npcs.test.mjs` checks them against `npcs.ts`'s types.
 
 ### Talks as the story plays them (hasu-campus #129, 2026-12-28)
 
-A talk plays each line as the Unity walk's `TalkStaging.cs` does (hasu-campus's roadmap, M5 and M5b), with the reader's
+A talk plays each line as the Unity walk's `TalkStaging.cs` does (`docs/campus-roadmap.md`, M5 and M5b), with the reader's
 own code (`src/campus/talkStaging.ts`):
 
 - **Motions** (`storyMotion.ts` on each member's mixer, `CampusMember.act`): her and, in an exchange, you. A motion that
@@ -406,7 +422,7 @@ show or in a room they stand where they are, and the clock waits too (it's ticke
 
 ## States, E and the keys (`walkState.ts`, since 2026-12-30)
 
-The first piece of the move from the Unity build to this walk (hasu-campus's `docs/three-js-port.md`, item 18), ported
+The first piece of the move from the Unity build to this walk (`docs/campus-port.md`, item 18), ported
 from `CampusBootstrap.cs` (`State`, `Busy`, `Here`/`Interact`, `CantGo`, `StartAt`, the order its `Update` hands out the
 keys) and `CampusHud.cs` (the loading chip). `CampusStage.walk` holds it; the other parts of the port plug into it:
 
@@ -941,7 +957,7 @@ the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, serve
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
 The Unity walk's four minigames (hasu-campus M10: tea in the club room, carrying boxes into Kaho's room, fishing and
-rafting on 蓮ノ湖), ported for the three.js walk as items 15–17 and 30–32 of hasu-campus's `docs/three-js-port.md`. The
+rafting on 蓮ノ湖), ported for the three.js walk as items 15–17 and 30–32 of `docs/campus-port.md`. The
 game has none, so their rules are other games' (docs/data-not-from-the-dump.md, the four "minigame: its rules" rows,
 approved by the user on 2026-12-24 and 25 for the Unity walk); their sets, props, motions, sounds and cameras are the
 story's.
@@ -1118,7 +1134,7 @@ story's.
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 
-hasu-campus's `docs/three-js-port.md` moves the Unity walk onto this page; item 7 is `CampusHud.cs`'s parts outside a
+`docs/campus-port.md` moves the Unity walk onto this page; item 7 is `CampusHud.cs`'s parts outside a
 show, in `hud/CampusHud.tsx`. Every key is also a button, with the key first as a key cap (`hud/KeyCap.tsx`: School
 Idol Stage's glossy button `ui_sukusute_btn_02_blue`, already served in `gacha/ui/` and nine-sliced 28/28/40/28 as 5.1.0
 has it, the key in Noto Sans JP 800 standing in for Rodin EB; no caps on touch screens, which have no keys).
@@ -1565,7 +1581,7 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
 Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs
 src/campus/places/floors.test.mjs`.
 
-## Story quests (`src/campus/quests/`; M8, hasu-campus #11, since 2026-12-30)
+## Story quests (`src/campus/quests/`; M8, #969 (hasu-campus #11), since 2026-12-30)
 
 A quest is a story part, Chapter 1 first (103期 April, five parts, 737 turns), played as Kaho. J or the Quests button
 lists its parts and a part's steps; the tracker under the clock chip shows the step and what to do.
@@ -1593,8 +1609,8 @@ lists its parts and a part's steps; the tracker under the clock chip shows the s
 - **Scenes in place** (`sceneLines.ts`, `sceneFrame.ts`, `sceneStage.ts`; M8 PR 4, 2026-12-30): where a step plays on a 3D
   story set that the place is, arriving offers **[E] Start scene** (the `scene` act, after a talk, giving way to a door
   as a talk does; the tracker's Start scene too) and the scene plays there, in the message window over the walk:
-  - **Its lines** are made from the scenario as the campus talks are made offline: `sceneLines.ts` is hasu-campus's
-    `make_campus_npcs.py` `line_cues`, `line_voice`, `line_shot` and `motion_times`, rule for rule (checked: all 3,230
+  - **Its lines** are made from the scenario as the campus talks are made offline: `sceneLines.ts` is
+    `scripts/make_campus_npcs.py`'s `line_cues`, `line_voice`, `line_shot` and `motion_times`, rule for rule (checked: all 3,230
     talk lines in the eight `npcs-<cid>.json` come out the same), for the step's whole cast.
   - **Its frame** is exact: the step's own set transform taken out, the place's placing of the set put in. The reference's
     club room, lesson room and Kaho's room are the story's sets 101, 131 and 201 in their own frames (their bounds the
@@ -1679,7 +1695,7 @@ full campus (Unity) has none of it.
   - **U hide HUD**: only the 3D view (a Show HUD button on touch screens).
   Leaving the debug mode turns the free camera, the views and the clock's speed back off.
 
-## Driving (scoped 2026-12-22, not started: hasu-campus#8)
+## Driving (scoped 2026-12-22, not started: #974, hasu-campus#8 until 2026-12-31)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their
 windows (`ppadv028_buswindow` and its dusk/snow versions, `ppadv366_shinkansenwindow`), the one vehicle model is
@@ -1785,4 +1801,4 @@ withdrawn). The user's go on 2026-12-27. Built only with `VITE_BETA=1`, like `ca
 
 The crowd, NPCs walking (phase 3), performances on the campus (phase 4), driving (hasu-campus #3–#8); the members' own
 chats on the walk (hasu-campus #127), blush and tears in talks (#128); story-mode blink outside talks (the walk keeps the
-old schedule). The three.js port (hasu-campus's `docs/three-js-port.md`) brings most of these over from the Unity walk.
+old schedule). The three.js port (`docs/campus-port.md`) brings most of these over from the Unity walk.

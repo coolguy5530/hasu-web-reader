@@ -9,14 +9,17 @@ import { assetUrl } from "../remoteAssets";
 import { scenePath } from "./daylight";
 import { Ground } from "./ground";
 import { Occluders } from "./occluders";
-import { Hides } from "./hides";
+import { Hides, hiddenOnlyByStory, hidesChanged } from "./hides";
 import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 import {
   BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
   SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
-  coverOf, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf, type Piece,
+  daySkyAt, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf,
 } from "./storyGroundLook";
+import { storyCuts } from "./referenceJobs";
+import type { TypedPiece } from "./referenceUnpack";
+import { slices } from "./referenceTasks";
 
 /**
  * The story's courtyard and gate laid on stage 38 (the port's item 27; the Unity walk's `CampusStoryGround`;
@@ -50,28 +53,45 @@ function meshesOf(o: THREE.Object3D): THREE.Mesh[] {
   return out;
 }
 
-/** A mesh's vertices in world space and its triangles (storyGroundLook.ts's Piece). */
-function pieceOfMesh(mesh: THREE.Mesh): Piece {
+/**
+ * A mesh's vertices in world space and its triangles (storyGroundLook.ts's Piece, as typed arrays to move to a worker; its
+ * positions and normals in doubles, as the page's sums were).
+ */
+function pieceOfMesh(mesh: THREE.Mesh): TypedPiece {
   mesh.updateWorldMatrix(true, false);
   const g = mesh.geometry;
   const p = g.getAttribute("position"), n = g.getAttribute("normal"), u0 = g.getAttribute("uv"), u1 = g.getAttribute("uv1") ?? u0;
   const c = g.getAttribute("color");
   const nm = new THREE.Matrix3().getNormalMatrix(mesh.matrixWorld);
   const v = new THREE.Vector3();
-  const out: Piece = { pos: [], nrm: [], uv0: [], uv1: [], ...(c ? { col: [] } : {}), ind: [] };
-  for (let i = 0; i < p.count; i++) {
-    if (c) out.col!.push(c.getX(i), c.getY(i), c.getZ(i), c.itemSize > 3 ? c.getW(i) : 1);
+  const k = p.count;
+  const pos = new Float64Array(k * 3), nrm = new Float64Array(k * 3), uv0 = new Float32Array(k * 2), uv1 = new Float32Array(k * 2);
+  const col = c ? new Float32Array(k * 4) : undefined;
+  for (let i = 0; i < k; i++) {
+    if (col) {
+      col[i * 4] = c.getX(i); col[i * 4 + 1] = c.getY(i); col[i * 4 + 2] = c.getZ(i); col[i * 4 + 3] = c.itemSize > 3 ? c.getW(i) : 1;
+    }
     v.fromBufferAttribute(p, i).applyMatrix4(mesh.matrixWorld);
-    out.pos.push(v.x, v.y, v.z);
+    pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
     if (n) v.fromBufferAttribute(n, i).applyMatrix3(nm).normalize();
     else v.set(0, 1, 0);
-    out.nrm.push(v.x, v.y, v.z);
-    out.uv0.push(u0 ? u0.getX(i) : 0, u0 ? u0.getY(i) : 0);
-    out.uv1.push(u1 ? u1.getX(i) : 0, u1 ? u1.getY(i) : 0);
+    nrm[i * 3] = v.x; nrm[i * 3 + 1] = v.y; nrm[i * 3 + 2] = v.z;
+    uv0[i * 2] = u0 ? u0.getX(i) : 0; uv0[i * 2 + 1] = u0 ? u0.getY(i) : 0;
+    uv1[i * 2] = u1 ? u1.getX(i) : 0; uv1[i * 2 + 1] = u1 ? u1.getY(i) : 0;
   }
   const index = g.getIndex();
-  if (index) for (let i = 0; i < index.count; i++) out.ind.push(index.getX(i));
-  else for (let i = 0; i < p.count; i++) out.ind.push(i);
+  const ind = new Uint32Array(index ? index.count : k);
+  for (let i = 0; i < ind.length; i++) ind[i] = index ? index.getX(i) : i;
+  return { pos, nrm, uv0, uv1, ...(col ? { col } : {}), ind };
+}
+
+/** A piece's triangles as their corners' positions (9 numbers each). */
+function trianglesOf(p: TypedPiece): Float64Array {
+  const out = new Float64Array(p.ind.length * 3);
+  for (let j = 0; j < p.ind.length; j++) {
+    const i = p.ind[j];
+    out[j * 3] = p.pos[i * 3]; out[j * 3 + 1] = p.pos[i * 3 + 1]; out[j * 3 + 2] = p.pos[i * 3 + 2];
+  }
   return out;
 }
 
@@ -113,8 +133,9 @@ export class CampusStoryGround {
   readonly key: string;
   readonly daySky: boolean;
   /**
-   * The walk's ground with the sets laid (stage 38's pieces under them left out), built the first time they show: stage
-   * 38's renderers' part and the sets' part, asked as one.
+   * The walk's ground with the sets laid (stage 38's pieces under them left out): its two parts, prepared off the page as
+   * it's laid (prepareGround), asked as one when it first shows; stage 38's part built again on the page when another
+   * part's hides changed (buildGround, forgetGround).
    */
   private ground: Ground | null = null;
   private stageGround: Ground | null = null;
@@ -128,9 +149,14 @@ export class CampusStoryGround {
   /** Each laid mesh's path under its set's scene root (what's walked into goes by it). */
   private paths = new WeakMap<THREE.Object3D, string>();
   private stage38: THREE.Object3D[] = [];
-  private hides = new Hides();
+  private hides = new Hides(true);
   private fxRoots: string[] = [];
   private on = false;
+  private disposed = false;
+  /** Whether the walk no longer wants it (the campus left, another lay asked): checked through its lay. */
+  private gone: () => boolean = () => this.disposed;
+  /** hides.ts hidesChanged when stage 38's part of its floor was prepared (another part's hides since: built again). */
+  private stageAt = -1;
   private fxKey = `story ground ${++laid}`;
   /** Where the sets' own cherries stand (the spring gate's), grown 4 m round, for the day's trees to step aside. */
   cherries: THREE.Box3[] = [];
@@ -150,9 +176,10 @@ export class CampusStoryGround {
    * Lay the month's and hour's sets on the campus (`CampusStoryGround.Lay`), hidden until `shown`; null and logged if a set
    * didn't load (the campus stays stage 38 alone). The venue's model is in.
    */
-  static async lay(loader: GLTFLoader, venue: LiveVenue, season: Season, slot: DaySlot, parent: THREE.Object3D): Promise<CampusStoryGround | null> {
+  static async lay(loader: GLTFLoader, venue: LiveVenue, season: Season, slot: DaySlot, parent: THREE.Object3D, gone: () => boolean = () => false): Promise<CampusStoryGround | null> {
     const v = versionsOf(season, slot);
     const ground = new CampusStoryGround(v.courtyard, v.gate, slot, venue);
+    ground.gone = () => ground.disposed || gone();
     try {
       // (both at once; one that loads when the other doesn't is freed with the ground)
       const loads = await Promise.allSettled([loadSet(loader, v.courtyard), v.gate ? loadSet(loader, v.gate) : Promise.resolve(null)]);
@@ -195,7 +222,8 @@ export class CampusStoryGround {
       } else console.warn(`[campus] story ground: ${courtyard.name} has no ${COURTYARD_GRASS}`);
       const gateTop = gate ? top(gate, FRAMES.gate) : null;
       ground.group.updateMatrixWorld(true);
-      if (gateTop) ground.cutGround(courtyardTop, gateTop);
+      if (gateTop) await ground.cutGround(courtyardTop, gateTop);
+      if (ground.gone()) throw new DOMException("the story ground's lay was given up", "AbortError");
       // the sky: the courtyard's by day or evening (scaled round the walk), never the gate's
       const courtyardSky = pieceAt(courtyardTop, "sky");
       if (courtyardSky) {
@@ -222,11 +250,15 @@ export class CampusStoryGround {
         ground.cherries.push(new THREE.Box3().setFromObject(o).expandByVector(new THREE.Vector3(4, 0, 4)));
       });
       for (const set of ground.sets) void (set.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.().catch(notAborted);
+      // (its floor, before it shows: off the page's thread)
+      const t0 = performance.now();
+      await ground.prepareGround();
+      if (ground.gone()) throw new DOMException("the story ground's lay was given up", "AbortError");
       console.info(`[campus] story ground: ${v.courtyard} and ${v.gate ?? "stage 38's gate"} (${ground.daySky ? "their sky" : "stage 38's night"}), ` +
-        `${ground.stage38.length} of stage 38's renderers under them`);
+        `${ground.stage38.length} of stage 38's renderers under them; its floor in ${Math.round(performance.now() - t0)} ms, off the page`);
       return ground;
     } catch (e) {
-      console.warn(`[campus] the story ground (${ground.key}) didn't load: stage 38 alone`, e);
+      if ((e as Error)?.name !== "AbortError") console.warn(`[campus] the story ground (${ground.key}) didn't load: stage 38 alone`, e);
       ground.dispose();
       return null;
     }
@@ -234,31 +266,72 @@ export class CampusStoryGround {
 
   /**
    * The gate set's ground pieces drawn from copies cut off the courtyard's ground (storyGroundLook.ts cutPiece), with the
-   * pieces' own materials; the pieces themselves hidden.
+   * pieces' own materials, and the courtyard's grass cut from under the paving kept on it (cutUnderPaving: across its edges
+   * without the offset); the pieces themselves hidden. The pieces are gathered a mesh at a time, the cuts made in a worker
+   * (storyGroundLook.ts cutGrounds; held up the page for about 140 ms, #964).
    */
-  private cutGround(courtyardTop: THREE.Object3D, gateTop: THREE.Object3D) {
-    const trisOf = (paths: readonly string[]) => {
-      const tris: number[] = [];
+  private async cutGround(courtyardTop: THREE.Object3D, gateTop: THREE.Object3D) {
+    const rest = slices();
+    const pause = async () => {
+      if (rest.due()) await rest.pause();
+      if (this.gone()) throw new DOMException("the story ground's lay was given up", "AbortError");
+    };
+    const trisOf = async (paths: readonly string[]) => {
+      const parts: Float64Array[] = [];
       for (const path of paths) {
         const piece = pieceAt(courtyardTop, path);
         if (!piece) continue;
         for (const mesh of meshesOf(piece)) {
-          const p = pieceOfMesh(mesh);
-          for (const i of p.ind) tris.push(p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]);
+          parts.push(trianglesOf(pieceOfMesh(mesh)));
+          await pause();
         }
       }
-      return tris;
+      const out = new Float64Array(parts.reduce((n, a) => n + a.length, 0));
+      let at = 0;
+      for (const a of parts) {
+        out.set(a, at);
+        at += a.length;
+      }
+      return out;
     };
-    const cover = coverOf(trisOf(COURTYARD_GROUND), trisOf([COURTYARD_STEPS]));
+    const courtyard = await trisOf(COURTYARD_GROUND), steps = await trisOf([COURTYARD_STEPS]);
+    const gate: { mesh: THREE.Mesh; path: string; piece: TypedPiece; paving: boolean }[] = [];
+    for (const [path, paving] of Object.entries(GATE_GROUND)) {
+      const piece = pieceAt(gateTop, path);
+      if (!piece) continue;
+      for (const mesh of meshesOf(piece)) {
+        gate.push({ mesh, path, piece: pieceOfMesh(mesh), paving });
+        await pause();
+      }
+    }
+    // (the grass is cut only from under paving the gate keeps: none without paving pieces)
+    const grassPiece = gate.some((g) => g.paving) ? pieceAt(courtyardTop, COURTYARD_GRASS) : null;
+    const grassMeshes = grassPiece ? meshesOf(grassPiece) : [];
+    const grass: TypedPiece[] = [];
+    for (const mesh of grassMeshes) {
+      grass.push(pieceOfMesh(mesh));
+      await pause();
+    }
+    const ask = () => ({ courtyard, steps, gate: gate.map(({ piece, paving }) => ({ piece, paving })), grass });
+    // (the worker failed with the arrays, which moved to it: gathered again and cut here, as before #964)
+    const r = await storyCuts(ask()).catch(async (e) => {
+      if (this.gone()) throw e;
+      console.warn("[campus] story ground: its cuts made on the page:", e);
+      return (await import("./referenceUnpack")).storyCuts({
+        courtyard: await trisOf(COURTYARD_GROUND), steps: await trisOf([COURTYARD_STEPS]),
+        gate: gate.map(({ mesh, paving }) => ({ piece: pieceOfMesh(mesh), paving })), grass: grassMeshes.map(pieceOfMesh),
+      });
+    });
+    if (this.gone()) return;
     // (a piece's mesh drawn from its cut copy instead)
-    const drawCut = (mesh: THREE.Mesh, c: Piece, path: string, material = mesh.material) => {
+    const drawCut = (mesh: THREE.Mesh, c: TypedPiece, path: string, material = mesh.material) => {
       const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.Float32BufferAttribute(c.pos, 3));
-      g.setAttribute("normal", new THREE.Float32BufferAttribute(c.nrm, 3));
-      g.setAttribute("uv", new THREE.Float32BufferAttribute(c.uv0, 2));
-      g.setAttribute("uv1", new THREE.Float32BufferAttribute(c.uv1, 2));
-      if (c.col) g.setAttribute("color", new THREE.Float32BufferAttribute(c.col, 4));
-      g.setIndex(c.ind);
+      g.setAttribute("position", new THREE.BufferAttribute(c.pos, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(c.nrm, 3));
+      g.setAttribute("uv", new THREE.BufferAttribute(c.uv0, 2));
+      g.setAttribute("uv1", new THREE.BufferAttribute(c.uv1, 2));
+      if (c.col) g.setAttribute("color", new THREE.BufferAttribute(c.col, 4));
+      g.setIndex(new THREE.BufferAttribute(c.ind, 1));
       const copy = new THREE.Mesh(g, material);
       copy.name = `${mesh.name} (cut)`;
       copy.renderOrder = mesh.renderOrder;
@@ -267,46 +340,69 @@ export class CampusStoryGround {
       this.cut.push(copy);
       mesh.visible = false;
     };
-    let kept = 0;
-    const paved: number[] = [];
-    for (const [path, paving] of Object.entries(GATE_GROUND)) {
-      const piece = pieceAt(gateTop, path);
-      if (!piece) continue;
-      for (const mesh of meshesOf(piece)) {
-        const c = cutPiece(pieceOfMesh(mesh), paving, cover);
-        drawCut(mesh, c, path);
-        kept += c.ind.length / 3;
-        if (paving) for (const i of c.ind) paved.push(c.pos[i * 3], c.pos[i * 3 + 1], c.pos[i * 3 + 2]);
-      }
-    }
-    // and the courtyard's grass cut from under the paving kept on it (cutUnderPaving): across its edges without the offset
-    const grass = paved.length ? pieceAt(courtyardTop, COURTYARD_GRASS) : null;
-    let grassKept = 0;
-    if (grass) {
-      const pavingAt = heightsOf(paved);
-      for (const mesh of meshesOf(grass)) {
-        const { off, edge } = cutUnderPaving(pieceOfMesh(mesh), pavingAt);
-        drawCut(mesh, off, COURTYARD_GRASS);
-        if (edge.ind.length) {
-          const plain = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
-            const c = m.clone();
-            c.polygonOffset = false;
-            this.plain.push(c);
-            return c;
-          });
-          drawCut(mesh, edge, COURTYARD_GRASS, Array.isArray(mesh.material) ? plain : plain[0]);
-        }
-        grassKept += (off.ind.length + edge.ind.length) / 3;
-      }
-    }
-    console.info(`[campus] story ground: ${this.gateId}'s ground cut off the courtyard's, ${kept} triangles; the courtyard's grass off its paving, ${grassKept}`);
+    gate.forEach(({ mesh, path }, i) => drawCut(mesh, r.gate[i], path));
+    r.grass.forEach(({ off, edge }, i) => {
+      const mesh = grassMeshes[i];
+      drawCut(mesh, off, COURTYARD_GRASS);
+      if (!edge.ind.length) return;
+      const plain = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => {
+        const c = m.clone();
+        c.polygonOffset = false;
+        this.plain.push(c);
+        return c;
+      });
+      drawCut(mesh, edge, COURTYARD_GRASS, Array.isArray(mesh.material) ? plain : plain[0]);
+    });
+    this.group.updateMatrixWorld(true);
+    console.info(`[campus] story ground: ${this.gateId}'s ground cut off the courtyard's, ${r.kept} triangles; the courtyard's grass off its paving, ${r.grassKept}`);
   }
 
   /**
-   * The walk's ground with the sets up (built the first time it's asked for while they show, once a story ground laid
-   * before has gone: what it hid would be missing): stage 38's own renderers without its pieces under them (not what else
-   * hangs under the venue: the day's sky and trees), the sets without their skies and leaves; the two built apart, so
-   * that stage 38's part alone is built again (forgetGround).
+   * Its floor's two parts built off the page's thread (Ground.buildOffPage: 160 ms on the page before, #964), before it
+   * shows: the sets as they'll show (their group hidden until then), and stage 38's renderers but the pieces under them,
+   * looking past another story ground's hides (it goes when this one shows); built here after all if the worker failed.
+   */
+  private async prepareGround() {
+    const wanted = () => !this.gone();
+    const under = new Set<THREE.Object3D>(this.stage38);
+    this.stageAt = hidesChanged();
+    const offPage = (p: Promise<Ground | null>) => p.catch((e) => {
+      if (wanted()) console.warn("[campus] story ground: its floor built on the page:", e);
+      return null;
+    });
+    const [sets, stage] = await Promise.all([
+      offPage(Ground.buildOffPage([this.group], { leaveOut: (mesh) => this.leftOut(mesh), drop: (mesh) => this.dropOf(mesh), ownVisibility: false, wanted })),
+      offPage(Ground.buildOffPage(this.venue.meshes, { leaveOut: (mesh) => under.has(mesh), visible: (o) => o.visible || hiddenOnlyByStory(o), wanted })),
+    ]);
+    if (!wanted()) {
+      sets?.dispose();
+      stage?.dispose();
+      return;
+    }
+    this.setsGround = sets;
+    this.stageGround = stage;
+  }
+
+  /** A set's mesh the floor leaves out (its sky, its leaves: unwalked). */
+  private leftOut(mesh: THREE.Mesh): boolean {
+    const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
+    if (path === undefined) return false;
+    const m = mesh.material as THREE.Material;
+    return unwalked(path, m?.name ?? "");
+  }
+
+  /** Which of a set's mesh's triangles the floor leaves out: the gate's low bollards. */
+  private dropOf(mesh: THREE.Mesh): ((x: number, y: number, z: number) => boolean) | null {
+    const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
+    return path === BOLLARDS.piece || path?.startsWith(`${BOLLARDS.piece}/`)
+      ? (x, _y, z) => z >= BOLLARDS.zFrom && z <= BOLLARDS.zTo && Math.abs(x) < BOLLARDS.x
+      : null;
+  }
+
+  /**
+   * The walk's ground with the sets up: stage 38's own renderers without its pieces under them (not what else hangs under
+   * the venue: the day's sky and trees), the sets without their skies and leaves; the two prepared apart as it's laid
+   * (prepareGround), so that stage 38's part alone is built again (buildGround, forgetGround).
    */
   get walkable(): Ground | null {
     if (!this.on) return null;
@@ -324,19 +420,19 @@ export class CampusStoryGround {
     this.ground = null;
   }
 
+  /** Its floor's parts joined: as prepared off the page, or built here (stage 38's again after forgetGround: small then). */
   private buildGround(): Ground {
-    this.stageGround ??= new Ground(this.venue.meshes);
-    this.setsGround ??= new Ground(this.group, undefined, (mesh) => {
-      const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
-      if (path === undefined) return false;
-      const m = mesh.material as THREE.Material;
-      return unwalked(path, m?.name ?? "");
-    }, (mesh) => {
-      const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
-      return path === BOLLARDS.piece || path?.startsWith(`${BOLLARDS.piece}/`)
-        ? (x, _y, z) => z >= BOLLARDS.zFrom && z <= BOLLARDS.zTo && Math.abs(x) < BOLLARDS.x
-        : null;
-    });
+    // (stage 38's part as prepared, unless another part's hides changed since: the reference's buildings came, or stepped
+    // aside for a show)
+    if (this.stageGround && this.stageAt !== hidesChanged()) {
+      this.stageGround.dispose();
+      this.stageGround = null;
+    }
+    if (!this.stageGround) {
+      this.stageGround = new Ground(this.venue.meshes);
+      this.stageAt = hidesChanged();
+    }
+    this.setsGround ??= new Ground(this.group, undefined, (mesh) => this.leftOut(mesh), (mesh) => this.dropOf(mesh));
     return Ground.join([this.stageGround, this.setsGround]);
   }
 
@@ -372,6 +468,7 @@ export class CampusStoryGround {
   }
 
   dispose() {
+    this.disposed = true;
     this.apply(false);
     this.group.removeFromParent();
     for (const set of this.sets) disposeRoom(set);
