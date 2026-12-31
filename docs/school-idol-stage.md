@@ -83,7 +83,9 @@ around them, the user's pick of two mockups).
 - **The deck** (`page/DeckPanel.tsx`, #896, 2026-12-30): members three to a row, each laid out as the game's deck screens lay out
   `DeckCharaView` (`DeckEditGridCell` and `QuestLiveStandbyGridCell`, 262 × 400, in `resources.assets`): the name along the top, the main
   card at the top right (148 wide), the side cards under it from the right (108 wide, 8 apart), the main card's figure on the left (the
-  report's `cards/chara/` picture at `charaImageScale` 0.82) and the ace mark on the first card drawn. The rects are copied into the file
+  report's `cards/chara/` picture at `charaImageScale` 0.82) and the ace mark on the first card drawn. Nothing in the cell masks the figure: 534 of 534 reach past its left edge (up to 46 of 262) and 273 above it (up to 64 of
+  400). The game's grid viewport clips them at its edges; the page leaves that much room around the grid instead (#902), with the
+  game's gaps (26 across, 10 down). The rects are copied into the file
   (no `standby.json` in the bucket). The panel, names and card faces are the site's; the game's coloured frames, MAIN/SIDE marks and the
   member icon (bottom left when there's one side card) aren't drawn.
 - Still plain: Grade Challenge and the rest of the stage setup (#716).
