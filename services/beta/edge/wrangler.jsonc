@@ -19,7 +19,8 @@
   },
   "routes": [{ "pattern": "beta.hasu-archive.com", "custom_domain": true }],
   "workers_dev": false,
-  "observability": { "enabled": true },
+  // no Workers Logs: they record each request's URL, and an invite link's first request carries its token
+  "observability": { "enabled": false },
   // a PR with base `beta` gets a Preview, pr-<N>-hasu-beta.<subdomain>.workers.dev (the workflow). SESSION_SECRET comes
   // from the Previews base config, set once (docs/beta.md)
   "previews": {

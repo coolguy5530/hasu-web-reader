@@ -95,14 +95,17 @@ when they were added). Their name is what their feedback reports carry. **Copy l
 send it to them however you like. Opening it once lets that browser in for 90 days; a new phone or browser needs
 the link again. The owners have no way in of their own: add yourself as a tester too.
 
-A change takes effect within a minute: the beta re-reads the list every 60 s, and a session whose tester is no
-longer on it stops working. If a link gets passed around, remove the tester and add them again: they get a new id
+A change takes effect within a few minutes: Cloud Run re-reads the list every 60 s and the edge within about three
+("At the edge"; while Cloud Run can't be reached for over 10 minutes, the edge lets any unexpired cookie in), and a
+session whose tester is no longer on it stops working. If a link gets passed around, remove the tester and add them again: they get a new id
 (which ends every session the old link started) and a new token. The tokens sit in the private bucket and show only
-on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request), which only the
+on the admin site; the request logs of `hasu-beta` have them too (in the URL of the first request; the edge Worker keeps no logs, as
+they would record it), which only the
 project's owners can read.
 
 To send a tester a page (e.g. `…/characters.html?who=g`, Ginko), paste it in the box above the list before **Copy
-link**: the link opens that page. A tester who's already been in can be sent plain page links.
+link**: the link opens that page. A tester who's already been in can be sent plain page links, on the address they
+signed in on: one signed in only on the run.app address needs an invite link once for `beta.hasu-archive.com`.
 
 ## Feedback
 
