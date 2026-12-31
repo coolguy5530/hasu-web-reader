@@ -1,0 +1,133 @@
+name: Cloudflare
+
+# Plans services/cloudflare/ (Terraform) against the live zone: on PRs that touch it, and every
+# morning as a drift check that fails when Cloudflare and the repo differ. Applies only when run by hand with "apply"
+# ticked, from main, in the `cloudflare` environment, the only place the edit token is. Apply only with the user's OK.
+# docs/asset-server.md, "Cloudflare as code".
+on:
+  pull_request:
+    paths:
+      - "services/cloudflare/**"
+      - ".github/workflows/cloudflare.yml"
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the plan (only with the user's OK)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TERRAFORM_VERSION: "1.17.3"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PLAN_TOKEN }}
+      APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - run: terraform fmt -check -diff
+      - run: terraform init -input=false -lockfile=readonly
+      - run: terraform validate
+      - name: Preconditions
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::No CLOUDFLARE_PLAN_TOKEN secret: a read-only Cloudflare token (docs/asset-server.md, \"Cloudflare as code\")"
+            exit 1
+          fi
+          if [ "$APPLY" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Apply only from main"
+            exit 1
+          fi
+      - name: Plan
+        id: plan
+        run: |
+          terraform plan -input=false -lock=false -no-color -var "apply=$APPLY" -out=plan.bin | tee plan.txt
+          terraform show -json plan.bin > plan.json
+          # Every run imports everything (no state), so an import alone isn't a change.
+          changes=$(jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] | length' plan.json)
+          # A check whose data source couldn't be read is "unknown": count it too.
+          failed=$(jq '[.checks[]? | select(.status != "pass")] | length' plan.json)
+          jq -r '.checks[]? | "check \(.address.to_display): \(.status)"' plan.json
+          {
+            echo "### Cloudflare plan"
+            if [ "$changes" = 0 ] && [ "$failed" = 0 ]; then
+              echo "Cloudflare matches services/cloudflare/."
+            else
+              echo "$changes resource(s) to change, $failed check(s) failing."
+            fi
+            echo
+            echo '<details><summary>terraform plan</summary>'
+            echo
+            echo '```'
+            grep -vE ': (Reading\.\.\.|Read complete|Preparing import|Refreshing state)' plan.txt | head -c 60000
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+      - name: Drift
+        if: github.event_name == 'schedule' && (steps.plan.outputs.changes != '0' || steps.plan.outputs.failed != '0')
+        run: |
+          echo "::error::Cloudflare differs from services/cloudflare/ (${{ steps.plan.outputs.changes }} resources, ${{ steps.plan.outputs.failed }} checks): see the summary. Put the change in the repo, or apply the repo's with the user's OK."
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: env.APPLY == 'true'
+        with:
+          name: cloudflare-plan
+          path: services/cloudflare/plan.bin
+          retention-days: 1
+
+  apply:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.apply && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare
+    # Plans only read, so only applies queue (one may wait hours for its approval).
+    concurrency:
+      group: cloudflare-apply
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_APPLY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: ${{ env.TERRAFORM_VERSION }}
+          terraform_wrapper: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflare-plan
+          path: services/cloudflare/approved
+      - run: terraform init -input=false -lockfile=readonly
+      # Apply what was approved, and only if Cloudflare hasn't changed since: with no state, an old saved plan can't
+      # tell, and a ruleset write would undo a rule changed in the meantime. So plan again and compare.
+      - name: Apply
+        run: |
+          terraform plan -input=false -lock=false -no-color -var apply=true -out=plan.bin >/dev/null
+          changes() { terraform show -json "$1" | jq -S '[.resource_changes[]? | {address, actions: .change.actions, after: .change.after}]'; }
+          if ! diff <(changes approved/plan.bin) <(changes plan.bin); then
+            echo "::error::Cloudflare or main changed since the approved plan: run the workflow again and approve the new plan"
+            exit 1
+          fi
+          terraform apply -input=false -lock=false -no-color plan.bin
