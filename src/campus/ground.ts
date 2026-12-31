@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
-import { slices } from "./referenceTasks";
+import { slices } from "./referenceTasks.ts"; // (.ts: ground.test.mjs runs it in node)
 
 /**
  * Where she can walk on the campus: one bounding volume tree (three-mesh-bvh) over the venue's solid surfaces in world
