@@ -404,6 +404,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Driving** (#411) (2026-12-22, scoped only): no drivable vehicle in the dump; a model from outside the game **(ask)**.
 - **The full campus at a Retina Mac's full window** (#703) (2026-12-27): `campus-full.html` renders at the screen's
   devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor.
+- **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
+  the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
+  browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
+  trace should say what it is.
 
 ## Story reader (`index.html`)
 
