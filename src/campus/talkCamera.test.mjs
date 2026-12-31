@@ -279,25 +279,28 @@ test("a chat watched: the nearer holds her place, the other steps to her story p
   assert.ok(Math.abs(cam.story.clock - 0.2) < 1e-9);
   // over: back, you stepping back to where you stood
   chat.on = false;
-  const was = you.at();
   cam.frame(0.016, p);
   assert.equal(cam.watching, false);
   assert.notEqual(cam.followYaw, null);
   for (let i = 0; i < 12; i++) cam.frame(0.1, pose());
   near(you.p, V(7, 0, 10), 1e-5, "home");
-  void was;
 });
 
-test("watching, walking off ends the step back where you are", () => {
-  const a = actor(V(10, 0, 10), 90), b = actor(V(8, 0, 10), 90), you = actor(V(8.5, 0, 9.6), 90);
-  const chat = { talk: talk(), line: 0, timer: 0, on: true };
+test("watching, setting off during the step back leaves you where you are", () => {
+  // a 30° shot frames you 1.2 m beside them at every turn: you step aside (about 3 m)
+  const a = actor(V(10, 0, 10), 90), b = actor(V(8, 0, 10), 90), you = actor(V(9, 0, 11.2), 90);
+  const t = talk();
+  for (const l of t.lines) l[6].c[6] = 30;
+  const chat = { talk: t, line: 0, timer: 0, on: true };
   const cam = new TalkCamera(openHost());
   assert.ok(cam.watch(a, 1032, b, 1031, you, chat, pose()));
   const p = pose();
   for (let i = 0; i < 11; i++) cam.frame(0.1, p);
-  const aside = you.at();
-  cam.end(p, false);
+  cam.end(p);
+  cam.frame(0.3, pose());
+  const partway = you.at();
+  assert.ok(partway.distanceTo(V(9, 0, 11.2)) > 0.5, "stepped aside, and partway back");
   you.go = true;
   for (let i = 0; i < 12; i++) cam.frame(0.1, pose());
-  near(you.p, aside, 1e-6, "left where she was");
+  near(you.p, partway, 1e-6, "left where she was when she set off");
 });

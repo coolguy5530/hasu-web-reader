@@ -444,10 +444,6 @@ export class TalkCamera {
   get watching(): boolean {
     return this.chat !== null && this.holds;
   }
-  /** Watching: where you step aside to (null: you stay). */
-  get watcherAt(): V3 | null {
-    return this.moveWatcher ? this.watcherTo.clone() : null;
-  }
   /** Where the talk puts you, or null where you stay. */
   get youAt(): V3 | null {
     return this.moveYou ? this.youTo.clone() : null;
@@ -468,8 +464,10 @@ export class TalkCamera {
    */
   begin(her: Actor, herCid: number, you: Actor, youCid: number, talk: CampusTalk, camera: CameraPose): boolean {
     if (this.holds) this.end(camera);
-    // (a talk, whether or not the story's cameras take it, stops you stepping back from a chat you watched)
+    // (a talk, whether or not the story's cameras take it, stops you stepping back from a chat you watched; the follow
+    // camera's yaw that end asked for isn't wanted)
     this.stepBack = false;
+    this.followYaw = null;
     return this.place(her, herCid, you, youCid, talk, null, camera);
   }
 
