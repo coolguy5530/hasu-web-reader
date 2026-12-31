@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Upload the docs' generated images/videos to the public docs bucket. They're renders of game
-# models, so they live in a bucket rather than git (the asset bucket itself is private):
-#   docs/media/motion-proof.mp4  ->  gs://hasu-archive-docs/docs/media/motion-proof.mp4
-# Docs link them as https://storage.googleapis.com/hasu-archive-docs/docs/media/<file>.
-# docs/media/ is only where render_motion_preview.py / crash_course_figures.py write their output;
-# delete it after uploading.
+# Upload the docs' generated images/videos to docs/media/ in the R2 bucket (scripts/r2.py; #962, gs://hasu-archive-docs
+# until 2026-12-31). They're renders of game models, so they live in a bucket rather than git:
+#   docs/media/motion-proof.mp4  ->  https://assets.hasu-archive.com/docs/media/motion-proof.mp4
+# Docs and PRs link them at that URL (the zone's WAF lets GitHub's image proxy fetch /docs/). docs/media/ is only where
+# render_motion_preview.py / crash_course_figures.py write their output; delete it after uploading.
 #
 # Usage:  scripts/upload_docs_media.sh                      # everything under docs/media/
 #         scripts/upload_docs_media.sh motion-proof.mp4 crash-course/skeleton.png
 set -euo pipefail
 
-BUCKET="${HASU_DOCS_BUCKET:-gs://hasu-archive-docs}"
 CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=3600}"
-SRC="$(cd "$(dirname "$0")/.." && pwd)/docs/media"
-PUBLIC="https://storage.googleapis.com/${BUCKET#gs://}/docs/media"
+DIR="$(cd "$(dirname "$0")" && pwd)"
+SRC="$DIR/../docs/media"
 
 cd "$SRC"
 if [ $# -eq 0 ]; then
@@ -24,6 +22,6 @@ fi
 
 for rel in "$@"; do
   [ -f "$rel" ] || { echo "not found: $SRC/$rel" >&2; exit 1; }
-  gcloud storage cp "$rel" "$BUCKET/docs/media/$rel" --cache-control="$CACHE_CONTROL" --quiet
-  echo "$PUBLIC/$rel"
 done
+# one process for them all; prints each public URL (files R2 already has, by MD5, aren't sent again)
+uv run "$DIR/r2.py" put --prefix docs/media/ --cache-control="$CACHE_CONTROL" "$@"

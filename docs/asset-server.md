@@ -13,7 +13,7 @@ only in the R2 bucket on Cloudflare; GCS keeps the private source material ("Clo
 | `gs://hasu-archive-assets` | A private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Until #755 the asset store; now the source material nobody loads (`archive/`, `dump/`, `tools/`, `docs/`, ~557 GB, Coldline since 2026-12-31) and `campus-web/`, which hasu-campus still uploads here and the Cloud Run job `hasu-campus-sync` copies to R2. |
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; both went in #755. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
-| `gs://hasu-archive-docs` | A separate **public** bucket for images/videos used in docs (renders of game models). Not involved in the app. |
+| Docs media (`docs/media/` in the R2 bucket) | Images/videos used in docs and PRs (renders of game models), at `https://assets.hasu-archive.com/docs/media/<file>` (`scripts/upload_docs_media.sh`). Not involved in the app. In the public GCS bucket `gs://hasu-archive-docs` until 2026-12-31 (#962: 1,321 files, 3.06 GB, copied to R2 that day); that bucket stays read-only for links outside the repo and GitHub, which were relinked. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
 | `gs://hasu-archive-fixes` | Viewers' karaoke fixes waiting for review (#113; `docs/live-viewer.md`, "Fixes from viewers"): private (public access prevention, uniform access), `us-central1`, `karaoke/<id>.json` (`services/shared/fixStore.mjs`). Made by `services/fixes/setup.sh` (needs the user's OK). The signer's account may only create objects in it (`storage.objectCreator`), hasu-admin's reads and updates them (`storage.objectUser`), and `scripts/karaoke_fixes.py` uses the user's own account. |
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers (since 2026-12-31 mostly through a Cloudflare Worker at `https://beta.hasu-archive.com`, "At the edge" there), from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
@@ -555,7 +555,7 @@ tools/
                          (named <path>-<date>-before-<change>)
   archive-mover-logs/    logs of the archive copy (copy.log, done.txt)
   il2cpp-dump-android-5.0.1/   the older client dump
-docs/media/              old copy of docs media; the live copy is gs://hasu-archive-docs
+docs/media/              old copy of docs media; the live copy is docs/media/ in the R2 bucket
 ```
 
 `dump/` is where the raw game data comes from: download a `.7z`, extract it under
@@ -723,8 +723,10 @@ copy the files you uploaded to the same path under the main checkout's `public/a
 story part or a live loads also needs the downloads' lists rebuilt (`uv run scripts/build_download_lists.py`, then commit
 `public/data/downloads/`; "Downloads" below).
 
-Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
-`docs/media/` to `gs://hasu-archive-docs/docs/media/` and prints the public URLs to link.
+Docs media goes under `docs/` in the same R2 bucket: `scripts/upload_docs_media.sh [files…]` uploads
+`docs/media/` to `docs/media/` in the R2 bucket (`r2.py put`) and prints the public URLs to link,
+`https://assets.hasu-archive.com/docs/media/<file>`. The zone's WAF rule lets any user agent fetch `/docs/` (GitHub's
+image proxy, `github-camo`, sends no `Mozilla/`; #962).
 
 ## How the app uses it
 
@@ -1367,8 +1369,8 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   hasu-campus owns). A checkout from before 2026-12-31 still has `upload_assets_gcs.sh`; rebase it first.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
-- `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
-  docs bucket beyond what the docs link.
+- `public/assets/` is git-ignored. Never commit assets, and don't put game renders in
+  `docs/media/` beyond what the docs and PRs link.
 - **Deploy the signer only from a checkout with every route and prefix the site and the beta use.** Since #328
   (2026-12-21) `main`'s signer has the gacha's (`gacha/`, `PUBLIC_PREFIXES`, `/gacha-report`) next to its own viewer
   reports (#317); `beta` gets the viewer reports when it next merges `main`. `deploy.sh` refuses an `env.yaml` that would

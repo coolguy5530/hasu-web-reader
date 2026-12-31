@@ -885,9 +885,9 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
     nodes keep their own layers, which the player draws by. 0662's curtain effect clips animate a controller's
     `m_Enabled`, which changes nothing (the class has no messages to run).
   - **Checked** against the official videos (2026-12-26, `compare_mv.py`; grids
-    [0268](https://storage.googleapis.com/hasu-archive-docs/docs/media/mv398/0268-copytransform.jpg),
-    [0474](https://storage.googleapis.com/hasu-archive-docs/docs/media/mv398/0474-copytransform.jpg),
-    [0091](https://storage.googleapis.com/hasu-archive-docs/docs/media/mv398/0091-camera-select.jpg)): ノンブレス・オブリージュ's
+    [0268](https://assets.hasu-archive.com/docs/media/mv398/0268-copytransform.jpg),
+    [0474](https://assets.hasu-archive.com/docs/media/mv398/0474-copytransform.jpg),
+    [0091](https://assets.hasu-archive.com/docs/media/mv398/0091-camera-select.jpg)): ノンブレス・オブリージュ's
     息が詰まる speech balloons and KILLER's clover and pixel backdrops (with its ガンバレ! card) sit in front of the camera as
     the video has them, and ドラマツルギー's main monitor (MV camera only) shows behind the band. 0402, and 0484 / 0490 for the
     planar reflection, match too; 0002 and 0054 are unchanged.

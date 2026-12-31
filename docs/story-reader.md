@@ -482,7 +482,7 @@ of the same part gives the noise floor to subtract). Wet energy 50–800 ms afte
   largehall isn't measured (103 Episode 18 Part 6's movie scene is under loud BGM).
 The SE reverb plays (103 Episode 1 Part 3 line 94's `se_adv_bath_onomatopoeia_0003` keeps a tail with the snapshot,
 none without).
-![reverb decay, reader vs the official recordings](https://storage.googleapis.com/hasu-archive-docs/docs/media/snapshot-reverb-cri.png)
+![reverb decay, reader vs the official recordings](https://assets.hasu-archive.com/docs/media/snapshot-reverb-cri.png)
 
 ## Story scripts (`data-inspect/story_main_txt/story_main_<scriptId>.txt`)
 

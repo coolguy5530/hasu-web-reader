@@ -28,11 +28,11 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
   exported from the raw game data and uploaded to the R2 bucket (`uv run scripts/upload_assets.py`; since #755 the site's
   folders live only there, and `gs://hasu-archive-assets` keeps the private `archive/`, `dump/`, `tools/`).
 - **Never commit game data**: `public/assets/`, `data-inspect/`, `.inspect-tmp/`,
-  `data_cache/jmdict/`, `docs/media/` are git-ignored. Images and videos for docs go to the public
-  docs bucket (`scripts/upload_docs_media.sh`; link
-  `https://storage.googleapis.com/hasu-archive-docs/docs/media/<file>`).
+  `data_cache/jmdict/`, `docs/media/` are git-ignored. Images and videos for docs go to `docs/media/`
+  in the R2 bucket (`scripts/upload_docs_media.sh`; link
+  `https://assets.hasu-archive.com/docs/media/<file>`).
 - **Never upload to Pixelcloud (`pxl.cl`)** for this project, not even for PR descriptions or
-  comparisons: images go to the docs bucket above, or stay local and are shown by their file path.
+  comparisons: images go to `docs/media/` above, or stay local and are shown by their file path.
 - **Read the game's code before guessing a behaviour** (blend times, what a command argument means,
   packet layouts): grep `dump.cs` for the class and disassemble the method (`docs/game-data.md`).
   Don't brute-force it from data or tune it by eye. For what Unity itself does, Unity 2022.3.62f2
@@ -87,7 +87,7 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
 - **Check a choreo viewer fix against the archive video** with `scripts/compare_archive.py`: the same
   times on `main` (the default, the deployed site) and on your branch (`--site` with a dev server), next
   to the broadcast. Pick times that show the issue and a few that already matched, so a fix doesn't
-  break those. Put the grid in the PR (docs bucket, `scripts/upload_docs_media.sh`). The video checks
+  break those. Put the grid in the PR (`docs/media/`, `scripts/upload_docs_media.sh`). The video checks
   the result; it isn't where behaviour comes from (still the dump and the game's code, above).
   `docs/dev-environment.md` has the details and what it can't show (cover stills, subtitles).
 - **Side quests stay off `main`**, on their own branches: VR/Quest, SIFAS motion, the otaku-mode live player, the

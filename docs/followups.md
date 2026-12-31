@@ -247,7 +247,7 @@ Other sessions have these. Check before starting something that overlaps.
   12–15 at dimmer 0.5 and 17–18 at 1. `PlayCues` sets both globals even with no cue playing (0 then), so the
   last track always decides. The same frames show something else the viewer draws dark: the two dodecahedrons
   (`Densyoku2510/Densyoku_9`, `_10`, `RS_DensyokuLight_2510`), drawn with the 2508 program and no noise texture.
-  #233 fixes that; it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
+  #233 fixes that; it isn't the pools. Grid: `https://assets.hasu-archive.com/docs/media/issue143-ryudosai-708-5896.png`.
 - **Yellow and orange penlights in wide shots (check)** (#144) (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).
@@ -276,7 +276,7 @@ Other sessions have these. Check before starting something that overlaps.
     signatures for the audience, post-FX, camera and resolution classes are the same as 5.1.0's (5.0.1 has no
     `.so` to compare bodies).
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
-  isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
+  isn't in the dumped data or code. Figures: `https://assets.hasu-archive.com/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
 - **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
   `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
@@ -583,7 +583,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - `scripts/export_home_menu_ui.py` exports the footer and menu sprites. Four are new and only in the main checkout's
     `public/assets/live/ui/home/`, not the bucket: `ui_footer_bg`, `ui_footer_returnbtn`, `ui_footer_homebtn`,
     `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
-  - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
+  - Screenshots (phone, small phone, desktop): `docs/media/home-game-menu/` (docs media); landscape and interrupted
     close in `.inspect-tmp/home-menu/shots/`.
   - 2026-12-20: its MENU button, window, tweens and banners were ported into the beta's navigation (branch
     `agents/home-nav`, `src/home/HomeNav.tsx`, docs/ui.md "Navigation"): MENU in the phone's bottom bar and the wide
@@ -611,10 +611,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (`docs/asset-server.md`, "Cloudflare R2"). Move those uploads to R2 (S3 API; the pointer's guarded write as a conditional
   PUT on the ETag), then delete the job, its scheduler and `campus-web/` from GCS. Until then nothing may write
   `campus-web/` straight to R2.
-- **Docs media off GCS** (#962) (2026-12-31, from #755) **(ask)**: `gs://hasu-archive-docs` (2.9 GB, public) sends
-  2–4 GB a day of docs and PR images from `storage.googleapis.com`, about $10 a month, now GCP's biggest asset cost. A
-  public R2 bucket on a `docs.hasu-archive.com` domain would make it free; every doc and PR link to the old URL would need
-  relinking (or the old bucket kept read-only).
+- **Delete the old docs bucket** (#962) (2026-12-31) **(ask)**: docs media moved to R2 (`docs/media/`,
+  `https://assets.hasu-archive.com/docs/media/`) and the repo's, issues' and PRs' links were relinked, but
+  `gs://hasu-archive-docs` stays read-only for links elsewhere. Around 2027-01-07, check its sent bytes (the dashboard,
+  `storage.googleapis.com/network/sent_bytes_count`) and, with the user's OK, delete it.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:
