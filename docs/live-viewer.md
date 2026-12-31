@@ -1093,6 +1093,14 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   Cam_Rot / Cam`, plus `Aim_Cam_X / Aim_Cam_Move`. Clips animate local positions, local euler angles
   (generic binding attribute 4) and the Camera's `field of view` (not a physical camera:
   `m_projectionMatrixMode` 1). Binding paths are CRC32s of the path relative to `Cam_X`.
+  The rig's camera is `ActiveCameraClip.get_ActivateCamera`'s `GetComponentInChildren<Camera>(true)` on it: the first
+  Camera depth first in the hierarchy's order (`m_Children`). Otome Anthology's `Cam_Crane01` (The Buds,
+  `3d_timeline_0050162381`) also has a Camera at the end of its `Aim_Cam_Crane01` chain (never animated, 8 m out
+  at floor height), which the bundle lists before `Cam_Move`. The exporter took the first node named `Cam`,
+  so until 2026-12-30 its ten shots looked out from the crowd's feet at 0 m (on air 849.6–856.1 s and eight
+  more). The exporter now writes the Camera's path (`camera`); files exported before that have none, and the
+  viewer takes the first `Cam` outside an `Aim_` chain. That was the only such rig in the three lives with song
+  cameras (checked 2026-12-30).
 - **ActiveCameraTrack** clips name the rig on air (`activeCameraBindableField`) and set its root
   (AnimationRoot = `Cam_X`) to a base point in world space every LateUpdate, position only: the
   weighted mean of `trackingPoints` (character id, HumanBodyBones, weight; normalized over the members
