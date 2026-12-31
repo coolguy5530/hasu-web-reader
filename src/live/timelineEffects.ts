@@ -402,6 +402,11 @@ export class VenueEffects {
   private tracked = new Set<string>();
   /** Every system has caught up to the time asked for. */
   ready = true;
+  /**
+   * Systems left out (by path and material name: the campus walk's snow, clouds and motes by day), neither stepped nor
+   * drawn; shown again, a prewarmed one carries on from where it was.
+   */
+  hidden: ((path: string, material: string) => boolean) | null = null;
 
   constructor(data: EffectsTimelineJson, private base: string, private invalidate: () => void) {
     this.group.name = "venue effects";
@@ -459,7 +464,7 @@ export class VenueEffects {
     const deadline = performance.now() + CATCH_UP_MS;
     this.ready = true;
     for (const p of this.playing) {
-      if (p.never) continue;
+      if (p.never || this.left(p)) continue;
       if (p.paths.length && this.activation) {
         let on = true, since = -Infinity;
         for (const { path, initial } of p.paths) {
@@ -518,7 +523,7 @@ export class VenueEffects {
     }
     // the rest of the time on the prewarms of those switched off, so they're ready when a timeline switches them on
     for (const p of this.playing) {
-      if (!p.off || p.never || !p.prewarmed || this.tracking(p)) continue;
+      if (!p.off || p.never || !p.prewarmed || this.tracking(p) || this.left(p)) continue;
       if (!p.sim.warm(deadline)) this.ready = false; // (a frame more, even paused, until every one is done)
     }
   }
@@ -527,10 +532,15 @@ export class VenueEffects {
     return this.values && this.tracked.has(p.sys.path) ? this.values : null;
   }
 
+  /** Left out by `hidden`. */
+  private left(p: { sys: SystemJson }) {
+    return !!this.hidden?.(p.sys.path, p.sys.material.name);
+  }
+
   draw(camera: THREE.Camera) {
     const basis = cameraBasis(camera);
     for (const p of this.playing) {
-      if ((p.caught || p.warming) && !p.off) p.draw.fill(p.sim, basis);
+      if ((p.caught || p.warming) && !p.off && !this.left(p)) p.draw.fill(p.sim, basis);
       else p.draw.mesh.visible = false;
     }
   }
