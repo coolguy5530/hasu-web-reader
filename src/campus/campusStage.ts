@@ -42,7 +42,7 @@ import "./minigames/games";
 import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, roomDoors, type RoomDoor } from "./suiteLayout";
-import { councilPlaque, loadCouncilRoom } from "./councilRoom";
+import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
@@ -298,6 +298,8 @@ export class CampusStage {
   private still: LiveVenue | null = null;
   /** Where she arrives in it from the Places list or a link (loadGamePlace). */
   private gameSpawn: Arrival | null = null;
+  /** Sachi at the council table, while she's in the council room (seatSachi). */
+  private sachi: CampusMember | null = null;
   /** A concert's own stage in the place's stead (enterConcertStage), and the place to put back after it. */
   private concertRoom: THREE.Group | null = null;
   private concertBack: { place: Place; scene: string | null; shift: number } | null = null;
@@ -1090,6 +1092,7 @@ export class CampusStage {
    */
   private async loadGamePlace(place: Place) {
     let group: THREE.Group;
+    let seat: CouncilSeat | null = null;
     if (place.kind === "stage") {
       group = new THREE.Group();
       group.name = `stage_${place.stage}`;
@@ -1115,6 +1118,7 @@ export class CampusStage {
       if (!room) throw new Error("the council room didn't load");
       group = room.group;
       group.userData.__disposeCouncil = room.dispose;
+      seat = room.sachi;
       // (its floor and walls the Unity walk's colliders: the boxes, never drawn)
       this.walkable = new Ground(room.solids, null);
     } else {
@@ -1141,6 +1145,32 @@ export class CampusStage {
     this.place = place.id;
     this.gameSpawn = await this.gameSpawnOf(place);
     void this.findDoors();
+    // (seated before the room's in, as the Unity walk's Load yields to SeatSachi before it's ready)
+    if (seat) await this.seatSachi(seat);
+  }
+
+  /**
+   * Sachi at the council table (CouncilRoom.SeatSachi, the Unity walk's #58): in her costume and seated loop as
+   * 103-ep12-part7 has her, at chair 01's seat facing the table, her hips moved over the seat's middle (the story places
+   * the chair at its own shot's scale, the room's seats are fitted). Freed with the room.
+   */
+  private async seatSachi(seat: CouncilSeat) {
+    const load = this.placeLoads;
+    const m = await CampusMember.build(this.kit, seat.costume).catch((e) => (console.warn("[campus] Sachi's costume:", e), null));
+    if (!m) console.warn("[campus] Sachi's costume didn't load");
+    if (!m || this.disposed || this.placeLoads !== load) return void m?.dispose();
+    if (!(await m.setIdle(seat.motion)) || this.disposed || this.placeLoads !== load) {
+      console.warn("[campus] Sachi's seated loop didn't load");
+      return void m.dispose();
+    }
+    m.placeAt(seat.at, seat.yaw);
+    m.finish(0);
+    const hips = m.humanBone("Hips")?.getWorldPosition(new THREE.Vector3());
+    if (hips) m.placeAt(new THREE.Vector3(2 * seat.at.x - hips.x, seat.at.y, 2 * seat.at.z - hips.z), seat.yaw);
+    this.ground.add(m.stand, m.shadow);
+    this.members.push(m);
+    this.sachi = m;
+    campusLog("Sachi seated in the council room");
   }
 
   /**
@@ -1184,6 +1214,12 @@ export class CampusStage {
       this.indoor.group.removeFromParent();
       disposeReferenceRoom(this.indoor.group);
       this.indoor = null;
+    }
+    if (this.sachi) {
+      const sachi = this.sachi;
+      this.members = this.members.filter((m) => m !== sachi);
+      if (!this.disposed) sachi.dispose(); // (on the page's teardown, with everyone already)
+      this.sachi = null;
     }
     if (this.gameRoom) {
       this.gameRoom.removeFromParent();

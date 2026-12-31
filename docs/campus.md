@@ -591,8 +591,13 @@ in reach within 1.35 m (`CampusHallway.Door.Reach`), out 1.05 m into the hallway
   lit materials (a warm flat ambient and a low sun through the lace); the site draws the game's props in the story's own
   shaders and her in its light for rooms, as in every other room of the walk (its row), so those two lights aren't ported.
 - On Places it's a node on School 2F behind its door (not drawn: the plan is the reference's rooms).
-- **Still to come** (part 2): Sachi seated at the table (103-ep12-part7's costume, seated loop and line; the Unity
-  walk's #58, `CouncilRoom.SeatSachi`).
+- **Sachi** (part 2, the Unity walk's #58, `CouncilRoom.SeatSachi`) sits at the table as 103-ep12-part7 has her on
+  043: story character 1011 in her uniform (`3d_costume_1001900701`, costume character 9007) and seated loop
+  (`mot_00_20911`, 着座通常待機脇締め), built as the walk's members are (`CampusMember`, the site's light for rooms), at
+  chair 01's seat (the script's, hers: the seat's middle 0.256 m along the chair's +x, facing the table), her hips moved
+  over the seat's middle (the story places the chair at its own shot's scale; the room's seats are fitted). Left for
+  later: her line as a talk (the walk's talks are another session's), and her skirt's seat (`SeatedCloth`; the site's
+  seated cloth isn't ported).
 
 ### The library venue's corner (hasu-campus #201; item 5 of the port's leftovers, 2026-12-30)
 
