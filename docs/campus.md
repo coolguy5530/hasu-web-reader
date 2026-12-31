@@ -1220,7 +1220,7 @@ lists its parts and a part's steps; the tracker under the clock chip shows the s
 - **Starting a part** (#805) switches to Kaho, April and Lunch (the user, 2026-12-30). Labels are the place table's names
   and the campus data's zone names for the spots (`questUi.ts` `SPOT_NAMES`); the scenario's background notes are
   writers' notes and aren't shown.
-- **2D steps** (`QuestScene2D.tsx`, #805) play where she is: the story's picture behind the game's message window, with
+- **2D steps** (`QuestSceneWindow.tsx`, #805) play where she is: the story's picture behind the game's message window, with
   the lines' voices.
 - **The way there** (`route.ts`, `useQuestWaypoint.ts`, `waypointMarker.ts`; M8 PR 3, 2026-12-30): over the walk's own
   doors (`campusDoors`, `roomDoorsIn`: no second place model), fewest doors first, the next door to take from where she
@@ -1232,11 +1232,35 @@ lists its parts and a part's steps; the tracker under the clock chip shows the s
   or a stage: there the tracker's Go there goes straight to the step's place, as the Places list does. In the place (at the spot) the
   tracker says You're here. Looked at four times a second while she walks; hidden in a talk, a list, Places, a minigame
   or a show, and while she moves between places.
-- **Not yet**: the 3D scenes played in place with the 103rd term's cast in each turn's own costumes (PR 4). Until then
-  a 3D step's scene opens in the Story Reader (Read scene) and Next step moves on.
+- **Scenes in place** (`sceneLines.ts`, `sceneFrame.ts`, `sceneStage.ts`; M8 PR 4, 2026-12-30): where a step plays on a 3D
+  story set that the place is, arriving offers **[E] Start scene** (the `scene` act, after a talk, giving way to a door
+  as a talk does; the tracker's Start scene too) and the scene plays there, in the message window over the walk:
+  - **Its lines** are made from the scenario as the campus talks are made offline: `sceneLines.ts` is hasu-campus's
+    `make_campus_npcs.py` `line_cues`, `line_voice`, `line_shot` and `motion_times`, rule for rule (checked: all 3,230
+    talk lines in the eight `npcs-<cid>.json` come out the same), for the step's whole cast.
+  - **Its frame** is exact: the step's own set transform taken out, the place's placing of the set put in. The reference's
+    club room, lesson room and Kaho's room are the story's sets 101, 131 and 201 in their own frames (their bounds the
+    manifest's to the mm, 2026-12-30: `ROOM_SETS`); the hall and the bath are placed as `loadStorySet` places them.
+    Every cast pose of Chapter 1's room scenes lands inside its room on its floor (the story puts some seated roots up
+    to 0.25 m under it). One the story keeps shown but parked off stage (`[1000, 1000, 1000]`) isn't there.
+  - **Its cast** are built for it, each in her costume in the step (the 103rd term's: Kozue, Kaho and Sayaka in their
+    1001 uniforms, practice wear, room wear), played by the talk staging (`TalkStaging.beginScene`: motions, faces,
+    voices, blush, tears), every motion, seated ones too (the set's chairs are where the story has them). You, and the
+    members walking there and the minigames' hosts, step out of it while it plays; after it you stand where the story
+    last had Kaho (on the floor there), else where you were.
+  - **Its camera** is the story's (`StoryCamera`, talkCamera.ts) through the frame, blended in from the follow camera and
+    back out over 1 s as a talk's; its depth of field. On a page narrower than 16:9 (a phone held upright) the lens is
+    widened to keep the shot's whole width (`fitWidth`), more of the room above and below.
+  - Checked in the page against the Story Reader at the same lines (club room lines 1, 4, 11; lesson room 1, 4, 13):
+    the same shots, poses, expressions, costumes and sets; the light is the walk's (its rooms' row).
+  - **Not played yet**: moves during a line ([キャラ移動]: the next line puts them where its snapshot has them), the
+    story's fades, stills, BGM and sound effects, gaze, hand props, a costume change within a step (none in Chapter 1's
+    set scenes), the story's own light. The 25 steps the story plays on a 2D picture (272 turns) have no frame and keep
+    Read scene; placing them is composed and waits on the user.
 
-Tests: `node --test src/campus/quests/quests.test.mjs src/campus/quests/route.test.mjs` (route's door paths against the
-reference's manifest in the private backup, skipped without it).
+Tests: `node --test src/campus/quests/quests.test.mjs src/campus/quests/route.test.mjs src/campus/quests/scene.test.mjs`
+(route's door paths and the room scenes' poses against the reference's manifest in the private backup, skipped without
+it).
 
 ## Debug mode and diagnostics (`src/campus/debug/`, since 2026-12-31)
 

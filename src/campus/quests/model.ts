@@ -324,7 +324,7 @@ interface StepRun {
  */
 const OFF_SCREEN_COORD = 100;
 
-function isOffScreenPosition(pos: readonly number[] | undefined): boolean {
+export function isOffScreenPosition(pos: readonly number[] | undefined): boolean {
   if (!Array.isArray(pos) || pos.length < 3) return false;
   return (
     Math.abs(pos[0]) >= OFF_SCREEN_COORD ||

@@ -34,7 +34,7 @@ test("the loading chip: loading, moving or switching, not a show", () => {
 });
 
 test("E does the first act that's here, in CampusBootstrap.Here's order", () => {
-  assert.deepEqual([...ACTS], ["talk", "perform", "curtain", "door", "exit", "wardrobe"]);
+  assert.deepEqual([...ACTS], ["talk", "scene", "perform", "curtain", "door", "exit", "wardrobe"]);
   const w = new WalkState(), log = [];
   w.setStatus("ready");
   w.setAct("wardrobe", act("Open the wardrobe", log, "wardrobe"));

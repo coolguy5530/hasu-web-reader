@@ -14,10 +14,10 @@ export type BusyReason = "moving" | "switching" | "performing";
 
 /**
  * What E (or the prompt's button) does where she is, first to last (`CampusBootstrap.Act` and `Here`'s order): talk to
- * the member near her, start the performance of a venue in reach, the field stage's curtain, a door into a room or hall,
- * the way back out, her wardrobe in her own room.
+ * the member near her, a story quest's scene where she's arrived at its place (M8), start the performance of a venue in
+ * reach, the field stage's curtain, a door into a room or hall, the way back out, her wardrobe in her own room.
  */
-export const ACTS = ["talk", "perform", "curtain", "door", "exit", "wardrobe"] as const;
+export const ACTS = ["talk", "scene", "perform", "curtain", "door", "exit", "wardrobe"] as const;
 export type Act = (typeof ACTS)[number];
 
 /** One act's part: its button's words here (null: not here) and what it does (true: it did something). */
