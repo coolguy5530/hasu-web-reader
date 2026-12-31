@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { brotliDecompressSync } from "node:zlib";
-import { FIRST_HALL_FIGURE, HALLS, REACH_MARGIN, STAGE_NAMES, UNLIT, areaReach, concertParts, figuresReach, hallIn, shifted } from "./halls.ts";
+import { FIRST_HALL_FIGURE, HALLS, REACH_MARGIN, STAGE_NAMES, UNLIT, VENUE_FIGURE, areaReach, concertParts, figuresReach, hallIn, shifted } from "./halls.ts";
 import { placeOf } from "./places.ts";
 
 const STORE = `${homedir()}/github/hasu-web-reader/public/assets/live`;
@@ -91,6 +91,19 @@ test("the 2nd music hall: its eight concerts, 竜胆祭 and Bloom Garden Party l
   for (const x of HALLS) for (const id of x.lit) assert.ok(x.lives.includes(id), id);
 });
 
+test("the off-campus venues: seven concerts at the six, each place its stage, none lit", () => {
+  const venues = HALLS.filter((h) => placeOf(h.place)?.venue);
+  assert.deepEqual(venues.map((h) => h.place), ["21", "23", "04", "02", "30", "36"]);
+  assert.deepEqual(venues.flatMap((h) => h.lives).length, 7);
+  for (const h of venues) {
+    assert.deepEqual([h.stages, h.lit, h.shift, h.name], [[h.place], [], 0, placeOf(h.place).en]);
+    assert.equal(placeOf(h.place).kind, "stage");
+  }
+  assert.deepEqual(hallIn("30").reach, { crowd: "30", area: 2 });
+  assert.deepEqual(hallIn("21").reach, { figures: VENUE_FIGURE });
+  assert.equal(hallIn("30").note, "No song lighting, crowd tracks or screens in the data");
+});
+
 test("areaReach: a block's seats with their axis offsets, 0.5 m round, x mirrored into three.js", () => {
   const layout = { areas: [{ area: 0, seats: [[1, -1, 5], [3, -1, 7]], axisOffset: [[-0.1, 0.1], [0, 0], [-0.2, 0.4]] }] };
   assert.deepEqual(areaReach(layout, 0, 0.5), { x0: -3.6, x1: -0.4, z0: 4.3, z1: 7.9, y: -1 });
@@ -155,4 +168,20 @@ test("the reference's 2nd hall is stage 26's space, its Bloom Garden Party dress
   assert.deepEqual(zBounds(ref, "Sc_bg026_organ").map((z) => z.toFixed(3)), zBounds(s26, "Organ_1 (batched)").map((z) => z.toFixed(3)));
   assert.deepEqual(zBounds(bgp, "Sc_bg039_BGP_Logo_Neon").map((z) => z.toFixed(3)), zBounds(s39, "BGP_Logo_Panel_Neon").map((z) => z.toFixed(3)));
   assert.equal(hallIn("music_hall_2").shift, 0);
+});
+
+const venueFiles = HALLS.filter((h) => placeOf(h.place)?.venue).every((h) =>
+  "figures" in h.reach ? existsSync(`${STORE}/stage/3d_stage_${h.place}.glb`) : existsSync(`${STORE}/crowd/3d_stage_${h.reach.crowd}_audience.json`));
+test("each venue's reach, from its own figures or crowd: before the stage, short of her arrival, within 2 m of its floor", { skip: !venueFiles && "no local store here" }, () => {
+  for (const h of HALLS.filter((x) => placeOf(x.place)?.venue)) {
+    const r = "figures" in h.reach
+      ? figuresReach(figures(gltfJson(`${STORE}/stage/3d_stage_${h.place}.glb`), h.reach.figures), STAGE_CAMERAS[h.place].stand.position[2])
+      : areaReach(JSON.parse(readFileSync(`${STORE}/crowd/3d_stage_${h.reach.crowd}_audience.json`, "utf8")), h.reach.area, REACH_MARGIN);
+    assert.ok(r, `${h.id} has a reach`);
+    // (her arrival spot, places.ts spawn: within the inReach height of the reach's floor, so she can walk on into it)
+    const spawn = placeOf(h.place).spawn;
+    assert.ok(Math.abs(spawn.y - r.y) < 2, `${h.id}: reach y ${r.y.toFixed(2)} against her floor ${spawn.y}`);
+    // (between the stage's front, z 0, and her arrival behind the audience, across the centre line she arrives on)
+    assert.ok(r.x0 < 0 && r.x1 > 0 && r.z0 > 0 && r.z1 < spawn.z, `${h.id}: z ${r.z0.toFixed(2)}…${r.z1.toFixed(2)}, arriving at ${spawn.z}`);
+  }
 });

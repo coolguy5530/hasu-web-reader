@@ -1,5 +1,6 @@
 import type { AudienceStageJson } from "../live/audience";
 import type { VenueParts } from "../live/liveVenue";
+import { PLACES, placeOf } from "./places.ts";
 
 /**
  * The concerts the walk plays where they were held (port plan item 23, docs/campus.md "Hall concerts"): the Unity walk's
@@ -27,6 +28,15 @@ import type { VenueParts } from "../live/liveVenue";
  * shows while a song plays, as the walk shows crowds. Start performance is on the crowd's front block, the floor right
  * before the stage (`3d_stage_NN_audience.json`'s area 0, the same in all five versions). The reference's `music_hall_2`
  * is stage 26's space and its Bloom Garden Party dressing stage 39's, so no shift.
+ *
+ * The off-campus venues (M17e), each the game's own stage scene, a place of its own reached from the Places list
+ * (places.ts, track E's), one concert each but the dome's two: Kanazawa Castle Park (21) 103期11月度, the prefectural
+ * library (23) 103期1月度, Mt. Utatsu (04) 104期OPENING！, Kanazawa Station east plaza (02) TWINKLE STAR FESTIVAL!!, the dome
+ * (30) the play-off and its exhibition, Tokumitsu beach (36) A Day in Summer Light. None has song lighting in the data.
+ * The four without a crowd layout start from the floor where their scene's own audience figures (`Mob001…`) stand, read
+ * from the stage as loaded (`Figures`); the dome from its crowd's centre block on the arena floor (area 2: its area 0
+ * is a side stand), the beach from its front block (area 0), their crowds showing while a song plays. The place is the
+ * stage, so no shift: a song swaps the place's still stage for the concert's.
  */
 
 /** Where a show starts from: a stretch of floor (three.js x and z) within 2 m of a height (liveShow.ts's). */
@@ -42,7 +52,7 @@ export interface Hall {
   /** Its venue's id on the session, and its name (the picker's title). */
   id: string;
   name: string;
-  /** The place it's in (places.ts): a reference hall (in any of its lights). */
+  /** The place it's in (places.ts): a reference hall (in any of its lights), or a venue's own stage. */
   place: string;
   /** The stages its concerts may be on (`CampusSeason.IsVersionOf`): a concert on another is left out. */
   stages: readonly string[];
@@ -56,8 +66,19 @@ export interface Hall {
   crowd: boolean;
   /** The place's space less its stages' along z (m): she moves by it onto a concert's stage, and back. */
   shift: number;
-  /** Where Start performance is, in its stages' space: a fixed footprint, or a block of a stage's crowd (`CrowdBlock`). */
-  reach: Reach | CrowdBlock;
+  /**
+   * Where Start performance is, in its stages' space: a fixed footprint, a block of a stage's crowd (`CrowdBlock`), or
+   * the floor of the place's own audience figures as loaded (`Figures`).
+   */
+  reach: Reach | CrowdBlock | Figures;
+}
+
+/**
+ * The floor where the place's own audience figures stand (`figuresReach`), read from its stage as loaded (a venue: its
+ * place is its stage, whose Stand camera bounds them).
+ */
+export interface Figures {
+  figures: string;
 }
 
 /** A block of a stage's crowd (`3d_stage_<stage>_audience.json`'s `area`): `HallConcerts.CrowdBlockReach`. */
@@ -72,6 +93,8 @@ export const UNLIT = "No song lighting or crowd tracks in the data";
 export const REACH_MARGIN = 0.5;
 /** The 1st hall's audience figures (audience_All's children), whose floor its reach is. */
 export const FIRST_HALL_FIGURE = "audience_001_Lod3_OneAnimator";
+/** The off-campus venues' own audience figures (audience_All's / UT_audience_All's Mob001 and Mob001_15FPS). */
+export const VENUE_FIGURE = "Mob001";
 
 /**
  * The floor where a stage's own audience figures stand (`HallConcerts.FiguresReach`): the footprint of those in front of
@@ -127,22 +150,6 @@ export const shifted = (r: Reach, dz: number): Reach => ({ ...r, z0: r.z0 + dz, 
  */
 const FIRST_HALL_REACH: Reach = { x0: -9.161, x1: 10.334, z0: 4.823, z1: 16.298, y: -1.484 };
 
-export const HALLS: readonly Hall[] = [
-  {
-    id: "hall1", name: "1st music hall", place: "music_hall", stages: ["01", "18", "19", "22", "25"],
-    lives: ["fes-20231030", "fes-20231030-2", "fes-20231228", "fes-20240229"], lit: [], note: UNLIT, crowd: false,
-    shift: 0.9, reach: FIRST_HALL_REACH,
-  },
-  {
-    id: "hall2", name: "2nd music hall", place: "music_hall_2", stages: ["26", "33", "35", "37", "39"],
-    lives: ["fes-20240328", "fes-20241028", "fes-20241028-2", "fes-20250330", "fes-20250430", "fes-20250629", "fes-20251031", "fes-20260330"],
-    lit: ["fes-20251031", "fes-20260330"], note: UNLIT, crowd: true, shift: 0, reach: { crowd: "26", area: 0 },
-  },
-];
-
-/** The hall in a place, or null. */
-export const hallIn = (place: string) => HALLS.find((h) => h.place === place) ?? null;
-
 /**
  * The game's names for the halls' versions (`CampusPlaces`' English, from livelocations' 音楽堂ライブステージ(秋装飾Ver) …):
  * a concert's subtitle names the one it was held on.
@@ -158,7 +165,37 @@ export const STAGE_NAMES: Readonly<Record<string, string>> = {
   "35": "2nd music hall, 2025-06",
   "37": "2nd music hall, 2025-10",
   "39": "2nd music hall, 2026-03",
+  // (the venues' as places.ts names them)
+  ...Object.fromEntries(PLACES.filter((p) => p.venue && p.stage).map((p) => [p.stage!, p.en])),
 };
+
+export const HALLS: readonly Hall[] = [
+  {
+    id: "hall1", name: "1st music hall", place: "music_hall", stages: ["01", "18", "19", "22", "25"],
+    lives: ["fes-20231030", "fes-20231030-2", "fes-20231228", "fes-20240229"], lit: [], note: UNLIT, crowd: false,
+    shift: 0.9, reach: FIRST_HALL_REACH,
+  },
+  {
+    id: "hall2", name: "2nd music hall", place: "music_hall_2", stages: ["26", "33", "35", "37", "39"],
+    lives: ["fes-20240328", "fes-20241028", "fes-20241028-2", "fes-20250330", "fes-20250430", "fes-20250629", "fes-20251031", "fes-20260330"],
+    lit: ["fes-20251031", "fes-20260330"], note: UNLIT, crowd: true, shift: 0, reach: { crowd: "26", area: 0 },
+  },
+  // the off-campus venues, in the order of their concerts' dates
+  venue("castle", "21", ["fes-20231129"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("library", "23", ["fes-20240131"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("utatsu", "04", ["fes-20240429"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("station", "02", ["fes-20240731"], UNLIT, false, { figures: VENUE_FIGURE }),
+  venue("dome", "30", ["fes-20250126", "fes-20250126-2"], "No song lighting, crowd tracks or screens in the data", true, { crowd: "30", area: 2 }),
+  venue("beach", "36", ["fes-20250829"], UNLIT, true, { crowd: "36", area: 0 }),
+];
+
+/** An off-campus venue: its stage is its place (places.ts names it), one version, no song lighting, no shift. */
+function venue(id: string, stage: string, lives: string[], note: string, crowd: boolean, reach: Hall["reach"]): Hall {
+  return { id, name: placeOf(stage)!.en, place: stage, stages: [stage], lives, lit: [], note, crowd, shift: 0, reach };
+}
+
+/** The hall in a place, or null. */
+export const hallIn = (place: string) => HALLS.find((h) => h.place === place) ?? null;
 
 /**
  * What of a concert's stage loads with it: the venue's own particles and time-driven objects always; its song lighting

@@ -2,7 +2,8 @@ import type { AudienceStageJson } from "../live/audience";
 import type { LiveIndex } from "../live/motion";
 import { assetUrl } from "../remoteAssets";
 import { LiveShow, dateOf, inReach } from "./liveShow";
-import { REACH_MARGIN, STAGE_NAMES, areaReach, concertParts, hallIn, shifted, type Hall, type Reach } from "./halls";
+import { REACH_MARGIN, STAGE_NAMES, areaReach, concertParts, figuresReach, hallIn, shifted, type Hall, type Reach } from "./halls";
+import { stageCameras } from "../live/fixedCamera";
 import type { CampusStage, WalkSnapshot } from "./campusStage";
 import type { PerformanceSession, Venue } from "./performance";
 
@@ -27,14 +28,6 @@ function fetchedOnce<T>(cache: Map<string, Promise<T | null>>, key: string, url:
 /** Each concert's index, and each crowd's layout (`3d_stage_NN_audience.json`). */
 const indexes = new Map<string, Promise<LiveIndex | null>>();
 const layouts = new Map<string, Promise<AudienceStageJson | null>>();
-
-/** A hall's reach in its stages' space: its own, or its crowd block's; null where the layout didn't load. */
-async function reachOf(hall: Hall): Promise<Reach | null> {
-  const r = hall.reach;
-  if (!("crowd" in r)) return r;
-  const layout = await fetchedOnce(layouts, r.crowd, assetUrl(`/assets/live/crowd/3d_stage_${r.crowd}_audience.json`));
-  return layout && areaReach(layout, r.area, REACH_MARGIN);
-}
 
 /**
  * The hall concerts on the walk (port plan item 23; the Unity walk's `HallConcerts.Register` and `CampusBootstrap`'s
@@ -91,13 +84,15 @@ export class HallConcerts {
     this.registering = true;
     // (the concerts' indexes on their way while the reach's layout loads)
     for (const id of hall.lives) void fetchedOnce(indexes, id, assetUrl(`/assets/live/${id}/index.json`));
-    const own = await reachOf(hall);
+    const own = await this.reachOf(hall);
     const reach = own && shifted(own, hall.shift);
     const shows = reach ? (await Promise.all(hall.lives.map((id) => this.concert(hall, id, reach)))).filter((s): s is LiveShow => s !== null) : [];
     this.registering = false;
     if (this.disposed || this.at !== place) return;
-    // (those that didn't load tried again in a while, the others meanwhile in reach)
-    this.partial = shows.length < hall.lives.length;
+    // (those that didn't load tried again in a while, the others meanwhile in reach; a stage without figures in front of
+    // its Stand camera won't have them later)
+    if (!reach && "figures" in hall.reach) console.warn(`[campus] ${hall.name}'s concerts unavailable: no audience figures before its Stand camera`);
+    this.partial = reach ? shows.length < hall.lives.length : !("figures" in hall.reach);
     this.retryAt = performance.now() + REGISTER_RETRY_MS;
     if (!reach || !shows.length) return;
     const venue: Venue = {
@@ -105,7 +100,25 @@ export class HallConcerts {
       start: (show, song) => this.start(hall, venue, show as LiveShow, song),
     };
     this.venue = this.session.venues.add(venue);
-    console.info(`[campus] the ${hall.name}: ${shows.length} of ${hall.lives.length} concerts`);
+    const f = (v: number) => v.toFixed(3);
+    console.info(`[campus] ${hall.name}: ${shows.length} of ${hall.lives.length} concerts, reach x ${f(reach.x0)}…${f(reach.x1)}, z ${f(reach.z0)}…${f(reach.z1)} at y ${f(reach.y)}`);
+  }
+
+  /**
+   * A hall's reach in its stages' space: its own, its crowd block's, or its place's figures' as loaded; null where the
+   * layout didn't load or the stage has no figures in front of its Stand camera.
+   */
+  private async reachOf(hall: Hall): Promise<Reach | null> {
+    const r = hall.reach;
+    if ("crowd" in r) {
+      const layout = await fetchedOnce(layouts, r.crowd, assetUrl(`/assets/live/crowd/3d_stage_${r.crowd}_audience.json`));
+      return layout && areaReach(layout, r.area, REACH_MARGIN);
+    }
+    if ("figures" in r) {
+      const stand = stageCameras(hall.place)?.stand;
+      return stand ? figuresReach(this.stage.figurePositions(r.figures), stand.position[2]) : null;
+    }
+    return r;
   }
 
   /** A concert of the hall, on the stage its index names; null (logged) where it isn't in the store or is on another stage. */
@@ -115,11 +128,12 @@ export class HallConcerts {
     if (!index) return null;
     const n = index.stage?.match(/^3d_stage_(\d+)$/)?.[1];
     if (!n || !hall.stages.includes(n)) {
-      console.warn(`[campus] ${id} unavailable here: its stage ${index.stage} isn't a version of the ${hall.name}`);
+      console.warn(`[campus] ${id} unavailable here: its stage ${index.stage} isn't one of ${hall.name}'s`);
       return null;
     }
     const lit = hall.lit.includes(id);
-    const subtitle = [dateOf(id), STAGE_NAMES[n]].filter(Boolean).join("  ·  ");
+    // (the version it was held in, where that says more than the picker's title)
+    const subtitle = [dateOf(id), STAGE_NAMES[n] !== hall.name ? STAGE_NAMES[n] : null].filter(Boolean).join("  ·  ");
     try {
       return new LiveShow(this.stage, index, base, id, index.title, subtitle, index.title, reach, hall.crowd, { note: lit ? null : hall.note, lit });
     } catch (e) {

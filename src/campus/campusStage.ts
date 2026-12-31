@@ -450,6 +450,22 @@ export class CampusStage {
     }, index, assetUrl("/assets/live"), liveBase, parts);
   }
 
+  /**
+   * Where every node of the game stage she's in whose name starts with `prefix` stands (three.js world positions): its
+   * own audience figures, for the hall concerts' reach (hallConcerts.ts). None outside a stage.
+   */
+  figurePositions(prefix: string): { x: number; y: number; z: number }[] {
+    const room = this.gameRoom;
+    if (!room) return [];
+    room.updateMatrixWorld(true);
+    const out: { x: number; y: number; z: number }[] = [];
+    const v = new THREE.Vector3();
+    room.traverse((o) => {
+      if (o.name.startsWith(prefix)) out.push(o.getWorldPosition(v).clone());
+    });
+    return out;
+  }
+
   /** Whether a concert's own stage stands in the place's stead now (enterConcertStage). */
   get onConcertStage(): boolean {
     return this.concertBack !== null;
