@@ -21,7 +21,8 @@ export const RADIUS = 0.25;
 export const LEVEL = 0.6;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
-const normal = new THREE.Vector3();
+const normal = new THREE.Vector3(), spot = new THREE.Vector3(), inverse = new THREE.Matrix4();
+const IDENTITY = new THREE.Matrix4(), isIdentity = (m: THREE.Matrix4) => m.equals(IDENTITY);
 
 /** A floor built elsewhere: its triangles in world space, their tree (MeshBVH.serialize's roots, the index it reordered), the box round them. */
 export interface BuiltFloor {
@@ -88,7 +89,7 @@ export class Ground {
       geometry.boundingBox = this.box.clone();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
       mesh.raycast = acceleratedRaycast;
-      this.parts = [{ geometry, mesh, twoSided }];
+      this.parts = [{ geometry, mesh, twoSided, accept: null }];
       this.meshes = [mesh];
       return;
     }
@@ -155,7 +156,7 @@ export class Ground {
   /**
    * Puts its surfaces somewhere else, as a room among others is placed (seamless doors: a neighbouring room's floor where
    * its suite puts it beside the room she's in): moved by `x, y, z` and turned `yaw` about y, as from its space when built.
-   * The rays find it there (three's raycaster honours its meshes' transforms); `triangles` and `near` read it unmoved.
+   * The rays find it there (three's raycaster honours its meshes' transforms), and `triangles`, `near` and `drawn` too.
    */
   place(x: number, y: number, z: number, yaw: number) {
     if (!this.owned) return;
@@ -205,10 +206,15 @@ export class Ground {
     const keep: number[] = [];
     const kept: Float32Array[] = [];
     let vertices = 0;
-    for (const { geometry } of parts) {
+    for (const { geometry, mesh } of parts) {
       const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
       const idx = geometry.getIndex()!;
-      const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
+      const ix = idx.array as Uint32Array;
+      let p = pos.array as Float32Array;
+      if (!isIdentity(mesh.matrixWorld)) { // (placed: its vertices where it's placed)
+        p = Float32Array.from(p);
+        for (let i = 0; i < p.length; i += 3) spot.fromArray(p, i).applyMatrix4(mesh.matrixWorld).toArray(p, i);
+      }
       const overlaps = (a: number, b: number, c: number) => {
         const [ax, bx, cx, az, bz, cz] = [p[a * 3], p[b * 3], p[c * 3], p[a * 3 + 2], p[b * 3 + 2], p[c * 3 + 2]];
         return Math.max(ax, bx, cx) >= within.minX && Math.min(ax, bx, cx) <= within.maxX
@@ -380,8 +386,11 @@ export class Ground {
 
   /** Whether a surface comes within `r` of `p` (m): a camera's near clip in a wall (the talk camera's). */
   near(p: THREE.Vector3, r: number): boolean {
-    return this.parts.some(({ geometry }) =>
-      (geometry.boundsTree as MeshBVH).closestPointToPoint(p, { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r) !== null);
+    // (a placed part: the point into its space as built; it's only moved and turned, so distances stay. The tree's
+    // threshold only skips boxes: a leaf it opens gives its nearest triangle however far)
+    return this.parts.some(({ geometry, mesh }) => ((geometry.boundsTree as MeshBVH).closestPointToPoint(
+      isIdentity(mesh.matrixWorld) ? p : spot.copy(p).applyMatrix4(inverse.copy(mesh.matrixWorld).invert()),
+      { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r)?.distance ?? Infinity) <= r);
   }
 
   /** The first surface along the ray from `from` along `dir` (unit) within `far` (m), as a point (the debug mode's teleport). */
@@ -401,7 +410,12 @@ export class Ground {
    */
   drawn(material: THREE.Material): THREE.Group {
     const g = new THREE.Group();
-    for (const p of this.parts) g.add(new THREE.Mesh(p.geometry, material));
+    for (const p of this.parts) {
+      const m = new THREE.Mesh(p.geometry, material);
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(p.mesh.matrixWorld); // (where it's placed)
+      g.add(m);
+    }
     return g;
   }
 

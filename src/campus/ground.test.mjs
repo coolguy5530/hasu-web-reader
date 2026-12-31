@@ -40,3 +40,12 @@ test("a room counts only where its filter says (a wall in an open doorway, a flo
   g.setAccept((p, level) => !level || p.x < 1);
   assert.equal(g.floorAt(1.5, 0, 0), null, "a floor it doesn't count, past the line");
 });
+
+test("placed, its surfaces are near and listed where it's placed (the talk camera's walls, the paths' navmesh)", () => {
+  const g = new Ground(room(), null);
+  g.place(10, 0, 0, Math.PI / 2); // (its wall across x = 2 now across z = −2, 10 m along x)
+  assert.equal(g.near(new THREE.Vector3(10, 1.5, -1.9), 0.2), true, "by its wall where it is");
+  assert.equal(g.near(new THREE.Vector3(2, 1.5, 0), 0.2), false, "not where it was built");
+  const { positions } = g.triangles({ minX: 7, maxX: 13, minZ: -3, maxZ: 3 });
+  assert.ok(positions.length > 0 && positions.every((v, i) => i % 3 !== 0 || (v >= 7.9 && v <= 12.1)), "its vertices moved");
+});

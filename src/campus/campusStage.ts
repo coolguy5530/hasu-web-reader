@@ -112,6 +112,11 @@ function camerasSideOnly(p: Place | null): boolean {
   return p.kind === "storySet" || p.id === "24";
 }
 
+/** What a reference room gets of the walk's own, loaded as the place or beside it (seamless): the 2F hallway the council room's plaque by its door. */
+function dressRoom(room: LoadedRoom) {
+  if (room.meta.id === "hallway_2f") room.group.add(councilPlaque());
+}
+
 /** Where the segment from `from` to `to` first enters `box` (m from `from`), or null; none from inside it (Unity's casts). */
 function entersBox(box: THREE.Box3, from: THREE.Vector3, to: THREE.Vector3, ray = new THREE.Ray(), at = new THREE.Vector3()): number | null {
   if (box.containsPoint(from)) return null;
@@ -1304,15 +1309,14 @@ export class CampusStage {
     this.place = place.id;
     this.roomScene = id;
     // (seamless doors: the rooms beside it stream in; her floor is theirs and hers, each on its own side of its doors)
+    dressRoom(room);
     const ref = this.seamless ? SuiteStream.suiteOf(id!) : null;
     if (ref) {
       this.stream = new SuiteStream(this.renderer, this.loader, await roomManifest(), ref.suiteId, ref.slotId, room, this.walkable, this.lowMemory,
-        () => (this.player ? [this.player.stand, this.player.shadow] : []));
+        () => (this.player ? [this.player.stand, this.player.shadow] : []), dressRoom);
       this.ground.add(this.stream.host);
       this.walkable = this.stream.walkable;
     }
-    // (the 2F hallway: the council room's plaque by its door)
-    if (id === "hallway_2f") room.group.add(councilPlaque());
     this.findWardrobe(place, room.group);
     void this.findDoors();
   }
@@ -2058,7 +2062,7 @@ export class CampusStage {
       this.storyDof.set({ enabled: true, focusDistance: dof[0], focalLength: dof[1], aperture: dof[2] }, 0, now);
     } else this.storyDof?.set(undefined, 0, now);
     // (seamless: what's behind the open doorways in view, drawn for this camera just before the frame)
-    if (this.stream && !this.freeCam) this.stream.renderPortals(this.camera);
+    if (this.stream) this.stream.renderPortals(this.camera);
     if (!this.storyDof?.active) {
       this.setting.render(this.camera, true, v);
       // (the frame's target goes with the talk: a phone's memory; the blur's kept, its programs compiled, as the reader keeps it)

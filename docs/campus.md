@@ -647,7 +647,8 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   (4 bytes a texel and a third more for mipmaps, plus 20 a triangle): the dorm corridor at 1024 px is 98 MB, more than a
   phone's whole budget, so the rooms next door start with 256 px textures and grow (512, 1024) as she nears them and
   there's room, the room she's in as large as it goes, and shrink when the memory's short (`sizeRoomTextures`: each
-  picture drawn down from its full size, which three.js keeps, so nothing loads again). Measured 2026-12-31: on a desktop
+  picture drawn down from its full size, which three.js keeps, so nothing loads again; made off the frame with
+  `createImageBitmap`, a canvas where it can't resize, and a room coming in is placed only once its pictures are small). Measured 2026-12-31: on a desktop
   the dorm corridor and all nine of its rooms at 256–512 px, 163 MB; on a phone (390 × 844) the corridor at 512 px and all
   nine, 73 MB (teleport doors load the corridor alone at 1024 px, 98 MB).
 - **Doors open** once the rooms on both their sides are here: the open leaf swings in (0.7 s, the reference's prism
@@ -670,13 +671,16 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   follows her through. The camera comes into another room only through an open doorway (its line to her crossing the
   opening 6 cm in from the jambs), never through a wall: a room that's here is drawn only through its doorways, so from
   outside it would be void (first seen in the dorm corridor, the camera backing out through the wall into Rurino's room).
+  Which room a point is in is the smallest room whose box holds it, here or not: the dorm corridor's box holds all nine
+  members' rooms.
 - **Checked** in headless Chrome (2026-12-31): the 2F hallway's club room and lesson room streamed and their doors open
   with the rooms seen through them; into the lesson room through L12 and back, and into Kaho's room through door 23, the
   room behind seen from inside; the dorm corridor on a phone's budget.
 - **Not yet** (item 26's next parts): the open stairs (the club building's lobby up to the 2F hallway, the classroom
   corridor up the school stairs), the dorm's stair hand-off between its two floors (the reference's guest suite), the
   campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
-  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
+  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips; her
+  cloth carried across a switch (#938: `placeAt` starts it again from rest).
   Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`.
 
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)

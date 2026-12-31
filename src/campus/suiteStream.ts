@@ -28,8 +28,8 @@ import { DOOR_SPECS, SCENE_TO_SUITE, SUITES, localToSuite, solveSuite, suiteToLo
  * is ever seen from outside, where only its doorways would show it.
  *
  * Not yet (later parts of item 26): the open stairs (the club building's lobby up to the 2F hallway, the classroom
- * corridor up the school stairs), the dorm's stair hand-off between its two floors, the campus's doors, smaller textures
- * for the rooms next door.
+ * corridor up the school stairs), the dorm's stair hand-off between its two floors, the campus's doors; her cloth carried
+ * across a switch (it starts again from rest there, as after a teleport).
  */
 
 /**
@@ -149,6 +149,9 @@ export class SuiteStream {
   private planAt = 0;
   private joined: Ground | null = null;
   private disposed = false;
+  /** Every room's frame, and every door's, in the room she's in's space (made again when that changes: reframe). */
+  private frames = new Map<string, Frame>();
+  private doorFrames = new Map<StreamDoor, { x: number; y: number; z: number; out: number; w: number }>();
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -161,6 +164,8 @@ export class SuiteStream {
     lowMemory: boolean,
     /** What's drawn into a doorway's picture with the room behind it (her and her shadow: she may stand in it). */
     private extras: () => THREE.Object3D[],
+    /** What the stage adds to a room of its own (the council room's plaque in the 2F hallway), for one loaded here. */
+    private dress: (room: LoadedRoom) => void,
   ) {
     this.suiteId = suiteId;
     this.layout = solveSuite(suiteId, manifest);
@@ -186,6 +191,7 @@ export class SuiteStream {
         leafSide: spec.swing < 0 || spec.slide ? "a" : "b", mark: null, reveal: null, leaf: null, openSince: null, forced: false,
       });
     }
+    this.reframe();
     this.placeAll();
   }
 
@@ -195,16 +201,21 @@ export class SuiteStream {
   }
 
   // ---- frames ------------------------------------------------------------------------------------------------------
+  /** The rooms' and doors' frames in the room she's in's space, and its doorways' marks made again there. */
+  private reframe() {
+    const a = this.layout.placed[this.active];
+    this.frames.clear();
+    for (const [slot, f] of Object.entries(this.layout.placed)) this.frames.set(slot, suiteToLocal(a, f.x, f.y, f.z, f.yaw));
+    for (const d of this.doors) {
+      const p = suiteToLocal(a, d.world.x, d.world.y, d.world.z, d.world.out);
+      this.doorFrames.set(d, { x: p.x, y: p.y, z: p.z, out: p.yaw, w: d.world.w });
+    }
+    this.rebuildDoors();
+  }
   /** A room's frame in the room she's in's space (where the suite puts it beside her room). */
-  private rel(slot: string): Frame {
-    const a = this.layout.placed[this.active], f = this.layout.placed[slot];
-    return suiteToLocal(a, f.x, f.y, f.z, f.yaw);
-  }
+  private rel(slot: string): Frame { return this.frames.get(slot)!; }
   /** A door in the room she's in's space: its middle, its floor, the heading out of room a. */
-  private doorRel(d: StreamDoor) {
-    const a = this.layout.placed[this.active], p = suiteToLocal(a, d.world.x, d.world.y, d.world.z, d.world.out);
-    return { x: p.x, y: p.y, z: p.z, out: p.yaw, w: d.world.w };
-  }
+  private doorRel(d: StreamDoor) { return this.doorFrames.get(d)!; }
   /** Every room where the suite puts it beside the room she's in, its surfaces too, and the doorways' marks. */
   private placeAll() {
     for (const r of this.rooms.values()) {
@@ -218,7 +229,6 @@ export class SuiteStream {
     }
     if (!this.ready(this.view)) this.view = this.active;
     this.syncScenes();
-    this.rebuildDoors();
     this.joined = null;
   }
   /** The room the camera's in into the stage's scene, every other one into a scene of its own (with its lamps and background). */
@@ -243,12 +253,15 @@ export class SuiteStream {
     const r = this.doorRel(d), s = Math.sin(r.out), c = Math.cos(r.out), dx = x - r.x, dz = z - r.z;
     return { n: dx * s + dz * c, t: dx * c - dz * s, y: r.y };
   }
-  /** Whether a point (the room she's in's space) is inside a room's box, `pad` in from its walls. */
+  /** A slot's room as the manifest has it, here or not. */
+  private metaOf(slot: string): RoomMeta | undefined {
+    return this.rooms.get(slot)?.meta ?? this.manifest.scenes.find((s) => s.id === this.sceneFor(slot));
+  }
+  /** Whether a point (the room she's in's space) is inside a room's box (here or not), `pad` in from its walls. */
   private inBox(slot: string, p: THREE.Vector3, pad: number): boolean {
-    const r = this.rooms.get(slot), b = r?.meta.bounds;
-    if (!b) return false;
-    const a = this.layout.placed[this.active], f = this.layout.placed[slot];
-    const s = localToSuite(a, p.x, p.y, p.z), l = suiteToLocal(f, s.x, s.y, s.z);
+    const b = this.metaOf(slot)?.bounds, f = this.frames.get(slot);
+    if (!b || !f) return false;
+    const l = suiteToLocal(f, p.x, p.y, p.z);
     return l.x >= b.min[0] + pad && l.x <= b.max[0] - pad && l.z >= b.min[2] + pad && l.z <= b.max[2] - pad
       && l.y >= b.min[1] - 0.6 && l.y <= b.max[1] + 0.2;
   }
@@ -293,9 +306,9 @@ export class SuiteStream {
   /** E at a shut door: its rooms asked for, now, before any other (the reference's openDoor). Resolves to whether it opened. */
   openDoor(id: string): boolean {
     const d = this.doorOf(id);
-    if (!d) return false;
+    // (a room that can't load here, or didn't: the door's used as a teleport door instead)
+    if (!d || [d.aSlot, d.bSlot].some((s) => !this.sceneFor(s) || this.failed.has(s))) return false;
     d.forced = true;
-    for (const s of [d.aSlot, d.bSlot]) this.failed.delete(s);
     this.planAt = 0;
     return true;
   }
@@ -315,14 +328,17 @@ export class SuiteStream {
       return Math.abs(t) <= d.world.w / 2 - JAMB && y > a.y && y < a.y + d.spec.h - JAMB;
     });
   }
-  /** The room a point is in (its slot): hers if it's in her room's box, else the smallest other that's here, or null. */
+  /**
+   * The room a point is in (its slot, here or not): of the rooms whose box holds it the smallest (a box may hold others:
+   * the dorm corridor's holds every member's room), or null.
+   */
   private roomAt(p: THREE.Vector3): string | null {
-    if (this.inBox(this.active, p, 0)) return this.active;
     let best: string | null = null, area = Infinity;
-    for (const r of this.rooms.values()) {
-      if (r.state !== "ready" || !r.meta.bounds || !this.inBox(r.slot, p, 0)) continue;
-      const b = r.meta.bounds, a = (b.max[0] - b.min[0]) * (b.max[2] - b.min[2]);
-      if (a < area) [best, area] = [r.slot, a];
+    for (const slot of this.frames.keys()) {
+      const b = this.metaOf(slot)?.bounds;
+      if (!b || !this.inBox(slot, p, 0)) continue;
+      const a = (b.max[0] - b.min[0]) * (b.max[2] - b.min[2]);
+      if (a < area || (a === area && slot === this.active)) [best, area] = [slot, a];
     }
     return best;
   }
@@ -338,7 +354,7 @@ export class SuiteStream {
     for (const d of this.doors) {
       const host = d.aSlot === this.view ? "a" : d.bSlot === this.view ? "b" : null;
       const live = !!host && this.passable(d);
-      d.openSince = live ? d.openSince ?? t : null;
+      d.openSince = this.passable(d) ? d.openSince ?? t : null; // (one that opened out of view is found open)
       if (!host) continue;
       if (live && !d.mark) this.makeMark(d, host);
       if (live && !d.leaf) this.makeLeaf(d);
@@ -383,7 +399,7 @@ export class SuiteStream {
     const m = meta as RoomMeta & { stats?: { maxTex?: number } };
     return roomBytes(m as Parameters<typeof roomBytes>[0], Math.min(maxTex, m.stats?.maxTex ?? maxTex));
   }
-  /** A room's textures to another limit, at once (their full pictures are kept: sizeRoomTextures). */
+  /** A room's textures to another limit, swapped in as they're made (their full pictures are kept: sizeRoomTextures). */
   private resize(r: StreamRoom, maxTex: number) {
     if (!r.loaded || r.maxTex === maxTex) return;
     sizeRoomTextures(r.loaded.group, maxTex);
@@ -416,13 +432,17 @@ export class SuiteStream {
       maxTex, bytes: this.estimate(meta, maxTex), lastUsed: performance.now(),
     };
     this.rooms.set(slot, room);
-    loadReferenceRoom(this.loader, sceneId).then((loaded) => {
-      if (this.disposed || room.abort.signal.aborted || this.rooms.get(slot) !== room) {
+    const gone = () => this.disposed || room.abort.signal.aborted || this.rooms.get(slot) !== room;
+    loadReferenceRoom(this.loader, sceneId).then(async (loaded) => {
+      // (its textures as small as asked before they're ever uploaded; its surfaces built in its own space, before it's placed)
+      if (!gone()) {
+        this.dress(loaded);
+        await sizeRoomTextures(loaded.group, maxTex).done;
+      }
+      if (gone()) {
         disposeReferenceRoom(loaded.group);
         return;
       }
-      // (its textures as small as asked before they're ever uploaded; its surfaces built in its own space, before it's placed)
-      sizeRoomTextures(loaded.group, maxTex);
       room.ground = new Ground(loaded.group, null);
       room.loaded = loaded;
       room.clip = this.clipOf(loaded);
@@ -434,6 +454,7 @@ export class SuiteStream {
     }, (e) => {
       if (this.rooms.get(slot) === room) this.rooms.delete(slot);
       this.failed.set(slot, performance.now());
+      for (const d of this.doors) if (d.aSlot === slot || d.bSlot === slot) d.forced = false;
       console.warn(`[campus] ${meta.name} didn't load beside the room she's in`, e);
     });
   }
@@ -587,6 +608,8 @@ export class SuiteStream {
     const before = this.layout.placed[this.active], after = this.layout.placed[slot];
     // (which room's drawn is the camera's: it stays the old one till the camera follows her through the doorway)
     this.active = slot;
+    for (const d of this.doors) if (d.aSlot !== slot && d.bSlot !== slot) d.forced = false; // (asked for from the room she's left)
+    this.reframe();
     this.placeAll();
     return {
       room: room.loaded, ground: room.ground,
