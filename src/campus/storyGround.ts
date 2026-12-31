@@ -12,8 +12,8 @@ import { Hides } from "./hides";
 import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 import {
-  BOLLARDS, COURTYARD_GROUND, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, NIGHT_SKY, SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
-  coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, unwalked, versionsOf, type Piece,
+  BOLLARDS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, NIGHT_SKY, SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
+  coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf, type Piece,
 } from "./storyGroundLook";
 
 /**
@@ -90,6 +90,14 @@ async function loadSet(loader: GLTFLoader, id: string): Promise<THREE.Group> {
   gltf.scene.name = id;
   return gltf.scene;
 }
+
+/**
+ * A story set's top mip levels that didn't come, logged unless aborted: `disposeRoom` aborts them when the set goes first
+ * (the month or the hour laid other versions, or the walk left the place).
+ */
+export const notAborted = (e: unknown) => {
+  if ((e as Error | null)?.name !== "AbortError") console.warn("[campus] a story set's top mip levels didn't load", e);
+};
 
 /** Each laid story ground's own key for the venue's particle filter (an old one and its successor overlap while one lays). */
 let laid = 0;
@@ -179,7 +187,7 @@ export class CampusStoryGround {
       if (!stageRoot) throw new Error("the campus went while its story ground loaded");
       for (const mesh of venue.meshes) {
         const path = scenePath(mesh, stageRoot);
-        if (listed(pieceOf(path), under) || roots.includes(path[0])) ground.stage38.push(mesh);
+        if (listed(pieceOf(path), under) || roots.includes(path[0]) || schoolShadow(path)) ground.stage38.push(mesh);
       }
       // the sets' own cherries (their sakura materials)
       const shows = (o: THREE.Object3D | null): boolean => !o || o === ground.group || (o.visible && shows(o.parent));
@@ -188,7 +196,7 @@ export class CampusStoryGround {
         if (!(o as THREE.Mesh).isMesh || !shows(o) || !(Array.isArray(m) ? m : [m]).some((x) => x && /sakura/i.test(x.name))) return;
         ground.cherries.push(new THREE.Box3().setFromObject(o).expandByVector(new THREE.Vector3(4, 0, 4)));
       });
-      for (const set of ground.sets) void (set.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.();
+      for (const set of ground.sets) void (set.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.().catch(notAborted);
       console.info(`[campus] story ground: ${v.courtyard} and ${v.gate ?? "stage 38's gate"} (${ground.daySky ? "their sky" : "stage 38's night"}), ` +
         `${ground.stage38.length} of stage 38's renderers under them`);
       return ground;
@@ -204,16 +212,19 @@ export class CampusStoryGround {
    * pieces' own materials; the pieces themselves hidden.
    */
   private cutGround(courtyardTop: THREE.Object3D, gateTop: THREE.Object3D) {
-    const tris: number[] = [];
-    for (const path of COURTYARD_GROUND) {
-      const piece = pieceAt(courtyardTop, path);
-      if (!piece) continue;
-      for (const mesh of meshesOf(piece)) {
-        const p = pieceOfMesh(mesh);
-        for (const i of p.ind) tris.push(p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]);
+    const trisOf = (paths: readonly string[]) => {
+      const tris: number[] = [];
+      for (const path of paths) {
+        const piece = pieceAt(courtyardTop, path);
+        if (!piece) continue;
+        for (const mesh of meshesOf(piece)) {
+          const p = pieceOfMesh(mesh);
+          for (const i of p.ind) tris.push(p.pos[i * 3], p.pos[i * 3 + 1], p.pos[i * 3 + 2]);
+        }
       }
-    }
-    const cover = coverOf(tris);
+      return tris;
+    };
+    const cover = coverOf(trisOf(COURTYARD_GROUND), trisOf([COURTYARD_STEPS]));
     let kept = 0;
     for (const [path, paving] of Object.entries(GATE_GROUND)) {
       const piece = pieceAt(gateTop, path);

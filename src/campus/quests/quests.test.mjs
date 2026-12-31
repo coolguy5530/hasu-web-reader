@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CAMPUS, placeOf } from "../places.ts";
-import { CampusCalendar, dressingOf } from "../season.ts";
+import { CampusCalendar, SEASONS, dressingOf } from "../season.ts";
 import { CampusSchedule } from "../schedule.ts";
 import { moodOf } from "../daylightLook.ts";
 import {
@@ -1087,10 +1087,13 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and day
   assert.equal(moodOf(target.daySlot), "Day");
 
   // Applies cleanly to real CampusCalendar + CampusSchedule and calls walkAs when playing someone else
+  // (from another month than the quest's: the walk itself starts in April since #832)
+  const other = SEASONS.find((s) => s.season !== target.season).season;
   const calendar = new CampusCalendar();
   const schedule = new CampusSchedule();
+  calendar.setSeason(other);
   schedule.setPinned("Night");
-  assert.equal(calendar.season, "winterDec");
+  assert.equal(calendar.season, other);
   assert.equal(schedule.slot, "Night");
 
   const switchedTo = [];
@@ -1119,6 +1122,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and day
 
   // While walk.busy -> skips season & walkAs cleanly without throwing
   const calendarBusy = new CampusCalendar();
+  calendarBusy.setSeason(other);
   const res3 = applyQuestEnvironment(target, {
     busy: true,
     playingCid: 1032,
@@ -1127,7 +1131,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and day
     walkAs: (cid) => switchedTo.push(cid),
   });
   assert.deepEqual(res3, { switchedSeason: false, switchedClock: true, switchedPlayer: false });
-  assert.equal(calendarBusy.season, "winterDec");
+  assert.equal(calendarBusy.season, other);
   assert.deepEqual(switchedTo, [1031]);
 });
 
