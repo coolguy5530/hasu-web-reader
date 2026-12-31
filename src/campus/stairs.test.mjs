@@ -5,7 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { Ground } from "./ground.ts";
-import { onCap, openStairs, stairCaps, stairPartner } from "./stairs.ts";
+import { guestFrame, inHandoffZone, onCap, openStairs, stairCaps, stairPartner, stairsAway } from "./stairs.ts";
 import { solveSuite } from "./suiteLayout.ts";
 
 test("the rooms up and down the stairs: the club lobby and the 2F hallway, the classroom corridor and the school stairs", () => {
@@ -66,4 +66,45 @@ test("a standing cap (the school stairs' painted way) stops nobody while open, a
   ground.setAccept((p, lv) => !onCap(caps, local.copy(p), lv));
   assert.equal(ahead(), 3, "open: through");
   assert.ok(Math.abs(ground.floorAt(0, -1, 0)) < 1e-9, "the floor at its foot, inside its box, still counts");
+});
+
+test("the dorm's stairs from each floor: up from its 1F suite's stairs, down from its 2F corridor, a guest 3.5 m apart", () => {
+  const up = stairsAway("dorm1f"), down = stairsAway("dorm2f");
+  assert.deepEqual([up.dir, up.mine, up.theirs, up.otherSuite], ["up", "dorm_stair", "dorm_corridor_day", "dorm2f"]);
+  assert.deepEqual([down.dir, down.mine, down.theirs, down.otherSuite], ["down", "dorm_corridor_day", "dorm_stair", "dorm1f"]);
+  assert.equal(stairsAway("club"), null, "no other suite up the club's stairs: one suite");
+  const mine = solveSuite("dorm1f").placed.dorm_stair;
+  assert.deepEqual(guestFrame(up, mine), { ...mine, y: mine.y + 3.5 }, "the corridor over the stairs' own x, z and turn");
+  assert.deepEqual(guestFrame(down, { x: 0, y: 0, z: 0, yaw: 0 }), { x: 0, y: -3.5, z: 0, yaw: 0 });
+});
+
+test("where she's handed over: on the landing's upper side going up, its lower side going down, or past the other floor less a metre", () => {
+  const up = stairsAway("dorm1f"), down = stairsAway("dorm2f");
+  assert.equal(inHandoffZone(up, -7, 1.9, 26.8), true, "the landing, by the upper flight");
+  assert.equal(inHandoffZone(up, -7, 1.9, 25.1), false, "the landing, by the lower flight");
+  assert.equal(inHandoffZone(up, -2.4, 0, 25.2), false, "the stairs' foot");
+  assert.equal(inHandoffZone(up, -3, 2.6, 26.8), true, "ran past the zone, near the top");
+  assert.equal(inHandoffZone(down, -7, -1.6, 25.1), true, "the landing, by the lower flight, from the corridor");
+  assert.equal(inHandoffZone(down, -7, -1.6, 26.8), false, "the landing, by the upper flight");
+  assert.equal(inHandoffZone(down, 0, 0, 10), false, "the corridor");
+});
+
+test("a painted way out in a larger mesh (the dorm stairs' 2F corridor): moved to the index's end, hidden by the draw range", () => {
+  const g = new THREE.Group(), room = new THREE.Group();
+  // (a floor quad, then a quad on x = −1.25 from y 3.5 to 5.8: the picture, then another floor quad)
+  const p = [0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, -1.25, 3.5, 25, -1.25, 3.5, 27, -1.25, 5.8, 27, -1.25, 5.8, 25, 2, 0, 0, 3, 0, 0, 3, 0, 1, 2, 0, 1];
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
+  geo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11]);
+  g.add(room);
+  room.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial()));
+  const caps = stairCaps(g, "dorm_stair");
+  assert.equal(caps.length, 1);
+  assert.equal(caps[0].level, false, "it stands");
+  assert.deepEqual([...geo.index.array.slice(12)], [4, 5, 6, 4, 6, 7], "its triangles last");
+  openStairs(caps, true);
+  assert.equal(geo.drawRange.count, 12, "open: drawn without them");
+  openStairs(caps, false);
+  assert.equal(geo.drawRange.count, Infinity, "shut: all of it");
+  assert.equal(stairCaps(new THREE.Group().add(new THREE.Mesh(geo.clone())), "lounge_day").length, 0, "only in the room it's in");
 });
