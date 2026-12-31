@@ -247,11 +247,13 @@ merging `main` back into `beta` takes `main`'s (its `BETA_PARTS` finds the beta'
 
 **The campus walk** (`agents/campus-walk`, `docs/campus.md`) went in on 2026-12-22: `campus.html`, made by the beta build
 only, linked from the 3D Viewer tab ("Walk the campus", 2026-12-22, the user's ask; the link was lost in the slice
-rebuild and came back on 2026-12-27, behind `__BETA__` in `src/Home.tsx`). **The full campus** (`campus-full.html`,
+rebuild and came back on 2026-12-27, behind `__BETA__` in `src/Home.tsx`). **The Unity version** (`campus-full.html`,
 2026-12-27, the user's go; computers only, about 300 MB) plays hasu-campus's Unity WebGL build from `campus-web/` in the
-bucket, and **replaced the three.js walk as the beta's campus** the same day (the user: "campus-full.html will replace the
-campus walk"): Walk the campus opens it, `campus.html` sends computers there, and the three.js walk stays as the phones'
-and touch screens' fallback; `docs/campus.md` on the slice.
+bucket, and was the beta's campus on computers from 2026-12-27 (the user: "campus-full.html will replace the campus
+walk") to **2026-12-31**, when the user switched computers back to the three.js walk, its port having the places, doors,
+rooms and all twenty Fes×LIVE concerts (#834): Walk the campus opens `campus.html` on every device, and the walk links the
+Unity version on computers ("Unity version", top right), kept for an overlap so testers can compare. Stopping it is the
+user's later call (#838); `docs/campus.md` on the slice, "The Unity version".
 **Stage 30's screen movies** (#141) went in on 2026-12-20, from `main`: the play-off arena's circle and stairs rebuilt from
 the broadcast (`fes-20250126-2`: KEY of Like 303 s, ジョーショーキリュー 597 s, バアドケージ 916 s, the MC 1481 s;
 `fes-20250126`: AURORA FLOWER 954 s). The code is on `main` behind `__BETA__` (`venueAt` in `venueScreens.ts`), so the
