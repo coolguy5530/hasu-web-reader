@@ -1,5 +1,6 @@
 # The R2 bucket behind assets.hasu-archive.com (#753): the only copy of the served folders since #755. Written by
-# scripts/upload_assets.py (and the Cloud Run job hasu-campus-sync for campus-web/), not by Terraform.
+# scripts/upload_assets.py, the docs media (docs/media/, scripts/upload_docs_media.sh, #962) and the Cloud Run job
+# hasu-campus-sync for campus-web/, not by Terraform.
 
 resource "cloudflare_r2_bucket" "assets" {
   account_id    = local.account_id

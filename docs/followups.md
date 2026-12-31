@@ -581,7 +581,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - `scripts/export_home_menu_ui.py` exports the footer and menu sprites. Four are new and only in the main checkout's
     `public/assets/live/ui/home/`, not the bucket: `ui_footer_bg`, `ui_footer_returnbtn`, `ui_footer_homebtn`,
     `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
-  - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
+  - Screenshots (phone, small phone, desktop): `docs/media/home-game-menu/` (docs media); landscape and interrupted
     close in `.inspect-tmp/home-menu/shots/`.
   - 2026-12-20: its MENU button, window, tweens and banners were ported into the beta's navigation (branch
     `agents/home-nav`, `src/home/HomeNav.tsx`, docs/ui.md "Navigation"): MENU in the phone's bottom bar and the wide

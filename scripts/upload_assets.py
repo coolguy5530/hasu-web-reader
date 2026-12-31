@@ -29,7 +29,6 @@ upload_assets_gcs.sh, writing GCS, which a job mirrored to R2.
 from __future__ import annotations
 
 import argparse
-import mimetypes
 import os
 import shutil
 import subprocess
@@ -45,8 +44,6 @@ from glb_brotli import brotli_encode, files_under, gzip_chunk, stored_gzipped  #
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "public" / "assets"
 SPLITS = ("_astc_lo.glb", "_astc_mip0.glb", "_astc_lo256.glb", "_astc_top256.glb")
-TYPES = {".glb": "model/gltf-binary", ".webm": "audio/webm", ".ktx2": "image/ktx2", ".json": "application/json",
-         ".m4a": "audio/mp4", ".webp": "image/webp", ".bin": "application/octet-stream", ".wasm": "application/wasm"}
 
 
 def store_root() -> Path | None:
@@ -57,7 +54,7 @@ def store_root() -> Path | None:
 def encoded(path: Path, cache_control: str) -> tuple[bytes, dict]:
     """(the bytes to store, put()'s headers) for one file."""
     data = path.read_bytes()
-    ctype = TYPES.get(path.suffix.lower()) or mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+    ctype = r2.content_type(path.name)
     if path.suffix == ".glb":
         out = brotli_encode(data)
         if brotli.decompress(out) != data:  # (checked before it goes up: R2 would take bad bytes with a matching MD5)

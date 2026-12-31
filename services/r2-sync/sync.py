@@ -50,10 +50,11 @@ from pathlib import Path
 GCS_BUCKET = os.environ.get("GCS_BUCKET", "hasu-archive-assets")
 R2_BUCKET = os.environ.get("R2_BUCKET", "hasu-archive-assets")
 R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "657159fc022e92ebe71bbdd3cb483b8c")
-# the only served folder still uploaded to GCS (#755); MIRROR_PREFIXES overrides it for a one-off copy from another bucket
-# (GCS_BUCKET), e.g. the docs media's move (#962): `gcloud run jobs execute hasu-campus-sync
-# --update-env-vars=GCS_BUCKET=hasu-archive-docs,MIRROR_PREFIXES=docs/`
+# the only served folder still uploaded to GCS (#755). MIRROR_PREFIXES (with GCS_BUCKET) makes a run a one-off copy from
+# elsewhere, as for the docs media's move (#962); such a run never deletes, since R2 may hold files the source lacks
+# (`upload_docs_media.sh` writes docs/media/ to R2 only).
 PREFIXES = tuple(p for p in os.environ.get("MIRROR_PREFIXES", "campus-web/").split(",") if p)
+COPY_ONLY = PREFIXES != ("campus-web/",) or GCS_BUCKET != "hasu-archive-assets"
 HEADERS = ("ContentType", "ContentEncoding", "CacheControl", "ContentDisposition", "ContentLanguage")
 BIG = 64 << 20  # files above this are copied two at a time at most (held in memory while uploaded)
 # written last in a run: pointers other files are found through (the campus walk's build id), so a page never reads one
@@ -255,7 +256,9 @@ def main() -> int:
 
     summary["toDelete"] = len(delete)
     deleted = 0
-    if errors:  # a pointer that wasn't replaced may still name files this run would delete: leave them for a run that works
+    if COPY_ONLY:  # a one-off copy (MIRROR_PREFIXES / GCS_BUCKET): never delete
+        summary["deletesSkipped"] = True
+    elif errors:  # a pointer that wasn't replaced may still name files this run would delete: leave them for a run that works
         summary["deletesSkipped"] = True
     elif not dirs and len(delete) > args.max_deletes:
         errors.append(f"{len(delete)} objects to delete is over --max-deletes {args.max_deletes}: none deleted")

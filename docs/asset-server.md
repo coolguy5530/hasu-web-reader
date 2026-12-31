@@ -723,7 +723,7 @@ copy the files you uploaded to the same path under the main checkout's `public/a
 story part or a live loads also needs the downloads' lists rebuilt (`uv run scripts/build_download_lists.py`, then commit
 `public/data/downloads/`; "Downloads" below).
 
-Docs media goes to the other bucket: `scripts/upload_docs_media.sh [files…]` uploads
+Docs media goes under `docs/` in the same R2 bucket: `scripts/upload_docs_media.sh [files…]` uploads
 `docs/media/` to `docs/media/` in the R2 bucket (`r2.py put`) and prints the public URLs to link,
 `https://assets.hasu-archive.com/docs/media/<file>`. The zone's WAF rule lets any user agent fetch `/docs/` (GitHub's
 image proxy, `github-camo`, sends no `Mozilla/`; #962).
@@ -1369,8 +1369,8 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   hasu-campus owns). A checkout from before 2026-12-31 still has `upload_assets_gcs.sh`; rebase it first.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
-- `public/assets/` is git-ignored. Never commit assets, and don't put game renders in the public
-  docs bucket beyond what the docs link.
+- `public/assets/` is git-ignored. Never commit assets, and don't put game renders in
+  `docs/media/` beyond what the docs and PRs link.
 - **Deploy the signer only from a checkout with every route and prefix the site and the beta use.** Since #328
   (2026-12-21) `main`'s signer has the gacha's (`gacha/`, `PUBLIC_PREFIXES`, `/gacha-report`) next to its own viewer
   reports (#317); `beta` gets the viewer reports when it next merges `main`. `deploy.sh` refuses an `env.yaml` that would

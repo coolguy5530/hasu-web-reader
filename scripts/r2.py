@@ -6,7 +6,7 @@ or write it, and a small CLI:
     uv run scripts/r2.py ls [-l] <prefix>            # keys under a prefix (-l: size and MD5 too)
     uv run scripts/r2.py cat <key>                   # one object, gzip decoded (Brotli GLBs as stored)
     uv run scripts/r2.py get <key> [<key>…] <dir>    # download into a folder, gzip decoded
-    uv run scripts/r2.py put <file> <key> [--cache-control …]   # upload one file as it is (type from its name)
+    uv run scripts/r2.py put [--prefix P] [--cache-control …] <file>…   # upload as they are, to P + each path; unchanged skipped
     uv run scripts/r2.py rm <key> [<key>…]           # delete
 
 Over the S3 API (boto3) with an Object Read & Write token on the bucket: R2_ACCESS_KEY_ID / R2_SECRET_ACCESS_KEY, else
@@ -140,6 +140,23 @@ def put(key: str, body: bytes, *, content_type: str, content_encoding: str = "",
     client().put_object(Bucket=BUCKET, Key=key, Body=body, **kw)
 
 
+# types by extension, not the machine's mime table (which lacks some, e.g. .webp on older systems); compressed files
+# (.gz, .br, .zip) go as octet-stream: they'd need a Content-Encoding to be shown, so they're downloads
+TYPES = {".glb": "model/gltf-binary", ".webm": "audio/webm", ".ktx2": "image/ktx2", ".json": "application/json",
+         ".m4a": "audio/mp4", ".mp4": "video/mp4", ".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg",
+         ".jpeg": "image/jpeg", ".gif": "image/gif", ".svg": "image/svg+xml", ".avif": "image/avif", ".html": "text/html",
+         ".bin": "application/octet-stream", ".wasm": "application/wasm", ".txt": "text/plain; charset=utf-8"}
+
+
+def content_type(name: str) -> str:
+    import mimetypes
+
+    suffix = Path(name).suffix.lower()
+    if suffix in (".gz", ".br", ".zip", ".7z"):
+        return "application/octet-stream"
+    return TYPES.get(suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
 def delete(keys: list[str]) -> list[str]:
     """Deletes `keys` (1,000 a request); returns the ones that failed."""
     failed = []
@@ -160,8 +177,8 @@ def main() -> None:
     p = sub.add_parser("get")
     p.add_argument("args", nargs="+", metavar="key… dir")
     p = sub.add_parser("put")
-    p.add_argument("file")
-    p.add_argument("key")
+    p.add_argument("files", nargs="+")
+    p.add_argument("--prefix", default="", help="key prefix, e.g. docs/media/ (the key is it + the file's path)")
     p.add_argument("--cache-control", default=DEFAULT_CACHE_CONTROL)
     sub.add_parser("rm").add_argument("keys", nargs="+")
     a = ap.parse_args()
@@ -178,10 +195,16 @@ def main() -> None:
         for k in keys:
             (Path(dest) / k.rsplit("/", 1)[-1]).write_bytes(get_decoded(k))
     elif a.cmd == "put":
-        import mimetypes
+        import hashlib
 
-        ctype = mimetypes.guess_type(a.file)[0] or "application/octet-stream"
-        put(a.key, Path(a.file).read_bytes(), content_type=ctype, cache_control=a.cache_control)
+        for f in a.files:
+            key, body = a.prefix + f.lstrip("./"), Path(f).read_bytes()
+            have = next((o.etag for o in list_objects(key) if o.key == key), "")
+            if have == hashlib.md5(body).hexdigest():
+                print(f"unchanged {key}", file=sys.stderr)
+            else:
+                put(key, body, content_type=content_type(f), cache_control=a.cache_control)
+            print(f"{PUBLIC_BASE}/{key}")
     elif a.cmd == "rm":
         failed = delete(a.keys)
         if failed:

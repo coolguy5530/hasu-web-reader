@@ -12,7 +12,6 @@ set -euo pipefail
 CACHE_CONTROL="${HASU_ASSET_CACHE_CONTROL:-public, max-age=3600}"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC="$DIR/../docs/media"
-PUBLIC="https://assets.hasu-archive.com/docs/media"
 
 cd "$SRC"
 if [ $# -eq 0 ]; then
@@ -23,6 +22,6 @@ fi
 
 for rel in "$@"; do
   [ -f "$rel" ] || { echo "not found: $SRC/$rel" >&2; exit 1; }
-  uv run "$DIR/r2.py" put "$rel" "docs/media/$rel" --cache-control="$CACHE_CONTROL"
-  echo "$PUBLIC/$rel"
 done
+# one process for them all; prints each public URL (files R2 already has, by MD5, aren't sent again)
+uv run "$DIR/r2.py" put --prefix docs/media/ --cache-control="$CACHE_CONTROL" "$@"
