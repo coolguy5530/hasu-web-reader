@@ -771,9 +771,7 @@ streams it.
   not see-through, writing depth; its small details, under 8 m in radius, cast none, as `outdoor-stream.js` has it); the
   programs keep FEW, its four taps before the other eight below its high quality. Its programs take positions in its own
   space and move them into the walk's, so the maps' cameras stand in the walk's space at its centres moved by the shift,
-  and their matrices take its points (projection × view × the shift). Only its pieces cast and receive: stage 38 and the
-  members neither cast into them nor read them, so the club building's shadow stops at its porch where stage 38's ground
-  carries on in the sun (#887). Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
+  and their matrices take its points (projection × view × the shift). Only its pieces cast into them. Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
   above and the dorm's portico, at Lunch and After school, and at 390 × 844 with touch (both maps 1024 px): 51 pieces cast,
   through 14 depth programs; a pass took 0.1–0.2 ms on the page. Its far camera at its day is the one its index.json
   carries (`uFarM`, its day's far map) to 6e-16.
@@ -782,6 +780,19 @@ streams it.
   and props are chosen for each map's camera before it's drawn (`campus.js` flora.choose: the far map takes every tree's
   third level, the near one its first three, no props too small or far left out), its details all shown for the far map.
   At After school round the courtyard (2026-12-31): 470 casters.
+- **Its shadows on the campus and the members** (`referenceShade.ts`, since 2026-12-31, #887, the user's call: its light
+  mixed into the game's): by day (not the walk's Night or a show's, the game's own; not in a minigame) what's left of
+  stage 38 the day relights (mostly its ground, where the reference stands in for the rest) and the members read the same
+  maps, as its programs do (its tap() with FEW, its shadowAt()). Stage 38's lightbake shader is unlit, so its colour is
+  multiplied by what a shadow does in its `light()` on that normal (light(shadowed) / light(lit): the sun's share gone,
+  the sky's cooled by (.71, .76, .91), the dusk's side light dropped), raised to 1 / 2.2 as its tone() does (the walk's
+  picture is gamma); on the ground at Lunch that is (0.48, 0.55, 0.68). The members' toon shader reads URP's main light
+  shadow (into the game's own first and second shade steps, by `_ReceiveShadowMappingAmount`; a light's shadow strength
+  1, Unity's default), which the port had stubbed as lit: in the walk that lookup is the reference's maps. Only fragments
+  in boxes on the ground where its shadows can fall look (its streamed pieces' spheres, an instanced one's placements,
+  taken down the sun 2r + 10 m, boxed and joined to at most 4, each hour and as pieces come; its terrain left out: at
+  After school over the west outfield and the dorm road it changed 0.5% and 0.2% of the picture, no edges). Stage 38 and
+  the members still cast nothing into the maps.
 - **Streaming** (`outdoor-stream.js`): a piece comes when she's within its range of its sphere and goes, with its GPU
   memory, once she's well past it; a heavy one shows its simplified version from afar. Its ranges are its quality's:
   phones take its 'mobile' (load 75 m, unload 105, details 48 and 72, in full within 30 m), computers its 'mid' (145 and

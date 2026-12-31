@@ -2784,7 +2784,7 @@ export class CampusStage {
       this.applyDaylight();
       this.keepOutdoor();
       this.keepStoryGround();
-      this.outdoor?.update(this.camera);
+      this.outdoor?.update(this.camera, this.place === CAMPUS_PLACE);
       this.keepFieldStage();
       this.field?.update(now / 1000);
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
