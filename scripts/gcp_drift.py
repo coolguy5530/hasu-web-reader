@@ -36,13 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT = "hasu-archive"
 REGION = "us-central1"
 
-# Cloud Run services and jobs, by folder; hasu-gp lives on the beta lane only.
-SERVICES = {"asset-signer": None, "admin": None, "beta": None, "gp": "beta"}
-JOBS = ["r2-sync", "cf-watch"]
 # Env vars a deploy adds from outside the repo: present, value not compared (services/admin/deploy.sh).
 UNTRACKED_ENV = {"hasu-admin": {"ALLOWED_EMAILS"}}
-# Our buckets and secrets, whose members are all checked against the scripts' grants.
-BUCKETS = ["hasu-archive-assets", "hasu-archive-beta", "hasu-archive-fixes", "hasu-archive-gp"]
 # Members GCP gives every bucket (legacy project roles): never granted by a script.
 DEFAULT_MEMBERS = re.compile(r"^project(Owner|Editor|Viewer):")
 
@@ -55,7 +50,8 @@ def diff(area: str, what: str) -> None:
 
 def gcloud(*args: str, ok_missing: bool = False):
     """A gcloud command's JSON output; None if the resource doesn't exist and ok_missing."""
-    r = subprocess.run(["gcloud", *args, f"--project={PROJECT}", "--format=json"], capture_output=True, text=True)
+    r = subprocess.run(["gcloud", *args, f"--project={PROJECT}", "--format=json", "--quiet"],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
     if r.returncode:
         if ok_missing and re.search(r"NOT_FOUND|not found|was not found|does not exist|404", r.stderr):
             return None
@@ -71,6 +67,17 @@ def read(rel: str, ref: str | None) -> str:
     if r.returncode:
         sys.exit(f"can't read {rel} from {ref}: {r.stderr.strip()} (git fetch first?)")
     return r.stdout
+
+
+def deploy_scripts(beta_ref: str) -> list[tuple[str, str | None]]:
+    """(path, ref) of every services/*/deploy.sh: this checkout's, then those only the beta lane has (hasu-gp)."""
+    here = [p.relative_to(ROOT).as_posix() for p in sorted(ROOT.glob("services/*/deploy.sh"))]
+    r = subprocess.run(["git", "-C", str(ROOT), "ls-tree", "-r", "--name-only", beta_ref, "services/"],
+                       capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"can't list services/ on {beta_ref}: {r.stderr.strip()} (git fetch first?)")
+    beta = [f for f in r.stdout.split() if re.fullmatch(r"services/[^/]+/deploy\.sh", f) and f not in here]
+    return [(f, None) for f in here] + [(f, beta_ref) for f in beta]
 
 
 # --- reading the shell scripts ---------------------------------------------------------------------------------------
@@ -149,8 +156,21 @@ def secret_refs(deploy: dict[str, str]) -> dict[str, str]:
 
 
 def seconds(s: str) -> int:
-    m = re.fullmatch(r"(\d+)([smh]?)", s)
-    return int(m[1]) * {"": 1, "s": 1, "m": 60, "h": 3600}[m[2]]
+    parts = re.findall(r"(\d+)([smh]?)", s)
+    if not parts or "".join(a + b for a, b in parts) != s:
+        sys.exit(f"can't read the timeout {s!r}")
+    return sum(int(n) * {"": 1, "s": 1, "m": 60, "h": 3600}[u] for n, u in parts)
+
+
+def cpu(s) -> float:
+    s = str(s)
+    return int(s[:-1]) / 1000 if s.endswith("m") else float(s)
+
+
+def mib(s) -> float:
+    m = re.fullmatch(r"([\d.]+)(Ki|Mi|Gi|K|M|G)?", str(s))
+    return float(m[1]) * {"Ki": 1 / 1024, "Mi": 1, "Gi": 1024, "K": 1e3 / 2**20, "M": 1e6 / 2**20, "G": 1e9 / 2**20,
+                          None: 1 / 2**20}[m[2]]
 
 
 # --- Cloud Run -------------------------------------------------------------------------------------------------------
@@ -185,13 +205,10 @@ def compare(area: str, what: str, live, want) -> None:
         diff(area, f"{what}: live {live}, repo {want}")
 
 
-def check_service(folder: str, ref: str | None) -> None:
-    script = read(f"services/{folder}/deploy.sh", ref)
+def check_service(folder: str, ref: str | None, script: str, deploy: list[str]) -> None:
     env = shell_vars(script)
-    deploys = find(commands(script), "gcloud", "run", "deploy")
-    if not deploys:
-        sys.exit(f"no gcloud run deploy in services/{folder}/deploy.sh")
-    f = flags(deploys[0], env)
+    f = flags(deploy, env)
+    deploys = [deploy]
     name = subst(deploys[0][3], env)
     area = f"run {name}"
     svc = gcloud("run", "services", "describe", name, f"--region={REGION}", ok_missing=True)
@@ -200,13 +217,25 @@ def check_service(folder: str, ref: str | None) -> None:
     tmpl = svc["spec"]["template"]
     spec, c = tmpl["spec"], tmpl["spec"]["containers"][0]
     compare(area, "service account", spec.get("serviceAccountName"), f["service-account"])
-    compare(area, "cpu", c["resources"]["limits"].get("cpu"), f["cpu"])
-    compare(area, "memory", c["resources"]["limits"].get("memory"), f["memory"])
+    compare(area, "cpu", cpu(c["resources"]["limits"].get("cpu")), cpu(f["cpu"]))
+    compare(area, "memory (MiB)", mib(c["resources"]["limits"].get("memory")), mib(f["memory"]))
     compare(area, "concurrency", spec.get("containerConcurrency"), f["concurrency"])
     compare(area, "max instances", tmpl["metadata"].get("annotations", {}).get("autoscaling.knative.dev/maxScale"),
             f["max-instances"])
+    # what's checked above is the latest revision: it must be the one serving (a rollback with update-traffic pins an
+    # older one, docs/asset-server.md), and the latest deploy must have come up
+    st = svc.get("status", {})
+    if st.get("latestReadyRevisionName") != st.get("latestCreatedRevisionName"):
+        diff(area, f"latest revision {st.get('latestCreatedRevisionName')} isn't ready "
+                   f"(serving {st.get('latestReadyRevisionName')})")
+    for t in st.get("traffic", []):
+        if t.get("percent") and not t.get("latestRevision"):
+            diff(area, f"{t['percent']}% of traffic pinned to {t.get('revisionName')}, not the latest revision")
     plain, secrets = env_of(c)
-    want_env = yaml.safe_load(read(f"services/{folder}/env.yaml", ref)) or {}
+    if "env-vars-file" in f:
+        want_env = yaml.safe_load(read(f"services/{folder}/env.yaml", ref)) or {}
+    else:
+        want_env = dict(kv.split("=", 1) for kv in filter(None, f.get("set-env-vars", "").split(",")))
     compare_env(area, {k: "" if v is None else v for k, v in want_env.items()}, plain, UNTRACKED_ENV.get(name, set()))
     compare_env(area + " secrets", secret_refs(f), secrets)
     policy = gcloud("run", "services", "get-iam-policy", name, f"--region={REGION}")
@@ -216,11 +245,10 @@ def check_service(folder: str, ref: str | None) -> None:
     check_schedules(script, env)
 
 
-def check_job(folder: str) -> None:
-    script = read(f"services/{folder}/deploy.sh", None)
+def check_job(script: str, deploy: list[str]) -> None:
     env = shell_vars(script)
-    deploys = find(commands(script), "gcloud", "run", "jobs", "deploy")
-    f = flags(deploys[0], env)
+    f = flags(deploy, env)
+    deploys = [deploy]
     name = subst(deploys[0][4], env)
     area = f"job {name}"
     job = gcloud("run", "jobs", "describe", name, f"--region={REGION}", ok_missing=True)
@@ -230,8 +258,8 @@ def check_job(folder: str) -> None:
     task = exe["template"]["spec"]
     c = task["containers"][0]
     compare(area, "service account", task.get("serviceAccountName"), f["service-account"])
-    compare(area, "cpu", c["resources"]["limits"].get("cpu"), f["cpu"])
-    compare(area, "memory", c["resources"]["limits"].get("memory"), f["memory"])
+    compare(area, "cpu", cpu(c["resources"]["limits"].get("cpu")), cpu(f["cpu"]))
+    compare(area, "memory (MiB)", mib(c["resources"]["limits"].get("memory")), mib(f["memory"]))
     compare(area, "tasks", exe.get("taskCount", 1), f["tasks"])
     compare(area, "max retries", task.get("maxRetries", 3), f["max-retries"])
     compare(area, "task timeout (s)", task.get("timeoutSeconds"), seconds(f["task-timeout"]))
@@ -381,7 +409,11 @@ def check_monitoring() -> None:
         if live_excl[excl].get("disabled"):
             diff(f"log exclusion {excl}", "disabled")
 
-    live_pols = {p["displayName"]: p for p in gcloud("alpha", "monitoring", "policies", "list")}
+    live_pols: dict[str, dict] = {}
+    for p in gcloud("alpha", "monitoring", "policies", "list"):
+        if p["displayName"] in live_pols:
+            diff(f"alert {p['displayName']!r}", "more than one live policy has this title")
+        live_pols[p["displayName"]] = p
     repo_titles = set()
     for f in sorted((mon / "policies").glob("*.json")):
         want = json.loads(f.read_text())
@@ -423,7 +455,7 @@ def grants(beta_ref: str, number: str) -> list[tuple[str, str, str, str]]:
     """(kind, target, member, role) for every add-iam-policy-binding in the setup and deploy scripts."""
     out = []
     files = [(p.relative_to(ROOT).as_posix(), None) for p in sorted(ROOT.glob("services/*/*.sh"))]
-    files.append(("services/gp/deploy.sh", beta_ref))
+    files += [(rel, ref) for rel, ref in deploy_scripts(beta_ref) if ref]
     for rel, ref in files:
         script = read(rel, ref)
         env = shell_vars(script) | {"PROJECT": PROJECT, "number": number}  # services/cdn/setup.sh's $number
@@ -433,7 +465,8 @@ def grants(beta_ref: str, number: str) -> list[tuple[str, str, str, str]]:
             i = c.index("add-iam-policy-binding")
             f = flags(c, env)
             # the loop variables a few scripts use ($secret, $role): expand them from the loop's word list
-            target, role = subst(c[i + 1], env) if i + 1 < len(c) else "", f.get("role", "")
+            target = next((subst(w, env) for w in c[i + 1 :] if not w.startswith("-")), "")
+            role = f.get("role", "")
             kind = {"buckets": "bucket", "secrets": "secret", "projects": "project", "service-accounts": "sa",
                     "jobs": "job"}.get(c[i - 1], c[i - 1])
             for t in loop_values(script, target, env):
@@ -475,7 +508,7 @@ def check_iam(beta_ref: str) -> None:
             sys.exit(f"unknown IAM target kind {kind}")
         if pol is None:
             return None
-        return {(m, b["role"]) for b in pol.get("bindings", []) for m in b.get("members", []) if not b.get("condition")}
+        return {(m, b["role"]) for b in pol.get("bindings", []) for m in b.get("members", [])}
 
     cache: dict[tuple[str, str], set | None] = {}
     for kind, target, member, role in want:
@@ -487,9 +520,10 @@ def check_iam(beta_ref: str) -> None:
         elif (member, role) not in cache[key]:
             diff(f"iam {kind} {target}", f"{member} lacks {role}")
 
-    # on our buckets and secrets, members no script grants (a public bucket, a leftover account)
+    # on our buckets (every bucket a script grants on) and secrets, members no script grants (a public bucket, a leftover account)
     secrets = [s["name"].rsplit("/", 1)[1] for s in gcloud("secrets", "list")]
-    for kind, targets in (("bucket", BUCKETS), ("secret", secrets)):
+    buckets = sorted({t for k, t, _, _ in want if k == "bucket"})
+    for kind, targets in (("bucket", buckets), ("secret", secrets)):
         for target in targets:
             key = (kind, target)
             if key not in cache:
@@ -504,10 +538,13 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--beta-ref", default="origin/beta", help="where hasu-gp's deploy files are read from")
     args = ap.parse_args()
-    for folder, lane in SERVICES.items():
-        check_service(folder, args.beta_ref if lane else None)
-    for folder in JOBS:
-        check_job(folder)
+    for rel, ref in deploy_scripts(args.beta_ref):
+        script = read(rel, ref)
+        cmds = commands(script)
+        for deploy in find(cmds, "gcloud", "run", "deploy"):
+            check_service(rel.split("/")[1], ref, script, deploy)
+        for deploy in find(cmds, "gcloud", "run", "jobs", "deploy"):
+            check_job(script, deploy)
     check_cdn()
     check_monitoring()
     check_iam(args.beta_ref)

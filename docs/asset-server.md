@@ -1392,10 +1392,11 @@ by hand (a `SIGNING_MODE` flip, a scheduler paused in the console) and make the 
 checkout you aren't sure of. 2026-12-31: no differences. The Cloudflare side has its own check ("Cloudflare as code").
 
 It reads what the repo says from the scripts that set things up, so nothing is written twice:
-- **Cloud Run** (hasu-asset-signer, hasu-admin, hasu-beta, and hasu-gp from `origin/beta`, where its deploy lives; the
-  jobs hasu-r2-sync and hasu-cf-watch): each `deploy.sh`'s `gcloud run [jobs] deploy` flags (service account, CPU,
-  memory, concurrency, max instances, tasks, retries, timeout, public or not) and env vars and secrets against
-  `env.yaml` / `--set-env-vars` / `--set-secrets`. hasu-admin's `ALLOWED_EMAILS` is only checked to be there (not in the
+- **Cloud Run**: every `services/*/deploy.sh` with a `gcloud run [jobs] deploy` (2026-12-31: hasu-asset-signer,
+  hasu-admin, hasu-beta, the jobs hasu-r2-sync and hasu-cf-watch, and hasu-gp from `origin/beta`, where its deploy
+  lives): the flags (service account, CPU, memory, concurrency, max instances, tasks, retries, timeout, public or not),
+  env vars and secrets against `env.yaml` / `--set-env-vars` / `--set-secrets`, and that the latest revision is ready
+  and serves all the traffic (a rollback with `update-traffic` shows up until the repo and a deploy catch up). hasu-admin's `ALLOWED_EMAILS` is only checked to be there (not in the
   repo, `services/admin/deploy.sh`). The Cloud Scheduler triggers in the same scripts: schedule, target, account, and
   that they aren't paused.
 - **Cloud CDN** (`services/cdn/setup.sh`): the backend bucket's cache flags and signing key, the certificate is active,
@@ -1403,8 +1404,9 @@ It reads what the repo says from the scripts that set things up, so nothing is w
 - **Cloud Monitoring** (`services/monitoring/`): every log metric, the log exclusion, every alert policy (enabled, with
   a channel) and the dashboard; a live `hasu_*` metric or alert policy the repo doesn't have is listed too. A live value
   may add server defaults; zero values the API leaves out count as zero.
-- **IAM**: every `add-iam-policy-binding` in `services/*/*.sh` (and hasu-gp's) is live; on our four buckets and every
-  secret, a member no script grants is listed (legacy `projectOwner/Editor/Viewer` members aside).
+- **IAM**: every `add-iam-policy-binding` in `services/*/*.sh` (and hasu-gp's) is live; on every bucket a script grants
+  on and every secret, a member no script grants is listed, conditional grants included (legacy
+  `projectOwner/Editor/Viewer` members aside).
 
 Not checked: which code a service runs (deployed from source), secret values, bucket settings (location, uniform access,
 public-access prevention), Cloud Run settings no deploy flag sets (request timeout, CPU boost), and project-level IAM
