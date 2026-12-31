@@ -1038,6 +1038,8 @@ def compile_script(
         comment = comment if comment is not None else late_comment
         arg_str = (arg_str or "").strip()
         comment = (comment or "").strip() or None
+        # (on a space or a full-width space, as the game's StoryScriptConverter.MnemonicSplitCharacters, .cctor RVA
+        # 0x41634FC: 10301702's `[カメラ回転 0.00,158　.00,0.00]` is (0, 158, 0). str.split() splits on tabs too)
         args = arg_str.split() if arg_str else []
 
         # 1. Character Spawn: [キャラ表示 花帆 3d_costume_1001103101 emotion_kaho 0.3,-1.15,-2 0,210,0]
