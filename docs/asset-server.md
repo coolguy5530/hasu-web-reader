@@ -981,7 +981,7 @@ Per request:
 2. Only `GET`/`HEAD`.
 3. **Origin check**: the `Origin` (or else `Referer`) host must be in `ALLOWED_HOSTS`
    (`coolguy5530.github.io,localhost,127.0.0.1`, plus the beta site `hasu-beta` under both of its Cloud Run URLs, added
-   2026-12-17, and at the edge, `beta.hasu-archive.com` and its Previews' `*-hasu-beta.<subdomain>.workers.dev`, added
+   2026-12-17, and at the edge, `beta.hasu-archive.com` and its Previews' `*-hasu-beta.hasu-archive.workers.dev`, added
    2026-12-31, `docs/beta.md`). An entry starting with `*` matches every host ending in the rest. No header → 403, except under `PUBLIC_PREFIXES` (`gacha/og/`, the gacha's link-preview
    pictures, which chat apps' crawlers fetch with no Origin or Referer; checked after the path is validated, so a
    traversal can't reach past it; none unless `env.yaml` lists them). So `curl` without

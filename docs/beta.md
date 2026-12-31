@@ -65,7 +65,7 @@ second or two), server time p50 123 ms and p95 549 ms, and every page and script
 - **Deploying:** `.github/workflows/beta-edge.yml` builds and deploys the Worker on every push to `beta` (`rebuild.sh`),
   from the same commit `deploy-site.sh` uploads to the bucket. The token is the repo secret `CLOUDFLARE_WORKERS_TOKEN`
   (the user's; Workers Scripts and Workers Routes, Edit). Nothing to run by hand.
-- **Previews:** a PR with base `beta` gets a Preview of its own, `https://pr-<N>-hasu-beta.<subdomain>.workers.dev`,
+- **Previews:** a PR with base `beta` gets a Preview of its own, `https://pr-<N>-hasu-beta.hasu-archive.workers.dev` (the account's workers.dev subdomain, registered 2026-12-31),
   posted as a comment on the PR, updated with each push and deleted when the PR closes. A tester (or you) opens it with
   their invite link once (`…/?invite=<token>`: a new address is a new site to the browser). Previews run the PR's
   Worker and build against the real Cloud Run, tester list and feedback. The Grand Prix doesn't work on them (its
