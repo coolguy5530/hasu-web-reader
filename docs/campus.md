@@ -849,6 +849,13 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
   goes, Esc closes (from a building's sheet, back to the campus's first), M closes, T the month. A place she can't go to
   yet (`CampusStage.canGoTo`: the campus and the minigames until item 20 loads rooms) says "Not open yet" and a pick does
   nothing.
+- **On a phone held upright** (hasu-campus #209, 2026-12-30): fitted whole, the campus's sheet was 358 × 190 px at
+  390 × 844, under half the height left for it, and its names covered each other ("Music Hall" under "2nd Music Hall").
+  Unity's layout was already ported, and no layout fits seven names in that strip, so where a sheet fitted whole would
+  fill less than 60% of its frame's height it's drawn to the frame's height instead (at most 2.5 times as wide: 358 ×
+  408 there, about 2.3 times) and pans sideways (`fitSheet`, `panTo`): it opens on her arrow (else the place picked), a
+  pick by the keys brings its node into view, and a mouse gets paging arrows (`EdgeArrows`). A phone on its side and a
+  desktop fit it whole, as before.
 - **Still to come** (part 2): each building's floor plan from its `Ground` as a sheet of its own (the school, the club
   building, the dorm with the members' rooms by their faces), once item 20 loads the rooms.
 

@@ -5,11 +5,13 @@ import { faceIconUrl } from "../npcs";
 import type { KeyLike, WalkState } from "../walkState";
 import { CAMPUS } from "../places";
 import { isTouch } from "../../live/touch";
-import { KIND_COLOURS, cardHint, listTitle, nameOnMap, placeLabels, spread, startSheet, toward, type AtlasNode, type AtlasSheet, type Placed } from "./atlas";
+import { EdgeArrows, useEdgeEnds } from "../../components/EdgeArrows";
+import { KIND_COLOURS, cardHint, fitSheet, listTitle, nameOnMap, panTo, placeLabels, spread, startSheet, toward, type AtlasNode, type AtlasSheet, type Placed } from "./atlas";
 
 /**
  * Places (M, or a tap on the minimap; a port of the Unity walk's CampusAtlas.cs, its drawing): the map of the sheet she's
- * on, fitted to what's left of the screen beside the side panel (above it on a phone held upright), with its nodes (a
+ * on, fitted to what's left of the screen beside the side panel (above it on a phone held upright, where it fills that
+ * space's height and pans sideways: fitSheet, with paging arrows for a mouse), with its nodes (a
  * member's room her face, a building a rounded square, a place a dot, in its door's colour with a white edge; the place
  * she's in edged in the accent), their names placed clear of each other, a line back to a node's spot where it was pushed
  * aside, her arrow, and on the campus the members' faces where they are. The side panel: the place picked (its card's
@@ -72,13 +74,17 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
 
   // the map fitted to its frame, and its nodes and names laid out on it
   const aspect = sheet?.picture ? sheet.picture.width / sheet.picture.height : 16 / 9;
-  const cw = Math.max(0, Math.min(frameSize[0], frameSize[1] * aspect)), ch = cw / aspect;
+  const { w: cw, h: ch, pans } = fitSheet(frameSize, aspect);
+  /** The map's view: the whole map, or the frame's width of a panning one. */
+  const vw = Math.min(cw, frameSize[0]);
   const placed = useMemo<Placed[]>(() => {
     if (!sheet?.picture || !(cw > 0)) return [];
     const p = spread(sheet.nodes, sheet, [cw, ch]);
     placeLabels(p, [cw, ch], (i) => labelSize(nameOnMap(sheet.nodes[i])));
     return p;
   }, [sheet, cw, ch]);
+  const [view, setView] = useState<HTMLDivElement | null>(null);
+  const { ends, page } = useEdgeEnds(pans ? view : null);
 
   const pick = (i: number, keys: boolean) => {
     byKeys.current = keys;
@@ -149,6 +155,23 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
   useLayoutEffect(() => {
     if (byKeys.current) rows.current[selected]?.scrollIntoView({ block: "nearest" });
   }, [selected, sheetId]);
+  // a panning map opens on her arrow where she's on it, else on the place picked; a pick by the keys brings its node into view
+  // (only when the sheet, its size or the pick changes: not on every redraw, which would pull the map back from a drag)
+  const panned = useRef({ sheet: "", pick: -1 });
+  useLayoutEffect(() => {
+    if (!view || !pans || !placed.length) return;
+    const key = `${sheetId} ${Math.round(cw)}`;
+    const node = placed.find((p) => p.i === selected)?.px[0];
+    if (panned.current.sheet !== key) {
+      panned.current = { sheet: key, pick: selected };
+      const her = sheet?.me?.();
+      const x = her ? sheet!.toUv(her.x, her.z)[0] * cw : node;
+      if (x !== undefined) view.scrollLeft = panTo(x, null, vw, cw);
+    } else if (panned.current.pick !== selected) {
+      panned.current.pick = selected;
+      if (byKeys.current && node !== undefined) view.scrollTo({ left: panTo(node, view.scrollLeft, vw, cw), behavior: "smooth" });
+    }
+  }, [view, pans, sheetId, sheet, cw, vw, placed, selected]);
 
   if (!sheet) return null;
   // (no key caps on touch screens, which have no keys: the walk's HUD draws none there either)
@@ -182,54 +205,58 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
         {/* the map, fitted to what's left */}
         <div ref={frame} className="relative min-h-[40%] flex-1">
           {sheet.picture ? (
-            <div
-              className="absolute overflow-hidden rounded-3xl border-[3px] border-white/80 bg-[#0d1424]"
-              style={{ left: (frameSize[0] - cw) / 2, top: (frameSize[1] - ch) / 2, width: cw, height: ch }}
-            >
-              <img src={sheet.picture.url} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ filter: "brightness(1.25) saturate(0.85)" }} />
-              <svg className="pointer-events-none absolute inset-0 h-full w-full">
-                {placed.filter((p) => Math.hypot(p.px[0] - p.spot[0], p.px[1] - p.spot[1]) >= 4).map((p) => (
-                  <g key={p.i}>
-                    <line x1={p.spot[0]} y1={p.spot[1]} x2={p.px[0]} y2={p.px[1]} stroke="rgb(255 255 255 / 0.85)" strokeWidth={2} />
-                    <circle cx={p.spot[0]} cy={p.spot[1]} r={4} fill="#fff" />
-                  </g>
-                ))}
-              </svg>
-              {members.map((m) => {
-                const [u, v] = sheet.toUv(m.x, m.z);
-                return (
-                  <img key={m.cid} src={faceIconUrl(m.cid)} alt="" className="pointer-events-none absolute h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white"
-                    style={{ left: u * cw, top: v * ch, borderColor: MEMBER_COLORS[m.cid] ?? "#fff" }} />
-                );
-              })}
-              {placed.map((p) => {
-                const n = sheet.nodes[p.i];
-                const hi = p.i === selected;
-                const ring = n.here ? `5px solid ${ACCENT}` : `${n.area ? 4 : 3}px solid #fff`;
-                return (
-                  <button key={p.i} type="button" aria-label={n.label} onPointerEnter={() => pick(p.i, false)} onClick={() => activate(p.i)}
-                    className="absolute flex items-center justify-center overflow-hidden transition-transform"
-                    style={{
-                      left: p.px[0] - p.r, top: p.px[1] - p.r, width: 2 * p.r, height: 2 * p.r, zIndex: hi ? 2 : 1,
-                      transform: hi ? "scale(1.3)" : undefined, borderRadius: n.area ? 12 : "50%", border: ring,
-                      background: n.cid ? "#fff" : KIND_COLOURS[n.kind],
-                    }}>
-                    {n.cid ? <img src={faceIconUrl(n.cid)} alt="" className="h-full w-full" /> : null}
-                  </button>
-                );
-              })}
-              {placed.map((p) => p.label && (
-                <span key={`l${p.i}`} className="pointer-events-none absolute whitespace-nowrap rounded-xl border border-white/35 px-2.5 py-0.5"
-                  style={{ left: p.label.x, top: p.label.y, font: LABEL_FONT, zIndex: p.i === selected ? 3 : 1,
-                    background: p.i === selected ? "#fff" : "rgb(15 15 26 / 0.82)", color: p.i === selected ? "#1b2230" : "#fff" }}>
-                  {nameOnMap(sheet.nodes[p.i])}
-                </span>
-              ))}
-              {me && (
-                <svg viewBox="-10 -10 20 20" className="pointer-events-none absolute h-10 w-10" style={{ left: me[0] * cw - 20, top: me[1] * ch - 20, transform: `rotate(${sheet.arrowTurn(here!.yaw)}rad)`, zIndex: 4 }}>
-                  <path d="M0 8 L6 -6 L0 -3 L-6 -6 Z" fill="#ea6a9e" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
-                </svg>
-              )}
+            <div className="absolute" style={{ left: (frameSize[0] - vw) / 2, top: (frameSize[1] - ch) / 2, width: vw, height: ch }}>
+              <div ref={setView} className="absolute inset-0 overflow-y-hidden overscroll-contain rounded-3xl bg-[#0d1424] [scrollbar-width:none]" style={{ overflowX: pans ? "auto" : "hidden" }}>
+                <div className="relative" style={{ width: cw, height: ch }}>
+                  <img src={sheet.picture.url} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ filter: "brightness(1.25) saturate(0.85)" }} />
+                  <svg className="pointer-events-none absolute inset-0 h-full w-full">
+                    {placed.filter((p) => Math.hypot(p.px[0] - p.spot[0], p.px[1] - p.spot[1]) >= 4).map((p) => (
+                      <g key={p.i}>
+                        <line x1={p.spot[0]} y1={p.spot[1]} x2={p.px[0]} y2={p.px[1]} stroke="rgb(255 255 255 / 0.85)" strokeWidth={2} />
+                        <circle cx={p.spot[0]} cy={p.spot[1]} r={4} fill="#fff" />
+                      </g>
+                    ))}
+                  </svg>
+                  {members.map((m) => {
+                    const [u, v] = sheet.toUv(m.x, m.z);
+                    return (
+                      <img key={m.cid} src={faceIconUrl(m.cid)} alt="" className="pointer-events-none absolute h-9 w-9 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 bg-white"
+                        style={{ left: u * cw, top: v * ch, borderColor: MEMBER_COLORS[m.cid] ?? "#fff" }} />
+                    );
+                  })}
+                  {placed.map((p) => {
+                    const n = sheet.nodes[p.i];
+                    const hi = p.i === selected;
+                    const ring = n.here ? `5px solid ${ACCENT}` : `${n.area ? 4 : 3}px solid #fff`;
+                    return (
+                      <button key={p.i} type="button" aria-label={n.label} onPointerEnter={() => pick(p.i, false)} onClick={() => activate(p.i)}
+                        className="absolute flex items-center justify-center overflow-hidden transition-transform"
+                        style={{
+                          left: p.px[0] - p.r, top: p.px[1] - p.r, width: 2 * p.r, height: 2 * p.r, zIndex: hi ? 2 : 1,
+                          transform: hi ? "scale(1.3)" : undefined, borderRadius: n.area ? 12 : "50%", border: ring,
+                          background: n.cid ? "#fff" : KIND_COLOURS[n.kind],
+                        }}>
+                        {n.cid ? <img src={faceIconUrl(n.cid)} alt="" className="h-full w-full" /> : null}
+                      </button>
+                    );
+                  })}
+                  {placed.map((p) => p.label && (
+                    <span key={`l${p.i}`} className="pointer-events-none absolute whitespace-nowrap rounded-xl border border-white/35 px-2.5 py-0.5"
+                      style={{ left: p.label.x, top: p.label.y, font: LABEL_FONT, zIndex: p.i === selected ? 3 : 1,
+                        background: p.i === selected ? "#fff" : "rgb(15 15 26 / 0.82)", color: p.i === selected ? "#1b2230" : "#fff" }}>
+                      {nameOnMap(sheet.nodes[p.i])}
+                    </span>
+                  ))}
+                  {me && (
+                    <svg viewBox="-10 -10 20 20" className="pointer-events-none absolute h-10 w-10" style={{ left: me[0] * cw - 20, top: me[1] * ch - 20, transform: `rotate(${sheet.arrowTurn(here!.yaw)}rad)`, zIndex: 4 }}>
+                      <path d="M0 8 L6 -6 L0 -3 L-6 -6 Z" fill="#ea6a9e" stroke="#fff" strokeWidth="1.6" strokeLinejoin="round" />
+                    </svg>
+                  )}
+                </div>
+              </div>
+              {/* (its edge over the view, not on the map that pans under it) */}
+              <div className="pointer-events-none absolute inset-0 z-[5] rounded-3xl border-[3px] border-white/80" />
+              {pans && <EdgeArrows ends={ends} page={page} labels={["Pan left", "Pan right"]} />}
             </div>
           ) : (
             <p className="absolute inset-x-0 top-[45%] text-center text-sm text-white/75">This place's map isn't here yet. Its places are in the list.</p>

@@ -2,7 +2,7 @@
 //   node --experimental-strip-types --test src/campus/places/atlas.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cardHint, listTitle, nameOnMap, placeLabels, spread, startSheet, toward } from "./atlas.ts";
+import { MAX_ZOOM, cardHint, fitSheet, listTitle, nameOnMap, panTo, placeLabels, spread, startSheet, toward } from "./atlas.ts";
 
 const sheet = (nodes, id = "38") => ({
   id, title: id === "38" ? "Campus" : "Dorm corridor", picture: { url: "", width: 100, height: 100 },
@@ -45,6 +45,28 @@ test("left and right go to the nearest node that way, across before up and down"
   assert.equal(toward(placed, 0, -1), 3);
   assert.equal(toward(placed, 3, -1), null, "none further left");
   assert.equal(toward(placed, 4, 1), 0, "from the list only: the first on the map");
+});
+
+test("a sheet fits its frame whole, but fills a tall one's height and pans (hasu-campus #209)", () => {
+  const aspect = 565 / 300; // the campus's sheet
+  assert.deepEqual(fitSheet([856, 455], aspect), { w: 856, h: 856 / aspect, pans: false }, "a desktop: whole");
+  const land = fitSheet([513, 300], aspect);
+  assert.equal(land.pans, false, "a phone on its side: height-bound, whole");
+  assert.ok(Math.abs(land.h - 513 / aspect) < 1e-9);
+  const up = fitSheet([358, 380], aspect);
+  assert.equal(up.pans, true, "a phone held upright: zoomed");
+  assert.equal(up.h, 380, "to the frame's height");
+  const narrow = fitSheet([200, 600], aspect);
+  assert.equal(narrow.w, 200 * MAX_ZOOM, "no more than MAX_ZOOM times the frame's width");
+  assert.deepEqual(fitSheet([0, 380], aspect), { w: 0, h: 0, pans: false }, "not laid out yet");
+});
+
+test("a panning sheet scrolls only to bring a node into view, inside its ends", () => {
+  assert.equal(panTo(300, 100, 358, 716), 100, "already in view: stays");
+  assert.equal(panTo(650, 100, 358, 716), 716 - 358, "off to the right: centred, but not past the end");
+  assert.equal(panTo(500, 0, 358, 716), 500 - 179, "off to the right: centred");
+  assert.equal(panTo(20, 300, 358, 716), 0, "off to the left: not before the start");
+  assert.equal(panTo(300, null, 358, 716), 300 - 179, "opening: centred");
 });
 
 test("names, hints, titles and the sheet she starts on", () => {
