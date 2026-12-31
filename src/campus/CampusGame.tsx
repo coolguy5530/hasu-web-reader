@@ -23,10 +23,14 @@ import { CAMPUS_AREA, CAMPUS_PX_PER_M } from "./places/atlas";
 import { infoOf } from "./season";
 import { assetUrl } from "../remoteAssets";
 import { loadCostumeCatalog, outfitOf, type CostumeCatalog } from "../live/wardrobe";
-import { Shirt } from "lucide-react";
+import { BookOpen, Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
 import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
 import { useCampusDebug } from "./debug/CampusDebug";
+import { useQuest } from "./quests/useQuest";
+import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, questStepListItems } from "./quests/questUi";
+import { QuestTracker } from "./quests/QuestTracker";
+import { QuestScene2D } from "./quests/QuestScene2D";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
 const DEFAULT_PLAYER = "3d_costume_1006103101";
@@ -61,7 +65,10 @@ export default function CampusGame() {
   const [talk, setTalk] = useState<{ npc: Npc; talk: CampusTalk; offer: TalkOffer | null } | null>(null);
   const [note, setNote] = useState<string | null>(null);
   /** The side list open (lists/CampusList.tsx), and the costume catalog the wardrobe is drawn from. */
-  const [list, setList] = useState<"wardrobe" | "seasons" | "clock" | null>(null);
+  const [list, setList] = useState<"wardrobe" | "seasons" | "clock" | "quests" | null>(null);
+  const [questListView, setQuestListView] = useState<"parts" | "steps">("parts");
+  const [scene2d, setScene2d] = useState(false);
+  const quest = useQuest();
   const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
   /** Places (M, the minimap), and the campus's picture for it (drawn the first time it opens). */
   const [places, setPlaces] = useState(false);
@@ -279,6 +286,12 @@ export default function CampusGame() {
         setList("seasons");
         return true;
       }
+      // J story quests (M8)
+      if (e.code === "KeyJ" && !e.repeat && !stage.current?.walk.taken) {
+        setQuestListView("parts");
+        setList("quests");
+        return true;
+      }
       // M (or P) Places
       if ((e.code === "KeyM" || e.code === "KeyP") && !e.repeat && !stage.current?.walk.taken) {
         showPlaces();
@@ -301,6 +314,57 @@ export default function CampusGame() {
       return { heading: `Wardrobe  ·  ${items.length}`, items };
     }
     if (list === "seasons") return { heading: "Season / Date", items: seasonItems(s.calendar, () => s.walk.busy) };
+    if (list === "quests") {
+      if (questListView === "steps" && quest.activePart) {
+        return {
+          heading: `${quest.activePart.partTitleJp || quest.activePart.partTitleEn}  ·  Steps`,
+          items: questStepListItems(quest.activePart, quest.progress, {
+            onSelectStep: (idx) => {
+              quest.jump(idx);
+              setList(null);
+            },
+            onBackToParts: () => setQuestListView("parts"),
+            onAbandon: () => {
+              setScene2d(false);
+              quest.abandon();
+              setQuestListView("parts");
+              setList(null);
+            },
+          }),
+        };
+      }
+      const chTitle = quest.chapterIndex?.titleEn || quest.chapterIndex?.title || `${quest.chapter.term} ${quest.chapter.month}`;
+      return {
+        heading: `Quests  ·  ${chTitle}`,
+        items: questPartListItems(quest.chapter, quest.progress, {
+          chapterIndex: quest.chapterIndex,
+          loadedParts: quest.loadedParts,
+          onSelectPart: (slug) => {
+            setScene2d(false);
+            applyQuestEnvironment(questEnvironmentTarget(quest.chapter), {
+              busy: s.walk.busy,
+              playingCid: playing,
+              setSeason: (season) => s.calendar.setSeason(season),
+              setPinnedSlot: s.clock
+                ? (slot) => {
+                    s.clock?.setPinned(slot);
+                    setClockText(s.schedule.chipText);
+                  }
+                : undefined,
+              walkAs: (cid) => void walkAs(cid),
+            });
+            void quest.startQuest(slug);
+            setList(null);
+          },
+          onViewActiveSteps: quest.activePart ? () => setQuestListView("steps") : undefined,
+          onAbandon: () => {
+            setScene2d(false);
+            quest.abandon();
+            setList(null);
+          },
+        }),
+      };
+    }
     return s.clock ? clockItems(s.clock, () => setList(null)) : null;
   })();
 
@@ -366,8 +430,22 @@ export default function CampusGame() {
           setWalkKeys={setWalkKeys}
           corner={
             <>
+              {status === "ready" && !walk.taken && (
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    setQuestListView("parts");
+                    setList("quests");
+                  }}
+                  aria-label="Quests"
+                  className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow"
+                >
+                  {touch ? <BookOpen size={18} aria-hidden /> : <><KeyCap k="J" height={22} />Quests</>}
+                </button>
+              )}
               {status === "ready" && !walk.taken && stage.current?.inOwnRoom && (
-                <button type="button" onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
+                <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
                   {/* (an icon alone on touch screens, as Characters is: the row beside the minimap is full at 390 px) */}
                   {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}
                 </button>
@@ -383,6 +461,24 @@ export default function CampusGame() {
               </a>
             </>
           }
+        />
+      )}
+      {status === "ready" && walk && !game && !performing && !talk && !scene2d && !places && list === null && walk.top === "walk" && (
+        <QuestTracker
+          part={quest.activePart}
+          step={quest.currentStep}
+          loading={quest.loading}
+          error={quest.error}
+          touch={touch}
+          onCampus={onCampus}
+          onPlay2D={() => {
+            if (quest.currentStep?.mode === "2d" && quest.activeScenario) setScene2d(true);
+          }}
+          onAdvance={quest.advance}
+          onOpenList={() => {
+            setQuestListView(quest.activePart ? "steps" : "parts");
+            setList("quests");
+          }}
         />
       )}
       {places && walk && stage.current && (() => {
@@ -416,7 +512,29 @@ export default function CampusGame() {
           />
         );
       })()}
-      {sideList && walk && <CampusList id={list!} heading={sideList.heading} items={sideList.items} walk={walk} onClose={() => setList(null)} />}
+      {sideList && walk && (
+        <CampusList
+          id={list === "quests" ? `quests-${questListView}` : list!}
+          heading={sideList.heading}
+          items={sideList.items}
+          walk={walk}
+          onClose={() => setList(null)}
+        />
+      )}
+      {scene2d && walk && quest.activePart && quest.activeScenario && quest.currentStep?.mode === "2d" && (
+        <QuestScene2D
+          part={quest.activePart}
+          scenario={quest.activeScenario}
+          step={quest.currentStep}
+          walk={walk}
+          touch={touch}
+          onComplete={() => {
+            setScene2d(false);
+            quest.advance();
+          }}
+          onClose={() => setScene2d(false)}
+        />
+      )}
       {talk && data && (
         <Dialogue
           data={data}

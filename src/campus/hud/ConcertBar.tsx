@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Check } from "lucide-react";
 import { KeyCap } from "./KeyCap";
 import { fmtClock } from "../../live/format";
 import type { PerformanceSession, PickerItem } from "../performance";
@@ -23,7 +24,8 @@ function useSession(session: PerformanceSession) {
 
 /**
  * The show playing (CampusHud.cs's concert bar): the song's title, subtitle, clock and progress, and its note chip at the
- * top left; on the right the show's view (V), walking in its crowd (G), Replay (R), Next song (N) and Leave (Esc); Leave
+ * top left; on the right the show's view (V), walking in its crowd (G), its songs to pick from (L), the crowd on or off
+ * (B, off by default), Replay (R), Next song (N) and Leave (Esc); Leave
  * asks first (Enter or Leave go, Esc, Stay or a tap round it play on); "Getting ready…" (or the show's own words) in the
  * middle while it prepares, or while its audio has kept it waiting half a second. Its failure's words for 4 s after.
  */
@@ -86,6 +88,24 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
             </button>
           )}
           {session.offersSongs && (
+            <button className={pill} onPointerDown={stop} onClick={press(() => session.openSongs())}>
+              {cap("L")}
+              Songs
+            </button>
+          )}
+          {session.offersCrowd && (
+            <button
+              className={`flex min-h-11 items-center gap-2 rounded-full px-4 text-sm shadow ${session.crowdOn ? "bg-game-grad text-white" : `${BOX} text-white`}`}
+              aria-pressed={session.crowdOn}
+              onPointerDown={stop}
+              onClick={press(() => session.toggleCrowd())}
+            >
+              {cap("B")}
+              {/* (as the walk's pill: just "Crowd" on touch screens, its colour saying on or off) */}
+              {touch ? <>Crowd{session.crowdOn && <Check size={16} aria-hidden />}</> : session.crowdOn ? "Crowd: On" : "Crowd: Off"}
+            </button>
+          )}
+          {session.offersSongs && (
             <button className={pill} onPointerDown={stop} onClick={press(() => session.replay())}>
               {cap("R")}
               Replay
@@ -139,7 +159,7 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
 
 /**
  * A list to pick from (CampusMenu.cs as the shows use it): a venue's shows, or a show's songs with their subtitles,
- * lengths and note chips. A tap round it, or Esc, closes it (its own `menu` layer has the keys meanwhile).
+ * lengths and note chips (the one playing marked, opened from the concert bar). A tap round it, or Esc, closes it (its own `menu` layer has the keys meanwhile).
  */
 export function ShowPicker({ title, items, close }: { title: string; items: PickerItem[]; close: () => void }) {
   const stop = (e: React.PointerEvent) => e.stopPropagation();
@@ -150,13 +170,17 @@ export function ShowPicker({ title, items, close }: { title: string; items: Pick
         {items.map((item, i) => (
           <button
             key={i}
-            className="flex flex-col items-start rounded-xl bg-white/10 px-4 py-3 text-left text-white hover:bg-white/20"
+            className={`flex flex-col items-start rounded-xl px-4 py-3 text-left text-white hover:bg-white/20 ${item.current ? "bg-white/20 ring-1 ring-white/60" : "bg-white/10"}`}
+            aria-current={item.current || undefined}
             onClick={(e) => {
               e.stopPropagation();
               item.pick();
             }}
           >
-            <span className="text-base">{item.label}</span>
+            <span className="text-base">
+              {item.label}
+              {item.current && <span className="ml-2 text-xs text-white/75">Playing</span>}
+            </span>
             {item.sub && <span className="text-sm text-white/75">{item.sub}</span>}
             {item.chip && <span className="mt-1 rounded-xl border border-white/40 bg-white/15 px-3 py-0.5 text-xs">{item.chip}</span>}
           </button>

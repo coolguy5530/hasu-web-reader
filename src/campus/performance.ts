@@ -7,13 +7,14 @@
  *
  * At a venue in reach, E (the walk's "perform" act) starts its show, or a picker first where the venue has several
  * shows or the show several songs. The walk is locked (the follow camera off, her held, and hidden where the show
- * asks; the show's performers' walking copies hidden, the crowd on if the show asks), the song's track is the clock,
+ * asks; the show's performers' walking copies hidden), the song's track is the clock,
  * the show draws, and the audience may drag or scroll the view within the show's limits, eased back onto the show's
  * shot 1.5 s after they let go where the show says so. A walkable show starts with the audience walking in the crowd
  * (the follow camera and her steps, her shown: the user, 2026-12-29), and G, or V, takes them to the show's camera and
  * G back. The song's end or a failure give the walk back as it was (the camera, her place and pose, her outfit, the
  * members); Leave and Esc ask first (Enter or Leave to go, Esc or Stay to play on). Replay and Next song keep the walk
- * locked.
+ * locked, and so does a song picked from the show's list (L, Songs). The crowd stays as her toggle has it (off by
+ * default): B, or the bar's Crowd where the show has one, switches it (the user, 2026-12-30).
  */
 
 /** One song of a show (a stretch of its track): the picker lists them; the concert bar shows the one playing. */
@@ -76,7 +77,7 @@ export interface PerformanceShow {
   readonly songs: readonly PerformanceSong[];
   /** Members (character ids) whose walking copies the campus hides during a song (its performers). */
   hiddenMembers(song: PerformanceSong): readonly number[];
-  /** Whether the venue's crowd shows while it plays. */
+  /** Whether the venue has a crowd to show while it plays (the bar's Crowd button, B). */
   readonly crowd: boolean;
   readonly preparing: boolean;
   /** The words in the middle of the screen while it prepares (a download's progress), or null for "Getting ready…". */
@@ -110,6 +111,8 @@ export interface PickerItem {
   label: string;
   sub: string | null;
   chip: string | null;
+  /** The song playing now (a show's list opened while it plays). */
+  current?: boolean;
   pick: () => void;
 }
 
@@ -136,8 +139,9 @@ export interface PerformanceHost<P = unknown> {
   /** The campus's members: hide these ones' walking copies (also any built while they're hidden), show them again. */
   hideMembers(cids: readonly number[]): void;
   showMembers(): void;
-  /** The venue's crowd shown for the show, or back as the walk has it. */
-  setCrowd(performing: boolean): void;
+  /** The crowd's toggle (the walk's, B), and switching it. */
+  readonly crowdOn: boolean;
+  setCrowd(on: boolean): void;
   /** A list to pick from, and closing it. */
   showPicker(title: string, items: PickerItem[]): void;
   hidePicker(): void;
@@ -186,14 +190,6 @@ export class PerformanceVenues {
     }
     return null;
   }
-}
-
-/**
- * Whether the venue's crowd shows (the Unity walk's `CampusCrowd.Visible`, the user's rule, 2026-12-24): while her toggle
- * has it on, or while a show asks for it on a computer, not on a phone (there only with the toggle on).
- */
-export function crowdShown(toggle: boolean, showAsks: boolean, phone: boolean): boolean {
-  return toggle || (showAsks && !phone);
 }
 
 /** How long a show may prepare (s) before it counts as failed (counted from its last change of progress words). */
@@ -246,7 +242,6 @@ export class PerformanceSession<P = unknown> {
   private heldWas = false;
   private outfitWas: string | null = null;
   private walked = false;
-  private showAskedCrowd = false;
   private playerHidden = false;
   private turn = 0;
   private tilt = 0;
@@ -364,19 +359,25 @@ export class PerformanceSession<P = unknown> {
       this.host.hidePicker();
       return this.startPicked(venue, show, 0);
     }
-    this.host.showPicker(show.title, show.songs.map((song, i) => {
+    this.host.showPicker(show.title, this.songItems(show, -1, (i) => this.startPicked(venue, show, i)));
+    return true;
+  }
+
+  /** A show's songs in the picker, with their subtitles, lengths and notes; a pick closes it first. */
+  private songItems(show: PerformanceShow, current: number, pick: (song: number) => unknown): PickerItem[] {
+    return show.songs.map((song, i) => {
       const length = song.length > 0 ? `${Math.floor(song.length / 60)}:${String(Math.floor(song.length % 60)).padStart(2, "0")}` : null;
       return {
         label: song.title,
         sub: song.subtitle === null ? length : length === null ? song.subtitle : `${song.subtitle}  ·  ${length}`,
         chip: song.note,
+        current: i === current,
         pick: () => {
           this.host.hidePicker();
-          this.startPicked(venue, show, i);
+          pick(i);
         },
       };
-    }));
-    return true;
+    });
   }
 
   /** A song picked at a venue: the venue's own way to start it, if it has one, else begin. */
@@ -412,8 +413,6 @@ export class PerformanceSession<P = unknown> {
       if (!this.walking) this.host.standStill();
       this.host.held = !this.walking;
       if (!this.walking && show.hidesPlayer) this.setPlayerHidden(true);
-      this.showAskedCrowd = show.crowd;
-      if (this.showAskedCrowd) this.host.setCrowd(true);
       this.startSong();
       this.changed();
       return true;
@@ -446,6 +445,31 @@ export class PerformanceSession<P = unknown> {
     return this.hasNextSong && this.play(this.songIndex + 1);
   }
 
+  /** The show's songs to pick from while it plays (L, the bar's Songs): the one picked plays from its start. */
+  openSongs(): boolean {
+    if (!this.offersSongs || this.confirmingLeave) return false;
+    const show = this.show!;
+    this.host.showPicker(show.title, this.songItems(show, this.songIndex, (i) => this.show === show && this.play(i)));
+    return true;
+  }
+
+  /** The bar's Crowd (B) where the show has a crowd. */
+  get offersCrowd(): boolean {
+    return this.active && this.show!.crowd;
+  }
+
+  get crowdOn(): boolean {
+    return this.host.crowdOn;
+  }
+
+  /** The crowd on or off (the walk's toggle: it stays so after the show). */
+  toggleCrowd(): boolean {
+    if (!this.offersCrowd) return false;
+    this.host.setCrowd(!this.host.crowdOn);
+    this.changed();
+    return true;
+  }
+
   private play(song: number): boolean {
     const show = this.show!;
     try {
@@ -464,7 +488,7 @@ export class PerformanceSession<P = unknown> {
     }
   }
 
-  /** The show's keys (the walk's "show" layer): Enter / Esc while asking, else Esc, R, N, V, G. True if it used one. */
+  /** The show's keys (the walk's "show" layer): Enter / Esc while asking, else Esc, L, R, N, B, V, G. True if it used one. */
   key(e: SessionKey): boolean {
     if (!this.active || e.repeat) return false;
     if (this.confirmingLeave) {
@@ -474,8 +498,10 @@ export class PerformanceSession<P = unknown> {
       return true;
     }
     if (e.code === "Escape") this.askLeave();
+    else if (this.offersSongs && e.code === "KeyL") this.openSongs();
     else if (this.offersSongs && e.code === "KeyR") this.replay();
     else if (this.offersSongs && e.code === "KeyN") this.nextSong();
+    else if (this.offersCrowd && e.code === "KeyB") this.toggleCrowd();
     else if (this.offersViews && e.code === "KeyV") this.nextView();
     else if (this.canWalk && e.code === "KeyG") this.setWalking(!this.walking);
     else return false;
@@ -622,8 +648,9 @@ export class PerformanceSession<P = unknown> {
     }
     this.setPlayerHidden(false);
     const host = this.host;
+    // (the show's list of songs, if it's open)
+    host.hidePicker();
     host.showMembers();
-    if (this.showAskedCrowd) host.setCrowd(false);
     host.followEnabled = this.followWas;
     host.held = this.heldWas;
     // the camera as it was, and where she stood if she walked in the crowd
@@ -631,7 +658,6 @@ export class PerformanceSession<P = unknown> {
     if (this.outfitWas !== null && host.outfit !== this.outfitWas) host.wear(this.outfitWas);
     this.saved = null;
     this.walked = false;
-    this.showAskedCrowd = false;
     this.seconds = this.duration = 0;
     this.changed();
     try {
