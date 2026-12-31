@@ -70,25 +70,17 @@ ROTATE_DEFS = ["ArmBendHalf", "ArmRoll", "ArmRollHalf", "ForeArmBendHalf", "Hand
 ROTATE_ORDER = [s + n for s in "LR" for n in ROTATE_DEFS] + ["LHandRollHalf2", "RHandRollHalf2"]
 
 
-class Converter:
-    """One costume: SyncMotionData frames -> (body position, body rotation, muscles x1000, sub-bones)."""
+class HumanPoseSolver:
+    """Local rotations of an Avatar's human skeleton -> what the viewer plays (HumanPose body position /
+    rotation + muscles), from its avatar JSON (export_live_avatar.py's format). Used by Converter, and by
+    sifas_export.py for SIFAS's Transform clips."""
 
-    def __init__(self, costume_dir: Path, costume: str):
-        av = json.loads((costume_dir / costume / f"{costume}_avatar.json").read_text())
+    def __init__(self, av: dict):
         self.av = av
-        names = [n["name"].split("_", 1)[1] for n in av["nodes"]]
-        self.prefix = av["nodes"][0]["name"].split("_", 1)[0]
         self.parent = [n["parent"] for n in av["nodes"]]
         self.rest_t = np.array([n["t"] for n in av["nodes"]])
         self.rest_r = np.array([n["r"] for n in av["nodes"]])
         B = av["bones"]
-        slots = [B[b] for b in WORD_BONES]
-        for side in "LR":
-            for _, tag in FINGERS:
-                slots += [names.index(f"{side}Hand{tag}_0{ph}") for ph in (1, 2, 3)]
-        slots.append(B.get("UpperChest", -1))
-        self.word_nodes = slots  # 49 humanoid slots
-        self.float_nodes = [B[b] for b in FLOAT_BONES[1:]]
         self.hips = av["hips"]
         # muscles: node -> [(muscle index, axis)]
         self.driven: dict[int, list[tuple[int, int]]] = {}
@@ -119,23 +111,6 @@ class Converter:
             zero[:, node] = self.unproject(node, np.zeros((1, 3)))
         _, qb0 = self._body_frame(zero)
         self.body_ref = qnorm(qmul(self.rest_r[self.hips], qb0[0]))
-        # sub-bones: viewer order (avatar subBones), rotations from the packet, positions at rest
-        sub = av["subBones"]
-        self.rotate_slots = [ROTATE_ORDER.index(n.split("_", 1)[1]) for n in sub["rotate"]]
-        self.move_rest = self._move_rest(costume_dir / costume / f"{costume}.glb", sub["move"])
-        self.costume = costume
-        self.float_order: tuple[int, ...] | None = None  # see _float_order
-
-    @staticmethod
-    def _move_rest(glb: Path, move: list[str]) -> np.ndarray:
-        b = glb.read_bytes()
-        n = struct.unpack_from("<I", b, 12)[0]
-        nodes = {nd.get("name"): nd for nd in json.loads(b[20:20 + n])["nodes"]}
-        out = []
-        for name in move:
-            t = nodes.get(name, {}).get("translation", [0.0, 0.0, 0.0])
-            out.append([-t[0], t[1], t[2]])  # glTF -> Unity
-        return np.array(out)
 
     def _axes(self, node: int):
         ax = self.av["axes"][self.av["nodes"][node]["axes"]]
@@ -196,6 +171,66 @@ class Converter:
         x, y, z = h[:, 0], h[:, 1], h[:, 2]
         zy = qnorm(np.stack([x, y + x * z, z - x * y, np.ones_like(x)], -1))
         return qnorm(qmul(qmul(np.broadcast_to(pre, zy.shape), zy), np.broadcast_to(qconj(post), zy.shape)))
+
+    def solve(self, local: np.ndarray, hips_q: np.ndarray, hips_t: np.ndarray):
+        """local [F, human nodes, 4] (Unity local rotations; rest_r where unknown), hips rotation [F, 4] and
+        position [F, 3] in the avatar root's frame -> body position [F, 3] (/ humanScale), body rotation [F, 4],
+        muscles [F, 95] (clamped to [-1, 1])."""
+        F = len(local)
+        muscles = np.zeros((F, 95))
+        model = local.copy()  # local rotations the viewer will rebuild from the muscles
+        for node, chans in self.driven.items():
+            m3 = self.muscles_of(node, local[:, node])
+            for i, axis in chans:
+                muscles[:, i] = m3[:, axis]
+            only = np.zeros_like(m3)
+            for _, axis in chans:
+                only[:, axis] = m3[:, axis]
+            model[:, node] = self.unproject(node, only)
+
+        com, qb = self._body_frame(model)
+        # hips = rootQ * ref * conj(qb), hipsT = rootT - hips * com  =>  rootQ = hips * qb * conj(ref),
+        # rootT = hipsT + hips * com (ref: the viewer's bodyRef, identity within 0.1 deg on the game's Avatars)
+        # like ReceiveMotion's HumanPose: body position / humanScale in the packet frame (the viewer
+        # places it at root + rootRotation * (position * humanScale), as for the later recordings)
+        body_q = qnorm(qmul(qmul(hips_q, qb), np.broadcast_to(qconj(self.body_ref), qb.shape)))
+        body_t = (hips_t + qrot(hips_q, com)) / self.scale
+        return body_t, body_q, muscles
+
+
+class Converter(HumanPoseSolver):
+    """One costume: SyncMotionData frames -> (body position, body rotation, muscles x1000, sub-bones)."""
+
+    def __init__(self, costume_dir: Path, costume: str):
+        super().__init__(json.loads((costume_dir / costume / f"{costume}_avatar.json").read_text()))
+        av = self.av
+        names = [n["name"].split("_", 1)[1] for n in av["nodes"]]
+        self.prefix = av["nodes"][0]["name"].split("_", 1)[0]
+        B = av["bones"]
+        slots = [B[b] for b in WORD_BONES]
+        for side in "LR":
+            for _, tag in FINGERS:
+                slots += [names.index(f"{side}Hand{tag}_0{ph}") for ph in (1, 2, 3)]
+        slots.append(B.get("UpperChest", -1))
+        self.word_nodes = slots  # 49 humanoid slots
+        self.float_nodes = [B[b] for b in FLOAT_BONES[1:]]
+        # sub-bones: viewer order (avatar subBones), rotations from the packet, positions at rest
+        sub = av["subBones"]
+        self.rotate_slots = [ROTATE_ORDER.index(n.split("_", 1)[1]) for n in sub["rotate"]]
+        self.move_rest = self._move_rest(costume_dir / costume / f"{costume}.glb", sub["move"])
+        self.costume = costume
+        self.float_order: tuple[int, ...] | None = None  # see _float_order
+
+    @staticmethod
+    def _move_rest(glb: Path, move: list[str]) -> np.ndarray:
+        b = glb.read_bytes()
+        n = struct.unpack_from("<I", b, 12)[0]
+        nodes = {nd.get("name"): nd for nd in json.loads(b[20:20 + n])["nodes"]}
+        out = []
+        for name in move:
+            t = nodes.get(name, {}).get("translation", [0.0, 0.0, 0.0])
+            out.append([-t[0], t[1], t[2]])  # glTF -> Unity
+        return np.array(out)
 
     def _float_order(self, floats: np.ndarray) -> tuple[int, ...]:
         """Which bone each of the four local float slots holds: slot k holds float bone order[k]
@@ -274,24 +309,7 @@ class Converter:
         for k in range(4):  # slot k holds float bone order[k]
             local[:, self.float_nodes[order[k]]] = qnorm(floats[:, k + 1])
 
-        muscles = np.zeros((F, 95))
-        model = local.copy()  # local rotations the viewer will rebuild from the muscles
-        for node, chans in self.driven.items():
-            m3 = self.muscles_of(node, local[:, node])
-            for i, axis in chans:
-                muscles[:, i] = m3[:, axis]
-            only = np.zeros_like(m3)
-            for _, axis in chans:
-                only[:, axis] = m3[:, axis]
-            model[:, node] = self.unproject(node, only)
-
-        com, qb = self._body_frame(model)
-        # hips = rootQ * ref * conj(qb), hipsT = rootT - hips * com  =>  rootQ = hips * qb * conj(ref),
-        # rootT = hipsT + hips * com (ref: the viewer's bodyRef, identity within 0.1 deg on the game's Avatars)
-        # like ReceiveMotion's HumanPose: body position / humanScale in the packet frame (the viewer
-        # places it at root + rootRotation * (position * humanScale), as for the later recordings)
-        body_q = qnorm(qmul(qmul(hips_q, qb), np.broadcast_to(qconj(self.body_ref), qb.shape)))
-        body_t = (hips_t + qrot(hips_q, com)) / self.scale
+        body_t, body_q, muscles = self.solve(local, hips_q, hips_t)
 
         sub_rot = packed[:, 49:75][:, self.rotate_slots]
         sub_pos = np.broadcast_to(self.move_rest, (F,) + self.move_rest.shape)
