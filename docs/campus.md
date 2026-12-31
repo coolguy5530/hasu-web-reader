@@ -655,7 +655,7 @@ blocks round the stairs, not the gap. Nothing puts her inside the box (she arriv
 restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
 closing the gap: the gap is the set's, and its cameras never look there.
 
-### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`; port item 26, parts 1–3, 2026-12-31)
+### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`, `outdoorDoors.ts`; port item 26, parts 1–4, 2026-12-31)
 
 D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
 `portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
@@ -755,9 +755,39 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   stairs room's foot up to the corridor and along it, handed over on the landing; from the corridor down to the stairs'
   foot and on through L14 into the lounge, and back up. Seen and left: in a doorway's picture she's drawn paler than
   in the room (since part 1; #991), and going down a flight the camera sits as on the open stairs (#992).
-- **Not yet** (item 26's next parts): the campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
+- **The campus's doors, walking in** (part 4, 2026-12-31; `outdoorDoors.ts`, `doorRamp.ts`): the reference's
+  `outdoor-portals.js`. On the campus the rooms behind the doors she could be at soon load ahead, each in a scene of its
+  own, as far as its budget goes (the reference's BUDGETS: on a phone 3 rooms and 20 MB with 256 px textures, else 60 MB,
+  256 px first, then 512 px for the nearest), by the same urgency as the suites' (seconds to the door at 6.5 m/s, within
+  60 m and 4 m of height), E at a shut one asking for its room at once. Then the door opens: its captured leaves swing
+  1.48 rad inwards about the jamb farther from the doorway's middle (plain boxes where none were captured), its panel and
+  pane go, and the room shows in the doorway. Unlike the reference, which carries its camera into the room's own space,
+  the room stands on the campus where the door's transform puts it (`makeOutdoorRoomTransform`, the same for every door
+  of a room), as the suites' rooms stand side by side: she's drawn into the doorway's picture from behind as between
+  rooms, and her floor through the door is the room's own surfaces (behind its door plane only; the campus's there, and
+  its walls in the doorway, don't count). She's in the room once the camera's followed her through the door, or once
+  she's 1.1 m in (where a teleport door puts her; the stairs room behind the roof's door hasn't room for the camera to
+  follow): it's her place then with no loading, the campus freed as a door frees it, she and the camera's yaw turned
+  into the room's own space, her cloth carried (#958); back on the campus by a teleport door she comes out just outside
+  that door.
+  - **The way up to a door** (the user's choice, 2026-12-31: an undrawn ramp; a row in `docs/data-not-from-the-dump.md`):
+    most doors don't stand on the ground walked before them. Before the school's front doors the courtyard's story set
+    lies 0.56 m under the reference's door (D1's story ground covers its porch, whose slab isn't her floor: only its
+    threshold and its steps' treads are), before the music hall's the ground 0.83 m (measured 2026-12-31); teleport doors
+    put their spot on whatever floor is there. So each open door's floor goes on out of its doorway (never drawn): flat at
+    its height out to the last floor at that height (its porch's top tread), then a ramp past the last tread over the
+    ground down to it, no steeper than 35° (`rampProfile`, probed every 5 cm out to 4 m along its middle, each time the
+    campus's floor changes); a door with floor at its height just past its sill (0.35 m, the reference's) gets only that.
+    The walls of the campus over that porch don't count either (before the school's doors the story set's own wall stands
+    0.4 m out, not drawn there).
+  - **Checked** 2026-12-31 on a phone-sized page (390 × 844, its budget): in through each of the seven doors from 3 m out
+    (the 2nd hall's from 1.8 m: one of its front columns stands 2.6 m before door 5), the room seen through the doorway
+    before, the place the room's after. The campus's console has "texture format and sampler type" WebGL errors with or
+    without seamless doors (74 in 15 s at the start, before this part).
+- **Not yet** (item 26's next parts): walking out onto the campus (the campus kept, or loaded again, while she's in a
+  room with a way out, drawn in those doorways: measured on phones first, then the user's call), Kozue's and Megumi's rooms (the
   game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
-  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`.
+  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`, `src/campus/doorRamp.test.mjs`.
 
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 

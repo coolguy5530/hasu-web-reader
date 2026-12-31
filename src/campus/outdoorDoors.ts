@@ -5,7 +5,8 @@ import { createPortalRenderer, INSET, swung, type Portal, type PortalLook } from
 import { disposeReferenceRoom, loadReferenceRoom, sizeRoomTextures, type LoadedRoom, type RoomManifest, type RoomMeta } from "./referenceRoom";
 import { REF_TO_WALK } from "./referenceSpace";
 import { HORIZON, byUrgency, roomBytes, share, speedometer, urgency, type Want } from "./roomScheduler";
-import { DOOR_SPECS, OUTDOOR_PORTALS, makeOutdoorPortalTransform, makeOutdoorRoomTransform, type Frame, type OutdoorPortal, type PortalTransform } from "./suiteLayout";
+import { DOOR_SPECS, OUTDOOR_PORTALS, makeOutdoorPortalTransform, type Frame, type OutdoorPortal, type PortalTransform } from "./suiteLayout";
+import { rampProfile, roomFrame } from "./doorRamp";
 
 /**
  * The campus's doors into its buildings, seamless (port plan item 26, part 4; behind `?seamless` as the rest): hoo-knows'
@@ -37,12 +38,15 @@ const PLAN_MS = 150, AT_ONCE = 2; // how often to look which rooms are wanted, a
 const SHARPEN = 4; // s: only rooms she could be in this soon get larger textures
 const RETRY_MS = 8000; // a room that failed to load isn't tried again by itself for this long
 const CROSS = -0.15; // she's through at 0.15 m behind the door plane
+const DEEP = 1.1; // m behind it she's in the room whatever the camera (doors.ts ARRIVE_IN: where a teleport door puts her)
 const SILL = 0.35; // how far outside the door plane its floor reaches (the reference's: the height map has pits before O2a and O6)
 /** How high the sill in front of a door is (m above its floor; the reference's, measured on the campus's models). */
 const SILL_TOP: Record<string, number> = { O1a: 0.02, O1b: 0.02, O2a: 0.068, O3_5: 0.008, O6: 0.018 };
 const DOOR_MARGIN = 0.35; // reach of an open doorway on either side of its plane, where its shut leaves and frame don't count
 const INSIDE = 0.6; // how far behind the door plane its sill reaches
-const PORCH = 3; // m: how far before the door plane its sill may reach, to the campus's floor at its height
+const SILL_STEP = 0.05; // m between the probes out from a door (sillOf)
+const RAMP_REACH = 4; // m: how far out from a door its porch, steps and the ground before them are looked for
+const RAMP_DEPTH = 1.5; // m: how far under a door the ground before it may lie and be ramped up to
 /** A plane that clips nothing: the rooms' materials keep one plane either way, so their shaders stay the same. */
 const NO_CLIP = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);
 
@@ -63,8 +67,9 @@ interface OutDoor {
   mark: THREE.Mesh | null;
   reveal: THREE.Mesh | null;
   sill: Ground | null;
-  /** The campus floor its sill was measured over. */
+  /** The campus floor its sill was measured over, and how far out its porch goes (m; at least SILL). */
   sillFor: Ground | null;
+  porch: number;
   openSince: number | null;
   ajar: number;
 }
@@ -134,7 +139,7 @@ export class OutdoorDoors {
       const tf = makeOutdoorPortalTransform(p), o = p.outdoor;
       this.doors.push({
         p, tf, frame: new THREE.Matrix4().makeRotationY(o.inYaw).setPosition(o.at[0], o.y, o.at[1]), half: o.w / 2, height: o.h, middle: 0,
-        swings: null, prism: null, back: null, pane: null, mark: null, reveal: null, sill: null, sillFor: null, openSince: null, ajar: 0,
+        swings: null, prism: null, back: null, pane: null, mark: null, reveal: null, sill: null, sillFor: null, porch: 0, openSince: null, ajar: 0,
       });
     }
   }
@@ -159,14 +164,7 @@ export class OutdoorDoors {
     const x = dx * c - dz * s, z = dx * s + dz * c, y = p.y - f.y;
     return x >= b.min[0] + pad && x <= b.max[0] - pad && z >= b.min[2] + pad && z <= b.max[2] - pad && y >= b.min[1] - 0.6 && y <= b.max[1] + 0.2;
   }
-  /**
-   * Where a door's room stands, in the walk's space: the room's own space turned and moved as `makeOutdoorRoomTransform`
-   * takes it out onto the campus (the reference's), moved by REF_TO_WALK.
-   */
-  private frameOf(d: OutDoor): Frame {
-    const t = makeOutdoorRoomTransform(d.p), o = t.toOut(0, 0, 0), ax = t.toOut(1, 0, 0);
-    return { x: o[0] + REF_TO_WALK.x, y: o[1] + REF_TO_WALK.y, z: o[2] + REF_TO_WALK.z, yaw: Math.atan2(-(ax[2] - o[2]), ax[0] - o[0]) };
-  }
+  private frameOf(d: OutDoor): Frame { return roomFrame(d.p); }
 
   // ---- the doors --------------------------------------------------------------------------------------------------
   /**
@@ -230,27 +228,40 @@ export class OutdoorDoors {
     d.reveal.matrixAutoUpdate = false;
   }
   /**
-   * Her floor through a doorway, never drawn: from INSIDE behind its plane out to SILL before it (the reference's), or
-   * further, to where the campus has floor at the door's own height, PORCH at most. Before the school's doors the
-   * reference's floors are two steps up and then none till the threshold (its porch slab isn't one of them), and the
-   * courtyard's story set lies 0.56 m lower under it (measured 2026-12-31): its slab's edge would stand at her knees.
+   * Her floor through a doorway, never drawn (the user's choice, 2026-12-31: docs/data-not-from-the-dump.md): from INSIDE
+   * behind its plane out to SILL before it (the reference's), or as far as the campus has floor at the door's height (its
+   * porch, or its steps' top tread: the reference's porch slabs aren't her floor), and where the ground she walks on lies
+   * lower, a ramp down to it past the last tread above it (over the drawn steps; at most 35°). Before the school's doors
+   * the courtyard's story set lies 0.56 m under the reference's door, before the music hall's the ground 0.83 m
+   * (measured 2026-12-31): teleport doors put their spot on whatever floor is there, a door walked through needs a way up.
    */
   private sillOf(d: OutDoor, campus: Ground): Ground {
-    const y = this.floorY(d), [nx, nz] = d.tf.nO, side = d.half - 0.15, at = this.doorAt(d);
-    let reach = SILL;
-    for (; reach < PORCH; reach += 0.05) {
-      const level = [-side, 0, side].every((t) => {
-        const x = at.x + nx * reach + nz * t, z = at.z + nz * reach - nx * t, f = campus.floorAt(x, z, y);
-        return f !== null && Math.abs(f - y) < 0.1;
-      });
-      if (level) break;
+    const y = this.floorY(d), [nx, nz] = d.tf.nO, at = this.doorAt(d);
+    // (the highest floor at each step out along the door's middle, from its height to RAMP_DEPTH under it)
+    const h: (number | null)[] = [];
+    for (let i = 0; i * SILL_STEP <= RAMP_REACH; i++) {
+      const n = i * SILL_STEP;
+      h.push(campus.floorsUnder(at.x + nx * n, at.z + nz * n, y + 0.1, y - RAMP_DEPTH)[0] ?? null);
     }
-    if (reach >= PORCH) reach = SILL;
-    const strip = new THREE.Mesh(new THREE.PlaneGeometry(Math.max(0.6, d.half * 2 - 0.3), reach + INSIDE).rotateX(-Math.PI / 2).translate(0, SILL_TOP[d.p.id] ?? 0, (reach - INSIDE) / 2));
+    const { flat, end, drop } = rampProfile(h, y, SILL_STEP, SILL);
+    d.porch = flat;
+    const top0 = SILL_TOP[d.p.id] ?? 0, low = drop > 0.1 ? -drop : top0, w = Math.max(0.6, d.half * 2 - 0.3) / 2;
+    // (in the door's frame: x across, y up from its floor, z out of it; the flat part, then the ramp)
+    const rows: [number, number][] = [[-INSIDE, top0], [flat, top0], [end, low]];
+    const pos: number[] = [];
+    for (let k = 0; k + 1 < rows.length; k++) {
+      const [z0, y0] = rows[k], [z1, y1] = rows[k + 1];
+      if (z1 - z0 < 1e-3) continue;
+      pos.push(-w, y0, z0, -w, y1, z1, w, y1, z1, -w, y0, z0, w, y1, z1, w, y0, z0);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    const strip = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     strip.matrixAutoUpdate = false;
     strip.matrix.makeTranslation(REF_TO_WALK.x, REF_TO_WALK.y, REF_TO_WALK.z).multiply(d.frame).multiply(new THREE.Matrix4().makeTranslation(d.middle, 0, 0));
     const sill = new Ground(strip, null);
-    strip.geometry.dispose();
+    geo.dispose();
+    (strip.material as THREE.Material).dispose();
     return sill;
   }
   /** A door's middle on its floor, in the walk's space. */
@@ -309,14 +320,15 @@ export class OutdoorDoors {
     });
   }
   /**
-   * The campus's surfaces at an open door: not its shut leaves, frame and panel in the doorway, nor anything of it behind
-   * the door plane where the room stands (her floor and walls there are the room's).
+   * The campus's surfaces at an open door: no walls in the doorway or over its porch (its shut leaves, frame and panel;
+   * before the school's doors the courtyard's story set's own wall, 0.4 m out, not drawn there), nor anything of it
+   * behind the door plane where the room stands (her floor and walls there are the room's).
    */
   private acceptCampus: JoinFilter = (p, level, owner) => {
     for (const [d, r] of this.openNow) {
       if (owner === r.ground || owner === d.sill) return true;
       const o = this.outO(d, p.x, p.z), y = this.floorY(d);
-      if (!level && Math.abs(o) < DOOR_MARGIN && Math.abs(this.lateral(d, p.x, p.z)) <= d.half + 0.05 && p.y > y - 0.3 && p.y < y + d.height + 0.2) return false;
+      if (!level && o > -DOOR_MARGIN && o < Math.max(DOOR_MARGIN, d.porch) && Math.abs(this.lateral(d, p.x, p.z)) <= d.half + 0.05 && p.y > y - 0.3 && p.y < y + d.height + 0.2) return false;
       if (o < -0.05 && this.inRoom(r, p)) return false;
     }
     return true;
@@ -442,14 +454,21 @@ export class OutdoorDoors {
 
   /**
    * The door she's walked in by, once the camera's followed her through it into the room (the stage moves her there), or
-   * null: she's 0.15 m behind its plane in its doorway or further in the room, and the camera's in the room's box behind it.
+   * null: she's 0.15 m behind its plane, in its doorway or further in the room, and the camera's in the room's box behind
+   * it; or she's DEEP in, where a teleport door puts her, with the camera still out (it trails 3.4 m; a room's door keeps it
+   * in once she's there, as after a teleport: the stairs room behind the roof's door hasn't room for it to follow).
    */
   entered(her: THREE.Vector3, eye: THREE.Vector3): string | null {
+    let best: OutDoor | null = null, side = Infinity;
     for (const [d, r] of this.open()) {
-      if (this.outO(d, her.x, her.z) >= CROSS || !this.inRoom(r, her, -0.3)) continue;
-      if (this.outO(d, eye.x, eye.z) < -0.05 && this.inRoom(r, eye)) return d.p.id;
+      const o = this.outO(d, her.x, her.z);
+      if (o >= CROSS || !this.inRoom(r, her, -0.3)) continue;
+      if (!(o < -DEEP || (this.outO(d, eye.x, eye.z) < -0.05 && this.inRoom(r, eye)))) continue;
+      // (of a room's doors the one she came in by: the school's two front doors lead into one foyer)
+      const t = Math.abs(this.lateral(d, her.x, her.z));
+      if (t < side) [best, side] = [d, t];
     }
-    return null;
+    return best?.p.id ?? null;
   }
 
   /**
