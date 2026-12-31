@@ -205,10 +205,9 @@ export class CampusSchedule {
     return 0;
   }
 
-  /** The campus place a point is at: the nearest of the places' points within PLACE_REACH (the dorm door's step is the school front), or null. */
-  placeAt(x: number, z: number): CampusPlace | null {
-    let best: CampusPlace | null = null, bestD = PLACE_REACH;
-    const points: [CampusPlace, V3][] = [
+  /** Each campus place's points, its first the place's own (the dorm door's step is the school front). */
+  private points(): [CampusPlace, V3][] {
+    return [
       ["gate", GATE_WEST], ["gate", GATE_EAST],
       ["front", FRONT_WEST], ["front", FRONT_EAST], ["front", this.dorm],
       ["courtyard", COURTYARD_CENTER], ["courtyard", COURTYARD_SOUTH], ["courtyard", COURTYARD_NORTH],
@@ -216,7 +215,17 @@ export class CampusSchedule {
       ["gym", GYM_SPOT],
       ["cafeteria", this.cafeteria],
     ];
-    for (const [place, q] of points) {
+  }
+
+  /** A campus place's own point (the story quest's marker there, quests/route.ts): its first. */
+  pointOf(place: CampusPlace): V3 {
+    return this.points().find(([p]) => p === place)![1];
+  }
+
+  /** The campus place a point is at: the nearest of the places' points within PLACE_REACH, or null. */
+  placeAt(x: number, z: number): CampusPlace | null {
+    let best: CampusPlace | null = null, bestD = PLACE_REACH;
+    for (const [place, q] of this.points()) {
       const d = Math.hypot(x - q[0], z - q[2]);
       if (d < bestD) [best, bestD] = [place, d];
     }

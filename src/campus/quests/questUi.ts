@@ -18,7 +18,7 @@ const BLANK_BG_ID = "story_bg_image_000";
 
 /**
  * The outdoor campus spots' names: the campus data's zones (`public/data/campus/npcs.json`, the story's own background
- * notes' place words; quests.test.mjs checks they match), and the cafeteria by its notes' 学食.
+ * notes' place words; route.test.mjs checks they match), and the cafeteria by its notes' 学食.
  */
 export const SPOT_NAMES: Readonly<Record<CampusPlace, { ja: string; en: string }>> = {
   gate: { ja: "正門前", en: "Main gate" },

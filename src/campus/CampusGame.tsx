@@ -91,11 +91,11 @@ export default function CampusGame() {
   // (the minimap and the crowd are the campus's: `CampusHud.OnCampus`)
   const onCampus = stage.current?.place === CAMPUS_PLACE;
   // the story quest's way to its step's place (quests/route.ts): the marker in the world, the minimap's pin, the tracker's
-  // next door; while she walks (not in a talk, a list, Places, a minigame or a show)
+  // next door; while she walks (not in a talk, a list, Places, a minigame or a show, nor with the debug mode's HUD hidden)
   const way = useQuestWaypoint(
     madeStage,
     quest.currentStep,
-    status === "ready" && !game && !performing && !talk && !scene2d && !places && list === null && walk?.top === "walk",
+    !debug.hideHud && status === "ready" && !game && !performing && !talk && !scene2d && !places && list === null && walk?.top === "walk",
   );
 
   useEffect(() => {
