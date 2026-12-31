@@ -4,6 +4,7 @@ import { setToonLighting, toonGlobals } from "../engine/gameToonMaterial";
 import { LIGHT_GLOBALS } from "../live/memberToon";
 import type { LiveVenue } from "../live/liveVenue";
 import { CampusBlossom } from "./blossom";
+import type { Occluders } from "./occluders";
 import { Hides } from "./hides";
 import type { Ground } from "./ground";
 import {
@@ -193,6 +194,11 @@ export class CampusDaylight {
     this.venue.object.add(src); // (freed with the venue)
     this.dome = src;
     this.showSky();
+  }
+
+  /** Spring's cherry trees as they stand, for the story's cameras (null: none up). */
+  get blossomOccluders(): Occluders | null {
+    return this.blossom?.occluders ?? null;
   }
 
   /** Spring's cherry trees and their petals (blossom.ts), planted on the walk's ground, under the venue. */

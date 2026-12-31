@@ -723,6 +723,47 @@ when (its `ChatStager`, which the stage gives it).
   (−50 to −27 dB). `living.test.mjs` covers the pace, the staging by distance, the hold, the heard volume and a talk
   ending it; `chatVoice.test.mjs` the WebM length and the gate.
 
+## Talks through the story's cameras (`talkCamera.ts`, `occluders.ts`; the port's item 33, part one, 2026-12-30)
+
+The Unity walk's `TalkCamera` (hasu-campus M13, #15, #164) for talks with you: the follow camera blends into each line's
+story camera (the line's `line_shot`, its 7th field: `CampusShot` in `npcs.ts`; every line of every talk file has one) and
+back to the follow camera after Bye. The camera's cuts, moves, turns and zooms are the game's: `StoryCamera` (TalkCamera's
+`Story`) plays a shot as its message appears, then its commands with DOTween's eases (Linear where the command's easing
+is 1, else OutQuad), a move the game seeks into from where it began, and the characters' turns (キャラ向き変更).
+
+- **Placed on the campus by one rigid transform**: her first story pose onto where she stands, turned about y so the
+  story's line from her to you points where you came from; where a line's camera at that turn wouldn't see a framed one
+  of you (something solid between it and her head on the walk's ground, or within its 0.3 m near clip; or one of the
+  occluders over her face) or your story place isn't floor beside her with nothing between you, the nearest of 15° steps
+  that clears every line (else the one that clears most). Where she's never shown, the talk is placed on you; where
+  neither of you is, or a line has no shot (a minigame host's lines), the walk's talk view plays.
+- **You step to your story place** over the 1 s blend in (`CampusMember.standAt`: moved without starting her cloth over),
+  turning to your story facing; where the story doesn't show you, to a spot 1.1 m from her outside every shot, nearest
+  where you were. Positions stay where the talk's first line puts them; turns play in place. While the story's cameras
+  hold the talk, she isn't turned to you by the living campus (`storyCamerasHold`).
+- **The blends**: 1 s, smoothstep, swinging round the point between your heads (`arc`), the rotation by Unity's Slerp
+  (`subBoneController.ts`), the FOV even in tan(FOV/2); Bye blends back to the follow camera behind you, facing her.
+- **Occluders** (`occluders.ts`, the Unity walk's `CampusOccluders`): what the walk's ground leaves out that's drawn,
+  seen by the story's cameras alone: stage 38's additive and see-through meshes (the light strings, glows; taken as the
+  venue comes in, before it batches them), the story ground's leaves (`CampusStoryGround.occluders`: `unwalked` but not
+  the skies) and the cherry trees as they stand (`CampusBlossom.occluders`, a BatchedMesh's visible instances). Over a
+  face, a ball of 0.12 m swept along the cone to the camera, as Unity's `Before` does (the gate's light strings are
+  ribbons 7.6 cm wide that a ray to the face's middle slips past), each of its 8 pieces first tested by one ball round all
+  of it. Stage 38's are as it loads, as the Unity walk's are one set per place: a see-through piece hidden
+  later (under the story ground's sets, by the hour) still counts, which can only turn a talk further than it needed.
+- **In Unity's space**: the story's shots are in it, and the module reckons as TalkCamera does; the walk's space is
+  glTF's (x negated), converted at the stage's edge (`toUnity`, `cameraToThree`: a Unity camera looks down its +z, three's
+  down its −z). Unity's rotations are three's YXZ Euler, number for number.
+- Not yet: the depth of field and the pull-in in front of what still blocks a shot (part two); Watch for the members'
+  chats (part three). The follow camera after a talk can end up inside the cherry trees, which its own pull-in doesn't see
+  (#850).
+- Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store), Kaho talking to Ginko by the
+  gate in April (105-ep9-part8, lines 9 and 10): the first turn's first shot stood in a cherry tree's crown, so the talk
+  turned to 110° (you 2.34 m to your place), both lines clear; each line's framing matched the reader's at the same line
+  (Kaho over Ginko's shoulder, then Ginko close with Kaho's hair at the edge). `talkCamera.test.mjs` covers Unity's
+  Euler and the camera's conversion, the transform and the turn (a wall, an occluder), the story camera's moves, seeks,
+  eases, zooms and turns, the blends, your place on and off the story; `occluders.test.mjs` the swept face and batches.
+
 ## Shows (`performance.ts`, `shows.ts`, `hud/ConcertBar.tsx`; the port's items 10–14, since 2026-12-30)
 
 The site's concerts watched where they stand on the walk, ported from the Unity walk's `PerformanceSession`,
