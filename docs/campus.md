@@ -467,9 +467,14 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
   pulled the camera in to its least, 0.39 m, into her hair (Kaho's and Sayaka's rooms at their spawn; the lesson room
   0.67 m); now every room's is 3.38 m. Kozue's and Megumi's rooms (the game's) also stop it at their door, as Unity's box
   across `CampusBootstrap.RoomDoor` (0.1 × 2.6 × 1.1 m): the entrance passage beyond is narrow and its end wall
-  one-sided (1.2 m behind her at their spawn). Arriving through a door or in a room the camera looks down 6°, the Unity
-  walk's there (`CampusBootstrap.Go`); elsewhere the walk's 10.3°. The Unity walk casts a 0.15 m sphere; the site keeps
-  its ray, stopping 0.15 m short.
+  one-sided (1.2 m behind her at their spawn). The rule holds where the Unity walk's does (`forCamera`): the reference's
+  rooms but the music halls, the members' With×MEETS rooms, the studio (24) and the story sets; on the campus, in the
+  music halls, 31 and the off-campus venues every surface stops it (`camerasSideOnly`). The talk camera's checks follow
+  `TalkCamera`'s casts: a shot's camera is blocked by what's drawn towards the head it looks at (its cast runs camera to
+  head), its pull-in by what's drawn towards the camera (head to camera), each with the members' rooms' door. Arriving
+  through a door or in a room (the reference's, or a member's) the camera looks down 6°, the Unity walk's there
+  (`CampusBootstrap.Go`); elsewhere the walk's 10.3°. The Unity walk casts a 0.15 m sphere; the site keeps its ray,
+  stopping 0.15 m short.
 - **Members in the reference's rooms** are drawn in the site's default light for rooms (`unshaded`, the character
   viewer's); the campus's tracks set the campus's again when she's back. The minimap and the crowd's pill show on the
   campus only (`CampusHud.OnCampus`).
