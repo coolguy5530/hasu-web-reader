@@ -9,7 +9,10 @@ import { homedir } from "node:os";
 import { CHAPTER_1_QUESTS, buildQuestPart } from "./model.ts";
 import { lineCues, lineShot, lineVoice, motionTimes, sceneTalk } from "./sceneLines.ts";
 import { ROOM_SETS, sceneFrame } from "./sceneFrame.ts";
-import { fitWidth, linePoses } from "./sceneStage.ts";
+import { LIFT_BLEND_S, fitWidth, liftAt, lineLifts, linePoses } from "./sceneStage.ts";
+import * as THREE from "three";
+import { placeScene } from "./scenePlace.ts";
+import { toCampus } from "../talkCamera.ts";
 
 const data = (path) => JSON.parse(readFileSync(new URL(`../../../public/data/${path}`, import.meta.url), "utf8"));
 const parts = new Map();
@@ -97,4 +100,73 @@ test("on a page narrower than 16:9 the shot keeps its width; wider, as it is", (
   const aspect = 390 / 844, f = fitWidth(10, aspect);
   const h = (v, a) => Math.atan(Math.tan((v / 2) * Math.PI / 180) * a);
   assert.ok(Math.abs(h(f, aspect) - h(10, 16 / 9)) < 1e-9);
+});
+
+// ------------------------------------------------------------------ a 2D-picture step placed where she stands (PR 5)
+
+const pictureStep = steps.find(({ s }) => !s.propSet && Object.keys(s.costumesByCharacter).length > 1 && s.turnCount > 10);
+const open = { blocked: () => false, crowded: () => false, occluded: () => null, floor: (p) => p.clone(), aspect: () => 16 / 9 };
+
+test("on open ground: Kaho's first story feet on yours, the scene turned to keep your facing", () => {
+  const { sc, s } = pictureStep;
+  const talk = sceneTalk(sc.turns, s);
+  const at = new THREE.Vector3(5, -1.2, 30);
+  const placed = placeScene(talk, 1031, at, 200, open);
+  assert.ok(placed && !placed.turned && placed.placesOk);
+  assert.equal(placed.clearLines, talk.lines.length);
+  const kaho = talk.lines.map((l) => l[6].p?.["1031"]).find(Boolean);
+  const feet = toCampus(new THREE.Vector3(kaho[0], kaho[1], kaho[2]), placed.frame.storyAnchor, placed.frame.campusAnchor, placed.frame.turn);
+  assert.ok(feet.distanceTo(at) < 1e-6);
+  assert.ok(Math.abs(((kaho[3] + placed.frame.turn) % 360 + 360) % 360 - 200) < 1e-6);
+});
+
+test("a wall where the first turn's cameras stand: the nearest turn that clears them", () => {
+  const { sc, s } = pictureStep;
+  const talk = sceneTalk(sc.turns, s);
+  const at = new THREE.Vector3(0, 0, 0);
+  const first = placeScene(talk, 1031, at, 0, open);
+  // (a wall on the side the first turn's cameras stand: crowded or blocked past it)
+  const cam = talk.lines[0][6].c;
+  const camAt = toCampus(new THREE.Vector3(cam[0], cam[1], cam[2]), first.frame.storyAnchor, at, first.frame.turn);
+  const dir = new THREE.Vector3(camAt.x, 0, camAt.z).normalize();
+  const behind = (p) => p.clone().setY(0).dot(dir) > 1.5;
+  const walled = { ...open, crowded: (p) => behind(p), blocked: (a, b) => behind(a) || behind(b) };
+  const placed = placeScene(talk, 1031, at, 0, walled);
+  assert.ok(placed.turned, "turned");
+  assert.notEqual(placed.frame.turn, first.frame.turn);
+  assert.ok(placed.clearLines > 0);
+});
+
+test("a step that shows no one: no placing (its picture plays)", () => {
+  const empty = steps.find(({ s }) => !s.propSet && Object.keys(s.costumesByCharacter).length === 0);
+  assert.equal(placeScene(sceneTalk(empty.sc.turns, empty.s), 1031, new THREE.Vector3(), 0, open), null);
+});
+
+test("a line's lift: the speaker shown, else the most lowered seated; standing speakers keep the shot; changes mid-line", () => {
+  const shot = (p) => ({ c: [0, 0, -5, 0, 0, 0, 10], d: 0, p });
+  const at = [0, -1.25, -2, 180];
+  const talk = { p: 0, l: 1, lines: [
+    // (the speaker seated: hers)
+    ["a", null, null, 1031, { 1031: { m: "sit" }, 1021: { m: "sit2" } }, null, shot({ 1031: at, 1021: at })],
+    // (the speaker shown standing: the story's shot, though another sits)
+    ["b", null, null, 1021, { 1031: { m: "sit" }, 1021: { m: "stand" } }, null, shot({ 1031: at, 1021: at })],
+    // (no speaker shown: the most lowered of those seated)
+    ["c", null, null, 1052, { 1031: { m: "sit" }, 1021: { m: "sit2" } }, null, shot({ 1031: at, 1021: at })],
+    // (one parked off stage doesn't count)
+    ["d", null, null, 1021, { 1021: { m: "sit2" } }, null, shot({ 1021: [1000, 1000, 1000, 0] })],
+    // (she sits down 2 s in)
+    ["e", null, null, 1031, { 1031: { m: "stand", ev: [[2, "m", "sit", 2, 0, 0, null]] } }, null, shot({ 1031: at })],
+  ] };
+  const drops = new Map([[1031, new Map([["sit", 0.4]])], [1021, new Map([["sit2", 0.3]])]]);
+  const plays = (id) => id === "stand";
+  const lifts = lineLifts(talk, drops, plays);
+  assert.deepEqual(lifts.map((x) => x.map((y) => y.lift)), [[0.4], [0], [0.4], [0], [0, 0.4]]);
+  assert.equal(lifts[4][1].at, 2);
+  // (eased in over the switch blend)
+  assert.equal(liftAt(lifts[4], 1), 0);
+  assert.ok(Math.abs(liftAt(lifts[4], 2 + LIFT_BLEND_S / 2) - 0.2) < 1e-9);
+  assert.ok(Math.abs(liftAt(lifts[4], 9) - 0.4) < 1e-9);
+  // (the walk's floor under the one the shot's on)
+  const withFloor = lineLifts(talk, drops, plays, (cid) => (cid === 1031 ? 0.1 : 0));
+  assert.ok(Math.abs(withFloor[0][0].lift - 0.5) < 1e-9);
 });

@@ -25,8 +25,9 @@ import { StoryDof } from "../engine/storyDof";
 import { InspixBloom, depthStencilTexture } from "../live/bloom";
 import { Occluders, seeThrough } from "./occluders";
 import { AudioMixer } from "../AudioMixerSingleton";
-import { QuestScene, type SceneActor } from "./quests/sceneStage";
+import { QuestScene, lineLifts, linePoses, type SceneActor } from "./quests/sceneStage";
 import type { SceneFrame } from "./quests/sceneFrame";
+import { placeScene, showsAnyone } from "./quests/scenePlace";
 import { TalkCamera, canWatch, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
@@ -35,7 +36,7 @@ import { CampusLiving, newAgent, type Agent, type Chat, type ChatStager, type Li
 import { voiceSeconds, wantTalkVoices } from "./chatVoice";
 import { PairTalks } from "./pairTalks";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
-import { loadStandingRule } from "./standing";
+import { loadStandingRule, standing } from "./standing";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
@@ -1881,12 +1882,20 @@ export class CampusStage {
   /**
    * A quest step's scene where it happens (quests/sceneStage.ts): its cast built in their costumes (`costumes`: a worn
    * key by cid), the walk held while they load, you hidden while it plays; then its first line through the story's
-   * camera, blended in. "failed" where it couldn't start (a costume that didn't build or stand), "superseded" where it
-   * was let go meanwhile (ended, another asked for, the place left, the page gone).
+   * camera, blended in. `frame`: the story's set where the place is it (sceneFrame.ts); null, a scene the story plays
+   * on a 2D picture, placed where you stand (scenePlace.ts: Kaho's story feet on yours, `anchorCid`), its cast on the
+   * floor. "failed" where it couldn't start (no one shown to place, a costume that didn't build or stand), "superseded"
+   * where it was let go meanwhile (ended, another asked for, the place left, the page gone).
    */
-  async playQuestScene(talk: CampusTalk, frame: SceneFrame, costumes: Map<number, string>): Promise<"started" | "failed" | "superseded"> {
+  async playQuestScene(talk: CampusTalk, frame: SceneFrame | null, costumes: Map<number, string>, anchorCid = 0): Promise<"started" | "failed" | "superseded" | "nobody"> {
     this.endQuestScene();
+    const onSet = !!frame;
+    // (placed where she stands as it's asked for)
+    const p = this.player;
+    const from = p ? { at: toUnity(p.position), yaw: yawToUnity(p.yaw) } : null;
+    if (!frame && (!from || !showsAnyone(talk))) return from ? "nobody" : "failed";
     const load = ++this.sceneLoads, at = this.placeLoads;
+    const current = () => !this.disposed && load === this.sceneLoads && at === this.placeLoads;
     const done = this.walk.hold("switching");
     const t0 = performance.now();
     // (each on its own: one that throws doesn't leave the others to finish unfreed)
@@ -1898,20 +1907,55 @@ export class CampusStage {
       m.dispose();
       return null;
     }));
-    done();
     const built = new Map<number, CampusMember>();
     for (const r of results) {
       if (r.status === "fulfilled" && r.value) built.set(r.value[0], r.value[1]);
       else if (r.status === "rejected") console.warn("[campus] quest scene cast", r.reason);
     }
-    const current = !this.disposed && load === this.sceneLoads && at === this.placeLoads;
-    if (!current || built.size < costumes.size) {
+    // (placed on a picture, she stands: each seated motion's drop, the motions fetched together, then sampled on her one
+    // after another before the scene's motions play)
+    const drops = new Map<number, Map<string, number>>();
+    if (!onSet && current() && built.size === costumes.size) {
+      await loadStandingRule();
+      const asked = [...built].flatMap(([cid, m]) => [...new Set(talk.lines.flatMap((l) => {
+        const cue = l[4]?.[String(cid)];
+        return [cue?.m, ...(cue?.ev ?? []).map((e) => (e[1] === "m" ? (e[2] as string) : undefined))];
+      }).filter((id): id is string => !!id && !standing(id)))].map((id) => ({ cid, m, id })));
+      await Promise.all(asked.map(({ m, id }) => m.talkMotion(id)));
+      for (const { cid, m, id } of asked) {
+        if (!drops.has(cid)) drops.set(cid, new Map());
+        drops.get(cid)!.set(id, await m.hipsDrop(id).catch(() => 0));
+      }
+    }
+    done();
+    if (!current() || built.size < costumes.size) {
       for (const m of built.values()) m.dispose();
-      if (!current) return "superseded";
+      if (!current()) return "superseded";
       campusLog(`quest scene: ${costumes.size - built.size} of its cast didn't build`, "warn");
       return "failed";
     }
-    campusLog(`quest scene: ${talk.lines.length} lines, ${built.size} of its cast built (${Math.round(performance.now() - t0)} ms)`);
+    let lifts = lineLifts(talk, drops, standing);
+    if (!frame) {
+      const most = lifts.map((steps) => Math.max(...steps.map((x) => x.lift)));
+      const placed = placeScene(talk, anchorCid, from!.at, from!.yaw, this.talkCameraHost(), most);
+      if (!placed) {
+        for (const m of built.values()) m.dispose();
+        return "nobody";
+      }
+      frame = placed.frame;
+      campusLog(`quest scene placed: turn ${placed.frame.turn.toFixed(0)}°${placed.turned ? " (turned)" : ""}, ${placed.clearLines} of ${talk.lines.length} lines see the cast clear${placed.placesOk ? "" : ", a place not floor"}`);
+      // (and how far the walk's floor stands each of them over her story place: the shot follows the one it's on)
+      const f = frame;
+      lifts = lineLifts(talk, drops, standing, (cid, i) => {
+        const pose = linePoses(talk.lines[i]?.[6], f).get(cid);
+        if (!pose) return 0;
+        const w = toUnity(pose.at);
+        return (this.walkable?.floorAt(w.x, w.z, w.y) ?? w.y) - w.y;
+      });
+    }
+    const sceneFrame = frame;
+    const lifted = lifts.filter((steps) => steps.some((x) => Math.abs(x.lift) > 0.01)).length;
+    campusLog(`quest scene: ${talk.lines.length} lines, ${built.size} of its cast built (${Math.round(performance.now() - t0)} ms)${lifted ? `, ${lifted} lines' shots lifted to her face` : ""}`);
     this.setTalking(null);
     for (const m of built.values()) {
       m.stand.visible = m.shadow.visible = false;
@@ -1923,12 +1967,17 @@ export class CampusStage {
     this.hideMembers([...this.npcs.map((n) => n.data.cid), ...this.hosts.map((h) => h.cast.cid)]);
     this.standStill();
     const actors = new Map<number, SceneActor>([...built].map(([cid, m]) => [cid, {
-      put: (p, yaw) => m.standAt(toUnity(p), yawFromUnity(yaw)),
+      put: (p, yaw) => {
+        const w = toUnity(p);
+        // (placed on the walk, each on its floor there; on the story's set, where the story has her)
+        if (!onSet) w.y = this.walkable?.floorAt(w.x, w.z, w.y) ?? w.y;
+        m.standAt(w, yawFromUnity(yaw));
+      },
       show: (on) => void (m.stand.visible = m.shadow.visible = on),
     }]));
     this.beforeTalk ??= [this.camPitch, this.camDistance];
-    this.questScene = new QuestScene(talk, frame, actors);
-    this.staging.beginScene(talk, built);
+    this.questScene = new QuestScene(talk, sceneFrame, actors, lifts);
+    this.staging.beginScene(talk, built, onSet);
     this.staging.line(0);
     this.questScene.begin(this.cameraPose(), 0);
     return "started";

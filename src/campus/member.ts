@@ -165,6 +165,8 @@ export class CampusMember {
   private runAt = 0;
   /** Where standing has her hips across and forward (its first frame), in her body's space. */
   private idleHips: [number, number] = [0, 0];
+  /** And its hips' height over her stand, for how much lower a seated motion has them (hipsDrop). */
+  private idleHipsY = 0;
   /** Where her costume sits on her stand at rest (KeepOverFeet sets it back from there). */
   private modelRest: THREE.Vector3;
   /** Her costume's height off her stand (m) while it eases onto a step (moveTo), and how fast it's going (m/s). */
@@ -273,7 +275,7 @@ export class CampusMember {
     this.idle.time = 0;
     this.sample(this.idle, () => {
       const h = this.inBody(this.hips);
-      if (h) this.idleHips = [h[0], h[2]];
+      if (h) [this.idleHips, this.idleHipsY] = [[h[0], h[2]], h[1]];
     });
     this.idle.time = 0;
     this.applyWeights();
@@ -363,6 +365,27 @@ export class CampusMember {
   /** Where she is on the ground. */
   get position() {
     return this.stand.position;
+  }
+
+  /**
+   * How much lower her hips are in a story motion's loop (its first frame) than standing's (m): what a seated motion takes
+   * off her head's height (a quest scene placed where the story has a 2D picture lifts the story's shot by it, she
+   * standing). 0 where it doesn't load or she's acting: call it before the scene's motions play (it poses her with that
+   * clip alone, then gives standing back).
+   */
+  async hipsDrop(id: string): Promise<number> {
+    const clips = await this.talkMotion(id);
+    const clip = clips && pickStoryMotionClips(clips, id).loop;
+    if (!clip || !this.hips || this.inAct) return 0;
+    const action = this.mixer.clipAction(clip);
+    action.play();
+    action.time = 0;
+    let y = this.idleHipsY;
+    this.sample(action, () => void (y = this.inBody(this.hips)?.[1] ?? y));
+    action.stop();
+    this.mixer.uncacheAction(clip);
+    this.mixer.update(0);
+    return Math.max(0, this.idleHipsY - y);
   }
 
   /** Her head's height over her stand now (m), for the camera to look at: as drawn, so it eases over a step with her. */

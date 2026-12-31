@@ -1586,8 +1586,24 @@ lists its parts and a part's steps; the tracker under the clock chip shows the s
     the same shots, poses, expressions, costumes and sets; the light is the walk's (its rooms' row).
   - **Not played yet**: moves during a line ([キャラ移動]: the next line puts them where its snapshot has them), the
     story's fades, stills, BGM and sound effects, gaze, hand props, a costume change within a step (none in Chapter 1's
-    set scenes), the story's own light. The 25 steps the story plays on a 2D picture (272 turns) have no frame and keep
-    Read scene; placing them is composed and waits on the user.
+    set scenes), the story's own light.
+- **Scenes on a 2D picture, placed** (`scenePlace.ts`; M8 PR 5, the user, 2026-12-30: "play those", by the talks' placing
+  rule): a 3D step the story plays in front of a 2D picture (Chapter 1's 25, 272 turns) has no frame, so it's placed
+  where you stand when you start it, as a talk is placed on the campus (talkCamera.ts): Kaho's first story place (else
+  the first of the cast shown) on your feet, the scene first turned to keep your facing, then the nearest of 15° steps
+  where every line's camera sees every framed head with nothing solid or drawn in the way and isn't in a wall, and
+  everyone's places are floor clear of yours (else the turn that clears most). Each of the cast stands on the walk's
+  floor there; only standing motions play, as in talks (standing.ts: the walk's furniture isn't the picture's). The
+  rest is the set scenes': the cast in their costumes, the staging, the story's camera through the placing.
+  - **Seated lines** (the user, 2026-12-31: "stand, shot on her face"; 96 of the 249 shown lines, the classroom's all,
+    the club room's 着席 picture's 17 of 24): she stands and the line's shot is lifted by how much lower the seated motion
+    has her hips (`CampusMember.hipsDrop`: its loop's first frame sampled on her before the scene's motions play, against
+    standing's), the speaker's where she's seated, else the most of those shown seated (`lineLifts`).
+  - **A line the story shows no one on** (only the picture as someone comes in) shows that picture behind the window.
+  - The 9 steps the story shows no one in at all play as the story's picture where you've arrived (the 2D window, its
+    voices), as a 2D step does.
+  - Checked on the page in the classroom, the club room, a corridor, the music hall, by the gym and at the gate (all
+    lines clear but the club room's 2 of 41, whose 8 m shots the room can't hold, and 1 of the gate's 11).
 
 Tests: `node --test src/campus/quests/quests.test.mjs src/campus/quests/route.test.mjs src/campus/quests/scene.test.mjs`
 (route's door paths and the room scenes' poses against the reference's manifest in the private backup, skipped without
