@@ -457,6 +457,8 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   the folder the beta plays, and never uploads into that one. The page fetches it **through the signer**, not the CDN,
   whose `FORCE_CACHE_ALL` keeps everything a week whatever its `Cache-Control`: unversioned, the signer 302s to a short
   GCS link (its own 302 has `max-age=900`, which the page's `cache: "no-store"` skips), so the object's `no-store` holds.
+  Since `SIGNING_MODE=r2` (2026-12-30) the 302 goes to `assets.hasu-archive.com/campus-web/current.json`, which a Cache
+  Rule keeps out of Cloudflare's cache ("Cloudflare R2" below, "The campus pointer").
   `build` must be 12 hex digits and `folder` `campus-web/<build>/`; a pointer that can't be read stops the page with
   "Couldn't load the campus" (as an unreachable signer does) and no fallback folder, which would need keeping in step.
   Checked 2026-12-29 with the beta's `Origin`: signer 302 → GCS 200, both `Access-Control-Allow-Origin: *`; beta
@@ -1257,10 +1259,23 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
 - CORS as on the GCS bucket: GET/HEAD from `*`, `Range` allowed, Content-Type/Length/Encoding/Range and Accept-Ranges
   exposed, max age 3600.
 - Cache Rules: everything cached at the edge for 7 days, keyed on the full URL (so `?v=` busts it), browser TTL from the
-  object (`max-age=604800`), a 4xx for 60 s, never a 5xx; URLs without `v=` an hour at the edge.
+  object (`max-age=604800`), a 4xx for 60 s, never a 5xx; URLs without `v=` an hour at the edge; last (a later rule
+  wins), `/campus-web/current.json` never cached (since 2026-12-30, below).
 - Transform Rules: `Timing-Allow-Origin: *` (the load reports' sizes), and `Cache-Control: public, max-age=3600` on
   200s without `v=` (an unversioned R2 URL never changes, unlike the hourly GCS links it replaces; a Cache Rule's browser
-  TTL can't shorten a longer origin header).
+  TTL can't shorten a longer origin header), except `/campus-web/current.json`.
+- **The campus pointer** is the one unversioned file that changes. Until 2026-12-30 the two rules above kept it an hour at
+  the edge and in browsers (`cf-cache-status: HIT`, `age: 1739` seen), so a re-point or rollback took up to an hour to
+  reach the beta. Since 2026-12-30 (~23:00 UTC) it bypasses the cache and keeps R2's `no-store` (copied from GCS by the
+  mirror): checked with curl, `cf-cache-status: DYNAMIC`, `cache-control: no-store`, through the signer's 302 too, while
+  another unversioned file still gets `public, max-age=3600`. A new pointer reaches R2 when hasu-campus's `web_sync`
+  runs the mirror over `campus-web` (about 2 minutes), and the beta plays it on its next load.
+- A 404 from R2 is Cloudflare's own HTML page (`text/html`, no `Cache-Control`, CORS headers as for a 200), so a
+  Unity file requested before the mirror copied it fails as "Unable to parse …", not as a 404. The edge keeps it 60 s
+  (checked 2026-12-30: `HIT`, then `EXPIRED` and refetched after 70 s). A campus build checked through R2 before the
+  mirror had it still failed under the same `v=` about 50 minutes later, while curl got 200: that copy was kept by the
+  browser (its profile's cache or Unity's IndexedDB cache, not narrowed down), not by the edge. hasu-campus has run
+  the mirror before its checks since its #210.
 - Smart Tiered Cache on.
 - The zone's own settings (the user, 2026-12-30 morning; checked by API at 08:53 UTC): DNSSEC on (`pending` at the
   registry then), Always Use HTTPS, minimum TLS 1.2, SSL `full`. The domain sends no mail, and says so: a null MX
