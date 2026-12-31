@@ -36,7 +36,7 @@ export const daySkyAt = (slot: DaySlot) => slot !== "Night";
  * Where a set's root stands on stage 38, in glTF space (`CampusStoryGround`'s frames, x mirrored and the turn reversed,
  * as make_collision.py's FRAMES), and its own pieces the walk hides (paths under its scene root: the gate set models the
  * courtyard side coarsely and rings it with far trees; the courtyard set has a row of the avenue's trees). The gate's
- * `lamp` is one mesh of the school front's lamps, steps and rails (z −28 to 11, all on the courtyard's ground): a second,
+ * `lamp` is one mesh of the school front's lamps, steps and rails (world z −22 to 17, on the courtyard's ground): a second,
  * wider flight over the courtyard's steps up to the school's door, and a second pair of lamps on its lawn. Ours, not the
  * Unity walk's (2026-12-31, seen from the walk).
  */
