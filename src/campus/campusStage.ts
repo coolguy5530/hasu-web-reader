@@ -761,7 +761,7 @@ export class CampusStage {
         out = await ReferenceOutdoor.load(this.lowMemory, stop.signal);
         if (gone()) return;
         out.setMood(this.mood());
-        await warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone });
+        await Promise.all([warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone }), out.castShadows(this.renderer, this.camera, gone)]);
         if (gone()) return;
         const floor = out.floor();
         this.ground.add(out.group);
