@@ -111,6 +111,15 @@ export const GATE_GROUND: Record<string, boolean> = {
 /** The courtyard set's ground pieces (the cover the gate's is cut against). */
 export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground"];
 /**
+ * The courtyard set's grass, whose rounded edges shape its paths: its road is a coarser strip under them, the two level
+ * along the edges and ends (ppadv139: they overlap on 0.4% of the road, half of it within 2 mm). The game's shader
+ * (`Ip0013/BG/unlit_lightmap_uv2_cull`: LEqual, no offset, both in Geometry) leaves which shows there to the depth buffer,
+ * so on the walk the road's square ends and the grass's curves took turns from frame to frame (2026-12-30). Ours: the
+ * grass drawn a depth step nearer (`GRASS_OFFSET`, polygonOffset's factor and units), so the paths keep its curves.
+ */
+export const COURTYARD_GRASS = "ground/grass";
+export const GRASS_OFFSET = { factor: -1, units: -1 } as const;
+/**
  * And its steps, in one piece with its rails, lamps and benches (`nakaniwa_objects`), so only some of its faces count
  * (`STEPS`). Ours, not make_collision.py's: without them the gate's road and grass lay over the steps up to the school's
  * wings, a flat beige sheet on the west ones.

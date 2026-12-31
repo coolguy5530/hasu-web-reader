@@ -125,6 +125,13 @@ laid on the campus walk"): one campus, no separate story areas.
   no higher than 0.3 m over the ground's highest within 4 m (`STEPS`; the piece also holds the rails, lamps and benches,
   which stand higher). Without them the gate's road and grass lay over the steps to both wings, a flat beige sheet on the
   west ones; with the whole piece, its lamp heads cut 60 triangles out of the gate's ground by the gate.
+- **The courtyard's grass over its road** (2026-12-30, ours): the grass's rounded edges shape the paths, over a coarser
+  road strip, and the two lie level along the edges and ends (ppadv139: overlapping on 0.4% of the road, 41% of that
+  within 2 mm, the road higher on 43% and the grass on 16%). The game's shader gives neither an offset (its passes:
+  LEqual, `offsetFactor` and `offsetUnits` 0, both in Geometry; the iOS dump's `Ip0013/BG/unlit_lightmap_uv2_cull`), so
+  there the depth buffer picked: the road's square ends and the grass's curves took turns from frame to frame by the
+  school front. A nearer camera plane (0.3 m, as the story reader's) didn't stop it. `ground/grass` is drawn a depth step
+  nearer (`GRASS_OFFSET`, polygonOffset −1, −1) in every version, so the paths keep its curves.
 - **The walk's ground** (`Ground`, now from several roots, a skip rule and a triangle drop) is built again from what shows:
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
