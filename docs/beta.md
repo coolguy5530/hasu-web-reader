@@ -239,7 +239,8 @@ of their entry module (`src/main.tsx`): `if (__BETA__) { betaEarly(); void impor
 
 **Asset versions on `beta`.** The lane's own bucket folders (#310, 2026-12-20): School Idol Stage's (`live/idol-stage/`),
 the SIFAS dances (`live/sifas-*`), the campus walk's minigame HUD (`live/campus-hud/`, since 2026-12-30), its places from the
-reference (`live/campus-mirror/`, since 2026-12-30) and its day's sky and cherry sprays (`live/campus-day/`, since 2026-12-30):
+reference (`live/campus-mirror/`, since 2026-12-30), its day's sky and cherry sprays (`live/campus-day/`, since 2026-12-30) and
+its copies of the story's courtyard and gate sets (`3d/ppadv-campus/`, since 2026-12-31):
 `BETA_PREFIXES` / `BETA_FOLDERS` in `scripts/update_asset_versions.py`. They're versioned in `src/assetVersionsBeta.ts`, which
 only the beta build and dev servers read (`assetPaths.ts`; `main`'s production build leaves it out, checked: 0 of its entries
 in `main`'s bundle). A feature branch's own production build (CI, preview) without `VITE_BETA=1` loads them unversioned. Every branch's regeneration writes both files the same way, so nothing needs a flag. A new
@@ -260,9 +261,9 @@ again, so a campus release needs no regenerated versions and no beta deploy (doc
 build"). From 2026-12-27 to then it had one version for the whole folder, `"campus-web"` in `src/assetVersionsBeta.ts`.
 
 **The MV data is stored gzip-encoded** (2026-12-21): `pjsk/mv/<id>/{motion,face,camera,stage,penlight}/…bin`, 1.26 → 0.78 GB
-in the bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads stage them like a live's chunks
-(`upload_assets_gcs.sh`), and `uv run scripts/gzip_live_chunks.py --only pjsk/mv --dry-run` checks the store against the
-bucket. The daily ingest runs `main`'s code since 2026-12-27 (#639), so new MVs upload gzip-encoded too.
+in the bucket, read the same way (`fetch` → `arrayBuffer()`, decoded by the browser). Uploads encode them like a live's chunks
+(`upload_assets.py`; `upload_assets_gcs.sh` before #755), and `uv run scripts/check_store.py pjsk/mv` checks the store
+against the bucket. The daily ingest runs `main`'s code since 2026-12-27 (#639), so new MVs upload gzip-encoded too.
 
 **Fixes from feedback** go through `land.sh` like any beta change, so the feature's slice has them.
 

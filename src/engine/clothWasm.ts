@@ -30,6 +30,8 @@ interface ClothExports {
   cloth_create(f32Ptr: number, f32Len: number, i32Ptr: number, i32Len: number): number;
   cloth_destroy(handle: number): void;
   cloth_reset(handle: number): void;
+  /** Absent from a module built before it (then a rebase resets). */
+  cloth_rebase?(handle: number, qx: number, qy: number, qz: number, qw: number, tx: number, ty: number, tz: number): void;
   cloth_node_mats_ptr(handle: number): number;
   cloth_set_external_capsules(handle: number, count: number): number;
   cloth_step(handle: number, dt: number): void;
@@ -350,6 +352,13 @@ class WasmCloth {
 
   reset(): void {
     if (this.alive) wasm!.cloth_reset(this.handle);
+  }
+
+  /** ClothSim::rebase; false where the module has no such call. */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3): boolean {
+    if (!this.alive || !wasm!.cloth_rebase) return false;
+    wasm!.cloth_rebase(this.handle, rot.x, rot.y, rot.z, rot.w, move.x, move.y, move.z);
+    return true;
   }
 
   destroy(): void {
@@ -763,6 +772,15 @@ export function createMagicaClothWasm(
     reset() {
       try {
         sim?.reset();
+      } catch (e) {
+        trapped(e);
+      }
+      restoreMeshes();
+    },
+    rebase(rot, move) {
+      try {
+        if (sim?.rebase(rot, move)) return;
+        sim?.reset(); // (a module built before cloth_rebase: it starts again from rest, as before)
       } catch (e) {
         trapped(e);
       }

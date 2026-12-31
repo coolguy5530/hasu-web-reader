@@ -219,6 +219,17 @@ impl PbdParticleSystem {
         }
     }
 
+    /// Moves the cloth by a rigid motion of the world (`rot`, a turn about the vertical, then `vec`): its body was put
+    /// down somewhere else with nothing else changed, and it goes on as it was (cloth.ts PbdParticleSystem.rebase).
+    pub fn rebase(&mut self, rot: Quat, vec: Vec3) {
+        self.shift_all(VEC3_ZERO, vec, rot);
+        self.comp_pos = v3_add(q_rotate(rot, self.comp_pos), vec);
+        self.comp_rot = q_mul(rot, self.comp_rot);
+        self.center_frame = v3_add(q_rotate(rot, self.center_frame), vec);
+        self.center_rot_frame = q_mul(rot, self.center_rot_frame);
+        self.smooth_vel = q_rotate(rot, self.smooth_vel);
+    }
+
     pub(super) fn follow_rigidly(&mut self, host_mat: &Mat4, all_colliders: &[PbdCollider]) {
         let (cf, crf) = self.compute_center(host_mat);
         self.center_frame = cf;

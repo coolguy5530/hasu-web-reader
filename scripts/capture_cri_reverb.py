@@ -21,7 +21,7 @@ Apple Silicon Mac runs arm64 natively).
 
 Usage: uv run scripts/capture_cri_reverb.py capture [--apk PATH] [--serial emulator-5554] [--raw DIR]
        uv run scripts/capture_cri_reverb.py export [--raw DIR]
-Then scripts/upload_assets_gcs.sh story/reverb (it refreshes src/assetVersions.ts).
+Then uv run scripts/upload_assets.py story/reverb (it refreshes src/assetVersions.ts).
 Needs the Android SDK (NDK, build-tools, a platform android.jar; $ANDROID_HOME, default ~/Library/Android/sdk), a
 JDK ($JAVA_HOME, default Android Studio's), adb with the device up, and ffmpeg.
 """

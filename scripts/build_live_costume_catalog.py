@@ -14,12 +14,12 @@ Inputs:
       character id, series id, hairstyle variant (plus EXTRA_COSTUMES below: story costumes it omits)
   .inspect-tmp/gam0454/dl/masterdata-decoded/costumes.tsv
       series id -> Japanese series name (`ライブ衣装01`); SERIES_EN below has the English
-  gs://hasu-archive-assets/3d/costume/<id>/<id>.glb, <id>_avatar.json and live/face/<id>_face.json
+  3d/costume/<id>/<id>.glb, <id>_avatar.json and live/face/<id>_face.json in the R2 bucket (scripts/r2.py)
       what the viewer needs to draw a costume with its face (export_costume.py,
       export_live_avatar.py, export_live_face.py)
-  gs://hasu-archive-assets/live/*/index.json (or public/assets/ with --local)
+  live/*/index.json there (or public/assets/ with --local)
       the costumes each live's members wore
-  gs://hasu-archive-assets/live/costume-thumb/<id>.webp
+  live/costume-thumb/<id>.webp there
       the editor's thumbnails, where rendered (costume_thumbs_driver.js, costume_thumbs_receiver.py)
   data_cache/hasu_song_titles.json
       the songs' English titles (SERIES_SONG has the Japanese ones, as musics.tsv writes them)
@@ -35,12 +35,12 @@ from __future__ import annotations
 
 import argparse
 import json
-import subprocess
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from build_live_index import BUCKET, DATA, LOCAL_LIVE, ROOT, exported_lives  # noqa: E402
+import r2  # noqa: E402
+from build_live_index import DATA, LOCAL_LIVE, ROOT, exported_lives  # noqa: E402
 
 MASTERDATA = DATA / ".inspect-tmp" / "gam0454" / "dl" / "masterdata-decoded"
 OUT_JSON = ROOT / "public" / "data" / "live_costumes.json"
@@ -193,16 +193,11 @@ def exported_costumes(local: bool) -> tuple[set[str], set[str]]:
         faces = {p.name.removesuffix("_face.json") for p in (LOCAL_LIVE / "face").glob("*_face.json")}
         thumbs = {p.stem for p in (LOCAL_LIVE / "costume-thumb").glob("*.webp")}
     else:
-        def ls(pattern: str) -> list[str]:
-            r = subprocess.run(["gcloud", "storage", "ls", f"{BUCKET}/{pattern}"], capture_output=True, text=True)
-            if r.returncode and "matched no objects" not in r.stderr:
-                sys.exit(f"gcloud storage ls {pattern} failed (not writing a catalog without the bucket):\n{r.stderr}")
-            return r.stdout.split()
-
-        models = {url.split("/")[-2] for url in ls("3d/costume/*/*.glb") if url.endswith(f"/{url.split('/')[-2]}.glb")}
-        avatars = {url.split("/")[-2] for url in ls("3d/costume/*/*_avatar.json")}
-        faces = {url.split("/")[-1].removesuffix("_face.json") for url in ls("live/face/*_face.json")}
-        thumbs = {url.split("/")[-1].removesuffix(".webp") for url in ls("live/costume-thumb/*.webp")}
+        costume = [k.split("/") for k in (o.key for o in r2.list_objects("3d/costume/")) if k.count("/") == 3]
+        models = {d for _, _, d, f in costume if f == f"{d}.glb"}
+        avatars = {d for _, _, d, f in costume if f.endswith("_avatar.json")}
+        faces = {o.key.split("/")[-1].removesuffix("_face.json") for o in r2.list_objects("live/face/") if o.key.endswith("_face.json")}
+        thumbs = {o.key.split("/")[-1].removesuffix(".webp") for o in r2.list_objects("live/costume-thumb/") if o.key.endswith(".webp")}
     return models & avatars & faces, thumbs
 
 

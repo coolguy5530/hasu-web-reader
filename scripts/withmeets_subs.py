@@ -54,10 +54,10 @@ from __future__ import annotations
 import argparse
 import difflib
 import functools
-import gzip
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -71,7 +71,9 @@ from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-BUCKET = "gs://hasu-archive-assets"
+sys.path.insert(0, str(ROOT / "scripts"))
+import r2  # noqa: E402
+
 WORK = ROOT / ".inspect-tmp" / "withmeets-subs"
 STAGES = ["transcribe", "check", "lip", "format", "translate", "postprocess", "report", "subs"]
 
@@ -198,12 +200,20 @@ def run(cmd: list, log: Path | None = None, **kw) -> subprocess.CompletedProcess
 def fetch(live_id: str, live_dir: Path) -> None:
     """index.json, audio.m4a and lip/ from the bucket, for whatever isn't cached locally."""
     live_dir.mkdir(parents=True, exist_ok=True)
+    # each written under a temporary name and moved into place whole, so a failed run leaves nothing a later one skips
     for name in ("index.json", "audio.m4a"):
         if not (live_dir / name).exists():
-            run(["gcloud", "storage", "cp", f"{BUCKET}/live/{live_id}/{name}", live_dir / name])
+            tmp = live_dir / f".{name}.part"
+            tmp.write_bytes(r2.get_decoded(f"live/{live_id}/{name}"))
+            tmp.replace(live_dir / name)
     index = json.loads((live_dir / "index.json").read_text())
     if index.get("members") and not (live_dir / "lip").exists():
-        run(["gcloud", "storage", "cp", "-r", f"{BUCKET}/live/{live_id}/lip", live_dir])
+        tmp = live_dir / ".lip.part"
+        shutil.rmtree(tmp, ignore_errors=True)
+        tmp.mkdir()
+        for o in r2.list_objects(f"live/{live_id}/lip/"):
+            (tmp / o.key.rsplit("/", 1)[-1]).write_bytes(r2.get_decoded(o.key))
+        tmp.rename(live_dir / "lip")
 
 
 def characters(live_id: str) -> list[int]:
@@ -1224,12 +1234,10 @@ def main() -> None:
         # bucket's copy and add only "subs"
         for d in done:
             path = ROOT / "public/assets/live" / d / "index.json"
-            raw = subprocess.run(["gcloud", "storage", "cat", f"{BUCKET}/live/{d}/index.json"],
-                                 capture_output=True, check=True).stdout
-            current = json.loads(gzip.decompress(raw) if raw[:2] == b"\x1f\x8b" else raw)  # stored gzip-encoded
+            current = json.loads(r2.get_decoded(f"live/{d}/index.json"))
             current["subs"] = "subs.json"
             path.write_text(json.dumps(current, ensure_ascii=False, separators=(",", ":")))
-        run([ROOT / "scripts/upload_assets_gcs.sh", *[p for d in done for p in (f"live/{d}/subs.json", f"live/{d}/index.json")]])
+        run(["uv", "run", ROOT / "scripts/upload_assets.py", *[p for d in done for p in (f"live/{d}/subs.json", f"live/{d}/index.json")]])
 
 
 if __name__ == "__main__":

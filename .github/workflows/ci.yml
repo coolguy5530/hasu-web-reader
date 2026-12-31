@@ -86,6 +86,10 @@ jobs:
           node .inspect-tmp/check_story_motion.mjs
       - name: MV insert copies and override tracks
         run: node --experimental-strip-types --test src/mv/bindings.test.mjs
+      - name: On air's held shot (song cuts without a song camera)
+        run: |
+          npx esbuild src/live/onAirCamera.test.mjs --bundle --platform=node --format=esm --log-level=warning --outfile=.inspect-tmp/onAirCamera.test.mjs
+          node --test .inspect-tmp/onAirCamera.test.mjs
 
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests

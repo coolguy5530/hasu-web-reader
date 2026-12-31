@@ -16,9 +16,6 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
-- **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
-  #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
-  the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
 - **Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692; Dream Live done 2026-12-29, #751): the rest
   of the stage pages as the game's screens (`GradeChallengeSceneView`, the LIVE準備 standby screen), and Dream Live's member popup
   (`TPopupDreamLiveDetail`: the card, its missions and stage button).
@@ -34,6 +31,15 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **MRS lives uploaded before 2026-12-31: the virtual camera's recorded fov** (#939) **(ask)** (2026-12-31, from the 13 MRS
+  Fes×LIVEs' switcher): `mrs_export.py` reads `ReceiveFoV` since then; fes-20231228 (60°), fes-20240131 (80°), wm-20231231
+  (38°) and the 2025 With×MEETS that cut to the virtual camera (41°) still have camera.json without `virtualFov`, so 40°.
+  Re-run `--camera-only` on each and upload.
+- **MRS Fes×LIVEs: the stream's cover stills in On air** (#940) (2026-12-31): the 13 lives' recordings state
+  `SyncCoverImage` and the archive shows waiting and AFTER cards, but their index.json has no `covers`; rebuild them
+  from the video as fes-20231228's and fes-20240131's were (`withmeets_tv_images.py --covers`).
+- **105期OPENING: Izumi's and Ceras' outfits in the AFTER** (#941) (2026-12-31): at 4965.6 s the archive shows grey and
+  black outfits, the viewer the costume their recording switches to at about 2897 s. Check the recording first.
 - **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
   `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
   (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms
@@ -241,7 +247,7 @@ Other sessions have these. Check before starting something that overlaps.
   12–15 at dimmer 0.5 and 17–18 at 1. `PlayCues` sets both globals even with no cue playing (0 then), so the
   last track always decides. The same frames show something else the viewer draws dark: the two dodecahedrons
   (`Densyoku2510/Densyoku_9`, `_10`, `RS_DensyokuLight_2510`), drawn with the 2508 program and no noise texture.
-  #233 fixes that; it isn't the pools. Grid: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue143-ryudosai-708-5896.png`.
+  #233 fixes that; it isn't the pools. Grid: `https://assets.hasu-archive.com/docs/media/issue143-ryudosai-708-5896.png`.
 - **Yellow and orange penlights in wide shots (check)** (#144) (2026-12-15): with the colour data certain (BGP, its own
   clips), the close-ups match the broadcast (2300 s), but in wide shots the broadcast's yellow group is lighter: 2000 s
   (0.99, 0.99, 0.47) against the viewer's (0.84, 0.58, 0.16), 3200 s (0.99, 0.99, 0.45) against (1.0, 0.87, 0.27).
@@ -270,7 +276,7 @@ Other sessions have these. Check before starting something that overlaps.
     signatures for the audience, post-FX, camera and resolution classes are the same as 5.1.0's (5.0.1 has no
     `.so` to compare bodies).
   What's left is a whitish glow on the wide-shot sticks that bloom of their own colours doesn't give. Its source
-  isn't in the dumped data or code. Figures: `https://storage.googleapis.com/hasu-archive-docs/docs/media/issue144-crowd-2000.png`,
+  isn't in the dumped data or code. Figures: `https://assets.hasu-archive.com/docs/media/issue144-crowd-2000.png`,
   `…/issue144-flare-2300.png`.
 - **The Buds' snow: Magica wind, colour tracks, ガランドフラッシュ's speed modifier** (#355, 2026-12-21; left from #147):
   `pt_Snow/Magica Wind Zone`'s tracks and the snow's `MagicaWindTargetParticle`, the snow's `_BaseColor` tracks, and
@@ -289,6 +295,14 @@ Other sessions have these. Check before starting something that overlaps.
   limb-level checks. What no dump has is in `docs/missing-archive-data.md`; asking on Discord for someone's
   old game cache (撫子祭's and A Day in Summer Light's stage timelines, the missing motion) was suggested and
   not decided.
+- **Song cameras from the archive video** (#945) (2026-12-31, needs the user's decision): the 15 MRS Fes×LIVEs, 撫子祭
+  and A Day in Summer Light hold the switcher's last shot through their songs. A pilot on Bloom Garden Party's
+  愛し愛しても (first 78 s; `screen_recon.py track`, graded every 10th frame by `scripts/recon_camera_grade.py` against
+  the viewer's own On air camera stepped frame by frame, which matched the broadcast in 5 of 6 sampled frames) solved
+  15% of the graded frames: 4% within 2% of the frame width (38 px at 1080p) of the true camera, 7% within 5%, 4%
+  further; the median error over all solved frames 47 px, and the "right" ones still visibly wider. The shot detector
+  found 65 of the song's 80 cuts (35 false); the limit is finding the camera at each ~2 s shot's start. Not tried:
+  keyframes from the live's own fixed cameras, a fit of the song cameras' rig per shot, per-member 2D keypoints.
 - **Fisheye lens in Photo Studio** (#152) (raised 2026-12-16 with #62, which took the lens slider to 8–400 mm; not decided as a
   priority). 8 mm is a very wide rectilinear lens (`THREE.PerspectiveCamera`: straight lines stay straight, the edges
   stretch), not a fisheye (shapes kept, straight lines bow). three.js has no fisheye camera. A remap pass over a wide
@@ -389,9 +403,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The standing words in make_campus_npcs.py, and the motions not decided** (#925) (2026-12-31, left from #781): hasu-campus
   #207 matched `src/campus/standingWords.ts` as of #780; the site's words since, #878 (倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕,
   膝上) and #881 (転倒, 転ぶ, 転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち, 膝をつ; Kosuzu's idol-step fall plays anyway,
-  #898), go into `make_campus_npcs.py` once it moves here (hasu-campus is frozen since 2026-12-31, its docs/wind-down.md
-  step 1), then `public/data/campus/` regenerated. Not decided **(ask)**: 尻もち (04571, 04652, 07163), the plank
-  (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226, 07333); none is cued in today's talks.
+  #898), go into `scripts/make_campus_npcs.py` (moved here from hasu-campus on 2026-12-31, #968, on the campus walk's
+  slice), then `public/data/campus/` regenerated. With the generator here, hasu-campus #208's second half is simple: the
+  generator writes the not-standing motion ids into `public/data/campus/` and `standingWords.ts` reads them. Not decided
+  **(ask)**: 尻もち (04571, 04652, 07163), the plank (50220–50228), squats (しゃがみ), and motions that follow a left-out
+  one (06831, 50226, 07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
@@ -410,20 +426,24 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
-- **The rest of the reference's outdoor buildings and terrain, streamed by distance** (#857) (2026-12-31, after #853's club
-  building and dorm): its other buildings, terrain, trees, hedges and lake (the lake beta only, D5), `outdoor-stream.js`'s
-  streaming and the rest of its files in the bucket **(ask)**, stage 38's nodes it doesn't keep hidden, its `court_*`/`gate_*`
-  against the story ground. O3_5 stands on its 2nd hall, which it moved (+20.2, +1.46, +25.9 m) against stage 38's, the one
-  the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
-- **The reference's buildings' shadows on stage 38's ground and the members** (#887) (2026-12-31, #890): only its pieces
-  cast into its shadow maps and read them, so the club building's shadow stops at its porch where stage 38's ground carries
-  on in the sun. Stage 38 and the members are lit by the game's materials and the walk's light: reading its maps there
-  mixes the two **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
-  streak pictures); likely with #857, whose pieces the lake's pick would then take too.
+  streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
+  which leaves them out; its shadow programs now build for the lake's materials (three defines HAS_NORMAL itself).
+- **The reference's trees for the cameras' leaves** (#927) (2026-12-31, #857): the follow and talk cameras keep in front
+  of the story ground's and the cherry trees' leaves (#850's occluders), not the reference's instanced trees, so the follow
+  camera can end up inside a crown.
+- **Spring's petals and the reference's cherries in bloom all year** (#928) (2026-12-31, #857): while the reference's campus
+  stands its 131 cherry trees stand in for the walk's blossom (29 on ours), so spring has no falling petals, and its
+  cherries bloom in every month: petals from its trees, out of bloom outside spring, or as it is **(ask)**.
+- **The streamed reference campus on real phones** (#929) (2026-12-31, #857): checked only in headless Chrome on an M5 Max
+  (390 × 844 with touch: 219 draws and 0.99 M triangles at the gate road against stage 38's 151 and 0.55 M); the frame rate,
+  GPU memory and the first frames after it comes in on an iPhone and an Android phone.
+- **The Bloom Garden Party stage and festival 6.3 m off** (#956) (2026-12-31, #860's follow-up): #914's port takes them
+  from the Unity walk's `make_bgp.py` export and `FieldStage.Origin`, which apply the reference's 1.28 m but not its 6.3 m
+  along z (reported there as hasu-campus #217); re-convert once that's fixed, or apply `toWalk`'s z on load.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
@@ -563,7 +583,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   - `scripts/export_home_menu_ui.py` exports the footer and menu sprites. Four are new and only in the main checkout's
     `public/assets/live/ui/home/`, not the bucket: `ui_footer_bg`, `ui_footer_returnbtn`, `ui_footer_homebtn`,
     `ui_homemenu_contentwindow_kado60` **(ask)** before uploading.
-  - Screenshots (phone, small phone, desktop): docs bucket `docs/media/home-game-menu/`; landscape and interrupted
+  - Screenshots (phone, small phone, desktop): `docs/media/home-game-menu/` (docs media); landscape and interrupted
     close in `.inspect-tmp/home-menu/shots/`.
   - 2026-12-20: its MENU button, window, tweens and banners were ported into the beta's navigation (branch
     `agents/home-nav`, `src/home/HomeNav.tsx`, docs/ui.md "Navigation"): MENU in the phone's bottom bar and the wide
@@ -583,16 +603,18 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   `docs/asset-server.md`, "Cloudflare R2"). Monitoring moved to Cloudflare's analytics (the admin's Overview, the hourly
   hasu-cf-watch and its alerts; `docs/monitoring.md`, "Cloudflare"). Left: re-check live load times around 2027-01-02 (the first day after the switch: live
   p50 4.1 → 6.1 s, p95 18 → 31 s, as returning visitors re-downloaded everything under the new domain, median 0.7 → 5–24 MB
-  a visit, with the edge cache still filling; first bytes unchanged), an iPhone Safari playback check,
-  and **(ask)** about two quiet weeks on (around 2027-01-13) retiring the Cloud CDN load balancer and its signing key, with
-  #755.
-- **R2 as the only store for the served folders; retire the mirror** (#755) (2026-12-29) **(ask)**: the GCS→R2 mirror
-  (`hasu-r2-sync`, #754) is for the switch only, so GCS can stay the source of truth and `SIGNING_MODE=cdn` stays a
-  rollback. About two quiet weeks after the switch: the scripts and services that write the served folders (about 28
-  files name the bucket), and hasu-campus's `web_sync.mjs` / `web_sync_auto.mjs` for `campus-web/`, write to R2. Then the
-  mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
-  folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
-  Optional: `archive/` and `dump/` to a private R2 bucket.
+  a visit, with the edge cache still filling; first bytes unchanged), and an iPhone Safari playback check. (The Cloud CDN
+  was retired on 2026-12-31 with #755.)
+- **hasu-campus uploads `campus-web/` to R2; retire the last mirror** (#961) (2026-12-31, from #755): since #755
+  R2 is the only copy of every served folder but `campus-web/`, which hasu-campus's `tools/web_sync.mjs` /
+  `web_sync_auto.mjs` still upload to GCS and the Cloud Run job `hasu-campus-sync` copies to R2 hourly
+  (`docs/asset-server.md`, "Cloudflare R2"). Move those uploads to R2 (S3 API; the pointer's guarded write as a conditional
+  PUT on the ETag), then delete the job, its scheduler and `campus-web/` from GCS. Until then nothing may write
+  `campus-web/` straight to R2.
+- **Delete the old docs bucket** (#962) (2026-12-31) **(ask)**: docs media moved to R2 (`docs/media/`,
+  `https://assets.hasu-archive.com/docs/media/`) and the repo's, issues' and PRs' links were relinked, but
+  `gs://hasu-archive-docs` stays read-only for links elsewhere. Around 2027-01-07, check its sent bytes (the dashboard,
+  `storage.googleapis.com/network/sent_bytes_count`) and, with the user's OK, delete it.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:

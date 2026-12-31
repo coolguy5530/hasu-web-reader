@@ -342,8 +342,15 @@ Japanese font.
   its gauge label and the season's total best LOVE, which here is this browser's bests of the season's stages, with what the play
   added. The `<size>` tags in that total's text read as plain text. What comes from progress (points, mastery, items, Grade Pt.,
   the Grade Live gauge) stays off; so do Learning's Next button and second page (its song and mastery) and the remaining tries. Its
-  play report is in (see "Popups"). The center's line by stars reached and `bgm_quest_result_0001` play as it comes up (#587). Left to do: its own
-  background (#582).
+  play report is in (see "Popups"). The center's line by stars reached and `bgm_quest_result_0001` play as it comes up (#587). Its
+  background is the scene's own (#582, 2026-12-31; `InitializeSceneAsync` 0x42C6FA0, `SetBG` 0x42C91A0), under its black filter at 0.737:
+  cleared, the center's main card's full art in `CardFullFocusView`, `Resize` (0x4B14868) covering the window with it and `SetFocus`
+  (0x4B149D8) moving it by the card's `CardCoordinates` row for the result (`eCardCoordSceneType` 1) in millionths of its size and scaling
+  it by (scale / 10000 + 100) / 100 (both constants read from the binary); a card trained 3 times or more shows its series' twice-trained
+  card's art (`GetCardImageFullAddressExists` 0x4B8BF40), the card pages' `gacha/card-full/<series>2`; `cards.json` keeps `full` and
+  `focus`. Failed, or a Live Grand Prix rehearsal even when cleared (`SetBG(false)` for `isRehearsal`), the stage's own picture
+  (`image_quest_bg_<id>`, the live's background already has it). A player's chosen "display card" art (`DisplayCardId`) has no
+  counterpart here: it's always the card's own.
 - **The pause menu** matches 5.1.0 (2026-12-25): the heart limit, the bonus without padding (`{0:D}`) and a black backdrop at
   0.667 (`PopupBackground.BackgroundImageColor`); older clients' videos show none of the three, and a blurred pale backdrop
   (`SetupBackBlur`, which 5.1.0 uses only outside the live).

@@ -15,11 +15,10 @@ Scans one or more raw ADV script files (story_main_<ScriptId>.txt), resolves all
   - Per-costume toon material files (<costume>_materials.json), when published
   - Per-costume cloth physics (live/cloth/<costume>_cloth.json), when published
 
-Downloads everything once with a thread pool into `public/assets/` from our own asset
-bucket (`gs://hasu-archive-assets`, which mirrors the `public/assets/` layout) using
-authenticated `gcloud storage cp` so the web reader can run against local static files even
-while the bucket is private. Assets that aren't in the bucket yet have to be exported from
-the raw game data and uploaded with `scripts/upload_assets_gcs.sh` first.
+Downloads everything once with a thread pool into `public/assets/` from our own R2 bucket
+(scripts/r2.py, which mirrors the `public/assets/` layout), so the web reader can run against
+local static files. Assets that aren't in the bucket yet have to be exported from the raw game
+data and uploaded with `uv run scripts/upload_assets.py` first.
 """
 
 from __future__ import annotations
@@ -30,16 +29,15 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import urllib.error
 import sys
 import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import r2  # noqa: E402
 from glb_brotli import decode_glb  # noqa: E402
 
-GCS_BUCKET = os.environ.get("HASU_ASSET_BUCKET", "gs://hasu-archive-assets").rstrip("/")
 HTTP_BASE = os.environ.get("HASU_ASSET_BASE_URL", "").rstrip("/")
 ROOT_DIR = Path(__file__).resolve().parent.parent
 DATA_CACHE_DIR = ROOT_DIR / "data_cache"
@@ -89,7 +87,7 @@ def normalize_bgm_id(raw_bgm: str) -> str:
 
 
 def unbrotli(data: bytes, rel_path: str) -> bytes:
-    """GLBs are stored Brotli-encoded (scripts/glb_brotli.py), which gcloud and urllib save as stored."""
+    """GLBs are stored Brotli-encoded (scripts/glb_brotli.py), which r2.py and urllib save as stored."""
     return decode_glb(data) if rel_path.endswith(".glb") else data
 
 
@@ -100,37 +98,20 @@ def download_task(rel_path: str, dest: Path) -> tuple[str, bool, str]:
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_suffix(dest.suffix + ".tmp")
 
-    # Prefer authenticated `gcloud storage cp` against gs://hasu-archive-assets unless the
-    # caller explicitly pointed HASU_ASSET_BASE_URL at an HTTP mirror.
-    if not HTTP_BASE and shutil.which("gcloud"):
-        gcs_uri = f"{GCS_BUCKET}/{rel_path}"
+    # R2 over its API (decodes gzip; free, no WAF) unless the caller pointed HASU_ASSET_BASE_URL at an HTTP mirror
+    if not HTTP_BASE:
         try:
-            proc = subprocess.run(
-                ["gcloud", "storage", "cp", "--quiet", gcs_uri, str(tmp)],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                check=False,
-            )
-            if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 0:
-                raw = tmp.read_bytes()
-                data = unbrotli(raw, rel_path)
-                if data is not raw:
-                    tmp.write_bytes(data)
-                size = len(data)
-                tmp.replace(dest)
-                return (rel_display, True, f"downloaded ({size} B)")
-            tmp.unlink(missing_ok=True)
-            err = (proc.stderr or proc.stdout or f"exit {proc.returncode}").strip().splitlines()
-            msg = err[-1] if err else f"exit {proc.returncode}"
-            return (rel_display, False, f"gcloud: {msg} ({gcs_uri})")
+            data = unbrotli(r2.get_decoded(rel_path), rel_path)
+            tmp.write_bytes(data)
+            tmp.replace(dest)
+            return (rel_display, True, f"downloaded ({len(data)} B)")
         except Exception as e:  # noqa: BLE001
             tmp.unlink(missing_ok=True)
-            return (rel_display, False, f"gcloud error {e} ({gcs_uri})")
+            return (rel_display, False, f"R2: {e} ({rel_path})")
 
-    base = HTTP_BASE or "https://storage.googleapis.com/hasu-archive-assets"
-    url = f"{base}/{rel_path}"
-    req = urllib.request.Request(url, headers={"User-Agent": "hasu-web-reader-local-cacher/1.0"})
+    url = f"{HTTP_BASE}/{rel_path}"
+    # (a Mozilla/ user agent: assets.hasu-archive.com's WAF refuses others)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (compatible; hasu-web-reader-local-cacher/1.0)"})
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:
             data = unbrotli(resp.read(), rel_path)

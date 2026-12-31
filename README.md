@@ -18,8 +18,8 @@ npm run dev                                  # http://localhost:5173/?story=103-
 ```
 
 `public/assets/` is not in git. `cache-assets` downloads an episode's models (with their
-toon material files), motions, backgrounds, voice and sound effects from our asset bucket,
-`gs://hasu-archive-assets` (BGM is copied from `../hasu-dub/bgm` when available). Assets
+toon material files), motions, backgrounds, voice and sound effects from our asset bucket
+on Cloudflare R2 (`scripts/r2.py`; BGM is copied from `../hasu-dub/bgm` when available). Assets
 that aren't in the bucket yet must be exported from the raw game data and uploaded first;
 the costume files (`public/assets/3d/costume/<id>/`: GLB, ASTC GLB, `_materials.json`) come from
 `scripts/export_costume.py`.
@@ -46,16 +46,16 @@ downloads JMdict into `data_cache/jmdict/` (~165 MB, git-ignored).
 
 ## Hosting & deployment
 
-Processed assets are stored in the `gs://hasu-archive-assets` bucket (project
-`hasu-archive`; private, CORS for GET/HEAD). Production builds on GitHub Pages
+Processed assets are stored in the R2 bucket `hasu-archive-assets` behind
+`https://assets.hasu-archive.com` (Cloudflare; `docs/asset-server.md`). Production builds on GitHub Pages
 (`https://coolguy5530.github.io/hasu-web-reader/`, deployed by `.github/workflows/deploy-pages.yml`)
-point `VITE_ASSET_BASE_URL` at the Cloud Run V4 signed-URL redirect service in
+point `VITE_ASSET_BASE_URL` at the Cloud Run redirect service in
 `services/asset-signer/` (`https://hasu-asset-signer-396219585185.us-central1.run.app`);
 local dev reads `public/assets/` unless overridden in `.env.local`.
 Upload a cached folder with paths mirrored:
 
 ```sh
-scripts/upload_assets_gcs.sh 3d          # GLB/JSON stored gzip-encoded
+uv run scripts/upload_assets.py 3d          # GLBs stored Brotli-encoded, JSON gzip-encoded
 ```
 
 To test remote asset loading locally in `.env.local` (git-ignored):

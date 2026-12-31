@@ -106,8 +106,8 @@ resource "cloudflare_ruleset" "waf" {
   rules = [
     {
       ref         = "58fe68fb47ae4071a421dc306f8579db"
-      description = "assets: block clients that aren't browsers (no Mozilla/ user agent), except verified bots and link previews; enable at the R2 switch (#753)"
-      expression  = "(http.host eq \"assets.hasu-archive.com\" and not starts_with(http.user_agent, \"Mozilla/\") and not cf.client.bot and not starts_with(http.request.uri.path, \"/gacha/og/\"))"
+      description = "assets: block clients that aren't browsers (no Mozilla/ user agent), except verified bots, link previews and docs media (GitHub's image proxy; #962); enable at the R2 switch (#753)"
+      expression  = "(http.host eq \"assets.hasu-archive.com\" and not starts_with(http.user_agent, \"Mozilla/\") and not cf.client.bot and not starts_with(http.request.uri.path, \"/gacha/og/\") and not starts_with(http.request.uri.path, \"/docs/\"))"
       action      = "block"
       enabled     = true
     },

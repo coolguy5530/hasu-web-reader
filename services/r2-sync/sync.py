@@ -2,12 +2,14 @@
 # requires-python = ">=3.12"
 # dependencies = ["google-cloud-storage>=2.18", "boto3>=1.35"]
 # ///
-"""Mirror the site's folders of gs://hasu-archive-assets into the R2 bucket behind assets.hasu-archive.com (#753).
+"""Mirror the campus walk's web builds (campus-web/) of gs://hasu-archive-assets into the R2 bucket behind
+assets.hasu-archive.com (#753).
 
-Transitional (#755): it keeps GCS the source of truth through the switch to R2 and its rollback window, then goes once
-the writers write R2 directly. Until then nothing may write these folders straight to R2: this deletes what GCS lacks.
+Since #755 (2026-12-31) R2 is the only copy of every other served folder (scripts/upload_assets.py writes it), and this
+copies only campus-web/: hasu-campus's tools/web_sync.mjs still uploads its builds and the current.json pointer to GCS.
+It goes once they write R2 directly. Until then nothing may write campus-web/ straight to R2: this deletes what GCS lacks.
 
-GCS stays where everything is uploaded; this copies what changed to R2, byte for byte, with the object's headers
+This copies what changed to R2, byte for byte, with the object's headers
 (Content-Type, Content-Encoding, Cache-Control, Content-Disposition, Content-Language). The bytes are the stored ones
 (`raw_download`: GCS would otherwise decompress gzip-encoded objects on the way out), and each upload carries the GCS
 MD5 as Content-MD5, so R2 refuses a copy that doesn't match. A file is changed when its GCS MD5 isn't its R2 ETag
@@ -17,12 +19,12 @@ stores in their R2 metadata. Files gone from GCS are deleted from R2, unless a c
 replaced may still name them) or a full run finds more than --max-deletes. R2 is listed before GCS, so a file another
 run copies in meanwhile is never taken for one GCS deleted.
 
-Runs as the Cloud Run job hasu-r2-sync (services/r2-sync/deploy.sh): every hour over everything, and from
-scripts/update_asset_versions.py over the folders whose versions changed, before the new versions are written, so a
-page never asks R2 for a version it doesn't have yet (R2 would cache the old file under the new URL for 7 days).
+Runs as the Cloud Run job hasu-campus-sync (services/r2-sync/deploy.sh) every hour. (It was hasu-r2-sync over every
+served folder until #755: renamed so a checkout from before #755, whose update_asset_versions.py runs hasu-r2-sync and
+stops when that fails, can't write version tables from GCS's emptied listing.)
 
-    uv run services/r2-sync/sync.py                     # every served prefix (the hourly run)
-    uv run services/r2-sync/sync.py --dirs live/fes-20251031,3d/costume/x
+    uv run services/r2-sync/sync.py                     # campus-web/ (the hourly run)
+    uv run services/r2-sync/sync.py --dirs campus-web/<build>
     uv run services/r2-sync/sync.py --check-headers     # also compare every object's headers (a HEAD each)
     uv run services/r2-sync/sync.py --dry-run
 
@@ -48,8 +50,11 @@ from pathlib import Path
 GCS_BUCKET = os.environ.get("GCS_BUCKET", "hasu-archive-assets")
 R2_BUCKET = os.environ.get("R2_BUCKET", "hasu-archive-assets")
 R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "657159fc022e92ebe71bbdd3cb483b8c")
-# the signer's ALLOWED_PREFIXES (services/asset-signer/env.yaml): what pages load; archive/, dump/ and tools/ stay private
-PREFIXES = ("3d/", "assets/", "bgm/", "campus-web/", "gacha/", "live/", "pjsk/", "sound/", "story/")
+# the only served folder still uploaded to GCS (#755). MIRROR_PREFIXES (with GCS_BUCKET) makes a run a one-off copy from
+# elsewhere, as for the docs media's move (#962); such a run never deletes, since R2 may hold files the source lacks
+# (`upload_docs_media.sh` writes docs/media/ to R2 only).
+PREFIXES = tuple(p for p in os.environ.get("MIRROR_PREFIXES", "campus-web/").split(",") if p)
+COPY_ONLY = PREFIXES != ("campus-web/",) or GCS_BUCKET != "hasu-archive-assets"
 HEADERS = ("ContentType", "ContentEncoding", "CacheControl", "ContentDisposition", "ContentLanguage")
 BIG = 64 << 20  # files above this are copied two at a time at most (held in memory while uploaded)
 # written last in a run: pointers other files are found through (the campus walk's build id), so a page never reads one
@@ -175,7 +180,7 @@ def main() -> int:
     prefixes = [p.strip() for p in args.prefixes.split(",") if p.strip()]
     bad = [p for p in [*dirs, *prefixes] if not (p if p.endswith("/") else p + "/").startswith(PREFIXES)]
     if bad:
-        sys.exit(f"not a served prefix (PREFIXES): {', '.join(bad)}")
+        sys.exit(f"not a mirrored prefix (PREFIXES): {', '.join(bad)}")
 
     gcs_api = gcs_client(os.environ.get("GCP_PROJECT", "hasu-archive"), args.workers)
     s3 = r2_client()
@@ -251,7 +256,9 @@ def main() -> int:
 
     summary["toDelete"] = len(delete)
     deleted = 0
-    if errors:  # a pointer that wasn't replaced may still name files this run would delete: leave them for a run that works
+    if COPY_ONLY:  # a one-off copy (MIRROR_PREFIXES / GCS_BUCKET): never delete
+        summary["deletesSkipped"] = True
+    elif errors:  # a pointer that wasn't replaced may still name files this run would delete: leave them for a run that works
         summary["deletesSkipped"] = True
     elif not dirs and len(delete) > args.max_deletes:
         errors.append(f"{len(delete)} objects to delete is over --max-deletes {args.max_deletes}: none deleted")

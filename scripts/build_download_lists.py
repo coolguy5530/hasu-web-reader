@@ -5,7 +5,7 @@ public/data/downloads/story/<slug>.json for every compiled story part and public
 Fes×LIVE and With×MEETS, each the bucket files that part or live loads, with their sizes, so the app can say how big a
 download is (the game's TPopupConfirmMovieDownload) and fetch it whole.
 
-From the bucket's own listing (`gcloud storage ls -l`), so every file listed is there:
+From the R2 bucket's own listing (scripts/r2.py), so every file listed is there:
 - a story part: every bucket path its compiled scenario names (a folder: its files), each costume's and prop's GLB as
   the choices the reader picks between (plain, ASTC, ASTC lo + its top mips, ASTC at 256 px; downloads.ts takes one by
   the device and the quality setting) and each
@@ -25,12 +25,13 @@ import argparse
 import concurrent.futures
 import json
 import re
-import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BUCKET = "gs://hasu-archive-assets"
+sys.path.insert(0, str(ROOT / "scripts"))
+import r2  # noqa: E402
+
 OUT = ROOT / "public" / "data" / "downloads"
 SCENARIOS = ROOT / "public" / "data" / "scenarios"
 WORK = ROOT / ".inspect-tmp" / "download-lists"
@@ -49,43 +50,30 @@ LIVE_SHARED_FILES = ["live/stage/probe-decode.json", "live/effect_forms.json", "
 STORY_ALWAYS = [f"story/scene/skybox_reflection_{i}.png" for i in range(6)] + ["story/novel/KleeOne-SemiBold-novel.woff2"]
 
 
-def gcloud_ls(prefix: str) -> dict[str, int]:
-    out = subprocess.run(["gcloud", "storage", "ls", "-l", "-r", f"{BUCKET}/{prefix}**"], capture_output=True, text=True,
-                         check=True).stdout
+def listing() -> tuple[dict[str, int], dict[str, str]]:
+    """(path -> size, path -> ETag: it changes with every upload that changes the file)."""
     sizes: dict[str, int] = {}
-    for line in out.splitlines():
-        parts = line.split()
-        if len(parts) == 3 and parts[2].startswith(f"{BUCKET}/"):
-            sizes[parts[2][len(BUCKET) + 1:]] = int(parts[0])
-    return sizes
-
-
-def listing() -> dict[str, int]:
-    sizes: dict[str, int] = {}
+    etags: dict[str, str] = {}
     with concurrent.futures.ThreadPoolExecutor(8) as pool:
-        for part in pool.map(gcloud_ls, LISTED):
-            sizes.update(part)
-    return sizes
+        for part in pool.map(lambda prefix: list(r2.list_objects(prefix)), LISTED):
+            for o in part:
+                sizes[o.key] = o.size
+                etags[o.key] = o.etag
+    return sizes, etags
 
 
-def generations(pattern: str) -> dict[str, str]:
-    """Bucket paths -> their objects' generation (changes with every upload)."""
-    out = subprocess.run(["gcloud", "storage", "ls", "--json", f"{BUCKET}/{pattern}"], capture_output=True, text=True, check=True).stdout
-    return {o["metadata"]["name"]: str(o["metadata"]["generation"]) for o in json.loads(out or "[]") if o.get("type") == "cloud_object"}
-
-
-def fetch_json(paths: list[str], gens: dict[str, str]) -> dict[str, object]:
+def fetch_json(paths: list[str], etags: dict[str, str]) -> dict[str, object]:
     """Bucket JSON files, copied under .inspect-tmp/download-lists/ (game data: never committed) and fetched again when the
-    object's generation changed (a re-export), so a list is never built from an old index.json. Not the main checkout's
-    store: sessions can't write it, and gcloud decodes the gzip-encoded JSON, so its copies can't be checked by MD5."""
+    object's ETag changed (a re-export), so a list is never built from an old index.json. Not the main checkout's store:
+    sessions can't write it."""
     def one(path: str):
         local = WORK / path
-        stamp = local.with_name(local.name + ".generation")
-        gen = gens.get(path, "")
-        if not local.exists() or not stamp.exists() or stamp.read_text() != gen:
+        stamp = local.with_name(local.name + ".etag")
+        tag = etags.get(path, "")
+        if not local.exists() or not stamp.exists() or stamp.read_text() != tag:
             local.parent.mkdir(parents=True, exist_ok=True)
-            subprocess.run(["gcloud", "storage", "cp", f"{BUCKET}/{path}", str(local)], capture_output=True, check=True)
-            stamp.write_text(gen)
+            local.write_bytes(r2.get_decoded(path))
+            stamp.write_text(tag)
         try:
             return path, json.loads(local.read_text("utf-8"))
         except (OSError, ValueError):
@@ -259,21 +247,20 @@ def main() -> int:
     ap.add_argument("--only", nargs="*", help="story slugs or live ids to build (default: all)")
     args = ap.parse_args()
     print("listing the bucket…", file=sys.stderr)
-    sizes = listing()
+    sizes, etags = listing()
     print(f"{len(sizes)} files listed", file=sys.stderr)
     lst = Lister(sizes)
 
     reverbs = [s[len("/assets/"):] for s in strings(json.loads((ROOT / "src/engine/reverbImpulses.json").read_text()))
                if s.startswith("/assets/")]
-    gens = {**generations("live/*/*.json"), **generations("3d/metadata/motion_se.json")}
-    motion_se = fetch_json(["3d/metadata/motion_se.json"], gens)["3d/metadata/motion_se.json"] or {}
+    motion_se = fetch_json(["3d/metadata/motion_se.json"], etags)["3d/metadata/motion_se.json"] or {}
 
     lives = sorted({p.split("/")[1] for p in sizes if p.startswith("live/") and p.count("/") >= 2
                     and LIVE_ID.match(p.split("/")[1]) and p.endswith("/index.json")})
     want = set(args.only or [])
     live_jsons = fetch_json([p for p in sizes if p.count("/") == 2 and p.endswith(".json")
                              and p.split("/")[1] in lives and (not want or p.split("/")[1] in want)
-                             and not LIVE_SKIP.match(p.split("/")[2])], gens)
+                             and not LIVE_SKIP.match(p.split("/")[2])], etags)
 
     (OUT / "story").mkdir(parents=True, exist_ok=True)
     (OUT / "live").mkdir(parents=True, exist_ok=True)

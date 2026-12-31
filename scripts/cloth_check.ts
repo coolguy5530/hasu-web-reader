@@ -23,6 +23,12 @@
  *       ORACLE_ABLATE=restore,limit,bend,collide,backstop,gravity,friction [ORACLE_ABLATE_TARGET=<cloth>]  switch those off on
  *                         one cloth (`Skirt` or a full `Extension_*` name), paired with the probe's HASU_ORACLE_ABLATE
  *   - `smoke <costumeId> ...`            : runs rest -> sway+kick -> settle -> teleport check
+ *   - `rebase <costumeId> ...`           : two copies sway alike; mid-swing one's world is turned and moved under it and
+ *                                          its cloth rebased (CostumeCloth.rebase): its cloth bones and vertex-cloth
+ *                                          vertices (each in its own frame) must go on as the other's, at float32's
+ *                                          rounding for the first 5 frames; also shown: a copy moved without a rebase
+ *                                          (starts again from rest) and one there from the start (rounding's baseline:
+ *                                          a contact later can turn it into degrees). REBASE_TRACE=1 prints per frame
  * CLOTH_WASM=<clothWasm.wasm> runs MagicaCloth on the WASM solver (src/engine/clothWasm.ts) instead of cloth.ts's.
  *
  * Run:
@@ -483,6 +489,92 @@ function runSmoke(costumesDir: string, clothDir: string, cids: string[]): void {
   if (fail > 0) process.exit(1);
 }
 
+/** The smoke test's sway (hips side to side, head turning, a kick) at frame f, on a rig's bones. */
+function swayRig(model: THREE.Object3D) {
+  let hips: THREE.Object3D | null = null, head: THREE.Object3D | null = null, rUpLeg: THREE.Object3D | null = null;
+  const sp: THREE.Object3D[] = [], skinned: THREE.SkinnedMesh[] = [];
+  model.traverse((o) => {
+    const n = (o.userData.__origName as string) || o.name;
+    if (/_Hips$/.test(n)) hips = o;
+    if (/_Head$/.test(n)) head = o;
+    if (/_RUpLeg$/.test(n)) rUpLeg = o;
+    if (/_SP_/.test(n)) sp.push(o);
+    if ((o as THREE.SkinnedMesh).isSkinnedMesh) skinned.push(o as THREE.SkinnedMesh);
+  });
+  const rest = [hips, head, rUpLeg].map((o) => (o as THREE.Object3D | null) && { p: (o as THREE.Object3D).position.clone(), q: (o as THREE.Object3D).quaternion.clone() });
+  const q = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0);
+  return {
+    sp, skinned,
+    at(f: number) {
+      const s = Math.sin(2 * Math.PI * 1.5 * (f / 60));
+      if (hips) (hips as THREE.Object3D).position.copy(rest[0]!.p).x += 0.15 * s;
+      if (head) (head as THREE.Object3D).quaternion.copy(rest[1]!.q).premultiply(q.setFromAxisAngle(Y, THREE.MathUtils.degToRad(25 * s)));
+      if (rUpLeg) (rUpLeg as THREE.Object3D).quaternion.copy(rest[2]!.q).premultiply(q.setFromAxisAngle(X, THREE.MathUtils.degToRad(45 * Math.max(0, s))));
+    },
+  };
+}
+
+function runRebase(costumesDir: string, clothDir: string, cids: string[]): void {
+  let fail = 0;
+  for (const cid of cids) {
+    const clothPath = path.join(clothDir, `${cid}_cloth.json`);
+    if (!fs.existsSync(clothPath)) continue;
+    const json: CostumeClothJson = JSON.parse(fs.readFileSync(clothPath, "utf8"));
+    const rot = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 2.1), move = new THREE.Vector3(7.5, 0.6, -12);
+    // 0 the reference; 1 put down at (rot, move) mid-swing and rebased; 2 put down there without; 3 there from the start
+    // (the baseline: the same motion in another place, which float32 rounding alone makes differ)
+    const copies = [0, 1, 2, 3].map((k) => {
+      const root = new THREE.Group(), { model } = loadGlbRig(findGlb(costumesDir, cid));
+      root.add(model);
+      if (k === 3) { root.quaternion.copy(rot); root.position.copy(move); }
+      root.updateMatrixWorld(true);
+      return { root, cloth: createCostumeCloth(model, JSON.parse(JSON.stringify(json)))!, rig: swayRig(model) };
+    });
+    if (!copies[0].cloth) continue;
+    const trace: number[] = [], vtrace: number[] = [];
+    const worst = [0, 0, 0], worstBone = ["", "", ""], verts = [0, 0, 0], qa = new THREE.Quaternion(), qb = new THREE.Quaternion();
+    for (let f = 0; f < 110; f++) {
+      if (f === 45) for (const [k, c] of copies.entries()) {
+        if (k === 0 || k === 3) continue;
+        // (her root put down somewhere else, as the campus re-bases her onto the room she walks into)
+        c.root.quaternion.copy(rot); c.root.position.copy(move); c.root.updateMatrixWorld(true);
+        if (k === 1) c.cloth.rebase(rot, move);
+      }
+      for (const c of copies) { c.rig.at(f); c.root.updateMatrixWorld(true); c.cloth.update(1 / 60); }
+      if (f < 45) continue;
+      for (const k of [1, 2, 3]) {
+        const [a, b] = [copies[0].rig, copies[k].rig];
+        // (normalized: written from float32 particles, |q| is 1 ± 1e-7, and angleTo(q, q) would be 0.05°)
+        for (let i = 0; i < a.sp.length; i++) {
+          const d = THREE.MathUtils.radToDeg(qa.copy(a.sp[i].quaternion).normalize().angleTo(qb.copy(b.sp[i].quaternion).normalize()));
+          if (d > worst[k - 1]) [worst[k - 1], worstBone[k - 1]] = [d, `${(a.sp[i].userData.__origName as string) || a.sp[i].name}@${f}`];
+          if (k === 1 && d > (trace[f] ?? 0)) trace[f] = d;
+        }
+        for (let m = 0; m < a.skinned.length; m++) {
+          const pa = a.skinned[m].geometry.getAttribute("position").array, pb = b.skinned[m].geometry.getAttribute("position").array;
+          for (let i = 0; i < pa.length; i++) {
+            verts[k - 1] = Math.max(verts[k - 1], Math.abs(pa[i] - pb[i]));
+            if (k === 1) vtrace[f] = Math.max(vtrace[f] ?? 0, Math.abs(pa[i] - pb[i]));
+          }
+        }
+      }
+    }
+    if (process.env.REBASE_TRACE) {
+      console.log(`    rebased, worst bone per frame from 45 (°): ${trace.slice(45).map((d) => d.toFixed(3)).join(" ")}`);
+      console.log(`    rebased, worst vertex per frame from 45 (mm): ${vtrace.slice(45).map((d) => (d * 1000).toFixed(3)).join(" ")}`);
+    }
+    // at float32's rounding for the first frames after it (0.1°, 0.05 mm 14 m out) (a state left behind shows at once, by degrees mid-swing), and
+    // far from starting again after (a contact or a limit later can turn rounding into degrees, as in the baseline)
+    const early = Math.max(0, ...Array.from(trace.slice(45, 50), (d) => d ?? 0)), earlyV = Math.max(0, ...Array.from(vtrace.slice(45, 50), (d) => d ?? 0));
+    const ok = early < 0.1 && earlyV < 5e-5 && worst[0] <= 0.25 * Math.max(worst[1], 0.4) && verts[0] <= 0.25 * Math.max(verts[1], 4e-5);
+    if (!ok) fail++;
+    console.log(`  [${ok ? "OK  " : "FAIL"}] ${cid} (${copies[0].cloth.system}, chains=${copies[0].cloth.stats.chains}, m=${copies[0].cloth.stats.meshes}): ` +
+      `rebased: first 5 frames ${early.toFixed(4)}°, ${(earlyV * 1000).toFixed(4)} mm; all ${worst[0].toFixed(4)}° (${worstBone[0]}), vertices ${(verts[0] * 100).toFixed(4)} cm off; ` +
+      `there from the start: ${worst[2].toFixed(4)}°, ${(verts[2] * 100).toFixed(4)} cm; moved without: ${worst[1].toFixed(2)}°, ${(verts[1] * 100).toFixed(2)} cm`);
+  }
+  if (fail) process.exit(1);
+}
+
 const [, , cmd, ...rest] = process.argv;
 const mainRoot = fs.existsSync("public/assets/3d/costume") ? "." : path.resolve("../../..");
 const costumesDir = process.env.COSTUME_DIR ?? path.join(mainRoot, "public/assets/3d/costume");
@@ -493,10 +585,12 @@ if (process.env.CLOTH_WASM) await initClothWasm(fs.readFileSync(process.env.CLOT
 
 if (cmd === "oracle") {
   runOracle(costumesDir, clothDir, rest[0], rest[1], rest[2] === "--no-sim");
+} else if (cmd === "rebase") {
+  runRebase(costumesDir, clothDir, rest);
 } else if (cmd === "smoke") {
   const cids = rest.length > 0 ? rest : fs.readdirSync(costumesDir).filter((d) => d.startsWith("3d_costume_")).sort().slice(0, 20);
   runSmoke(costumesDir, clothDir, cids);
 } else {
-  console.error("Usage: cloth_check.mjs oracle <cid> <oracle.json> | smoke [cid ...]");
+  console.error("Usage: cloth_check.mjs oracle <cid> <oracle.json> | smoke [cid ...] | rebase <cid ...>");
   process.exit(2);
 }

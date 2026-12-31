@@ -491,7 +491,7 @@ Measured the same way after the change, over ±5 s skips, Play after 1–30 s pa
 the picture was ahead of the audio by 0 ms and stepped back 0 times in every case. It started 119–206 ms after the key
 with the default buffer, 520–660 ms with the large one, and 45–628 ms with the CPU slowed 4× (two default-buffer skips
 fell back to the 300 ms rule there). Steady playback is unchanged: 300 frames, none still or backwards, 9 ms behind the
-audio, as on `main`. [Video, before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/seek-stutter-before-after.mp4)
+audio, as on `main`. [Video, before and after](https://assets.hasu-archive.com/docs/media/seek-stutter-before-after.mp4)
 (the large buffer, 48:20). Safari, iOS browsers and Firefox weren't measured (Playwright's WebKit is killed at launch
 on this Mac): there the hold ends once `currentTime` has moved 20 ms at a steady pace. `--mute-audio` runs can't show
 any of this: muted, the audio's clock runs at once.
@@ -534,12 +534,23 @@ streams too (below).
   camera.json while they're on air: the cameraman (type 4, `Prefabs/Camera/Cameraman` ReceivePacket `[position,
   rotation, fov, bool]` at 30 Hz) and the virtual camera (type 3), in one of two forms: `Prefabs/Camera/VirtualCamera`'s
   ReceivePacket, same layout (wm-20231102, wm-20231116), or `VirtualCameraContainer.ReceiveTransform`, ALST's packed
-  position and rotation longs with no fov, so the viewer's 40° (wm-20231231 and the 2025 streams). 11 of the 61 cut to
-  the virtual camera. `mrs_export.py --camera-only` rewrites only camera.json and the index's `cameras` / `camera` on
-  the index's stored clock (2026-12-28; it gives wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
-  for byte). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
+  position and rotation longs (wm-20231231 and the 2025 streams), with its fov as `ReceiveFoV` (a byte, vertical
+  degrees: ALST's `Fov` SyncProperty), one value buffered at every segment's start and never changed. Until
+  2026-12-31 the exporter missed it and the viewer used its 40° default: right for 103期2月度, 3月度 and 104期OPENING,
+  but the recordings say 60° (103期11月度, 12月度), 80° (1月度), 35° (the play-off's exhibition, 105期OPENING), 38°
+  (wm-20231231) and 41° (the 2025 With×MEETS that cut to it). 11 of the 61 With×MEETS cut to the virtual camera. `mrs_export.py --camera-only` rewrites only camera.json and the index's `cameras` / `camera` on
+  the index's stored clock (2026-12-28; it gave wm-20231116's, wm-20231231's, wm-20250310's and wm-20250510's files byte
+  for byte; since it reads `ReceiveFoV`, wm-20231231's and wm-20250310's gain their `virtualFov`, #939). It was written for fes-20231228 and fes-20240131: their index said `camera: true` (fes-20240131 also
   `props: 1`) but neither file was in the bucket, so On air fetched a 404 and held the view. Both now have them (28
   and 133 switcher changes; fes-20240131's props.json from `--room-only`, its one prop hidden throughout).
+  The other 13 MRS Fes×LIVEs' recordings carry the switcher too (every segment buffers `SyncDynamicCamera`), but
+  their exports had no camera.json, so on 2026-12-31 the same `--camera-only` run gave them theirs (7 to 201
+  switcher changes, 3 to 18 fixed cameras; 6 of them cut to the virtual camera). The switcher sits on Timeline
+  (the song's camera) for 35–58% of 11 of them, 62% of the play-off's exhibition and 97% of the play-off, and none of
+  these lives' song timelines are in the dump. There On air shows the switcher's last fixed, virtual, cameraman or
+  Target shot before the cut (`OnAirCamera.heldShot`, the same after a seek or a shared link as in playback; 撫子祭 and
+  A Day in Summer Light too), and the viewer's note says "Song cameras aren't in the game data." once On air is picked;
+  the rest is the recording's own fixed, Target and virtual cameras.
   Motion is 30 fps from the ReceiveMotion streams (2024 on); the four 2023 SyncMotionData ones send
   about 18–20 samples a second (index.json fps 15 or 29). The video offset comes from `mrs_audio_sync.py --search 900` (2024-12-14: video − timeline =
   −539.56 s, against `unixtime_live_rec_started` − `live_start_time` = 539.44 s); `live_lip_sync.py` then checks
@@ -954,7 +965,7 @@ MC `subs.json`) holds its songs' lines, each mora with a start and length on the
     updated, reopened or rejected ones out (applied ones stay); `apply` downloads each live's
     `karaoke.json` fresh from the bucket into `public/assets/` and applies the log (lines found by song, text and `n`;
     a fixed line keeps the report ids in `fx`); after the user's OK, `upload --yes` sends them with
-    `upload_assets_gcs.sh` (new `src/assetVersions.ts`) and marks applied only the reports whose fix is in the file (a
+    `upload_assets.py` (new `src/assetVersions.ts`) and marks applied only the reports whose fix is in the file (a
     skipped one stays accepted, and `apply` says why); `pr`, on a branch of your own, commits the log and the versions
     and lists that upload's fixes. The fix shows once that PR deploys. `karaoke_align.py` applies the log again after re-timing a song. The
     viewer's preview and the script apply a fix the same way (`scripts/karaoke_fixes_cases.json`, tested in CI by both).
@@ -1836,7 +1847,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   partial one lacks, and the plain floor view (where tracks don't apply) look as the rest; where a track exists it
   writes the same values. An inference for the lives the dump lacks, approved on seeing it: without it, Kozue in Trick &
   Cute (fes-20231030, 905–907 s, arms raised over a tipped-back head) had a hard painted shadow across her mouth and
-  under her bangs ([before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/live-concert-face-shadow-2026-12-19.png);
+  under her bangs ([before and after](https://assets.hasu-archive.com/docs/media/live-concert-face-shadow-2026-12-19.png);
   the broadcast has the curtain closed there, and no close-ups once it opens). Body,
   skin and hair tracks vary by song and aren't inferred. With×MEETS rooms (no timelines) keep the materials' values.
 - **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
@@ -2725,8 +2736,7 @@ work, and the traps:
   `scripts/costume_thumbs_receiver.py`; `scripts/render_costume_thumbs.mjs --site <dev server> --ids …` runs the
   driver in headless Chrome (all 467 in 17 minutes on 2026-12-18 against a local dev server serving the local
   store, `VITE_ASSET_BASE_URL` unset; renders are byte-identical run to run). Upload with
-  `upload_assets_gcs.sh live/costume-thumb`, or just the changed files with `gcloud storage cp` and
-  `update_asset_versions.py`. The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
+  `uv run scripts/upload_assets.py live/costume-thumb` (unchanged files aren't sent again). The driver hides the foot shadow (a dark blob without the floor), pins the Game quality
   step (so the page's automatic quality or data saver can't change them) and plays the 2 s before t so the cloth has
   settled (update(t) alone steps it by 0 s: unsimulated, long sleeves sticking out behind her).
   They're pictures of the viewer at the time. The 467 were rendered 2026-12-09 to 12-11; `3d_costume_3018102201`
@@ -2793,7 +2803,11 @@ work, and the traps:
   hashes were recorded. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded. On 2026-12-30 (#913) `LiveStage.ts`'s `timedReady` and `needsUpdate` gained the on-air camera's
   files, which only On air reads: four re-rendered (`3d_costume_1001102101`, `2003103204`, `3013103308`, `3033105204`)
-  matched the bucket's (0 changed), and its hash was updated.
+  matched the bucket's (0 changed), and its hash was updated. On 2026-12-31 (#938) the cloth solvers gained `rebase`,
+  which nothing calls while drawing (`cloth.ts`, `clothWasm.ts`, `utjSpringBone.ts`, `headGraft.ts`; the WASM module
+  gained `cloth_rebase`, and its output was otherwise bit-identical to the old one's over 110 swaying frames on 13
+  MagicaCloth costumes). Four re-rendered (`3d_costume_1001102101`, `3021102106`, `3027104307`, `1005103209`) matched
+  the bucket's (0 changed), and the four files' hashes were updated.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client
@@ -2854,6 +2868,15 @@ runs the WASM one; 2026-12-29, the four 50 Hz captures in `.inspect-tmp/cloth50/
   (`update(0)` after a small step back) carries the cloth rigidly with its center. After a reset, both the velocity
   and the share of the simulation shown ramp in over `stabilizationTime` (0.1 s), the velocity weighted twice per step
   as in MagicaCloth.
+- **A rigid move of the world** (`CostumeCloth.rebase`, #938, 2026-12-31): the campus walk's seamless doorways move her
+  into the next room's space between two frames, a turn about the vertical and a shift. `rebase(rot, move)` moves
+  everything a cloth remembers in world space by the same motion, so it goes on as it was instead of starting from rest:
+  in the TS solver, the WASM one (`cloth_rebase`; a module built before it resets) and the UTJ spring bones.
+  `scripts/cloth_check.ts rebase` checks it on real costumes. All 24 of a sample (13 MagicaCloth, 11 UTJ) stay close to
+  an unmoved copy for the first 5 frames: within 0.03° and 0.012 mm on the TS solver (float32 rounding 14 m out) and
+  within 0.002° on the WASM one (doubles). Moved without a rebase, they're 28–62° and up to 21 cm off. On the TS solver,
+  a contact later in the swing can turn that rounding into 3–5° (3 of the 24), as it does for a copy that stood there
+  from the start.
 - **Seeks and links** (`LiveStage.update`, #538): the cloth steps with the clock. A jump (over 0.25 s ahead, or back) or
   a drag of the play bar (scrub LOD, #167) resets it to the frame's animated pose: the game's reset state, which the game
   itself never shows, since it never seeks. In play the reset stays (the cloth settles as it plays on). Landing paused (a
@@ -3237,10 +3260,10 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
     (`MeshClothSim.captureBuildPose`, a second rotation fit for draped particles). Kept whole, that relief still stood
     the panel up (its layers sit several centimetres over the skirt under them); the user picked a quarter of it
     (`DRAPE_RELIEF`) from renders at 1, ½, ¼ and 0
-    ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-relief.jpg)). With nothing draped
+    ([sheet](https://assets.hasu-archive.com/docs/media/skirt-pleats-relief.jpg)). With nothing draped
     the drawing takes the game's path unchanged (Tsuzuri standing: 0 of 810,000 pixels differ). Before and after,
     Tsuzuri's link and Sayaka's `3001103209` seated:
-    [sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-before-after.jpg). Bone
+    [sheet](https://assets.hasu-archive.com/docs/media/skirt-pleats-before-after.jpg). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
     vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37), and `3019102201`'s skirt
     already collides by its links (MagicaCloth's edge mode, between chains too), so no setting is left to keep that skin
@@ -3253,7 +3276,7 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
       none of its moving particles is ahead of the hips between the knees and the lap. Each was rendered seated
       (`mot_00_20940`, `mot_00_20440`, held at 5 s) with the drape on and off (dev `?drape=0`) and measured on its own
       leg colliders. Draped, the cardigan's front stood out flat over the lap like a lid
-      ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
+      ([sheet](https://assets.hasu-archive.com/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
       moved at most 3.4 cm (clearance over the thighs median 1.1 → 1.2 cm) and `2007901101`'s not at all; the tailcoat's
       front flaps lifted off the lap (up to 5.7 cm; vertices inside a leg collider 13 → 20). So a cloth's front has to
       reach a tenth of the way down the thighs (`DRAPE_HEM`); the shortest skirt's reaches 13% (`3021102203`). Its
@@ -3479,8 +3502,8 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
   switcher's fixed, virtual and cameraman cameras, its Timeline cuts to the song's camera, its Target shots following a
   member), Song the song's own timeline camera alone (the lives with `timelineCameras`: fes-20251031, fes-20260330, and
   fes-20251228 since 2026-12-30);
-  With×MEETS and seven Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131,
-  since 2026-12-28).
+  With×MEETS and all 20 Fes×LIVEs have Stream (camera.json: the five ALST concerts and fes-20231228 and fes-20240131
+  since 2026-12-28, the other 13 MRS concerts since 2026-12-31).
   The song cameras' base points and the Target shots read the
   bones of whoever dances the parts they track (`Performance.boneAt` away from the playhead), so with the same members
   dancing they frame as the stream does; a part no one dances is missing to them (the game's missing-member fallback).

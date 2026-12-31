@@ -7,10 +7,10 @@
  * page was in the background meanwhile (its time includes that, so it's kept out of the percentiles);
  * "left", closed before the first view. A page hidden while loading waits: people switch apps and come back.
  *
- * Bytes: storage.googleapis.com sends no Timing-Allow-Origin, so Resource Timing gives the bucket's files
- * durations but every size reads 0. Then a fetch tap's Content-Length of each cross-origin response stands in
- * (cache hits included; <img> and <audio> loads, which don't use fetch, have none). Where the bucket's entries
- * do carry sizes (the CDN sending the header), those are used and the tap isn't (`bytesFrom`).
+ * Bytes: a host without Timing-Allow-Origin (storage.googleapis.com, before the move to R2) leaves Resource Timing with
+ * durations but every size 0. Then a fetch tap's Content-Length of each cross-origin response stands in (cache hits
+ * included; <img> and <audio> loads, which don't use fetch, have none). Where the entries do carry sizes (R2's domain
+ * sends the header), those are used and the tap isn't (`bytesFrom`).
  *
  * Earlier pages in the same tab that ended without closing (killed or discarded: src/tabEnds.ts) ride along as `ended`,
  * with how this page was opened (`nav`).

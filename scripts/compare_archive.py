@@ -21,14 +21,13 @@ Pick the times by what you're checking: a song on the stream's camera matches sh
 docs/live-viewer.md); a damped shot only matches when played in from its clip start, and the viewer loads each
 time cold (a seek), so a shot that eases in can sit off from the video for its first seconds.
 
-Usage (sandbox off: Chrome and gcloud):
+Usage (sandbox off: Chrome and R2):
   uv run --with pygltflib --with numpy --with pillow python -I scripts/compare_archive.py fes-20260330 \
       --times 1615,2900 [--check-sync] [--picture-lead 0.31] [--view onair] [--site http://127.0.0.1:5173/] [--params "cast=…"] [--settle MS] [--out DIR]
 """
 from __future__ import annotations
 
 import argparse
-import base64
 import hashlib
 import subprocess
 import sys
@@ -40,7 +39,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fetch_archive_video import index_json, store, stream_of  # noqa: E402
-from withmeets_tv_images import BUCKET, ROOT, Video  # noqa: E402
+import r2  # noqa: E402
+from withmeets_tv_images import ROOT, Video  # noqa: E402
 
 SITE = "https://coolguy5530.github.io/hasu-web-reader/"
 CACHE = ROOT / ".inspect-tmp" / "archive-compare"
@@ -50,18 +50,14 @@ CELL_W = 640
 MIN_CORRELATION = 0.8  # below this the best lag is noise (silence, an MC pause)
 
 
-def same_as_bucket(local: Path, url: str) -> bool:
-    """Whether a local copy is the bucket object (its MD5: a metadata read, no download)."""
-    try:
-        md5 = subprocess.run(["gcloud", "storage", "objects", "describe", url, "--format=value(md5_hash)"],
-                             capture_output=True, text=True, check=True).stdout.strip()
-    except subprocess.CalledProcessError:
-        return False
+def same_as_bucket(local: Path, key: str) -> bool:
+    """Whether a local copy is the R2 object (its MD5, the ETag: a listing, no download)."""
+    etag = next((o.etag for o in r2.list_objects(key) if o.key == key), "")
     h = hashlib.md5()
     with open(local, "rb") as f:
         while chunk := f.read(1 << 24):
             h.update(chunk)
-    return base64.b64encode(h.digest()).decode() == md5
+    return h.hexdigest() == etag
 
 
 def decode(src: Path, start: float, seconds: float) -> np.ndarray:
@@ -91,13 +87,14 @@ def archive_clip(audio: Video, start: float, end: float, dest: Path) -> float:
 def measure_offset(live: str, hls_dir: str, t: float, tmp: Path) -> tuple[float, float]:
     """(viewer time − video time of the same sound, correlation) around t."""
     local = store() / "live" / live / "audio.m4a"  # the local store's copy if it's the bucket's, else one cached once
-    if not local.is_file() or not same_as_bucket(local, f"{BUCKET}/live/{live}/audio.m4a"):
+    if not local.is_file() or not same_as_bucket(local, f"live/{live}/audio.m4a"):
         local = CACHE / live / "audio.m4a"
     if not local.exists():
         local.parent.mkdir(parents=True, exist_ok=True)
         print(f"downloading {live}/audio.m4a (once) …", flush=True)
-        subprocess.run(["gcloud", "storage", "cp", f"{BUCKET}/live/{live}/audio.m4a", str(local)], check=True,
-                       capture_output=True)
+        tmp = local.with_name(".audio.m4a.part")  # moved into place whole: a failed download isn't taken for a copy
+        tmp.write_bytes(r2.get_decoded(f"live/{live}/audio.m4a"))
+        tmp.replace(local)
     span, slack = 30.0, 3.0
     start = max(slack, t - span / 2)
     clip = tmp / "archive_audio.mp4"

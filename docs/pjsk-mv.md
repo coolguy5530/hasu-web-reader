@@ -885,9 +885,9 @@ Fixed from it, in this order (each from the game's programs or code, checked aga
     nodes keep their own layers, which the player draws by. 0662's curtain effect clips animate a controller's
     `m_Enabled`, which changes nothing (the class has no messages to run).
   - **Checked** against the official videos (2026-12-26, `compare_mv.py`; grids
-    [0268](https://storage.googleapis.com/hasu-archive-docs/docs/media/mv398/0268-copytransform.jpg),
-    [0474](https://storage.googleapis.com/hasu-archive-docs/docs/media/mv398/0474-copytransform.jpg),
-    [0091](https://storage.googleapis.com/hasu-archive-docs/docs/media/mv398/0091-camera-select.jpg)): ノンブレス・オブリージュ's
+    [0268](https://assets.hasu-archive.com/docs/media/mv398/0268-copytransform.jpg),
+    [0474](https://assets.hasu-archive.com/docs/media/mv398/0474-copytransform.jpg),
+    [0091](https://assets.hasu-archive.com/docs/media/mv398/0091-camera-select.jpg)): ノンブレス・オブリージュ's
     息が詰まる speech balloons and KILLER's clover and pixel backdrops (with its ガンバレ! card) sit in front of the camera as
     the video has them, and ドラマツルギー's main monitor (MV camera only) shows behind the band. 0402, and 0484 / 0490 for the
     planar reflection, match too; 0002 and 0054 are unchanged.
@@ -1448,7 +1448,7 @@ every week or two. The export isn't a one-off batch. A recurring job (updated 20
   (Unity: `MvBake`, the camera, faces, audio), `pjsk_mv_package.py`, `export_pjsk_mv_{stage,effects,post,items}.py`,
   `export_pjsk_jackets.py`, `build_pjsk_mv_index.py`; then the checks (a clip that doesn't play fails the bake;
   `compare_mv.py` where an official video exists).
-- **Publishes**: `upload_assets_gcs.sh` for the MV's folders (which also runs `update_asset_versions.py`), the index,
+- **Publishes**: `upload_assets.py` for the MV's folders (which also runs `update_asset_versions.py`), the index,
   and a deploy, so the archive shows the new MV with no one touching it. This
   writes to the bucket unattended, so the user's go-ahead for the standing job comes first (CLAUDE.md, "Workflow").
 - **Says when it fails**: an MV that fails is left out of the index, rather than shipped half-made, and reported (a

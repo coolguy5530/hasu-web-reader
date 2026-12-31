@@ -1,9 +1,9 @@
 {
   "displayName": "hasu R2: mirror run failed",
-  "documentation": { "content": "A run of the GCS to R2 mirror (Cloud Run job hasu-r2-sync) ended with errors: some files didn't reach R2, or deletes were refused (over --max-deletes). Until fixed, R2 can lack files the bucket has; update_asset_versions.py refuses to write new versions over a failed sync, but the hourly run's failures surface only here. Its log line has the first errors (jsonPayload.event=\"r2-sync\" AND severity=\"ERROR\"). docs/asset-server.md, \"Cloudflare R2\".", "mimeType": "text/markdown" },
+  "documentation": { "content": "A run of the GCS to R2 mirror of the campus walk's builds (Cloud Run job hasu-campus-sync, campus-web/ only since #755) ended with errors: some files didn't reach R2, or deletes were refused (over --max-deletes). Until fixed, R2 can lack a build the bucket has, and the beta's campus-full.html may name it. Its log line has the first errors (jsonPayload.event=\"r2-sync\" AND severity=\"ERROR\"). docs/asset-server.md, \"Cloudflare R2\".", "mimeType": "text/markdown" },
   "combiner": "OR",
   "conditions": [{
-    "displayName": "a hasu-r2-sync run with errors",
+    "displayName": "a hasu-campus-sync run with errors",
     "conditionThreshold": {
       "filter": "metric.type=\"logging.googleapis.com/user/hasu_r2_sync_errors\" AND resource.type=\"cloud_run_job\"",
       "aggregations": [{ "alignmentPeriod": "3600s", "perSeriesAligner": "ALIGN_DELTA", "crossSeriesReducer": "REDUCE_SUM" }],

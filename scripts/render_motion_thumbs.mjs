@@ -10,7 +10,7 @@
 //   node scripts/render_motion_thumbs.mjs --site http://127.0.0.1:5471/ [--ids mot_00_00010,…] [--limit 20] [--all]
 // Writes into the main checkout's public/assets/3d/motion_thumbs/ (the local store, the bucket's layout; --out for
 // another folder) and leaves out motions already there unless --all. Upload with
-// scripts/upload_assets_gcs.sh 3d/motion_thumbs.
+// uv run scripts/upload_assets.py 3d/motion_thumbs.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
