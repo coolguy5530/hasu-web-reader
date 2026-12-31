@@ -787,7 +787,9 @@ story's.
   touches the lake's region (make_lake.py's: x −310 to −95, z −265 to −40 in the reference's space), its copies of stage
   38's ground there (`campus_*`) too (the Unity walk left those to the campus round its lake; a minigame's scene here is
   its own), loaded by `ReferenceOutdoor.load`'s pick (referenceOutdoor.ts) and drawn with the reference's own
-  programs in its day: its water (its `m3` shader), streams, the lakeside's pier, its land, reed bank and pond garden, in
+  programs in its day, without its shadow maps (`castShadows`' depth programs don't build for its `m121`, which defines
+  `HAS_NORMAL` itself: #900): its water (its `m3` shader), streams, the lakeside's pier, its land, reed bank and pond
+  garden, in
   the walk's space (referenceSpace.ts's shift); her feet on the pier by one ray down there (no floor built: she doesn't
   walk), and a build left before it's done stops its downloads (`CampusMinigame.abandon`). What's missing next to the Unity walk's: its trees (the reference
   viewer's instanced trees, index.json's `trees`, which the walk doesn't draw yet) and its sky (its program wants the

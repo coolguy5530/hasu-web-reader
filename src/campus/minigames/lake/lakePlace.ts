@@ -25,6 +25,8 @@ export class LakePlace {
       out = await ReferenceOutdoor.load(coarse, signal, { name: "lake", meshes: inLake });
       out.setMood("Day");
       scene.add(out.group);
+      // (no shadow maps, unlike the walk's reference buildings: referenceShadows.ts's depth programs don't build for one of
+      // the lake's, which defines HAS_NORMAL itself: #900)
       await warmUp(renderer, out.group, camera, scene, { stop: () => signal.aborted });
       if (signal.aborted) return null;
       const lake = new LakePlace(out);
