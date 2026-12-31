@@ -4,6 +4,7 @@ import { Ground } from "./ground";
 import { createPortalRenderer, INSET, swung, type Portal, type PortalLook } from "./portals";
 import { disposeReferenceRoom, loadReferenceRoom, sizeRoomTextures, type LoadedRoom, type RoomManifest, type RoomMeta } from "./referenceRoom";
 import { HORIZON, byUrgency, roomBytes, share, speedometer, urgency, type Want } from "./roomScheduler";
+import { onCap, openStairs, stairCaps, stairPartner, type StairCap } from "./stairs";
 import { DOOR_SPECS, SCENE_TO_SUITE, SUITES, localToSuite, solveSuite, suiteToLocal, type Frame, type SolvedSuite } from "./suiteLayout";
 
 /**
@@ -27,8 +28,12 @@ import { DOOR_SPECS, SCENE_TO_SUITE, SUITES, localToSuite, solveSuite, suiteToLo
  * the camera comes into a room only through an open doorway, never through a wall (`cameraMay`), so no room that's here
  * is ever seen from outside, where only its doorways would show it.
  *
- * Not yet (later parts of item 26): the open stairs (the club building's lobby up to the 2F hallway, the classroom
- * corridor up the school stairs), the dorm's stair hand-off between its two floors, the campus's doors.
+ * The open stairs (the club building's lobby up to the 2F hallway, the classroom corridor up the school stairs: the
+ * reference's passages, stairs.ts) have no doorway: the two rooms they join are drawn together, in the stage's scene
+ * while the camera's in either, else in one scene of their own, and each counts everywhere in its box (the reference's
+ * `_beyondDoor` passes them by), its stairwell's cap gone while the other's here.
+ *
+ * Not yet (later parts of item 26): the dorm's stair hand-off between its two floors, the campus's doors.
  */
 
 /**
@@ -47,10 +52,12 @@ const AT_ONCE = 2; // loads
 const SHARPEN = 3; // s: only rooms she could be in this soon get larger textures
 const PLAN_MS = 200; // between two looks at which rooms are needed
 const RETRY_MS = 8000; // a room that failed to load is not tried again by itself for this long
-const ONE_FLOOR = 0.5; // higher or lower than this she's on her way to another floor, not to a door of this one
+const BEYOND = 2; // s: how much later than its door a room counts that's reached through another (up the stairs, or behind it)
+const PASSAGE_RISE = 3.5; // m: how far above or below a door she may be and still be on its floor, by the stairs
 const SWITCH = 0.2; // she changes rooms this far behind a door plane, past the shut leaf modelled there
 const JAMB = 0.06; // the camera keeps this far from the jambs, or it would look past the picture's edge
 const DOOR_MARGIN = 0.35, PAD = 0.25; // reach of an open doorway on either side
+const SILL_STEP = 0.05; // m between the probes across an open stairway's threshold (bridge)
 const HEADROOM = 1; // a level surface closer than this to a room's top is its ceiling, not a floor
 const DOOR_HEIGHT = 2.05, DOOR_COLOR = 0x7b563a, DOOR_SWING = 1.48; // where DOOR_SPECS says nothing
 /** How a doorway is shown, beyond DOOR_SPECS (the reference's DOOR_LOOKS): fit, only the clear opening of the shut door is covered. */
@@ -92,8 +99,10 @@ interface StreamRoom {
   loaded: LoadedRoom | null;
   /** Its own surfaces, built in its own space and placed beside the room she's in. */
   ground: Ground | null;
-  /** The scene it's drawn in while she's in another room (with its lamps and its background). */
-  side: THREE.Scene | null;
+  /** The scene it's drawn in: the stage's (its group in `host`), or one of its own (and the room up or down its stairs'). */
+  scene: THREE.Scene | null;
+  /** What stands where its open stairs lead on (stairs.ts), in its own space: not there while they're open. */
+  caps: StairCap[];
   /** The clip plane its materials share ([0]: NO_CLIP, or a doorway's while its picture is drawn). */
   clip: THREE.Plane[];
   abort: AbortController;
@@ -108,11 +117,15 @@ interface StreamDoor {
   id: string;
   aSlot: string;
   bSlot: string;
+  /** Open stairs (stairs.ts): no mark, no leaf, no picture; its rooms are drawn together. */
+  passage: boolean;
   /** In suite space: its middle, its floor, the heading out of room a, its width. */
   world: { x: number; y: number; z: number; out: number; w: number };
   spec: DoorLook;
   /** Which room its open leaf swings into. */
   leafSide: "a" | "b";
+  /** The side its mark and leaf were made for (hostOf), null for none. */
+  host: "a" | "b" | null;
   mark: THREE.Mesh | null;
   reveal: THREE.Mesh | null;
   leaf: THREE.Mesh | null;
@@ -143,6 +156,12 @@ export class SuiteStream {
   private doorGroup = new THREE.Group();
   /** The room the camera's in, drawn in the stage's scene (the others in scenes of their own, seen through doorways). */
   private view: string;
+  /** The scenes of the rooms the camera's not in, one for a room and the room up or down its stairs: by the first slot's name. */
+  private sides = new Map<string, THREE.Scene>();
+  /** The open stairways' thresholds where their rooms' floors don't meet (bridge), in her floor with the rooms. */
+  private sills: Ground[] = [];
+  /** Each room up or down the open stairs from another (stairs.ts), both ways. */
+  private stairs = new Map<string, string>();
   private failed = new Map<string, number>();
   private speed = speedometer();
   private planAt = 0;
@@ -178,17 +197,21 @@ export class SuiteStream {
     // (the room she's in as large as the budget's textures go: on a phone 512 px, as the reference's)
     sizeRoomTextures(active.group, this.budget.maxTex);
     this.rooms.set(activeSlot, {
-      slot: activeSlot, sceneId: active.meta.id, meta: active.meta, state: "ready", loaded: active, ground: activeGround, side: null,
-      clip: this.clipOf(active), abort: new AbortController(), maxTex: this.budget.maxTex, bytes: this.estimate(active.meta, this.budget.maxTex),
-      lastUsed: performance.now(),
+      slot: activeSlot, sceneId: active.meta.id, meta: active.meta, state: "ready", loaded: active, ground: activeGround, scene: null,
+      caps: stairCaps(active.group), clip: this.clipOf(active), abort: new AbortController(), maxTex: this.budget.maxTex,
+      bytes: this.estimate(active.meta, this.budget.maxTex), lastUsed: performance.now(),
     });
     for (const d of this.layout.doors) {
-      if (d.passage) continue; // (the open stairs: a later part)
       const spec = doorSpec(d.id, d.world.w ?? Math.min(d.a.w, d.b.w));
       this.doors.push({
-        id: d.id, aSlot: d.a.room, bSlot: d.b.room, world: { ...d.world, w: Math.min(d.world.w, spec.w, spec.a.w, spec.b.w) }, spec,
-        leafSide: spec.swing < 0 || spec.slide ? "a" : "b", mark: null, reveal: null, leaf: null, openSince: null, forced: false,
+        id: d.id, aSlot: d.a.room, bSlot: d.b.room, passage: d.passage,
+        world: { ...d.world, w: d.passage ? d.world.w : Math.min(d.world.w, spec.w, spec.a.w, spec.b.w) }, spec,
+        leafSide: spec.swing < 0 || spec.slide ? "a" : "b", host: null, mark: null, reveal: null, leaf: null, openSince: null, forced: false,
       });
+    }
+    for (const slot of Object.keys(this.layout.placed)) {
+      const other = stairPartner(this.layout.doors, slot);
+      if (other) this.stairs.set(slot, other);
     }
     this.reframe();
     this.placeAll();
@@ -230,20 +253,42 @@ export class SuiteStream {
     this.syncScenes();
     this.joined = null;
   }
-  /** The room the camera's in into the stage's scene, every other one into a scene of its own (with its lamps and background). */
+  /** The room up or down a room's open stairs, if it's here (stairs.ts), or null. */
+  private partner(slot: string): string | null {
+    const other = this.stairs.get(slot) ?? null;
+    return other && this.ready(other) ? other : null;
+  }
+  /** A room and the room up or down its stairs, if that's here. */
+  private withStairs(slot: string): string[] {
+    const other = this.partner(slot);
+    return other ? [slot, other] : [slot];
+  }
+  /** The rooms drawn in the stage's scene: the one the camera's in, and the one up or down its stairs. */
+  private here(): string[] { return this.withStairs(this.view); }
+  /**
+   * The room the camera's in and the one up or down its stairs into the stage's scene, every other one into a scene of
+   * its own, shared with the room up or down its stairs (the reference's `_syncScenes`); a room's stairwell cap gone while
+   * that room is here. One room's lamps light a scene (each room carries its own): the camera's, else the first.
+   */
   private syncScenes() {
+    const here = new Set(this.here()), lit = new Set<THREE.Object3D>();
     for (const r of this.rooms.values()) {
       if (r.state !== "ready" || !r.loaded) continue;
-      if (r.slot === this.view) {
-        if (r.loaded.group.parent !== this.host) this.host.add(r.loaded.group);
-        continue;
+      openStairs(r.caps, !!this.partner(r.slot));
+      let parent: THREE.Object3D = this.host, scene: THREE.Scene | null = null;
+      if (!here.has(r.slot)) {
+        const key = this.withStairs(r.slot).sort()[0];
+        scene = this.sides.get(key) ?? null;
+        if (!scene) this.sides.set(key, (scene = new THREE.Scene()));
+        parent = scene;
       }
-      if (!r.side) {
-        r.side = new THREE.Scene();
-        r.side.background = r.loaded.background;
-      }
-      if (r.loaded.group.parent !== r.side) r.side.add(r.loaded.group);
+      if (r.loaded.group.parent !== parent) parent.add(r.loaded.group);
+      r.scene = scene;
+      const first = scene ? !lit.has(scene) : r.slot === this.view;
+      if (first && scene) { lit.add(scene); scene.background = r.loaded.background; }
+      for (const o of r.loaded.group.children) if ((o as THREE.Light).isLight) o.visible = first;
     }
+    for (const [key, scene] of this.sides) if (!scene.children.length) this.sides.delete(key);
   }
 
   // ---- her floor ---------------------------------------------------------------------------------------------------
@@ -267,12 +312,20 @@ export class SuiteStream {
   /**
    * Which of a room's surfaces count where (Ground.setAccept): through an open doorway her walls don't stop her (its
    * shut leaf is modelled there), and a room counts only on its own side of its open doorways, where it overlaps another.
+   * Open stairs fence in neither room (the reference's `_beyondDoor`), and a stairwell's cap isn't there while they're open.
    */
   private acceptFor(slot: string) {
+    // (made again by placeAll whenever a room comes or goes or the frames change: what it needs is worked out once here)
+    const caps = this.partner(slot) ? this.rooms.get(slot)?.caps ?? [] : [], local = new THREE.Vector3();
+    const f = this.rel(slot), cos = Math.cos(f.yaw), sin = Math.sin(f.yaw);
     return (p: THREE.Vector3, level: boolean): boolean => {
+      if (caps.length) {
+        const dx = p.x - f.x, dz = p.z - f.z; // (suiteToLocal: into the room's own space)
+        if (onCap(caps, local.set(dx * cos - dz * sin, p.y - f.y, dx * sin + dz * cos), level)) return false;
+      }
       for (const d of this.doors) {
         if (d.aSlot !== slot && d.bSlot !== slot) continue;
-        if (!this.passable(d)) continue;
+        if (d.passage || !this.passable(d)) continue;
         const { n, t, y } = this.doorLocal(d, p.x, p.z), mine = d.aSlot === slot ? -n : n; // (> 0 on this room's side)
         const inDoor = Math.abs(t) <= d.world.w / 2 + 0.05 && Math.abs(n) <= DOOR_MARGIN && p.y > y - 0.3 && p.y < y + d.spec.h + 0.2;
         if (inDoor && !level) return false; // (the shut leaves and the wall round them)
@@ -282,29 +335,56 @@ export class SuiteStream {
       return true;
     };
   }
-  /** Her floor and walls: the rooms that are here, each on its own side of its open doorways. */
+  /** Her floor and walls: the rooms that are here, each on its own side of its open doorways, and its open stairways' thresholds. */
   get walkable(): Ground {
     if (!this.joined) {
       const grounds = [...this.rooms.values()].filter((r) => r.state === "ready" && r.ground).map((r) => r.ground!);
-      this.joined = Ground.join(grounds);
+      // (the thresholds measured again over the rooms here now)
+      for (const sill of this.sills) sill.dispose();
+      this.sills = this.doors.filter((d) => d.passage && this.passable(d)).map((d) => this.bridge(d, Ground.join(grounds))).filter((g) => !!g);
+      this.joined = Ground.join([...grounds, ...this.sills]);
     }
     return this.joined;
+  }
+
+  /**
+   * A floor for an open stairway's threshold where its two rooms' floors don't meet (the school stairs' and the
+   * corridor's are 10 cm apart), or null where they do (the club's, on its lower flight): along three lines across the
+   * doorway (its middle and 10 cm in from each side), every SILL_STEP within the reference's `_inThreshold` reach, the
+   * floorless stretch at the door's height, a little wider. The reference lets you stand anywhere in an open threshold;
+   * here it's only that stretch, so a flight's own steps stay her floor. Never drawn; in the door's own frame.
+   */
+  private bridge(d: StreamDoor, floors: Ground): Ground | null {
+    const r = this.doorRel(d), s = Math.sin(r.out), c = Math.cos(r.out), reach = DOOR_MARGIN + PAD, side = d.world.w / 2 - 0.1;
+    let lo = Infinity, hi = -Infinity;
+    for (const t of [-side, 0, side]) {
+      for (let n = -reach; n <= reach + 1e-6; n += SILL_STEP) {
+        if (floors.floorAt(r.x + n * s + t * c, r.z + n * c - t * s, r.y) === null) [lo, hi] = [Math.min(lo, n), Math.max(hi, n)];
+      }
+    }
+    if (lo > hi) return null;
+    const from = Math.max(-reach, lo - SILL_STEP), to = Math.min(reach, hi + SILL_STEP);
+    const strip = new THREE.Mesh(new THREE.PlaneGeometry(d.world.w + 0.04, to - from).rotateX(-Math.PI / 2).translate(0, 0, (from + to) / 2));
+    const sill = new Ground(strip, null);
+    strip.geometry.dispose();
+    sill.place(r.x, r.y, r.z, r.out);
+    return sill;
   }
 
   // ---- doors -------------------------------------------------------------------------------------------------------
   private ready(slot: string) { return this.rooms.get(slot)?.state === "ready"; }
   /** Whether she can walk through a doorway: the rooms on both its sides are here. */
   private passable(d: StreamDoor) { return this.ready(d.aSlot) && this.ready(d.bSlot); }
-  /** A door of the room she's in by its id (its suite's: L11, door23), passable or not; null for none. */
+  /** A door of the room she's in by its id (its suite's: L11, door23, P1), passable or not; null for none. */
   private doorOf(id: string) { return this.doors.find((d) => d.id === id && (d.aSlot === this.active || d.bSlot === this.active)) ?? null; }
-  /** Whether a door of the room she's in stands open to walk through (no E: she walks). */
+  /** Whether a door (or the open stairs) of the room she's in stands open to walk through (no E: she walks). */
   isOpen(id: string): boolean {
     const d = this.doorOf(id);
     return !!d && this.passable(d);
   }
-  /** Whether any door of the room she's in stands open to walk through. */
+  /** Whether any door of the room she's in stands open to walk through (not counting its stairs). */
   get anyOpen(): boolean {
-    return this.doors.some((d) => (d.aSlot === this.active || d.bSlot === this.active) && this.passable(d));
+    return this.doors.some((d) => !d.passage && (d.aSlot === this.active || d.bSlot === this.active) && this.passable(d));
   }
   /** E at a shut door: its rooms asked for, now, before any other (the reference's openDoor). Resolves to whether it opened. */
   openDoor(id: string): boolean {
@@ -316,15 +396,16 @@ export class SuiteStream {
     return true;
   }
   /**
-   * Whether the camera may stand at `eye` looking at her (`target`, her head): in her room, or in another that's here
-   * only where it sees her through one of their open doorways (the line between crosses its opening, JAMB in from the
-   * jambs); not inside another room behind a wall, where that room wouldn't be drawn round it.
+   * Whether the camera may stand at `eye` looking at her (`target`, her head): in her room or the one up or down its
+   * stairs (drawn with it), or in another that's here only where it sees her through one of their open doorways (the
+   * line between crosses its opening, JAMB in from the jambs); not inside another room behind a wall, where that room
+   * wouldn't be drawn round it.
    */
   cameraMay(target: THREE.Vector3, eye: THREE.Vector3): boolean {
-    const room = this.roomAt(eye);
-    if (!room || room === this.active) return true;
+    const room = this.roomAt(eye), mine = this.withStairs(this.active);
+    if (!room || mine.includes(room)) return true;
     return this.doors.some((d) => {
-      if (!this.passable(d) || !((d.aSlot === this.active && d.bSlot === room) || (d.bSlot === this.active && d.aSlot === room))) return false;
+      if (d.passage || !this.passable(d) || !((mine.includes(d.aSlot) && d.bSlot === room) || (mine.includes(d.bSlot) && d.aSlot === room))) return false;
       const a = this.doorLocal(d, target.x, target.z), b = this.doorLocal(d, eye.x, eye.z);
       if (a.n === b.n || Math.sign(a.n) === Math.sign(b.n)) return false;
       const k = a.n / (a.n - b.n), t = a.t + (b.t - a.t) * k, y = target.y + (eye.y - target.y) * k;
@@ -361,15 +442,25 @@ export class SuiteStream {
   }
   /** The marks and leaves made again for the room she's in (after it changed). */
   private rebuildDoors() {
-    for (const d of this.doors) {
-      this.portals.free(d.mark); this.portals.free(d.reveal); this.portals.free(d.leaf);
-      d.mark = d.reveal = d.leaf = null;
-    }
+    for (const d of this.doors) this.unmake(d);
   }
-  /** Opens and shuts the doorways of the room the camera's in: marks and leaves only where the room behind is here. */
+  /** A doorway's mark and leaf freed (made again by dressDoors for the side it's seen from). */
+  private unmake(d: StreamDoor) {
+    this.portals.free(d.mark); this.portals.free(d.reveal); this.portals.free(d.leaf);
+    d.mark = d.reveal = d.leaf = null;
+    d.host = null;
+  }
+  /** Which side of a doorway the stage's scene has (the camera's room, or the one up or down its stairs), or null. */
+  private hostOf(d: StreamDoor, here = this.here()): "a" | "b" | null {
+    return d.passage ? null : here.includes(d.aSlot) ? "a" : here.includes(d.bSlot) ? "b" : null;
+  }
+  /** Opens and shuts the doorways of the rooms in the stage's scene: marks and leaves only where the room behind is here. */
   private dressDoors(t: number) {
+    const here = this.here();
     for (const d of this.doors) {
-      const host = d.aSlot === this.view ? "a" : d.bSlot === this.view ? "b" : null;
+      const host = this.hostOf(d, here);
+      if (host !== d.host) this.unmake(d); // (the rooms in the stage's scene changed)
+      d.host = host;
       const live = !!host && this.passable(d);
       d.openSince = this.passable(d) ? d.openSince ?? t : null; // (one that opened out of view is found open)
       if (!host) continue;
@@ -445,7 +536,7 @@ export class SuiteStream {
     const sceneId = this.sceneFor(slot), meta = this.manifest.scenes.find((s) => s.id === sceneId);
     if (!sceneId || !meta) return;
     const room: StreamRoom = {
-      slot, sceneId, meta, state: "loading", loaded: null, ground: null, side: null, clip: [NO_CLIP], abort: new AbortController(),
+      slot, sceneId, meta, state: "loading", loaded: null, ground: null, scene: null, caps: [], clip: [NO_CLIP], abort: new AbortController(),
       maxTex, bytes: this.estimate(meta, maxTex), lastUsed: performance.now(),
     };
     this.rooms.set(slot, room);
@@ -462,10 +553,8 @@ export class SuiteStream {
       }
       room.ground = new Ground(loaded.group, null);
       room.loaded = loaded;
+      room.caps = stairCaps(loaded.group);
       room.clip = this.clipOf(loaded);
-      room.side = new THREE.Scene();
-      room.side.background = loaded.background;
-      room.side.add(loaded.group);
       room.state = "ready";
       this.placeAll();
     }, (e) => {
@@ -481,7 +570,10 @@ export class SuiteStream {
     this.rooms.delete(slot);
     r.abort.abort();
     r.ground?.dispose();
-    if (r.loaded) disposeReferenceRoom(r.loaded.group);
+    if (r.loaded) {
+      r.loaded.group.removeFromParent(); // (out of the scene it shared with the room up or down its stairs, or the stage's)
+      disposeReferenceRoom(r.loaded.group);
+    }
     this.placeAll();
   }
 
@@ -502,13 +594,19 @@ export class SuiteStream {
       } else { w.score = Math.min(w.score, score); w.must ||= must; }
     };
     want(this.active, 0, true);
+    // (open stairs never end in nothing: the room they lead to comes along)
+    const next = this.stairs.get(this.active) ?? null;
+    if (next) want(next, 0.1, true);
     for (const d of this.doors) {
       if (d.forced) for (const s of [d.aSlot, d.bSlot]) want(s, 0.2, true);
-      if (d.aSlot !== this.active && d.bSlot !== this.active) continue;
-      const r = this.doorRel(d), k = d.aSlot === this.active ? -1 : 1, other = d.aSlot === this.active ? d.bSlot : d.aSlot;
+      // (the doors of the room she's in, and of the one up or down its stairs, that much later)
+      const from = d.passage ? null : [this.active, next].find((s) => s && (d.aSlot === s || d.bSlot === s));
+      if (!from) continue;
+      const r = this.doorRel(d), k = d.aSlot === from ? -1 : 1, other = d.aSlot === from ? d.bSlot : d.aSlot;
       const u = urgency({ x: you.x, z: you.z, yaw: you.yaw, vx: you.vx, vz: you.vz }, { x: r.x, z: r.z, nx: k * Math.sin(r.out), nz: k * Math.cos(r.out) }, WALK, () => clear(r.x, r.y + 1.2, r.z));
-      if (Math.abs(you.y - r.y) > ONE_FLOOR + 3) continue;
-      want(other, u.score);
+      const far = from !== this.active || Math.abs(you.y - r.y) > PASSAGE_RISE ? BEYOND : 0, beyond = this.stairs.get(other);
+      want(other, u.score + far);
+      if (beyond) want(beyond, u.score + far + BEYOND);
     }
     const list = byUrgency([...wants.values()].filter((w) => w.have || w.must || w.score <= HORIZON));
     const sizes = share(list, { bytes: this.budget.maxVramBytes, rooms: this.budget.maxRooms });
@@ -595,7 +693,7 @@ export class SuiteStream {
     // clearly smaller; in a doorway she stays in the room she came from till she's past the leaf modelled in the other
     const feet = new THREE.Vector3(her.x, her.y, her.z);
     const inDoor = this.doors.some((d) => {
-      if ((d.aSlot !== this.active && d.bSlot !== this.active) || !this.passable(d)) return false;
+      if (d.passage || (d.aSlot !== this.active && d.bSlot !== this.active) || !this.passable(d)) return false;
       const { n, t: side, y } = this.doorLocal(d, her.x, her.z), past = d.aSlot === this.active ? n : -n;
       return Math.abs(her.y - y) <= 1.2 && past > -0.05 && past < SWITCH && Math.abs(side) <= d.world.w / 2;
     });
@@ -652,15 +750,14 @@ export class SuiteStream {
     if (view !== this.view && this.ready(view)) {
       this.view = view;
       this.syncScenes();
-      this.rebuildDoors();
-      this.dressDoors(performance.now());
+      this.dressDoors(performance.now()); // (the doorways of rooms no longer in the stage's scene freed, the new ones made)
     }
     const list: Portal[] = [];
     for (const d of this.doors) {
-      const host = d.aSlot === this.view ? "a" : d.bSlot === this.view ? "b" : null;
+      const host = d.host;
       if (!host || !this.passable(d) || !d.mark) continue;
       const far = this.rooms.get(host === "a" ? d.bSlot : d.aSlot);
-      if (!far?.side) continue;
+      if (!far?.scene) continue;
       list.push({
         id: d.id, mark: d.mark, inset: d.spec[host === "a" ? "b" : "a"].inset,
         renderTarget: (cam, _rt, plane) => this.drawBehind(d, far, host, cam, plane),
@@ -668,19 +765,23 @@ export class SuiteStream {
     }
     return this.portals.renderPortals({ hostCamera: camera, portals: list });
   }
-  /** Draws the room behind a door for renderPortals: clipped at its door plane, the doorway's reveal and leaf with it. */
+  /**
+   * Draws the room behind a door for renderPortals (and the room up or down its stairs, in its scene with it): clipped at
+   * its door plane, the doorway's reveal and leaf with it.
+   */
   private drawBehind(d: StreamDoor, far: StreamRoom, host: "a" | "b", camera: THREE.PerspectiveCamera, plane: THREE.Plane) {
-    const scene = far.side!, leaf = d.leaf && d.leafSide !== host ? d.leaf : null;
+    const scene = far.scene!, leaf = d.leaf && d.leafSide !== host ? d.leaf : null;
+    const rooms = [...this.rooms.values()].filter((r) => r.scene === scene);
     // (her too: she may be in that room, or in the doorway, where the mark stands in front of her)
     const extras = this.extras().map((o) => [o, o.parent] as const);
-    far.clip[0] = plane;
+    for (const r of rooms) r.clip[0] = plane;
     if (d.reveal) scene.add(d.reveal);
     if (leaf) { leaf.visible = true; scene.add(leaf); }
     for (const [o] of extras) scene.attach(o);
     try {
       this.renderer.render(scene, camera);
     } finally {
-      far.clip[0] = NO_CLIP;
+      for (const r of rooms) r.clip[0] = NO_CLIP;
       d.reveal?.removeFromParent();
       if (leaf) { leaf.visible = false; this.doorGroup.add(leaf); }
       for (const [o, parent] of extras) parent?.attach(o);
@@ -700,16 +801,22 @@ export class SuiteStream {
       if (r.slot !== this.active && r.loaded) disposeReferenceRoom(r.loaded.group); // (hers stays the stage's)
     }
     this.rooms.clear();
+    this.sides.clear();
+    for (const sill of this.sills) sill.dispose();
+    this.sills = [];
     this.host.removeFromParent();
     this.portals.dispose();
   }
 
-  /** For checks: the rooms here and loading, and the doors of the room she's in, open or not. */
+  /** For checks: the rooms here and loading, the rooms drawn in the stage's scene, and their doors, open or not. */
   get stats() {
+    const here = this.here();
     return {
-      suite: this.suiteId, active: this.active, view: this.view,
+      suite: this.suiteId, active: this.active, view: this.view, here,
       rooms: [...this.rooms.values()].map((r) => ({ slot: r.slot, scene: r.sceneId, state: r.state })),
-      doors: this.doors.filter((d) => d.aSlot === this.view || d.bSlot === this.view).map((d) => ({ id: d.id, open: this.passable(d), live: !!(d.mark?.userData.portal as PortalLook | undefined)?.live })),
+      doors: this.doors.filter((d) => here.includes(d.aSlot) || here.includes(d.bSlot)).map((d) => ({
+        id: d.id, passage: d.passage, open: this.passable(d), live: !!(d.mark?.userData.portal as PortalLook | undefined)?.live,
+      })),
       target: this.portals.targetSize,
     };
   }
