@@ -4,6 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CAMPUS, placeOf } from "../places.ts";
+import { CampusCalendar, dressingOf } from "../season.ts";
+import { CampusSchedule } from "../schedule.ts";
+import { moodOf } from "../daylightLook.ts";
 import {
   BG_TO_PLACE,
   CHAPTER_1_PLAYER_CID,
@@ -14,6 +17,7 @@ import {
   SET_TO_PLACE,
   abandonQuest,
   advanceStep,
+  applyQuestEnvironment,
   buildQuestPart,
   clearQuestProgress,
   completePart,
@@ -21,20 +25,34 @@ import {
   completedStepCount,
   createEmptyProgress,
   deserializeProgress,
+  extractQuestSteps,
   extractScenarioBgNotes,
+  foldShortCutaways,
   isPartCompleted,
   isStepCompleted,
   isStorySetPropId,
   jumpToStep,
   loadQuestProgress,
   parseScenarioToQuestSteps,
+  questEnvironmentTarget,
+  questPartListItems,
+  questStepListItems,
   readChapterMetadataFromIndex,
+  readerStepLink,
   resetPartProgress,
   resetProgress,
   resolveScenePlace,
   saveQuestProgress,
   serializeProgress,
   startPart,
+  stepActionState,
+  stepDisplayName,
+  stepObjectiveText,
+  stepPlaceLabel,
+  stepPlaceSubLabel,
+  turnBackgroundAssetPath,
+  turnEnglishText,
+  turnVoiceAssetPath,
 } from "./index.ts";
 
 const loadScenario = (slug) =>
@@ -228,60 +246,72 @@ test("CHAPTER_1_QUESTS matches story_index.json verbatim (103期 April, 5 parts,
 
 const chapter1Parts = CHAPTER_1_QUESTS.parts.map((desc) => {
   const scen = loadScenario(desc.slug);
-  return { desc, scen, part: buildQuestPart(scen) };
+  return {
+    desc,
+    scen,
+    part: buildQuestPart(scen, { foldCutaways: false }),
+    folded: buildQuestPart(scen),
+  };
 });
 
-test("real Chapter 1: 737 total turns with contiguous zero-gap zero-overlap coverage across all 5 parts", () => {
+test("real Chapter 1: 737 total turns with contiguous zero-gap zero-overlap coverage (raw 74 -> folded 45 steps)", () => {
   const expectedCounts = [138, 132, 167, 122, 178];
   assert.deepEqual(chapter1Parts.map((x) => x.part.totalTurns), expectedCounts);
   assert.equal(chapter1Parts.reduce((sum, x) => sum + x.part.totalTurns, 0), 737);
+  assert.deepEqual(chapter1Parts.map((x) => x.part.steps.length), [15, 12, 15, 12, 20]);
+  assert.equal(chapter1Parts.reduce((sum, x) => sum + x.part.steps.length, 0), 74);
+  assert.deepEqual(chapter1Parts.map((x) => x.folded.steps.length), [15, 8, 9, 6, 7]);
+  assert.equal(chapter1Parts.reduce((sum, x) => sum + x.folded.steps.length, 0), 45);
 
-  for (const { desc, scen, part } of chapter1Parts) {
-    assert.equal(part.slug, desc.slug);
-    assert.equal(part.scriptId, desc.scriptId);
-    assert.equal(part.seriesId, CHAPTER_1_SERIES_ID);
-    assert.equal(part.playerCid, 1031);
-    assert.equal(part.seriesTitleJp, scen.episode.seriesTitleJp);
-    assert.equal(part.partTitleJp, scen.episode.partTitleJp);
-    assert.ok(part.steps.length > 0, `${desc.slug} has steps`);
+  for (const { desc, scen, part, folded } of chapter1Parts) {
+    assert.equal(extractQuestSteps, parseScenarioToQuestSteps);
+    for (const variant of [part, folded]) {
+      assert.equal(variant.slug, desc.slug);
+      assert.equal(variant.scriptId, desc.scriptId);
+      assert.equal(variant.seriesId, CHAPTER_1_SERIES_ID);
+      assert.equal(variant.playerCid, 1031);
+      assert.equal(variant.seriesTitleJp, scen.episode.seriesTitleJp);
+      assert.equal(variant.partTitleJp, scen.episode.partTitleJp);
+      assert.ok(variant.steps.length > 0, `${desc.slug} has steps`);
 
-    let expectedTurn = 0;
-    for (let i = 0; i < part.steps.length; i++) {
-      const s = part.steps[i];
-      assert.equal(s.index, i, `${desc.slug} step ${i} index`);
-      assert.equal(s.startTurn, expectedTurn, `${desc.slug} step ${i} contiguous startTurn`);
-      assert.ok(s.endTurn >= s.startTurn, `${desc.slug} step ${i} endTurn >= startTurn`);
-      assert.equal(s.turnCount, s.endTurn - s.startTurn + 1, `${desc.slug} step ${i} turnCount`);
-      assert.equal(s.startLine, scen.turns[s.startTurn].lineNumber, `${desc.slug} step ${i} startLine`);
-      assert.equal(s.endLine, scen.turns[s.endTurn].lineNumber, `${desc.slug} step ${i} endLine`);
+      let expectedTurn = 0;
+      for (let i = 0; i < variant.steps.length; i++) {
+        const s = variant.steps[i];
+        assert.equal(s.index, i, `${desc.slug} step ${i} index`);
+        assert.equal(s.startTurn, expectedTurn, `${desc.slug} step ${i} contiguous startTurn`);
+        assert.ok(s.endTurn >= s.startTurn, `${desc.slug} step ${i} endTurn >= startTurn`);
+        assert.equal(s.turnCount, s.endTurn - s.startTurn + 1, `${desc.slug} step ${i} turnCount`);
+        assert.equal(s.startLine, scen.turns[s.startTurn].lineNumber, `${desc.slug} step ${i} startLine`);
+        assert.equal(s.endLine, scen.turns[s.endTurn].lineNumber, `${desc.slug} step ${i} endLine`);
 
-      // Place resolution invariants
-      if (s.placeId !== null) {
-        const place = placeOf(s.placeId);
-        assert.ok(place, `${desc.slug} step ${i} placeId ${s.placeId} in places.ts`);
-        assert.equal(s.placeReach, place.reach, `${desc.slug} step ${i} placeReach matches places.ts`);
-        assert.equal(s.mode, "3d", `${desc.slug} step ${i} mapped place has mode 3d`);
-        if (s.placeId === CAMPUS) assert.ok(s.campusSpot, `${desc.slug} step ${i} campus step has campusSpot`);
-        else assert.equal(s.campusSpot, undefined, `${desc.slug} step ${i} non-campus step omits campusSpot`);
-      } else {
-        assert.equal(s.placeReach, null, `${desc.slug} step ${i} unmapped placeReach is null`);
-        assert.equal(s.mode, "2d", `${desc.slug} step ${i} unmapped place has mode 2d`);
-        assert.equal(s.campusSpot, undefined);
+        // Place resolution invariants
+        if (s.placeId !== null) {
+          const place = placeOf(s.placeId);
+          assert.ok(place, `${desc.slug} step ${i} placeId ${s.placeId} in places.ts`);
+          assert.equal(s.placeReach, place.reach, `${desc.slug} step ${i} placeReach matches places.ts`);
+          assert.equal(s.mode, "3d", `${desc.slug} step ${i} mapped place has mode 3d`);
+          if (s.placeId === CAMPUS) assert.ok(s.campusSpot, `${desc.slug} step ${i} campus step has campusSpot`);
+          else assert.equal(s.campusSpot, undefined, `${desc.slug} step ${i} non-campus step omits campusSpot`);
+        } else {
+          assert.equal(s.placeReach, null, `${desc.slug} step ${i} unmapped placeReach is null`);
+          assert.equal(s.mode, "2d", `${desc.slug} step ${i} unmapped place has mode 2d`);
+          assert.equal(s.campusSpot, undefined);
+        }
+
+        // 3D set steps never leak a leftover 2D background or bgNote
+        if (s.propSet) {
+          assert.equal(s.background, undefined, `${desc.slug} step ${i} propSet suppresses leftover bg`);
+          assert.equal(s.bgNote, undefined, `${desc.slug} step ${i} propSet suppresses leftover bgNote`);
+        }
+
+        // Cast and costumes are sorted & unique
+        assert.deepEqual(s.cast, [...new Set(s.cast)].sort((a, b) => a - b));
+        assert.deepEqual(s.costumeIds, [...new Set(s.costumeIds)].sort());
+
+        expectedTurn = s.endTurn + 1;
       }
-
-      // 3D set steps never leak a leftover 2D background or bgNote
-      if (s.propSet) {
-        assert.equal(s.background, undefined, `${desc.slug} step ${i} propSet suppresses leftover bg`);
-        assert.equal(s.bgNote, undefined, `${desc.slug} step ${i} propSet suppresses leftover bgNote`);
-      }
-
-      // Cast and costumes are sorted & unique
-      assert.deepEqual(s.cast, [...new Set(s.cast)].sort((a, b) => a - b));
-      assert.deepEqual(s.costumeIds, [...new Set(s.costumeIds)].sort());
-
-      expectedTurn = s.endTurn + 1;
+      assert.equal(expectedTurn, scen.turns.length, `${desc.slug} covers all turns`);
     }
-    assert.equal(expectedTurn, scen.turns.length, `${desc.slug} covers all turns`);
   }
 });
 
@@ -773,3 +803,331 @@ test("progress: localStorage round-trip, corrupt JSON, schema version, and quota
   assert.equal(clearQuestProgress(minimalStore), true);
   assert.equal(minimalMap.get(QUEST_PROGRESS_STORAGE_KEY), serializeProgress(createEmptyProgress()));
 });
+
+// ---------------------------------------------------------------- cutaway folding (real Ch.1 + synthetic)
+
+test("real Chapter 1 cutaway folding: 74 raw -> 45 folded steps without losing key places or turns", () => {
+  // Part 1 (15 -> 15): preserves Main Gate arrival between 1-turn forest stills
+  const p1 = chapter1Parts[0].folded.steps;
+  assert.equal(p1.length, 15);
+  assert.equal(p1[7].placeId, CAMPUS);
+  assert.equal(p1[7].campusSpot, "gate");
+  assert.equal(p1[7].startTurn, 63);
+  assert.equal(p1[7].endTurn, 64);
+
+  // Part 2 (12 -> 8): folds alternating forest 1t cutaways into the opening storeroom step (T0..43, 44t)
+  const p2 = chapter1Parts[1].folded.steps;
+  assert.equal(p2.length, 8);
+  assert.equal(p2[0].background, "story_bg_image_006");
+  assert.equal(p2[0].startTurn, 0);
+  assert.equal(p2[0].endTurn, 43);
+  assert.equal(p2[0].turnCount, 44);
+  assert.equal(p2[0].bgNote, "蓮ノ空女学院（学校）物置 昼");
+  assert.deepEqual(p2[0].cast, [1021, 1031]);
+
+  // Part 3 (15 -> 9): folds skating-rink & hall flashback cutaways inside the dorm bath (T94..166, 73t)
+  const p3 = chapter1Parts[2].folded.steps;
+  assert.equal(p3.length, 9);
+  assert.equal(p3[8].propSet, "ppadv111_bath");
+  assert.equal(p3[8].placeId, "ppadv111_bath");
+  assert.equal(p3[8].placeReach, "list");
+  assert.equal(p3[8].startTurn, 94);
+  assert.equal(p3[8].endTurn, 166);
+  assert.equal(p3[8].turnCount, 73);
+  assert.deepEqual(p3[8].cast, [1031, 1032]);
+  assert.deepEqual(p3[8].costumeIds, ["3d_costume_2003103103", "3d_costume_2003103204"]);
+
+  // Part 4 (12 -> 6): lessonroom stays T59..86 (28t); Kaho's room folds 4 montage flashes + T121 sky pan-up (T87..121, 35t)
+  const p4 = chapter1Parts[3].folded.steps;
+  assert.equal(p4.length, 6);
+  assert.equal(p4[4].propSet, "ppadv131_lessonroom");
+  assert.equal(p4[4].startTurn, 59);
+  assert.equal(p4[4].endTurn, 86);
+  assert.equal(p4[4].turnCount, 28);
+  assert.equal(p4[5].propSet, "ppadv201_kahoroom");
+  assert.equal(p4[5].placeId, "dorm_room_kaho");
+  assert.equal(p4[5].startTurn, 87);
+  assert.equal(p4[5].endTurn, 121);
+  assert.equal(p4[5].turnCount, 35);
+  assert.deepEqual(p4[5].cast, [1031]);
+  assert.deepEqual(p4[5].costumeIds, ["3d_costume_2004103101"]);
+
+  // Part 5 (20 -> 7): clubroom T25..98 (74t), night gate T99..109 (11t), rooftop T110..142 (33t), stage wing T143..177 (35t)
+  const p5 = chapter1Parts[4].folded.steps;
+  assert.equal(p5.length, 7);
+  assert.equal(p5[3].propSet, "ppadv101_clubroom");
+  assert.equal(p5[3].startTurn, 25);
+  assert.equal(p5[3].endTurn, 98);
+  assert.equal(p5[3].turnCount, 74);
+  assert.equal(p5[4].placeId, CAMPUS);
+  assert.equal(p5[4].campusSpot, "gate");
+  assert.equal(p5[4].startTurn, 99);
+  assert.equal(p5[4].endTurn, 109);
+  assert.equal(p5[4].turnCount, 11);
+  assert.equal(p5[5].background, "story_bg_image_058");
+  assert.equal(p5[5].mode, "2d");
+  assert.equal(p5[5].startTurn, 110);
+  assert.equal(p5[5].endTurn, 142);
+  assert.equal(p5[5].turnCount, 33);
+  assert.deepEqual(p5[5].cast, [1021, 1022, 1031, 1032]);
+  assert.equal(p5[6].background, "story_bg_image_013");
+  assert.equal(p5[6].startTurn, 143);
+  assert.equal(p5[6].endTurn, 177);
+});
+
+test("synthetic cutaway folding: sandwich <=3t folds, >=4t stays separate, tiny 2D wrapper keeps 3D stop, trailing 1t rule", () => {
+  // 1. A (2t) -> B (2t) -> C (1t) -> A (2t) folds into A (7t) and merges cast/costumes
+  const turns1 = [
+    makeTurn(0, { bgId: "story_bg_image_016", bgComment: "部室", characterId: 1031, characters: { 花帆: makeChar(1031, "cos_k1", true) } }),
+    makeTurn(1, { bgId: "story_bg_image_016", bgComment: "部室", characterId: 1031, characters: { 花帆: makeChar(1031, "cos_k1", true) } }),
+    makeTurn(2, { bgId: "story_bg_image_052", bgComment: "森", characterId: 1032, characters: { さやか: makeChar(1032, "cos_s1", true) } }),
+    makeTurn(3, { bgId: "story_bg_image_052", bgComment: "森", characterId: 1032 }),
+    makeTurn(4, { bgId: "story_bg_image_049", bgComment: "駅", characterId: 1021 }),
+    makeTurn(5, { bgId: "story_bg_image_016", bgComment: "部室", characterId: 1031, characters: { 花帆: makeChar(1031, "cos_k2", true) } }),
+    makeTurn(6, { bgId: "story_bg_image_016", bgComment: "部室", characterId: 1031 }),
+  ];
+  const raw1 = parseScenarioToQuestSteps({ turns: turns1 }, { foldCutaways: false });
+  assert.equal(raw1.length, 4);
+  const folded1 = parseScenarioToQuestSteps({ turns: turns1 });
+  assert.equal(folded1.length, 1);
+  assert.equal(folded1[0].startTurn, 0);
+  assert.equal(folded1[0].endTurn, 6);
+  assert.equal(folded1[0].turnCount, 7);
+  assert.equal(folded1[0].placeId, "clubroom_default");
+  assert.equal(folded1[0].bgNote, "部室");
+  assert.deepEqual(folded1[0].cast, [1021, 1031, 1032]);
+  assert.deepEqual(folded1[0].costumeIds, ["cos_k1", "cos_k2", "cos_s1"]);
+  assert.deepEqual(folded1[0].costumesByCharacter, { 1031: ["cos_k1", "cos_k2"], 1032: ["cos_s1"] });
+
+  // 2. Intermediate step with 4 turns (> maxCutawayTurns 3) does NOT fold
+  const turns2 = [
+    makeTurn(0, { bgId: "story_bg_image_016", bgComment: "部室" }),
+    makeTurn(1, { bgId: "story_bg_image_050", bgComment: "バス" }),
+    makeTurn(2, { bgId: "story_bg_image_050", bgComment: "バス" }),
+    makeTurn(3, { bgId: "story_bg_image_050", bgComment: "バス" }),
+    makeTurn(4, { bgId: "story_bg_image_050", bgComment: "バス" }),
+    makeTurn(5, { bgId: "story_bg_image_016", bgComment: "部室" }),
+  ];
+  assert.equal(parseScenarioToQuestSteps({ turns: turns2 }).length, 3);
+
+  // 3. Tiny 2D wrapper around a 3D walkable stop keeps the 3D stop
+  const turns3 = [
+    makeTurn(0, { bgId: "story_bg_image_052", bgComment: "森" }),
+    makeTurn(1, { bgId: "story_bg_image_002", bgComment: "正門前" }),
+    makeTurn(2, { bgId: "story_bg_image_002", bgComment: "正門前" }),
+    makeTurn(3, { bgId: "story_bg_image_052", bgComment: "森" }),
+  ];
+  assert.equal(parseScenarioToQuestSteps({ turns: turns3 }).length, 3);
+
+  // 4. Trailing 1-turn non-3D cutaway folds after a >=4t scene, unless foldTrailingCutaway is false or trailing has a 3D set
+  const turns4 = [
+    makeTurn(0, { props: { r: makeProp("ppadv201_kahoroom", true) } }),
+    makeTurn(1, { props: { r: makeProp("ppadv201_kahoroom", true) } }),
+    makeTurn(2, { props: { r: makeProp("ppadv201_kahoroom", true) } }),
+    makeTurn(3, { props: { r: makeProp("ppadv201_kahoroom", true) } }),
+    makeTurn(4, { bgId: "story_bg_image_010", bgComment: "夜空" }),
+  ];
+  const raw4 = parseScenarioToQuestSteps({ turns: turns4 }, { foldCutaways: false });
+  assert.equal(raw4.length, 2);
+  assert.equal(foldShortCutaways(raw4).length, 1);
+  assert.equal(foldShortCutaways(raw4, { foldTrailingCutaway: false }).length, 2);
+
+  const turns5 = [
+    ...turns4.slice(0, 4),
+    makeTurn(4, { props: { b: makeProp("ppadv111_bath", true) } }),
+  ];
+  assert.equal(parseScenarioToQuestSteps({ turns: turns5 }).length, 2, "trailing 3D set stays separate");
+});
+
+// ---------------------------------------------------------------- questUi.ts pure helpers
+
+test("questUi: player-facing labels use places.ts (English primary / Japanese sub) and never leak internal bgNote", () => {
+  const part1 = chapter1Parts[0].folded;
+  const part2 = chapter1Parts[1].folded;
+  const part3 = chapter1Parts[2].folded;
+
+  // 2D step whose raw QuestStep carries an internal bgNote ("市内バス車内（朝）") -> NEVER exposed in UI!
+  const busStep = part1.steps[3];
+  assert.equal(busStep.bgNote, "市内バス車内（朝）", "raw metadata remains on QuestStep");
+  assert.equal(stepPlaceLabel(busStep), "");
+  assert.equal(stepPlaceSubLabel(busStep), null);
+  assert.equal(stepDisplayName(busStep, "PART 1"), "PART 1");
+  assert.equal(stepObjectiveText(busStep), "Play scene");
+  assert.deepEqual(stepActionState(busStep), {
+    kind: "play2d",
+    buttonLabel: "Play scene",
+    canPlayNow: true,
+    reach: null,
+  });
+
+  // Unmapped 2D step without bgNote (Part 1 step 5, story_bg_image_048) -> empty label, "Play scene"
+  const unlabelled2d = part1.steps[5];
+  assert.equal(stepPlaceLabel(unlabelled2d), "");
+  assert.equal(stepDisplayName(unlabelled2d, "PART 1"), "PART 1");
+  assert.equal(stepObjectiveText(unlabelled2d), "Play scene");
+
+  // Mapped 3D door step with raw bgNote ("教室朝") -> uses places.ts English primary + Japanese sub, NOT bgNote!
+  const classStep = part1.steps[11];
+  assert.equal(classStep.bgNote, "教室朝", "raw metadata remains on QuestStep");
+  assert.equal(stepPlaceLabel(classStep), "Classroom");
+  assert.equal(stepPlaceSubLabel(classStep), "教室");
+  assert.equal(stepObjectiveText(classStep), "Go to Classroom");
+  assert.deepEqual(stepActionState(classStep), {
+    kind: "walk3d",
+    buttonLabel: "Read in Story Reader",
+    canPlayNow: false,
+    reach: "door",
+  });
+
+  // Mapped 3D door step with raw bgNote ("背景　寮エントランス") -> uses places.ts ("Dormitory entrance" / "寮玄関")
+  const dormStep = part1.steps[10];
+  assert.equal(stepPlaceLabel(dormStep), "Dormitory entrance");
+  assert.equal(stepPlaceSubLabel(dormStep), "寮玄関");
+  assert.equal(stepObjectiveText(dormStep), "Go to Dormitory entrance");
+
+  // Mapped 3D Places-list step without bgNote (ppadv111_bath -> places.ts en "Bath", no ja, reach "list")
+  const bathStep = part3.steps[8];
+  assert.equal(stepPlaceLabel(bathStep), "Bath");
+  assert.equal(stepPlaceSubLabel(bathStep), null);
+  assert.equal(stepObjectiveText(bathStep), "Go to Bath (Places)");
+  assert.deepEqual(stepActionState(bathStep), {
+    kind: "walk3d",
+    buttonLabel: "Read in Story Reader",
+    canPlayNow: false,
+    reach: "list",
+  });
+
+  // Mapped 3D door step without bgNote (Part 2 Kaho's room -> places.ts English primary / Japanese sub)
+  const kahoRoom = part2.steps[7];
+  assert.equal(stepPlaceLabel(kahoRoom), "Kaho's room");
+  assert.equal(stepPlaceSubLabel(kahoRoom), "花帆の部屋");
+  assert.equal(stepObjectiveText(kahoRoom), "Go to Kaho's room");
+
+  // readerStepLink matches npcs.ts ?story=<slug>&line=<1-based>
+  assert.equal(readerStepLink("103-ep1-part1", 0, { baseUrl: "/" }), "/?story=103-ep1-part1&line=1");
+  assert.equal(readerStepLink("103-ep1-part1", 3, { baseUrl: "/hasu/" }), "/hasu/?story=103-ep1-part1&line=4");
+  assert.equal(
+    readerStepLink("103-ep1-part2", 0, { startLine: 45, baseUrl: "/" }),
+    "/?story=103-ep1-part2&line=45",
+  );
+});
+
+test("questUi: turn English text, background URL, voice URL, and CampusList builders", () => {
+  const part1Scen = chapter1Parts[0].scen;
+  const part1 = chapter1Parts[0].folded;
+  const turn3 = part1Scen.turns[3];
+
+  assert.equal(turnEnglishText(turn3), "There's nothing standing in the way of my dreams!");
+  assert.equal(turnBackgroundAssetPath(turn3), "/assets/story/backgrounds/story_bg_image_050.webp");
+  assert.equal(turnVoiceAssetPath(turn3), "/assets/story/voice/vo_adv_10300101_0002_m1031_01@kaho.webm");
+
+  // Blank background & non-English-only translation degrade cleanly to null
+  const blankTurn = makeTurn(0, { bgId: "story_bg_image_000" });
+  blankTurn.translations = { ko_hasuko: { speaker: "카호", text: "안녕" } };
+  assert.equal(turnEnglishText(blankTurn), null);
+  assert.equal(turnBackgroundAssetPath(blankTurn), null);
+  assert.equal(turnVoiceAssetPath(blankTurn), null);
+
+  // questPartListItems & questStepListItems produce valid CampusList ListItems
+  const series = readChapterMetadataFromIndex(storyIndex);
+  let prog = startPart(createEmptyProgress(), "103-ep1-part1", part1.steps.length, 3);
+  prog = completeStep(prog, "103-ep1-part1", 0, part1.steps.length);
+  prog = completePart(prog, "103-ep1-part2", chapter1Parts[1].folded.steps.length);
+
+  let pickedPart = null;
+  let viewedSteps = false;
+  let abandoned = false;
+  const partItems = questPartListItems(CHAPTER_1_QUESTS, prog, {
+    chapterIndex: series,
+    loadedParts: { "103-ep1-part1": part1 },
+    onSelectPart: (slug) => { pickedPart = slug; },
+    onViewActiveSteps: () => { viewedSteps = true; },
+    onAbandon: () => { abandoned = true; },
+  });
+  assert.equal(partItems.length, 7); // 5 parts + View steps + Stop tracking
+  assert.equal(partItems[0].key, "103-ep1-part1");
+  assert.equal(partItems[0].on, true);
+  assert.equal(partItems[0].chip, "Active");
+  assert.match(partItems[0].sub, /Step 4 \/ 15/);
+  assert.equal(partItems[1].chip, "Done");
+  partItems[2].pick();
+  assert.equal(pickedPart, "103-ep1-part3");
+  partItems[5].pick();
+  assert.equal(viewedSteps, true);
+  partItems[6].pick();
+  assert.equal(abandoned, true);
+
+  let jumped = -1;
+  let wentBack = false;
+  const stepItems = questStepListItems(part1, prog, {
+    onSelectStep: (idx) => { jumped = idx; },
+    onBackToParts: () => { wentBack = true; },
+  });
+  assert.equal(stepItems.length, part1.steps.length + 1); // 15 steps + All parts
+  assert.equal(stepItems[0].chip, "Done");
+  assert.equal(stepItems[3].on, true);
+  assert.equal(stepItems[3].chip, "Current");
+  // 2D bus step never leaks internal bgNote ("市内バス車内（朝）"); uses neutral "Step 4"
+  assert.equal(stepItems[3].label, "Step 4");
+  assert.match(stepItems[3].sub, /2D scene/);
+  assert.equal(stepItems[5].label, "Step 6");
+  // 3D classroom step shows English primary + Japanese sub from places.ts
+  assert.equal(stepItems[11].label, "12. Classroom");
+  assert.match(stepItems[11].sub, /教室/);
+  stepItems[7].pick();
+  assert.equal(jumped, 7);
+  stepItems[stepItems.length - 1].pick();
+  assert.equal(wentBack, true);
+});
+
+test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and daytime (Lunch -> Day mood)", () => {
+  const target = questEnvironmentTarget(CHAPTER_1_QUESTS);
+  assert.deepEqual(target, { playerCid: 1031, season: "spring", daySlot: "Lunch" });
+  assert.equal(dressingOf(target.season), "Spring");
+  assert.equal(moodOf(target.daySlot), "Day");
+
+  // Applies cleanly to real CampusCalendar + CampusSchedule and calls walkAs when playing someone else
+  const calendar = new CampusCalendar();
+  const schedule = new CampusSchedule();
+  schedule.setPinned("Night");
+  assert.equal(calendar.season, "winterDec");
+  assert.equal(schedule.slot, "Night");
+
+  const switchedTo = [];
+  const res1 = applyQuestEnvironment(target, {
+    busy: false,
+    playingCid: 1032, // Sayaka
+    setSeason: (s) => calendar.setSeason(s),
+    setPinnedSlot: (slot) => schedule.setPinned(slot),
+    walkAs: (cid) => switchedTo.push(cid),
+  });
+  assert.deepEqual(res1, { switchedSeason: true, switchedClock: true, switchedPlayer: true });
+  assert.equal(calendar.season, "spring");
+  assert.equal(schedule.slot, "Lunch");
+  assert.deepEqual(switchedTo, [1031]);
+
+  // Already walking as Kaho (1031) -> skips redundant walkAs
+  const res2 = applyQuestEnvironment(target, {
+    busy: false,
+    playingCid: 1031,
+    setSeason: (s) => calendar.setSeason(s),
+    setPinnedSlot: (slot) => schedule.setPinned(slot),
+    walkAs: (cid) => switchedTo.push(cid),
+  });
+  assert.deepEqual(res2, { switchedSeason: true, switchedClock: true, switchedPlayer: false });
+  assert.deepEqual(switchedTo, [1031]);
+
+  // While walk.busy -> skips season & walkAs cleanly without throwing
+  const calendarBusy = new CampusCalendar();
+  const res3 = applyQuestEnvironment(target, {
+    busy: true,
+    playingCid: 1032,
+    setSeason: (s) => calendarBusy.setSeason(s),
+    setPinnedSlot: (slot) => schedule.setPinned(slot),
+    walkAs: (cid) => switchedTo.push(cid),
+  });
+  assert.deepEqual(res3, { switchedSeason: false, switchedClock: true, switchedPlayer: false });
+  assert.equal(calendarBusy.season, "winterDec");
+  assert.deepEqual(switchedTo, [1031]);
+});
+
