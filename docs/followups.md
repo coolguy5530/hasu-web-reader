@@ -559,12 +559,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
-- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: after #755 settles. The
-  Cloudflare side (R2 bucket, domain, CORS, cache / transform / WAF rules) exists only as prose in `docs/asset-server.md`,
-  "Cloudflare R2"; put it in Terraform (or an idempotent script like `services/monitoring/setup.sh`), `apply` only with
-  the user's OK. GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN and alert
-  settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand flips like
-  `SIGNING_MODE`, and a replace could release the CDN's IP.
+- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: the Cloudflare half started
+  2026-12-30 at the user's word: `services/cloudflare/` (Terraform run by OpenTofu in Actions, no stored state;
+  `docs/asset-server.md`, "Cloudflare as code"). Left: the user makes the two tokens, then a clean plan on `main`. The GCP
+  half (still to decide): GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN
+  and alert settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand
+  flips like `SIGNING_MODE`, and a replace could release the CDN's IP.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.

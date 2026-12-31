@@ -1,0 +1,122 @@
+name: Cloudflare
+
+# Plans services/cloudflare/ (Terraform, run with OpenTofu) against the live zone: on PRs that touch it, and every
+# morning as a drift check that fails when Cloudflare and the repo differ. Applies only when run by hand with "apply"
+# ticked, from main, in the `cloudflare` environment, the only place the edit token is. Apply only with the user's OK.
+# docs/asset-server.md, "Cloudflare as code".
+on:
+  pull_request:
+    paths:
+      - "services/cloudflare/**"
+      - ".github/workflows/cloudflare.yml"
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Apply the plan (only with the user's OK)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cloudflare
+  cancel-in-progress: false
+
+env:
+  TOFU_VERSION: "1.13.14"
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PLAN_TOKEN }}
+      APPLY: ${{ github.event_name == 'workflow_dispatch' && inputs.apply && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - name: Preconditions
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::No CLOUDFLARE_PLAN_TOKEN secret: a read-only Cloudflare token (docs/asset-server.md, \"Cloudflare as code\")"
+            exit 1
+          fi
+          if [ "$APPLY" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::Apply only from main"
+            exit 1
+          fi
+      - run: tofu fmt -check -diff
+      - run: tofu init -input=false
+      - run: tofu validate
+      - name: Plan
+        id: plan
+        run: |
+          tofu plan -input=false -lock=false -no-color -var "apply=$APPLY" -out=plan.bin | tee plan.txt
+          tofu show -json plan.bin > plan.json
+          # Every run imports everything (no state), so an import alone isn't a change.
+          changes=$(jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] | length' plan.json)
+          failed=$(jq '[.checks[]? | select(.status == "fail" or .status == "error")] | length' plan.json)
+          {
+            echo "### Cloudflare plan"
+            if [ "$changes" = 0 ] && [ "$failed" = 0 ]; then
+              echo "Cloudflare matches services/cloudflare/."
+            else
+              echo "$changes resource(s) to change, $failed check(s) failing."
+            fi
+            echo
+            echo '<details><summary>tofu plan</summary>'
+            echo
+            echo '```'
+            grep -vE ': (Reading\.\.\.|Read complete|Preparing import|Refreshing state)' plan.txt | head -c 60000
+            echo '```'
+            echo '</details>'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "changes=$changes" >> "$GITHUB_OUTPUT"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+      - name: Drift
+        if: github.event_name == 'schedule' && (steps.plan.outputs.changes != '0' || steps.plan.outputs.failed != '0')
+        run: |
+          echo "::error::Cloudflare differs from services/cloudflare/ (${{ steps.plan.outputs.changes }} resources, ${{ steps.plan.outputs.failed }} checks): see the summary. Put the change in the repo, or apply the repo's with the user's OK."
+          exit 1
+      - uses: actions/upload-artifact@v4
+        if: env.APPLY == 'true'
+        with:
+          name: cloudflare-plan
+          path: services/cloudflare/plan.bin
+          retention-days: 1
+
+  apply:
+    needs: plan
+    if: github.event_name == 'workflow_dispatch' && inputs.apply && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: cloudflare
+    defaults:
+      run:
+        shell: bash
+        working-directory: services/cloudflare
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_APPLY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+          tofu_wrapper: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: cloudflare-plan
+          path: services/cloudflare
+      - run: tofu init -input=false
+      # The plan the plan job showed, not a fresh one.
+      - run: tofu apply -input=false -lock=false plan.bin
