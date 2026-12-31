@@ -204,11 +204,13 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
               );
             };
             return (
-              <li key={chara} className="relative aspect-[262/400] overflow-hidden rounded-lg bg-surface">
-                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale) */}
+              <li key={chara} className="relative aspect-[262/400] rounded-lg bg-surface">
+                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale). Nothing in
+                    the cell masks it, so it reaches past the panel's left and top edges as in the game: up to 46 and 64 of its 262 × 400 */}
                 {figure !== undefined && <Figure key={figure} series={figure} />}
-                {/* leading-none and a 12 px badge: the band is 12 px tall in a 320 px phone's cell */}
-                <p className="absolute inset-x-0 top-0 flex items-center gap-1 bg-surface/80 px-[5%] text-[11px] leading-none text-muted sm:text-xs" style={{ height: pct(CELL.name / CELL.h) }}>
+                {/* over the figure's head, as the game's name plate is: outlined in the panel's colour, no box hiding the head. leading-none
+                    and a 12 px badge: the band is 12 px tall in a 320 px phone's cell */}
+                <p className="absolute inset-x-0 top-0 flex items-center gap-1 px-[5%] text-[11px] leading-none text-fg [text-shadow:0_0_2px_rgb(var(--c-surface)),0_0_3px_rgb(var(--c-surface)),0_0_4px_rgb(var(--c-surface))] sm:text-xs" style={{ height: pct(CELL.name / CELL.h) }}>
                   {!isFree(chara) && <MemberBadge characterId={chara} size={12} decorative />}
                   <span className="truncate">{name}</span>
                 </p>
