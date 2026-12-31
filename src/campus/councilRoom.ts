@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { setUnityLocalTransform } from "../engine/storyItems";
-import { assetUrl } from "../remoteAssets";
-import type { CharacterState, PropState } from "../types/scenario";
-import { loadStoryScene } from "./minigames/frame";
+import { assetUrl, dataUrl } from "../remoteAssets";
+import type { CharacterState, PropState, ScenarioData } from "../types/scenario";
+import { StoryScene } from "./minigames/storyScene";
 import { StoryProps } from "./minigames/storyProps";
 import { BACK, DOWN, FORWARD, RIGHT, StageMesh, UP, type UvRect } from "./stageMesh";
 import { COUNCIL_H as H, COUNCIL_X as X, COUNCIL_Z as Z, DOOR_WIDTH, DOOR_Z, HALLWAY_DOOR, WALL_DEPTH, WALL_X, dotnetRandom } from "./councilLayout";
@@ -21,6 +21,8 @@ import { COUNCIL_H as H, COUNCIL_X as X, COUNCIL_Z as Z, DOOR_WIDTH, DOOR_Z, HAL
 /** The part and its picture the room is staged from (CouncilRoom.Part, Room, Door). */
 const PART = "103-ep12-part7";
 const ROOM = "story_bg_image_043", DOOR = "story_bg_image_053";
+/** Sachi (story character 1011) and her chair, the script's chair 01. */
+const SACHI = 1011, SACHI_CHAIR = "seitokaichair01";
 const TABLE = "ppadv078_seitokaitable", CHAIR = "ppadv079_seitokaichair", COOKIES = "ppadv084_cookiebox", TABLET = "ppadv085_tablet";
 
 // (the room's measures, its doors: councilLayout.ts) the plant's pot (CouncilInterior.Pot, Unity's space)
@@ -45,6 +47,13 @@ const crop = (left: number, top: number, right: number, bottom: number): UvRect 
 function turnY(p: THREE.Vector3, deg: number): THREE.Vector3 {
   const t = THREE.MathUtils.degToRad(deg), c = Math.cos(t), s = Math.sin(t);
   return v(p.x * c + p.z * s, p.y, -p.x * s + p.z * c);
+}
+
+/** A seat's middle on the floor from its chair back's place and turn (CouncilInterior.SeatCentre). */
+function seatCentre(backrest: THREE.Vector3, yaw: number): THREE.Vector3 {
+  const centre = add(backrest, turnY(mul(RIGHT, 0.256), yaw));
+  centre.y = 0;
+  return centre;
 }
 
 /** The shell as first built (kept between visits). */
@@ -265,10 +274,9 @@ class CouncilInterior {
     this.face(v(3.433, 1.687, z - 1.1), mul(BACK, 0.152), mul(UP, 0.408), crop(1602, 122, 1688, 356));
   }
 
-  /** A chair's seat from its back's place and turn (CouncilInterior.SeatCentre, Seat). */
+  /** A chair's seat from its back's place and turn (CouncilInterior.Seat). */
   seat(backrest: THREE.Vector3, yaw: number) {
-    const centre = add(backrest, turnY(mul(RIGHT, 0.256), yaw));
-    centre.y = 0;
+    const centre = seatCentre(backrest, yaw);
     this.seats.push(centre);
     this.solidBox(add(centre, mul(UP, 0.47)), v(0.57, 0.94, 0.57));
     this.solid.box(add(centre, mul(UP, SEAT_TOP - CUSHION / 2)), v(SEAT_WIDTH, CUSHION, SEAT_DEPTH), 0x72351d, 0xc67d46);
@@ -347,8 +355,16 @@ function unityBounds(obj: THREE.Object3D, only?: (m: THREE.Mesh) => boolean): TH
  * on. Null if the part or a prop didn't load.
  */
 export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom | null> {
-  const scene = await loadStoryScene(PART);
-  if (!scene) return null;
+  let data: ScenarioData;
+  try {
+    const res = await fetch(dataUrl(`scenarios/${PART}.json`));
+    if (!res.ok) throw new Error(`${res.status}`);
+    data = (await res.json()) as ScenarioData;
+  } catch (e) {
+    console.warn(`[campus] council room: no scenario ${PART}:`, e);
+    return null;
+  }
+  const scene = new StoryScene(data);
   let turn = 0;
   while (turn < scene.turnCount && scene.backgroundAt(turn, 0)?.bgId !== ROOM) turn++;
   if (turn >= scene.turnCount) return null;
@@ -357,13 +373,9 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
   const table = find(TABLE), cookies = find(COOKIES), tablet = find(TABLET);
   const chairs = props.filter((p) => p.id === CHAIR);
   if (!table || !cookies || !tablet || !chairs.length) return null;
-  // (her first line on 043: still the seated idle; story character 1011 is Sachi)
-  let her: CharacterState | null = null;
-  for (let t = turn; t < scene.turnCount && !her; t++) {
-    const s = scene.stateAt(t, 0);
-    if (s?.background?.bgId !== ROOM) continue;
-    her = Object.values(s.characters ?? {}).find((c) => c.characterId === 1011) ?? null;
-  }
+  // (CouncilRoom.ReadLayout: her first line on 043, its state before it, still the seated idle; story character 1011)
+  const line = data.turns.find((t) => t.characterId === SACHI && t.stateBefore?.background?.bgId === ROOM);
+  const her: CharacterState | null = Object.values(line?.stateBefore?.characters ?? {}).find((c) => c.characterId === SACHI) ?? null;
   let sachi: CouncilSeat | null = null;
 
   const store = new StoryProps(loader);
@@ -415,11 +427,9 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
     const seat = async (p: PropState, x: number, z: number) => {
       await place(p, v(x, 0.36, z));
       if (fresh) shell.seat(v(x, 0.36, z), yawOf(p));
-      // (chair 01 is Sachi's: her seat's middle, CouncilInterior.SeatCentre, facing the table, the chair's +x)
-      if (p.alias === "seitokaichair01" && her?.costumeId && her.motionId) {
-        const centre = add(v(x, 0.36, z), turnY(mul(RIGHT, 0.256), yawOf(p)));
-        centre.y = 0;
-        sachi = { costume: her.costumeId, motion: her.motionId, at: toSite(centre), yaw: -THREE.MathUtils.degToRad(yawOf(p) + 90) };
+      // (chair 01 is Sachi's, the script says: her seat's middle, facing the table, the chair's +x)
+      if (p.alias === SACHI_CHAIR && her?.costumeId && her.motionId) {
+        sachi = { costume: her.costumeId, motion: her.motionId, at: toSite(seatCentre(v(x, 0.36, z), yawOf(p))), yaw: -THREE.MathUtils.degToRad(yawOf(p) + 90) };
       }
     };
     const sorted = [...chairs].sort((a, b) => offset(a, table).z - offset(b, table).z);
@@ -436,6 +446,7 @@ export async function loadCouncilRoom(loader: GLTFLoader): Promise<CouncilRoom |
       const x = THREE.MathUtils.clamp(bounds.min.x + offset(end, middle).x * fit, bounds.min.x + 0.34, bounds.max.x - 0.34);
       await seat(end, x, bounds.max.z + 0.51);
     }
+    if (her && !sachi) console.warn(`[campus] council room: no ${SACHI_CHAIR} for Sachi`);
     if (fresh) shell.build(bounds);
     kept = shell;
   } catch (e) {

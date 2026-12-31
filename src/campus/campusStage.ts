@@ -1145,7 +1145,8 @@ export class CampusStage {
     this.place = place.id;
     this.gameSpawn = await this.gameSpawnOf(place);
     void this.findDoors();
-    if (seat) void this.seatSachi(seat);
+    // (seated before the room's in, as the Unity walk's Load yields to SeatSachi before it's ready)
+    if (seat) await this.seatSachi(seat);
   }
 
   /**
@@ -1155,7 +1156,8 @@ export class CampusStage {
    */
   private async seatSachi(seat: CouncilSeat) {
     const load = this.placeLoads;
-    const m = await CampusMember.build(this.kit, seat.costume).catch(() => null);
+    const m = await CampusMember.build(this.kit, seat.costume).catch((e) => (console.warn("[campus] Sachi's costume:", e), null));
+    if (!m) console.warn("[campus] Sachi's costume didn't load");
     if (!m || this.disposed || this.placeLoads !== load) return void m?.dispose();
     if (!(await m.setIdle(seat.motion)) || this.disposed || this.placeLoads !== load) {
       console.warn("[campus] Sachi's seated loop didn't load");
@@ -1214,10 +1216,9 @@ export class CampusStage {
       this.indoor = null;
     }
     if (this.sachi) {
-      this.members = this.members.filter((m) => m !== this.sachi);
-      this.sachi.stand.removeFromParent();
-      this.sachi.shadow.removeFromParent();
-      this.sachi.dispose();
+      const sachi = this.sachi;
+      this.members = this.members.filter((m) => m !== sachi);
+      if (!this.disposed) sachi.dispose(); // (on the page's teardown, with everyone already)
       this.sachi = null;
     }
     if (this.gameRoom) {
