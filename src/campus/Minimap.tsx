@@ -3,17 +3,21 @@ import { npcWhere, unbuildable, type CampusStage } from "./campusStage";
 import { faceIconUrl } from "./npcs";
 import { MEMBER_COLORS } from "../live/memberColors";
 
-/** The minimap's size (CSS px) and how much of the campus it shows across (m); the full map's. */
+/** The minimap's size (CSS px) and how much of the campus it shows across (m). */
 const SIZE = 132;
 const SPAN = 90;
 
 /**
  * The campus from above in the top-left corner: the part round her (her arrow in the middle, the gate at the bottom),
- * and the members you can meet as the story's little face icons in their colour. A tap opens the whole map.
+ * and the members you can meet as the story's little face icons in their colour. A tap opens Places (places/).
  */
-export function Minimap({ stage, map }: { stage: CampusStage; map: { url: string; toMap: (x: number, z: number) => [number, number] } }) {
+export function Minimap({ stage, map, onOpen }: {
+  stage: CampusStage;
+  map: { url: string; toMap: (x: number, z: number) => [number, number] };
+  /** A tap opens Places (CampusAtlas: "a click on the minimap opens it too"). */
+  onOpen: () => void;
+}) {
   const [, setFrame] = useState(0);
-  const [full, setFull] = useState(false);
   const raf = useRef(0);
   useEffect(() => {
     // redrawn ten times a second: enough for an arrow and a few pins
@@ -34,9 +38,9 @@ export function Minimap({ stage, map }: { stage: CampusStage; map: { url: string
   // the map square's metres per unit: from two points 100 m apart
   const [ax] = map.toMap(0, 0), [bx] = map.toMap(100, 0);
   const unitPerM = Math.abs(bx - ax) / 100;
-  const size = full ? Math.min(window.innerWidth, window.innerHeight) * 0.86 : SIZE;
-  const scale = full ? size : size / (SPAN * unitPerM); // px per map unit
-  const ox = full ? 0 : size / 2 - mx * scale, oy = full ? 0 : size / 2 - my * scale;
+  const size = SIZE;
+  const scale = size / (SPAN * unitPerM); // px per map unit
+  const ox = size / 2 - mx * scale, oy = size / 2 - my * scale;
   // (where each one is now; none for someone whose costume didn't load)
   const pins = stage.npcs.flatMap((n) => {
     const at = npcWhere(n);
@@ -46,12 +50,10 @@ export function Minimap({ stage, map }: { stage: CampusStage; map: { url: string
   const arrow = Math.atan2(Math.sin(me.yaw), Math.cos(me.yaw)); // 0 = +z = down
   return (
     <button
-      aria-label={full ? "Close the map" : "Open the map"}
+      aria-label="Places"
       onPointerDown={(e) => e.stopPropagation()}
-      onClick={() => setFull(!full)}
-      className={full
-        ? "absolute inset-0 z-20 flex items-center justify-center bg-black/60"
-        : "absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] z-10"}
+      onClick={onOpen}
+      className="absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.75rem,env(safe-area-inset-top))] z-10"
     >
       <div
         className="relative overflow-hidden rounded-2xl border-2 border-white/80 shadow-lg"

@@ -61,13 +61,20 @@ export interface Place {
   venue?: boolean;
   /** The beta only: built from the 蓮を散歩 mirror's lake, which the public site doesn't serve (D5). */
   betaOnly?: boolean;
+  /**
+   * A member's room: her wardrobe (port plan item 22; Unity's `CampusRooms`): its clothes by their meshes' names, or a
+   * spot (x, z in the room's space) it's 0.4 m round; `reach`, how near its footprint E opens it (m, else WARDROBE_REACH).
+   */
+  wardrobe?: { named: string[]; reach?: number } | { spot: [number, number]; reach?: number };
+  /** Where she arrives from the Places list, where the place says (the venues': the stage's space, facing its stage). */
+  spawn?: { x: number; y: number; z: number; yaw: number };
 }
 
 /**
  * The reference's rooms: their names as its manifest gives them (`scene/interiors/manifest.json`, "<ja> <en>"), and a
  * member's room's owner. Every room the layout knows (`SCENE_VARIANTS`) is here, by its default scene.
  */
-const REFERENCE_ROOMS: [id: string, ja: string, en: string, owner?: number][] = [
+const REFERENCE_ROOMS: [id: string, ja: string, en: string, owner?: number, wardrobe?: Place["wardrobe"]][] = [
   ["school_foyer", "昇降口", "School Foyer"],
   ["school_lobby", "校舎1階ホール", "School Hall 1F"],
   ["classroom_corridor", "教室棟廊下", "Classroom corridor"],
@@ -83,21 +90,24 @@ const REFERENCE_ROOMS: [id: string, ja: string, en: string, owner?: number][] = 
   ["lounge_day", "カフェテリア・ラウンジ", "Lounge"],
   ["dorm_stair", "寮階段", "Dormitory stairs"],
   ["dorm_corridor_day", "寮廊下", "Dormitory corridor"],
-  ["dorm_room_kaho", "花帆の部屋", "Kaho's room", 1031],
-  ["dorm_room_sayaka", "さやかの部屋", "Sayaka's room", 1032],
-  ["dorm_room_tsuzuri", "綴理の部屋", "Tsuzuri's room", 1022],
-  ["dorm_room_rurino", "瑠璃乃の部屋", "Rurino's room", 1033],
-  ["dorm_room_ginko", "吟子の部屋", "Ginko's room", 1041],
-  ["dorm_room_kosuzu", "小鈴の部屋", "Kosuzu's room", 1042],
-  ["dorm_room_hime", "姫芽の部屋", "Hime's room", 1043],
-  ["dorm_room_ceras", "セラスの部屋", "Ceras's room", 1052],
-  ["dorm_room_izumi", "泉の部屋", "Izumi's room", 1051],
+  // (the wardrobes, the user, 2026-12-30: the reference's rooms are the story's own-room sets, laid out as the With×MEETS
+  // rooms, so the Unity walk's spots, x mirrored, land by the same furniture; Sayaka's and Izumi's clothes are named)
+  ["dorm_room_kaho", "花帆の部屋", "Kaho's room", 1031, { spot: [1.32, -0.32] }], // by her white shelves
+  ["dorm_room_sayaka", "さやかの部屋", "Sayaka's room", 1032, { named: ["Sc_bg006_Ownroom_SayB_cloth"] }], // her clothes on the back wall
+  ["dorm_room_tsuzuri", "綴理の部屋", "Tsuzuri's room", 1022, { spot: [0.61, -1.22] }], // the black clothes rack
+  ["dorm_room_rurino", "瑠璃乃の部屋", "Rurino's room", 1033, { spot: [1.14, 1.02] }], // the purple wardrobe
+  ["dorm_room_ginko", "吟子の部屋", "Ginko's room", 1041, { spot: [0.9, -0.95] }], // the furisode on its kimono stand
+  ["dorm_room_kosuzu", "小鈴の部屋", "Kosuzu's room", 1042, { spot: [0.5, -1.25], reach: 1.2 }], // the rail behind the sofa
+  ["dorm_room_hime", "姫芽の部屋", "Hime's room", 1043, { spot: [1.0, -1.2] }], // the lilac clothes by her lamp
+  ["dorm_room_ceras", "セラスの部屋", "Ceras's room", 1052, { spot: [1.6, -0.6] }], // beside her bed
+  ["dorm_room_izumi", "泉の部屋", "Izumi's room", 1051, { named: ["Sc_bg021_Ownroom_ClothA", "Sc_bg021_Ownroom_ClothB"] }], // her rack
 ];
 
 /** A reference room, with its light versions and its suite. */
-const roomPlace = ([id, ja, en, owner]: (typeof REFERENCE_ROOMS)[number]): Place => ({
+const roomPlace = ([id, ja, en, owner, wardrobe]: (typeof REFERENCE_ROOMS)[number]): Place => ({
   id, ja, en, kind: "room", scenes: SCENE_VARIANTS.get(id), suite: SCENE_TO_SUITE.get(id)?.suiteId, reach: "door",
   ...(owner ? { owner } : {}),
+  ...(wardrobe ? { wardrobe } : {}),
   // (the reference's 2nd hall in its Bloom Garden Party dressing)
   ...(id === "music_hall_2" ? { bloomGardenParty: "music_hall_2_bgp" } : {}),
 });
@@ -111,21 +121,25 @@ export const PLACES: readonly Place[] = [
   ...REFERENCE_ROOMS.map(roomPlace),
   // Kozue's and Megumi's rooms: the game's With×MEETS rooms (livelocations names), behind two more doors of the reference's
   // dorm corridor (D1; which two is a composed pick, item 22)
-  stage("11", "梢自室", "Kozue's room", { owner: 1021, reach: "door", parent: "dorm_corridor_day" }),
-  stage("12", "慈自室", "Megumi's room", { owner: 1023, reach: "door", parent: "dorm_corridor_day" }),
+  // (their wardrobes as the Unity walk's, picked in these rooms with the user, 2026-12-23: Kozue's chest of drawers by her
+  // bed, x mirrored, a chair and the bed's foot before it; Megumi's clothes stand, named)
+  stage("11", "梢自室", "Kozue's room", { owner: 1021, reach: "door", parent: "dorm_corridor_day", wardrobe: { spot: [1.08, -1.16], reach: 1.1 } }),
+  stage("12", "慈自室", "Megumi's room", { owner: 1023, reach: "door", parent: "dorm_corridor_day", wardrobe: { named: ["cloth_stand"] } }),
   // on the Places list only (the user, 2026-12-30); the story sets have no names in the dump but their ids (the Unity
   // walk's names)
   { id: "ppadv141_hall", en: "Hall", kind: "storySet", set: "ppadv141_hall", reach: "list", parent: CAMPUS },
   { id: "ppadv111_bath", en: "Bath", kind: "storySet", set: "ppadv111_bath", reach: "list", parent: CAMPUS },
   stage("24", "撮影スタジオ", "Studio", {}),
   stage("31", "八重咲ステージ_with用", "2nd music hall (With×MEETS)", {}),
-  // the off-campus Fes×LIVE venues (`HallConcerts.Venues`, in their concerts' order; livelocations names)
-  stage("21", "金沢城公園特設ステージ", "Kanazawa Castle Park", { venue: true }),
-  stage("23", "石川県立図書館特設ステージ", "Prefectural library", { venue: true }),
-  stage("04", "卯辰山公園ふれあい広場ステージ", "Mt. Utatsu", { venue: true }),
-  stage("02", "金沢駅東広場(鼓門)", "Kanazawa Station east plaza", { venue: true }),
-  stage("30", "ドーム", "The dome", { venue: true }),
-  stage("36", "徳光海岸2508", "Tokumitsu beach", { venue: true }),
+  // the off-campus Fes×LIVE venues (`HallConcerts.Venues`, in their concerts' order; livelocations names), arriving where
+  // the Unity walk has her: behind the audience on the centre line, facing the stage (`CampusPlaces.Venue`, picked on each
+  // stage's floor, 2026-12-27; on x 0, so the same in the site's mirrored space; yaw 180 there is π here)
+  stage("21", "金沢城公園特設ステージ", "Kanazawa Castle Park", { venue: true, spawn: { x: 0, y: -1.23, z: 19, yaw: Math.PI } }),
+  stage("23", "石川県立図書館特設ステージ", "Prefectural library", { venue: true, spawn: { x: 0, y: -1.28, z: 12.3, yaw: Math.PI } }),
+  stage("04", "卯辰山公園ふれあい広場ステージ", "Mt. Utatsu", { venue: true, spawn: { x: 0, y: -1.27, z: 20.5, yaw: Math.PI } }),
+  stage("02", "金沢駅東広場(鼓門)", "Kanazawa Station east plaza", { venue: true, spawn: { x: 0, y: -1.26, z: 20.5, yaw: Math.PI } }),
+  stage("30", "ドーム", "The dome", { venue: true, spawn: { x: 0, y: -1.8, z: 54, yaw: Math.PI } }),
+  stage("36", "徳光海岸2508", "Tokumitsu beach", { venue: true, spawn: { x: 0, y: -1.21, z: 16, yaw: Math.PI } }),
   // the minigames' places (their ids as the Unity walk's): tea in the club room (now the reference's), boxes into Kaho's
   // room from the dorm corridor, fishing and rafting on the mirror's lake from the campus
   { id: "tea", ja: "部室・お茶", en: "Tea in the club room", kind: "minigame", reach: "host", parent: "clubroom_default" },
@@ -142,6 +156,9 @@ const BY_SCENE = new Map(PLACES.flatMap((p) => (p.scenes ?? []).map((s) => [s, p
 export function placeOf(id: string | null | undefined): Place | null {
   return id ? BY_ID.get(id) ?? BY_SCENE.get(id) ?? null : null;
 }
+
+/** How near a wardrobe's footprint she opens it (m), unless its room says more (`CampusRooms.Reach`). */
+export const WARDROBE_REACH = 0.8;
 
 /** Whether `id` names a place (the start-at link, Places). */
 export const isPlace = (id: string) => placeOf(id) != null;

@@ -3,6 +3,8 @@
 export const BETA_ASSET_VERSIONS: Record<string, string> = {
   "live/campus-day": "a5e0dd90",
   "live/campus-hud": "295e1e03",
+  "live/campus-mirror/interiors": "5d3a65d0",
+  "live/campus-mirror/interiors/shared": "a88c8b1a",
   "live/idol-stage/bg": "143f6d79",
   "live/idol-stage/bg/100011": "26547152",
   "live/idol-stage/bg/100012": "b9a97db5",

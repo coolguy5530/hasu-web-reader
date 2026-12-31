@@ -9,6 +9,8 @@ interface Props {
   loading: boolean;
   error: string | null;
   touch: boolean;
+  /** Whether the outdoor minimap + clock chip are shown above the tracker (default: true). */
+  onCampus?: boolean;
   onPlay2D: () => void;
   onAdvance: () => void;
   onOpenList: () => void;
@@ -16,8 +18,8 @@ interface Props {
 
 /**
  * Compact HUD tracker card for the active M8 story quest (matches `CampusHud.tsx`'s dark pill/card look).
- * Positioned below the clock chip on the left so it stays clear of the minimap, top-right pills, touch joystick,
- * and bottom-right E prompt on both desktop and 390 px phones.
+ * Positioned below the clock chip on the left while outdoors (and top-left inside rooms) so it stays clear
+ * of the minimap, top-right pills, touch joystick, and bottom-right E prompt on both desktop and 390 px phones.
  */
 export function QuestTracker({
   part,
@@ -25,6 +27,7 @@ export function QuestTracker({
   loading,
   error,
   touch,
+  onCampus = true,
   onPlay2D,
   onAdvance,
   onOpenList,
@@ -35,12 +38,15 @@ export function QuestTracker({
   const action = step ? stepActionState(step) : null;
   const subPlace = step ? stepPlaceSubLabel(step) : null;
   const isLastStep = !!(part && step && step.index >= part.steps.length - 1);
+  const topClass = onCampus
+    ? "top-[calc(max(0.75rem,env(safe-area-inset-top))+194px)]"
+    : "top-[max(0.75rem,env(safe-area-inset-top))]";
 
   return (
     <aside
       aria-label="Active quest"
       onPointerDown={stop}
-      className="pointer-events-auto absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[calc(max(0.75rem,env(safe-area-inset-top))+194px)] flex w-[min(288px,calc(100vw-1.5rem))] flex-col gap-1.5 rounded-2xl border border-white/25 bg-[#0d1424]/80 px-3.5 py-2.5 text-white shadow backdrop-blur-sm"
+      className={`pointer-events-auto absolute left-[max(0.75rem,env(safe-area-inset-left))] ${topClass} flex w-[min(288px,calc(100vw-1.5rem))] flex-col gap-1.5 rounded-2xl border border-white/25 bg-[#0d1424]/80 px-3.5 py-2.5 text-white shadow backdrop-blur-sm`}
     >
       {loading && !step ? (
         <p className="text-sm text-white/80">Loading quest…</p>

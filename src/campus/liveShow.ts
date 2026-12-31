@@ -9,8 +9,9 @@ import { unityEuler, type CameraPose } from "../live/broadcastCamera";
 import type { AudienceStageJson } from "../live/audience";
 import { liveSongs } from "../live/setlist";
 import { assetUrl } from "../remoteAssets";
-import type { PerformanceShow, PerformanceSong, PerformanceTrack, ViewAdjust, ViewLimits } from "./performance";
+import { NO_RECORDING, type PerformanceShow, type PerformanceSong, type PerformanceTrack, type ViewAdjust, type ViewLimits } from "./performance";
 import type { CampusStage } from "./campusStage";
+import { areaReach, type Reach } from "./halls";
 
 /**
  * A recorded Fes×LIVE concert played on its own stage on the walk (port plan item 13): the Unity walk's `LiveShow`, on
@@ -38,18 +39,29 @@ export interface LiveSong extends PerformanceSong {
   performers: number[];
 }
 
-/** Where a show starts from: a stretch of floor (three.js x and z) within 2 m of a height. */
-export interface Reach {
-  x0: number;
-  x1: number;
-  z0: number;
-  z1: number;
-  y: number;
+export type { Reach };
+
+/** Whether a point (three.js) is over a reach's floor. */
+export const inReach = (r: Reach, p: { x: number; y: number; z: number }) =>
+  p.x >= r.x0 && p.x <= r.x1 && p.z >= r.z0 && p.z <= r.z1 && Math.abs(p.y - r.y) < 2;
+
+export interface LiveShowOptions {
+  /** The songs' chip (the Unity walk's note: what the data lacks), or none. */
+  note?: string | null;
+  /**
+   * Whether the songs' own timelines play on the venue (its moving lights, screens, effects and the timelines' props,
+   * switched on for a song); off, the venue stays as it is (a concert without song lighting in the data). On by default.
+   */
+  lit?: boolean;
 }
 
 export class LiveShow implements PerformanceShow {
   readonly songs: LiveSong[];
   readonly views: string[];
+  /** Whether its songs' timelines play on the venue (LiveShowOptions.lit). */
+  readonly lit: boolean;
+  /** A song's track opened ahead of begin (primeTrack), and which song. */
+  private primed: { song: PerformanceSong; track: SongTrack } | null = null;
   private cast: LiveCast | null = null;
   private store: ChunkStore;
   /** The broadcast's switcher, made at the first start (its track is the whole concert's: not fetched on every walk). */
@@ -70,25 +82,31 @@ export class LiveShow implements PerformanceShow {
 
   constructor(
     private stage: CampusStage,
-    private index: LiveIndex,
-    private liveBase: string,
+    readonly index: LiveIndex,
+    readonly liveBase: string,
     private liveId: string,
     readonly title: string,
     readonly subtitle: string | null,
     private concert: string,
     private reach: Reach,
     readonly crowd: boolean,
+    opts: LiveShowOptions = {},
   ) {
+    this.lit = opts.lit ?? true;
     this.store = new ChunkStore(liveBase, index);
     const cams = stageCameras(index.stage);
     this.fixed = cams ? [cams.arena, cams.stand] : [];
     const date = dateOf(liveId);
+    const note = opts.note ?? null;
+    const gaps = index.gaps ?? [];
     // the choreo viewer's setlist (setlist.ts: the English title, else the label's; the Japanese when it differs)
     const timeline = new Map((index.timelines ?? []).map((t) => [t.start, t.timeline]));
     this.songs = songsOf(index).map((s) => ({
       title: s.label,
       subtitle: [s.sub, concert, date].filter(Boolean).join("  ·  "),
-      note: null,
+      note,
+      // (the recording's gaps: the performers hold their last frame, LiveShow.Song.NoteAt)
+      noteAt: (seconds: number) => (gaps.some(([a, b]) => s.start + seconds >= a && s.start + seconds < b) ? NO_RECORDING : note),
       start: s.start,
       length: s.end - s.start,
       timeline: timeline.get(s.start) ?? "",
@@ -96,15 +114,15 @@ export class LiveShow implements PerformanceShow {
     }));
     // the song's own cameras first where the songs have them (after On air where the recording has the switcher), then
     // the game's fixed cameras
-    const song = (index.timelineCameras?.length ?? 0) > 0;
+    // (a concert whose timelines don't play has no song cameras either: LiveShow.SongCameras)
+    const song = this.lit && (index.timelineCameras?.length ?? 0) > 0;
     const onAir = OnAirCamera.offered(index);
     this.views = [...(song && onAir && index.camera ? [ON_AIR] : []), ...(song ? [SONG_CAMERA] : []), ...(this.fixed.length ? ["Arena", "Stand"] : [])];
   }
 
   /** Whether a point (three.js, the campus's space) is in reach: over the floor the show starts from. */
   inReach(p: { x: number; y: number; z: number }): boolean {
-    const r = this.reach;
-    return p.x >= r.x0 && p.x <= r.x1 && p.z >= r.z0 && p.z <= r.z1 && Math.abs(p.y - r.y) < 2;
+    return inReach(this.reach, p);
   }
 
   hiddenMembers(song: PerformanceSong): readonly number[] {
@@ -136,11 +154,29 @@ export class LiveShow implements PerformanceShow {
   }
 
   openTrack(song: PerformanceSong): PerformanceTrack {
-    // (made, and its audio started, in the tap or key that picked the song: a phone lets that element play from then on)
+    // (made, and its audio started, in the tap or key that picked the song: a phone lets that element play from then on;
+    // or made there ahead of the show, primeTrack, while its stage loads)
     this.track?.dispose();
+    const primed = this.primed?.song === song ? this.primed.track : null;
+    this.dropPrimed(primed);
     // (versioned, from the file's own path: an <audio> element skips the fetch wrapper that versions links, as in LiveViewer)
-    this.track = new SongTrack(assetUrl(`/assets/live/${this.liveId}/audio.m4a`), song.start, song.length);
+    this.track = primed ?? new SongTrack(assetUrl(`/assets/live/${this.liveId}/audio.m4a`), song.start, song.length);
     return this.track;
+  }
+
+  /**
+   * A song's track made now, in the tap or key that picked it, for a show that begins later (its stage loads first: the
+   * hall concerts): openTrack takes it then. A phone lets the element play only if it started in the tap.
+   */
+  primeTrack(song: PerformanceSong) {
+    this.dropPrimed();
+    this.primed = { song, track: new SongTrack(assetUrl(`/assets/live/${this.liveId}/audio.m4a`), song.start, song.length) };
+  }
+
+  /** The primed track freed (the show never began), unless it's `keep`. */
+  dropPrimed(keep: SongTrack | null = null) {
+    if (this.primed && this.primed.track !== keep) this.primed.track.dispose();
+    this.primed = null;
   }
 
   begin(song: PerformanceSong) {
@@ -151,9 +187,13 @@ export class LiveShow implements PerformanceShow {
       this.cast = new LiveCast(st.castHost(), this.store, this.index, assetUrl("/assets/live"), this.liveBase);
       st.performers = this.cast;
     }
-    this.onAirCam ??= OnAirCamera.offered(this.index) ? new OnAirCamera(this.index, this.liveBase, () => undefined) : null;
+    // (only where a view draws it: the song waits for its track)
+    const drawn = this.views[0] === ON_AIR || this.views[0] === SONG_CAMERA;
+    this.onAirCam ??= drawn && OnAirCamera.offered(this.index) ? new OnAirCamera(this.index, this.liveBase, () => undefined) : null;
     this.cast.preload(song.start);
-    if (!this.partsOn) {
+    // (a concert whose timelines don't play leaves the venue as it is)
+    if (!this.lit) this.partsIn = true;
+    else if (!this.partsOn) {
       this.partsOn = true;
       this.partsIn = false;
       const asked = ++this.partsAsked;
@@ -219,6 +259,7 @@ export class LiveShow implements PerformanceShow {
     this.end();
     this.track?.dispose();
     this.track = null;
+    this.dropPrimed();
     if (this.cast) {
       if (this.stage.performers === this.cast) this.stage.performers = null;
       this.cast.release();
@@ -335,34 +376,10 @@ function onStageDuring(visibility: { t: number; visible: boolean }[], from: numb
 /** A live's songs as the choreo viewer lists them (setlist.ts), or none for a With×MEETS (its chapters aren't songs). */
 const songsOf = (index: LiveIndex) => ((index.timelines as { kind?: string }[]).some((t) => t.kind === "song") ? liveSongs(index) : []);
 /** A live's date (yyyy-mm-dd) from its id (fes-20251228), or null. */
-const dateOf = (id: string) => {
+export const dateOf = (id: string) => {
   const m = id.match(/(\d{4})(\d{2})(\d{2})/);
   return m ? `${m[1]}-${m[2]}-${m[3]}` : null;
 };
-
-/**
- * The reach of a crowd block (`CampusCrowd.AreaBounds`): its seats' footprint with their axis offsets and `margin` round
- * (three.js space: the layout's Unity x mirrored), at their mean height. null without that block.
- */
-export function areaReach(layout: AudienceStageJson, area: number, margin: number): Reach | null {
-  const a = layout.areas.find((x) => x.area === area);
-  if (!a?.seats.length) return null;
-  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, ys = 0;
-  for (const [x, y, z] of a.seats) {
-    x0 = Math.min(x0, x);
-    x1 = Math.max(x1, x);
-    z0 = Math.min(z0, z);
-    z1 = Math.max(z1, z);
-    ys += y;
-  }
-  const off = (k: number, end: 0 | 1) => a.axisOffset?.[k]?.[end] ?? 0;
-  // Unity [x0 + lo − m, x1 + hi + m] → three −that, reversed
-  return {
-    x0: -(x1 + off(0, 1) + margin), x1: -(x0 + off(0, 0) - margin),
-    z0: z0 + off(2, 0) - margin, z1: z1 + off(2, 1) + margin,
-    y: ys / a.seats.length,
-  };
-}
 
 /**
  * 105期 Fes×LIVE 〜The Buds after Snowmelt〜 (fes-20251228) on its own stage, stage 38 by the school steps (the Unity

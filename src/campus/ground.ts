@@ -26,21 +26,37 @@ export class Ground {
   private geometry: THREE.BufferGeometry;
   private mesh: THREE.Mesh;
   private caster = new THREE.Raycaster();
+  /**
+   * Per vertex: its mesh is drawn from both sides (a double-sided material), for sightline's frontOnly (per vertex, as the
+   * tree reorders the triangles but not the vertices).
+   */
+  private twoSided: Uint8Array;
   readonly box = new THREE.Box3();
 
-  /** From the venue's scene as loaded (its world matrices up to date). */
-  constructor(scene: THREE.Object3D) {
-    scene.updateMatrixWorld(true);
+  /**
+   * From the venue's scene as loaded (its world matrices up to date), and anything else laid on it (the story ground's
+   * sets, storyGround.ts). `skip`: meshes left out by their path's names (SKIP, the venue's lights and effects; null for a
+   * room, whose names are its own); `leaveOut`: others left out (the story ground's skies and leaves); `drop`: for a mesh,
+   * which of its triangles to leave out by their centre in world space (the gate's bollards), or null: all kept.
+   */
+  constructor(
+    scenes: THREE.Object3D | THREE.Object3D[],
+    skip: RegExp | null = SKIP,
+    leaveOut?: (mesh: THREE.Mesh) => boolean,
+    drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null,
+  ) {
+    const roots = Array.isArray(scenes) ? scenes : [scenes];
+    for (const r of roots) r.updateMatrixWorld(true);
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
     const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
     const meshes: THREE.Mesh[] = [];
     let vertices = 0, corners = 0;
-    scene.traverse((o) => {
+    for (const root of roots) root.traverse((o) => {
       const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || !shown(mesh)) return;
+      if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || (mesh as THREE.BatchedMesh).isBatchedMesh || !shown(mesh)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
       if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
-      if (SKIP.test(path(mesh))) return;
+      if (skip?.test(path(mesh)) || leaveOut?.(mesh)) return;
       const pos = mesh.geometry.getAttribute("position");
       if (!pos) return;
       meshes.push(mesh);
@@ -50,6 +66,7 @@ export class Ground {
     // counted first, filled into typed arrays (one copy, in world space)
     const positions = new Float32Array(vertices * 3);
     const indices = new Uint32Array(corners);
+    this.twoSided = new Uint8Array(vertices);
     const v = new THREE.Vector3();
     let base = 0, at = 0;
     for (const mesh of meshes) {
@@ -58,14 +75,27 @@ export class Ground {
         v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
         positions.set([v.x, v.y, v.z], (base + i) * 3);
       }
+      // (a mirrored mesh's triangles turned back round, so each faces the way it's drawn: sightline's frontOnly)
       const index = mesh.geometry.getIndex();
-      if (index) for (let i = 0; i < index.count; i++) indices[at++] = base + index.getX(i);
-      else for (let i = 0; i < pos.count; i++) indices[at++] = base + i;
+      const flip = mesh.matrixWorld.determinant() < 0;
+      const corner = (i: number) => (index ? index.getX(i) : i);
+      const n = index ? index.count : pos.count;
+      const both = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).some((m) => m.side === THREE.DoubleSide) ? 1 : 0;
+      this.twoSided.fill(both, base, base + pos.count);
+      const out = drop?.(mesh) ?? null;
+      const at3 = (k: number, j: number) => positions[(base + k) * 3 + j];
+      for (let i = 0; i + 2 < n; i += 3) {
+        const a = corner(i), b = corner(flip ? i + 2 : i + 1), c = corner(flip ? i + 1 : i + 2);
+        if (out && out((at3(a, 0) + at3(b, 0) + at3(c, 0)) / 3, (at3(a, 1) + at3(b, 1) + at3(c, 1)) / 3, (at3(a, 2) + at3(b, 2) + at3(c, 2)) / 3)) continue;
+        indices[at++] = base + a;
+        indices[at++] = base + b;
+        indices[at++] = base + c;
+      }
       base += pos.count;
     }
     this.geometry = new THREE.BufferGeometry();
     this.geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    this.geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    this.geometry.setIndex(new THREE.BufferAttribute(at < indices.length ? indices.slice(0, at) : indices, 1));
     this.bvh = new MeshBVH(this.geometry);
     this.geometry.boundsTree = this.bvh;
     this.geometry.computeBoundingBox();
@@ -73,6 +103,35 @@ export class Ground {
     // a mesh that's never drawn, for the raycaster (it asks the tree through the geometry's boundsTree)
     this.mesh = new THREE.Mesh(this.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     this.mesh.raycast = acceleratedRaycast;
+  }
+
+  /**
+   * Its triangles (world space, as its meshes face) whose level extent overlaps the box `within` (x and z), for the
+   * paths' navmesh: copies, the vertices those triangles use renumbered.
+   */
+  triangles(within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
+    const pos = this.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const idx = this.geometry.getIndex()!;
+    const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
+    const overlaps = (a: number, b: number, c: number) => {
+      const [ax, bx, cx, az, bz, cz] = [p[a * 3], p[b * 3], p[c * 3], p[a * 3 + 2], p[b * 3 + 2], p[c * 3 + 2]];
+      return Math.max(ax, bx, cx) >= within.minX && Math.min(ax, bx, cx) <= within.maxX
+        && Math.max(az, bz, cz) >= within.minZ && Math.min(az, bz, cz) <= within.maxZ;
+    };
+    const remap = new Int32Array(pos.count).fill(-1);
+    const keep: number[] = [];
+    let vertices = 0;
+    for (let t = 0; t < ix.length; t += 3) {
+      if (!overlaps(ix[t], ix[t + 1], ix[t + 2])) continue;
+      for (let k = 0; k < 3; k++) {
+        const i = ix[t + k];
+        if (remap[i] < 0) remap[i] = vertices++;
+        keep.push(remap[i]);
+      }
+    }
+    const positions = new Float32Array(vertices * 3);
+    for (let i = 0; i < pos.count; i++) if (remap[i] >= 0) positions.set(p.subarray(i * 3, i * 3 + 3), remap[i] * 3);
+    return { positions, indices: Uint32Array.from(keep) };
   }
 
   /** The floor's height under (x, z) for feet at y: the highest level surface within STEP_UP above and STEP_DOWN below. */
@@ -148,14 +207,21 @@ export class Ground {
     return null;
   }
 
-  /** The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it). */
-  sightline(target: THREE.Vector3, eye: THREE.Vector3): number | null {
+  /**
+   * The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it).
+   * `frontOnly`: only a surface whose drawn side faces `target` (a room seen from inside: what's behind a one-sided
+   * shell or a room's open side doesn't stop it).
+   */
+  sightline(target: THREE.Vector3, eye: THREE.Vector3, frontOnly = false): number | null {
     const dir = eye.clone().sub(target);
     const far = dir.length();
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
-    const hit = this.caster.intersectObject(this.mesh, false)[0];
-    return hit ? hit.distance : null;
+    for (const hit of this.caster.intersectObject(this.mesh, false)) {
+      if (frontOnly && hit.face && hit.face.normal.dot(dir) > 0 && !this.twoSided[hit.face.a]) continue;
+      return hit.distance;
+    }
+    return null;
   }
 
   dispose() {

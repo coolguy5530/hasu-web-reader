@@ -283,6 +283,17 @@ Japanese font.
   `{who|pl}` puts kinds of card in the plural ("used by Cerise Bouquet and Dress Cards"), and `{who|uses}` agrees with the
   list ("the next Love Attract DOLLCHESTRA members use"). Numbers of five digits or more get thousands separators,
   102,000 (the game writes 102000); the card pages group the numbers they fill in the same way.
+- **The rhythm game's skills too** (2026-12-30): `translate(…, rhythm=True)` and `card_templates(…, rhythm=True)` read the
+  rhythm game's layout (`rhythm_text()`: ／ a sentence break or a list of names, full names as given names; its 【…に発動】
+  leads the whole text, "When FEVER starts: …") and try `rhythm.json`'s patterns before `clauses.json`'s; the card pages use them for every rhythm-game skill
+  (`docs/card-viewer.md`). `{v|next}` is "the next score skill" for 1, "the next 3" otherwise.
+- **The card names itself "this card"** (2026-12-30, the user's call after a bare "It isn't drawn …" read as imprecise),
+  the way Yu-Gi-Oh!'s card text does (checked against its 14,764 cards, YGOPRODeck's database): "This card cannot be drawn
+  when you use a skill other than …", "When you draw this card, …", "While this card is in your hand, …", "decrease this
+  card's AP cost by 3", "send this card to the discard pile". Never a bare "it" for the card (the game's このスキル and
+  このカード both say "this card"); "it" only after "this card" in the same clause ("each time you use it"). Items in a row
+  say "this card" once ("This card is set on the stage and absorbs Love Attract"), and a count of 1 is "for each"
+  (`{v|every}`: "for each of Kozue and Kaho's skills", "for every 3 removed cards").
 - **The checks** (any of them fails the run): a segment no pattern matches, listed with how often it comes up; an English text
   that doesn't use every number of its Japanese exactly once (it stops at the first); two texts with the same key; and, when
   the store has the exported screens, a screen word with no English (without them it says so and skips that check). On 2026-12-25 everything is covered: 1,902 skill rows (1,500 texts),

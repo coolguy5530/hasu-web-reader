@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { CampusStage, type Npc } from "./campusStage";
+import { CAMPUS_PLACE, CampusStage, npcWhere, unbuildable, type Npc } from "./campusStage";
 import { startPlaceOf } from "./walkState";
 import { Joystick } from "./Joystick";
 import { Dialogue } from "./Dialogue";
@@ -17,6 +17,11 @@ import { CampusList, type ListItem } from "./lists/CampusList";
 import { KeyCap } from "./hud/KeyCap";
 import { wardrobeItems } from "./lists/wardrobe";
 import { clockItems, seasonItems } from "./lists/pickers";
+import { PlacesMap } from "./places/PlacesMap";
+import { campusSheets } from "./places/campusSheet";
+import { CAMPUS_AREA, CAMPUS_PX_PER_M } from "./places/atlas";
+import { infoOf } from "./season";
+import { assetUrl } from "../remoteAssets";
 import { loadCostumeCatalog, outfitOf, type CostumeCatalog } from "../live/wardrobe";
 import { BookOpen, Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
@@ -46,6 +51,8 @@ export default function CampusGame() {
   const [picker, setPicker] = useState<ShowPickerState | null>(null);
   /** The school day's clock chip (schedule.ts): its words, each tick, so it moves on while nothing else redraws. */
   const [clockText, setClockText] = useState("");
+  /** The nearest members' chat's line (living.ts), for the overheard chip. */
+  const [overheard, setOverheard] = useState<{ speakerJa: string; ja: string; en: string | null } | null>(null);
   // (the walk's state lives in the stage, walkState.ts: drawn again when it changes)
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   const [data, setData] = useState<CampusData | null>(null);
@@ -59,6 +66,9 @@ export default function CampusGame() {
   const [scene2d, setScene2d] = useState(false);
   const quest = useQuest();
   const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
+  /** Places (M, the minimap), and the campus's picture for it (drawn the first time it opens). */
+  const [places, setPlaces] = useState(false);
+  const [atlasPicture, setAtlasPicture] = useState<ReturnType<CampusStage["renderArea"]>>(null);
   const touch = isTouch();
   const full = playsFullCampus();
   const walk = stage.current?.walk;
@@ -69,6 +79,8 @@ export default function CampusGame() {
   // a show playing (shows.ts): its concert bar instead of the walk's HUD and map; the joystick while she walks in its crowd
   const session = shows.current?.session ?? null;
   const performing = !!session?.active;
+  // (the minimap and the crowd are the campus's: `CampusHud.OnCampus`)
+  const onCampus = stage.current?.place === CAMPUS_PLACE;
   // the phones' and touch screens' campus (src/campus/device.ts): say once what they're missing, for a few seconds past
   // the load (it's quick, so the note would otherwise flash by)
   const [fallbackNote, setFallbackNote] = useState(!full);
@@ -87,7 +99,8 @@ export default function CampusGame() {
     const stopShows = sh.session.subscribe(redraw);
     let mapped = false;
     s.walk.onChange = () => {
-      if (s.walk.status === "ready" && !mapped) {
+      // (drawn the first time she's on the campus: a link to a room starts there)
+      if (s.walk.status === "ready" && !mapped && s.place === CAMPUS_PLACE) {
         mapped = true;
         setMap(s.renderMap());
       }
@@ -102,6 +115,9 @@ export default function CampusGame() {
       last = now;
       setPrompt(s.walk.here()?.prompt ?? null);
       setClockText(s.schedule.chipText);
+      // (the same line keeps its object, so the chip only draws again when it changes)
+      const o = s.overheardLine();
+      setOverheard((was) => (was?.ja === o?.ja && was?.speakerJa === o?.speakerJa ? was : o));
     };
     const params = new URLSearchParams(location.search);
     const playerKey = params.get("as") ?? DEFAULT_PLAYER;
@@ -170,6 +186,23 @@ export default function CampusGame() {
     return () => clearTimeout(t);
   }, [note]);
 
+  /** Places (M, P, the minimap): the campus drawn from above the first time, in more detail than the minimap's. */
+  const showPlaces = useCallback(() => {
+    const s = stage.current;
+    if (!s || s.walk.taken) return;
+    setPlaces(true);
+  }, []);
+  // (its picture drawn once it's on screen, not in the tap that opens it: a phone's tap would wait on the GPU; drawn each
+  // time it opens, as the campus is then: the clock's hour and the month dress it, item 29)
+  useEffect(() => {
+    if (!places) {
+      setAtlasPicture(null);
+      return;
+    }
+    if (atlasPicture) return;
+    const r = requestAnimationFrame(() => setAtlasPicture(stage.current?.renderArea(CAMPUS_AREA, CAMPUS_PX_PER_M) ?? null));
+    return () => cancelAnimationFrame(r);
+  }, [places, atlasPicture]);
   /** Her wardrobe (F, or the button): the costume catalog first, once; opened only if the walk's still free by then. */
   const showWardrobe = useCallback(() => {
     if (stage.current?.walk.taken) return;
@@ -181,6 +214,20 @@ export default function CampusGame() {
       setNote("Couldn't load the wardrobe.");
     });
   }, []);
+  // E by her wardrobe in her own room opens it too (`CampusBootstrap.Act.Wardrobe`, walkState.ts ACTS)
+  useEffect(() => {
+    const s = stage.current;
+    if (!s) return;
+    s.walk.setAct("wardrobe", {
+      prompt: () => (s.atWardrobe() ? "Open the wardrobe" : null),
+      run: () => {
+        if (!s.atWardrobe()) return false;
+        showWardrobe();
+        return true;
+      },
+    });
+    return () => s.walk.setAct("wardrobe", null);
+  }, [showWardrobe]);
   /** Put an outfit of hers on her where she stands (CampusBootstrap.Wear): her talks stay hers; the link says what she wears. */
   const wear = useCallback(async (id: string) => {
     const s = stage.current;
@@ -203,11 +250,11 @@ export default function CampusGame() {
     () => (prompt && !talk ? { label: prompt, press: () => void stage.current?.walk.interact() } : null),
     [prompt, talk],
   );
-  // (door names: the places to come fill stage.signs; the campus has none yet)
+  // (door names: the doors where she is, stage.signs; nearer in a room, as the Unity walk's)
   const signs = useMemo<SignSource | null>(() => {
     const s = stage.current;
     return s && status === "ready"
-      ? { camera: s.camera, from: () => s.playerPosition, signs: () => s.signs, reach: () => SIGN_REACH.campus }
+      ? { camera: s.camera, from: () => s.playerPosition, signs: () => s.signs, reach: () => (s.place === CAMPUS_PLACE ? SIGN_REACH.campus : SIGN_REACH.room) }
       : null;
   }, [status]);
   // the crowd on the road in from the gate (B, the pill): off by default
@@ -222,7 +269,8 @@ export default function CampusGame() {
     if (!stage.current) return;
     stage.current.hudKeys = (e) => {
       if (keys?.(e)) return true;
-      if (e.code === "KeyF" && !e.repeat && !stage.current?.walk.taken) {
+      // (in her own room: CampusBootstrap's `mine`)
+      if (e.code === "KeyF" && !e.repeat && !stage.current?.walk.taken && stage.current?.inOwnRoom) {
         showWardrobe();
         return true;
       }
@@ -237,9 +285,14 @@ export default function CampusGame() {
         setList("quests");
         return true;
       }
+      // M (or P) Places
+      if ((e.code === "KeyM" || e.code === "KeyP") && !e.repeat && !stage.current?.walk.taken) {
+        showPlaces();
+        return true;
+      }
       return false;
     };
-  }, [showWardrobe]);
+  }, [showWardrobe, showPlaces]);
   const setTalkKeys = useCallback((keys: KeyHandler | null) => {
     if (stage.current) stage.current.talkKeys = keys;
   }, []);
@@ -329,12 +382,12 @@ export default function CampusGame() {
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
-      {fallbackNote && !game && (
+      {fallbackNote && !game && !places && (
         <div className="pointer-events-none absolute inset-x-0 bottom-1/3 flex justify-center p-6 text-center">
           <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
         </div>
       )}
-      {!game && !performing && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} />}
+      {!game && !performing && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} />}
       {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
@@ -354,11 +407,12 @@ export default function CampusGame() {
           touch={touch}
           note={note}
           // (a side list open counts: the HUD's own menu, on the same layer, closes and can't open over it)
-          talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null}
+          talking={(walk.top !== "walk" && walk.top !== "menu") || list !== null || places}
           prompt={hudPrompt}
-          clock={stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
-          crowd={status === "ready" && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
-          overheard={null}
+          clock={onCampus && stage.current?.clock && clockText ? { text: clockText, open: () => setList("clock") } : null}
+          crowd={status === "ready" && onCampus && stage.current ? { on: stage.current.crowdOn, toggle: toggleCrowd } : null}
+          // (watching a chat through the story's cameras is the port's talk cameras, phase 3: Q has nothing to do yet)
+          overheard={overheard ? { ...overheard, watch: null, toggleWatch: () => {} } : null}
           signs={signs}
           members={data?.npcs ?? []}
           playing={playing}
@@ -367,24 +421,24 @@ export default function CampusGame() {
           corner={
             <>
               {status === "ready" && !walk.taken && (
-                <>
-                  <button
-                    type="button"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={() => {
-                      setQuestListView("parts");
-                      setList("quests");
-                    }}
-                    aria-label="Quests"
-                    className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow"
-                  >
-                    {touch ? <BookOpen size={18} aria-hidden /> : <><KeyCap k="J" height={22} />Quests</>}
-                  </button>
-                  <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
-                    {/* (an icon alone on touch screens, as Characters is: the row beside the minimap is full at 390 px) */}
-                    {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}
-                  </button>
-                </>
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    setQuestListView("parts");
+                    setList("quests");
+                  }}
+                  aria-label="Quests"
+                  className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow"
+                >
+                  {touch ? <BookOpen size={18} aria-hidden /> : <><KeyCap k="J" height={22} />Quests</>}
+                </button>
+              )}
+              {status === "ready" && !walk.taken && stage.current?.inOwnRoom && (
+                <button type="button" onPointerDown={(e) => e.stopPropagation()} onClick={showWardrobe} aria-label="Wardrobe" className="flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full bg-black/60 px-3 text-sm text-white shadow">
+                  {/* (an icon alone on touch screens, as Characters is: the row beside the minimap is full at 390 px) */}
+                  {touch ? <Shirt size={18} aria-hidden /> : <><KeyCap k="F" height={22} />Wardrobe</>}
+                </button>
               )}
               {/* the Unity version (docs/campus.md, "The full campus"): on a computer kept here with ?walk=three */}
               {full && (
@@ -399,13 +453,14 @@ export default function CampusGame() {
           }
         />
       )}
-      {status === "ready" && walk && !game && !performing && !talk && !scene2d && list === null && walk.top === "walk" && (
+      {status === "ready" && walk && !game && !performing && !talk && !scene2d && !places && list === null && walk.top === "walk" && (
         <QuestTracker
           part={quest.activePart}
           step={quest.currentStep}
           loading={quest.loading}
           error={quest.error}
           touch={touch}
+          onCampus={onCampus}
           onPlay2D={() => {
             if (quest.currentStep?.mode === "2d" && quest.activeScenario) setScene2d(true);
           }}
@@ -416,6 +471,37 @@ export default function CampusGame() {
           }}
         />
       )}
+      {places && walk && stage.current && (() => {
+        const s = stage.current;
+        const sheets = campusSheets({
+          place: s.place,
+          playerPlace: () => s.playerPlace,
+          // (as the minimap has them: each where she is, built or not; none whose costume didn't load)
+          members: () => s.npcs.flatMap((n) => {
+            const at = npcWhere(n);
+            return at && !unbuildable(n) ? [{ cid: n.data.cid, x: at.x, z: at.z }] : [];
+          }),
+          canGoTo: (id) => s.canGoTo(id),
+          roomThumb: (id) => assetUrl(`/assets/3d/room_thumbs/${id}.webp`),
+        }, atlasPicture);
+        return (
+          <PlacesMap
+            sheets={sheets}
+            walk={walk}
+            seasonWords={`Season / Date: ${infoOf(s.calendar.season).shortLabel}`}
+            // (the month's list takes the map's place, as Unity's)
+            onSeason={() => {
+              setPlaces(false);
+              setList("seasons");
+            }}
+            onTravel={(id) => {
+              setPlaces(false);
+              s.jump(id);
+            }}
+            onClose={() => setPlaces(false)}
+          />
+        );
+      })()}
       {sideList && walk && (
         <CampusList
           id={list === "quests" ? `quests-${questListView}` : list!}

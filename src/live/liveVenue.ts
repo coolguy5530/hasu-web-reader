@@ -34,7 +34,7 @@ import { BUILTIN_UNLIT_TEXTURE, TvScreens, imagesAt, placeProp, prepareProp, pro
 import { TimedAssets, wallSecondsAt, type TimedJson } from "./timedAssets";
 import { TimelineProps, type TimelinePropsJson } from "./timelineProps";
 import { TimelineEffects, VenueEffects, type EffectsJson, type EffectsTimelineJson } from "./timelineEffects";
-import { Audience, AudienceTimeline, type AudienceJson, type AudienceStageJson } from "./audience";
+import { Audience, AudienceTimeline, dumpOnlyAudience, type AudienceJson, type AudienceStageJson } from "./audience";
 import { AvatarGobos } from "./avatarGobos";
 import type { LiveIndex } from "./motion";
 import type { Vec3 } from "./humanoid";
@@ -119,6 +119,13 @@ export interface VenueHost {
   loaded?(venue: THREE.Object3D): void;
   /** Renderers to leave out of the venue's batches (the campus walk's day colours each of its outfield's by name). */
   keepApart?(mesh: THREE.Mesh): boolean;
+  /**
+   * The crowd plays only what the dump gives (the campus walk's concerts, as its Unity walk does: the user, 2026-12-25):
+   * the live's own tracks and the operator's reactions over them, else the venue's own penlight colours; not the
+   * exports' stand-ins (timelines copied from another live, penlights derived from the roster or a unit's singers, the
+   * stand-in clip over a reaction where the timeline isn't in the dump: dumpOnlyAudience).
+   */
+  crowdFromDumpOnly?: boolean;
   /** Loading ended (in or failed): the stage shows or hides its own floor. */
   settled?(): void;
 }
@@ -243,8 +250,8 @@ export class LiveVenue {
   /** update() asked for another frame (a capture or a catch-up under way). */
   private again = false;
   private lightingHeld = false;
-  /** The venue's particle systems left undrawn (hideVenueFx). */
-  private fxHidden: ((path: string, material: string) => boolean) | null = null;
+  /** The venue's particle systems left undrawn (hideVenueFx), by who asked. */
+  private fxHidden = new Map<string, (path: string, material: string) => boolean>();
   /**
    * The materials prepareVenue made (each shared conversion and its per-renderer copies), freed with the venue: some
    * are on no object in the tree by then (renderers batched away, timeline props switched off), and their textures are
@@ -438,11 +445,21 @@ export class LiveVenue {
     this.invalidate();
   }
 
-  /** The venue's own particle systems this picks (by path under the scene's root, and material name) left undrawn; null: all drawn. */
-  hideVenueFx(hidden: ((path: string, material: string) => boolean) | null) {
-    this.fxHidden = hidden;
-    if (this.venueFx) this.venueFx.hidden = hidden;
+  /**
+   * The venue's own particle systems `hidden` picks (by path under the scene's root, and material name) left undrawn, as
+   * `key` asks (the campus walk's day and its story ground each have one); null: that one's taken back.
+   */
+  hideVenueFx(key: string, hidden: ((path: string, material: string) => boolean) | null) {
+    if (hidden) this.fxHidden.set(key, hidden);
+    else this.fxHidden.delete(key);
+    if (this.venueFx) this.venueFx.hidden = this.fxFilter();
     this.invalidate();
+  }
+
+  /** Every hideVenueFx pick at once, or null where there's none. */
+  private fxFilter(): ((path: string, material: string) => boolean) | null {
+    const all = [...this.fxHidden.values()];
+    return all.length ? (path, material) => all.some((f) => f(path, material)) : null;
   }
 
   /** The parts switched on, each loaded once, with the venue in. */
@@ -1211,12 +1228,15 @@ export class LiveVenue {
       this.index.timelines?.length ? this.liveFile<AudienceJson>("audience.json").then((r) => r.json) : Promise.resolve(null),
     ]);
     if (!gltf || this.disposed) return;
-    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), tracks?.penlights);
-    // a live without audience tracks (no timeline bundles) still has the operator's reactions
+    // (the walk's crowds: the live's own tracks only, and no stand-in clip over a reaction where the dump has no timeline)
+    const dumpOnly = !!this.host.crowdFromDumpOnly;
+    const own = tracks && dumpOnly ? dumpOnlyAudience(tracks) : tracks;
+    this.crowdModel = new Audience(gltf.scene, data, base, () => this.invalidate(), own?.penlights);
+    // a live without audience tracks (no timeline bundles) still has the operator's reactions (on the stand-in clip)
     const reactions = this.index.audienceReactions ?? [];
-    if (tracks || (reactions.length && this.index.timelines?.length)) {
-      const data: AudienceJson = tracks ?? { stage: this.index.stage ?? null, timelines: {} };
-      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions);
+    if (own || (!dumpOnly && reactions.length && this.index.timelines?.length)) {
+      const data: AudienceJson = own ?? { stage: this.index.stage ?? null, timelines: {} };
+      this.crowdTracks = new AudienceTimeline(data, this.index.timelines, this.liveBase ?? "", () => this.invalidate(), reactions, !dumpOnly);
     }
     this.host.parent.add(this.crowdModel.group);
     this.invalidate();
@@ -1230,7 +1250,7 @@ export class LiveVenue {
       .catch(() => null);
     if (!data || this.disposed) return;
     this.venueFx = new VenueEffects(data, `${base}/${id}`, () => this.invalidate());
-    this.venueFx.hidden = this.fxHidden;
+    this.venueFx.hidden = this.fxFilter();
     this.host.parent.add(this.venueFx.group);
     this.wireActivations();
     this.invalidate();
