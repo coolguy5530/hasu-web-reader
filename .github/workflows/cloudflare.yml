@@ -66,6 +66,7 @@ jobs:
           # Every run imports everything (no state), so an import alone isn't a change.
           changes=$(jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] | length' plan.json)
           failed=$(jq '[.checks[]? | select(.status == "fail" or .status == "error")] | length' plan.json)
+          jq -r '.checks[]? | "check \(.address.to_display): \(.status)"' plan.json
           {
             echo "### Cloudflare plan"
             if [ "$changes" = 0 ] && [ "$failed" = 0 ]; then
