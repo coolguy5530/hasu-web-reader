@@ -117,7 +117,11 @@ test("the walk's copies of the sets leave out every piece FRAMES hides (scripts/
   const py = readFileSync(new URL("../../scripts/make_campus_story_sets.py", import.meta.url), "utf8");
   const list = (src) => [...src.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
   const gate = list(py.match(/^GATE = \[([^\]]*)\]/m)[1]);
-  for (const path of FRAMES.gate.hide) assert.ok(gate.includes(path), `the gate sets' copies keep ${path}`);
+  for (const path of [...FRAMES.gate.hide, "sky"]) assert.ok(gate.includes(path), `the gate sets' copies keep ${path}`);
+  for (const id of ["ppadv164_schoolgate_spring", "ppadv165_schoolgate_normal", "ppadv166_schoolgate_snow_night"]) {
+    assert.match(py, new RegExp(`"${id}": GATE,`), `${id} cut as GATE`);
+  }
+  assert.ok(list(py.match(/"ppadv154_courtyard_night": \[([^\]]*)\]/)[1]).includes("sky"), "the night courtyard's sky left out");
   for (const id of ["ppadv139_courtyard", "ppadv153_courtyard_evening", "ppadv154_courtyard_night", "ppadv157_courtyard_snow"]) {
     const own = list(py.match(new RegExp(`"${id}": \\[([^\\]]*)\\]`))[1]);
     for (const path of FRAMES.courtyard.hide) assert.ok(own.includes(path), `${id}'s copy keeps ${path}`);

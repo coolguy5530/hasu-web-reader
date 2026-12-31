@@ -140,6 +140,10 @@ def trim(g: G.GLTF2, prefixes: list[str]) -> tuple[dict[int, int], int]:
     for s in g.scenes:
         for r in s.nodes:
             walk(r, [])
+    # (each hidden path one node, as the walk's pieceAt finds it: a renamed piece or a typo fails here, not silently)
+    tops = [p for p in node_paths(g) if p in prefixes]
+    for prefix in prefixes:
+        assert tops.count(prefix) == 1, f"{prefix}: {tops.count(prefix)} nodes on that path (want 1)"
     assert not g.skins and not g.animations and not g.cameras, "a set with skins, animations or cameras"
     nmap = renumber(keep)
     meshes = renumber({g.nodes[i].mesh for i in keep if g.nodes[i].mesh is not None})
@@ -263,8 +267,12 @@ def check(src: G.GLTF2, out: G.GLTF2, prefixes: list[str]) -> None:
             walk(r, [])
     want = [d for k, d in enumerate(mesh_data(src)) if k in shown_src]
     assert mesh_data(out) == want, "a kept mesh's data changed"
-    for m in out.materials:
-        assert all(0 <= ref_index(r) < len(out.textures) for r in texture_refs(m)), f"{m.name}: a texture out of range"
+    def slots(g: G.GLTF2) -> dict[str, list]:
+        return {m.name: [g.images[image_of(g.textures[ref_index(r)])].name for r in texture_refs(m)] for m in g.materials}
+
+    want_slots = slots(src)
+    for name, images in slots(out).items():
+        assert images == want_slots[name], f"{name}: its textures name {images}, the source's {want_slots[name]}"
 
 
 def make(sid: str, src: Path, out: Path) -> None:
