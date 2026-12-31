@@ -741,8 +741,11 @@ is started in the tap or key that picked it (`LiveShow.primeTrack`), so a phone 
 - **The 2nd music hall** (M17c): 103期3月度 (fes-20240328), AUTUMN LINKED CARNIVAL 第1部 and 第2部 (fes-20241028, -2) and
   蓮華祭 (fes-20250330) on 26, 105期OPENING！ (fes-20250430) on 33, 撫子祭 (fes-20250629) on 35, 竜胆祭 (fes-20251031) on 37,
   Bloom Garden Party (fes-20260330) on 39. 竜胆祭 and Bloom Garden Party have their songs' timelines in the bundles: their
-  own lighting, moving lights, screens, effects and timeline props, On air first, then the song cameras. Bloom Garden
-  Party's 24 laser fans aren't drawn: its `dmx.json` labels them `other`, which `dmx.ts` skips (#823, a re-export). The
+  own lighting, moving lights, screens, effects and timeline props, On air first, then the song cameras. Stage 39's 24
+  laser fans stay dark in Bloom Garden Party, as in the game: every one of its cues sets their dimmer to 0 (3,010 cue
+  entries, no effects or laser material tracks; 竜胆祭 lights stage 37's 135 times). Its `dmx.json` labels them `other`
+  (an older export), which `dmx.ts` skips; a re-export with today's exporter labels them lasers
+  and draws the same frames (checked 2026-12-30 at 17 moments, pixel for pixel), so it isn't uploaded (#823). The
   other six keep the stage's materials. **Start performance** is on the crowd's front block (`3d_stage_26_audience.json`'s
   area 0, its seats' footprint with their axis offsets and 0.5 m round: x −10.523 to 10.571, z 4.239 to 12.566, the same
   in all five versions' layouts), in either of the reference's rooms (the switch's Bloom Garden Party dressing or not:
