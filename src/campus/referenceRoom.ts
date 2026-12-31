@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GLTFLoader, GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { assetUrl } from "../remoteAssets";
 import type { InteriorManifest } from "./suiteLayout";
+import type { FloorPlans } from "./places/floors";
 
 
 /**
@@ -23,6 +24,8 @@ export interface RoomMeta {
   bytes: number;
   lighting: "day" | "evening" | "night";
   floorY: number;
+  /** Its extent in its own space (Places draws a room's node at its middle). */
+  bounds?: { min: [number, number, number]; max: [number, number, number] };
   spawn: { pos: [number, number, number]; yaw: number; pitch: number };
   portals: { id: string; label: string; pos: [number, number, number]; radius: number; target?: string; arrive?: { pos: [number, number, number]; yaw: number; pitch: number } }[];
 }
@@ -44,6 +47,21 @@ export function roomManifest(): Promise<RoomManifest> {
   manifest.catch(() => (manifest = null));
   return manifest;
 }
+
+let plans: Promise<FloorPlans> | null = null;
+
+/** The buildings' floor plans for Places (`plans/plans.json`, scripts/make_campus_plans.py), fetched once (retried on failure). */
+export function floorPlans(): Promise<FloorPlans> {
+  plans ??= fetch(assetUrl(`${MIRROR}/plans/plans.json`)).then((r) => {
+    if (!r.ok) throw new Error(`campus-mirror plans: ${r.status}`);
+    return r.json() as Promise<FloorPlans>;
+  });
+  plans.catch(() => (plans = null));
+  return plans;
+}
+
+/** A floor plan's picture by its file name. */
+export const floorPlanUrl = (file: string) => assetUrl(`${MIRROR}/plans/${file}`);
 
 /** main.js LIGHTING: background, the hemisphere's sky and ground, its strength, the ambient's strength. */
 const LIGHTING: Record<RoomMeta["lighting"], [string, string, string, number, number]> = {

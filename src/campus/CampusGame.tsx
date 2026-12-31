@@ -18,7 +18,8 @@ import { KeyCap } from "./hud/KeyCap";
 import { wardrobeItems } from "./lists/wardrobe";
 import { clockItems, seasonItems } from "./lists/pickers";
 import { PlacesMap } from "./places/PlacesMap";
-import { campusSheets } from "./places/campusSheet";
+import { campusSheets, type FloorData } from "./places/campusSheet";
+import { floorPlanUrl, floorPlans, roomManifest } from "./referenceRoom";
 import { CAMPUS_AREA, CAMPUS_PX_PER_M } from "./places/atlas";
 import { infoOf } from "./season";
 import { assetUrl } from "../remoteAssets";
@@ -73,6 +74,8 @@ export default function CampusGame() {
   /** Places (M, the minimap), and the campus's picture for it (drawn the first time it opens). */
   const [places, setPlaces] = useState(false);
   const [atlasPicture, setAtlasPicture] = useState<ReturnType<CampusStage["renderArea"]>>(null);
+  /** The buildings' floor plans for Places, fetched the first time it opens (null until then, or without them). */
+  const [floors, setFloors] = useState<FloorData | null>(null);
   const touch = isTouch();
   const unity = runsUnityCampus();
   const debug = useCampusDebug(madeStage, touch);
@@ -202,6 +205,14 @@ export default function CampusGame() {
     const r = requestAnimationFrame(() => setAtlasPicture(stage.current?.renderArea(CAMPUS_AREA, CAMPUS_PX_PER_M) ?? null));
     return () => cancelAnimationFrame(r);
   }, [places, atlasPicture]);
+  useEffect(() => {
+    if (!places || floors) return;
+    let live = true;
+    Promise.all([roomManifest(), floorPlans()]).then(([manifest, plans]) => {
+      if (live) setFloors({ manifest, plans, url: floorPlanUrl });
+    }, (e) => console.warn("[campus] floor plans", e));
+    return () => void (live = false);
+  }, [places, floors]);
   /** Her wardrobe (F, or the button): the costume catalog first, once; opened only if the walk's still free by then. */
   const showWardrobe = useCallback(() => {
     if (stage.current?.walk.taken) return;
@@ -482,7 +493,7 @@ export default function CampusGame() {
           }),
           canGoTo: (id) => s.canGoTo(id),
           roomThumb: (id) => assetUrl(`/assets/3d/room_thumbs/${id}.webp`),
-        }, atlasPicture);
+        }, atlasPicture, floors);
         return (
           <PlacesMap
             sheets={sheets}

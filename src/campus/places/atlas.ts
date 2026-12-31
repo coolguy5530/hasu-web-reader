@@ -48,8 +48,11 @@ export interface AtlasSheet {
   id: string;
   title: string;
   ja?: string | null;
-  /** Its picture, its size (px), and a point in its space on it (0-1 across from the left, 0-1 down from the top). */
-  picture: { url: string; width: number; height: number } | null;
+  /**
+   * Its picture, its size (px), a CSS filter it's drawn with (the campus's render brightened), and a point in its space
+   * on it (0-1 across from the left, 0-1 down from the top).
+   */
+  picture: { url: string; width: number; height: number; filter?: string } | null;
   toUv: (x: number, z: number) => [number, number];
   nodes: AtlasNode[];
   /** Where she is in its space and her facing (rad, a member's yaw) now, when she's in its place. */
@@ -167,7 +170,7 @@ export function toward(placed: Placed[], from: number, side: 1 | -1): number | n
 }
 
 /** How much wider than its frame a zoomed sheet can be drawn. */
-export const MAX_ZOOM = 2.5;
+export const MAX_ZOOM = 5;
 
 /**
  * A sheet's size in its frame (px): fitted whole, as the Unity walk's Arrange; but where that leaves it a short strip in
