@@ -79,7 +79,7 @@ export interface QuestStepActionState {
   readonly reach: QuestPlaceReach | null;
 }
 
-/** Action state distinguishing 2D scenes (playable immediately in `QuestScene2D`) from 3D walkable/Places steps. */
+/** Action state distinguishing 2D scenes (playable immediately in `QuestSceneWindow`) from 3D walkable/Places steps. */
 export function stepActionState(step: QuestStep): QuestStepActionState {
   if (step.mode === "2d") {
     return { kind: "play2d", buttonLabel: "Play scene", canPlayNow: true, reach: null };

@@ -74,15 +74,19 @@ export class TalkStaging<K = object> {
     if (you) cast.set(you.cid, you);
     this.talk = new Stage(talk, herCid, cast, this.tears);
     this.tears.begin(cast, talk.lines.map((l) => l[4]));
-    // the voices, so the lines after the first start as they're shown (decoded where AudioMixer plays decoded clips)
-    const urls = new Set(talk.lines.flatMap((l) => voicePart(l)?.[0] ?? []).map(voiceUrl));
-    for (const url of urls) {
-      if (!AudioMixer.prefetchClip(url)) {
-        void fetch(url, { cache: "force-cache" })
-          .then((r) => r.arrayBuffer())
-          .catch(() => {});
-      }
-    }
+    prefetchVoices(talk);
+  }
+
+  /**
+   * A story quest's scene starts (quests/sceneStage.ts, M8): its whole cast by cid, on the story's own set, so every motion
+   * plays, seated ones too (the set's chairs are where the story has them). A voiced line without a speaker flaps no
+   * one's mouth (no fallback "her": the story names none); the voices are fetched as a talk's.
+   */
+  beginScene(talk: CampusTalk, cast: Map<number, CampusMember>) {
+    this.end();
+    this.talk = new Stage(talk, 0, cast, this.tears, true);
+    this.tears.begin(cast, talk.lines.map((l) => l[4]));
+    prefetchVoices(talk);
   }
 
   /** A line is shown (call it from the tap or key that shows it, so a phone lets its voice start). */
@@ -187,6 +191,18 @@ export class TalkStaging<K = object> {
   }
 }
 
+/** A talk's voices, so the lines after the first start as they're shown (decoded where AudioMixer plays decoded clips). */
+function prefetchVoices(talk: CampusTalk) {
+  const urls = new Set(talk.lines.flatMap((l) => voicePart(l)?.[0] ?? []).map(voiceUrl));
+  for (const url of urls) {
+    if (!AudioMixer.prefetchClip(url)) {
+      void fetch(url, { cache: "force-cache" })
+        .then((r) => r.arrayBuffer())
+        .catch(() => {});
+    }
+  }
+}
+
 /**
  * One talk or chat being played (TalkStaging.Stage): who's in it, what each is in, its line, clock and voice. A talk with
  * you (`tears` given) keeps its own clock and plays its voice on AudioMixer; a chat's clock is the living campus's
@@ -228,7 +244,11 @@ class Stage {
   volume = 0;
   held = false;
 
-  constructor(talk: CampusTalk, herCid: number, cast: Map<number, CampusMember>, tears: TalkTears | null) {
+  /** Whether a story motion plays: every one in a quest's scene, on its own set; else only standing ones (standing.ts). */
+  private readonly plays: (id: string) => boolean;
+
+  constructor(talk: CampusTalk, herCid: number, cast: Map<number, CampusMember>, tears: TalkTears | null, allMotions = false) {
+    this.plays = allMotions ? () => true : standing;
     this.talk = talk;
     this.herCid = herCid;
     this.cast = cast;
@@ -241,7 +261,7 @@ class Stage {
         const m = cast.get(Number(k));
         if (!m) continue;
         cued.add(Number(k));
-        for (const id of [cue.m, ...(cue.ev ?? []).map((e) => (e[1] === "m" ? e[2] : undefined))]) if (id && standing(id)) void m.talkMotion(id);
+        for (const id of [cue.m, ...(cue.ev ?? []).map((e) => (e[1] === "m" ? e[2] : undefined))]) if (id && this.plays(id)) void m.talkMotion(id);
       }
     }
     // (and whoever speaks a voiced line, cued or not: an off-screen voice in the story)
@@ -306,7 +326,7 @@ class Stage {
       const cid = Number(k);
       const m = this.cast.get(cid);
       if (!m) continue;
-      if (cue.m && standing(cue.m)) {
+      if (cue.m && this.plays(cue.m)) {
         const state = playTypeToState(cue.p ?? 2);
         const breathing = cue.b ?? DEFAULT_BREATHING_WEIGHT;
         if (cue.s) {
@@ -357,7 +377,7 @@ class Stage {
       const late = this.chat ? this.lineClock - at : 0;
       if (ev[1] === "m") {
         const [, , id, playType, immediate, nt, breathing] = ev;
-        if (!standing(id)) continue;
+        if (!this.plays(id)) continue;
         this.play(m, id, {
           state: playTypeToState(playType),
           blend: !immediate,

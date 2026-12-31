@@ -31,7 +31,12 @@ import { useCampusDebug } from "./debug/CampusDebug";
 import { useQuest } from "./quests/useQuest";
 import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, questStepListItems } from "./quests/questUi";
 import { QuestTracker } from "./quests/QuestTracker";
-import { QuestScene2D } from "./quests/QuestScene2D";
+import { QuestSceneWindow } from "./quests/QuestSceneWindow";
+import { sceneTalk } from "./quests/sceneLines";
+import { AudioMixer } from "../AudioMixerSingleton";
+import { voicePart } from "./voiceData";
+import { voiceUrl } from "./chatVoice";
+import { sceneFrame } from "./quests/sceneFrame";
 import { useQuestWaypoint } from "./quests/useQuestWaypoint";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
@@ -70,6 +75,8 @@ export default function CampusGame() {
   const [list, setList] = useState<"wardrobe" | "seasons" | "clock" | "quests" | null>(null);
   const [questListView, setQuestListView] = useState<"parts" | "steps">("parts");
   const [scene2d, setScene2d] = useState(false);
+  /** A 3D step's scene playing in the walk (quests/sceneStage.ts): whether its cast is in yet. */
+  const [scene3d, setScene3d] = useState<{ ready: boolean } | null>(null);
   const quest = useQuest();
   const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
   /** Places (M, the minimap), and the campus's picture for it (drawn the first time it opens). */
@@ -95,8 +102,66 @@ export default function CampusGame() {
   const way = useQuestWaypoint(
     madeStage,
     quest.currentStep,
-    !debug.hideHud && status === "ready" && !game && !performing && !talk && !scene2d && !places && list === null && walk?.top === "walk",
+    !debug.hideHud && status === "ready" && !game && !performing && !talk && !scene2d && !scene3d && !places && list === null && walk?.top === "walk",
   );
+  // the step's scene plays where it happens once she's there, on a set the place is (quests/sceneFrame.ts)
+  const step = quest.currentStep, scenario = quest.activeScenario;
+  const frame = useMemo(
+    () => (step && scenario ? sceneFrame(scenario.turns[step.startTurn], step.propSet, step.placeId) : null),
+    [step, scenario],
+  );
+  const canStartScene = !!frame && way?.kind === "here" && !scene3d;
+  const startScene = useCallback((): boolean => {
+    const s = stage.current;
+    if (!s || !frame || !step || !scenario || s.walk.taken) return false;
+    // (each of the cast the step shows, in her costume there; one only heard isn't built)
+    const costumes = new Map(Object.entries(step.costumesByCharacter).map(([cid, keys]) => [Number(cid), keys[0]] as const));
+    const talk = sceneTalk(scenario.turns, step);
+    // (its first voice started in this tap and held: the cast loads after it, and a phone plays a voice only from a
+    // gesture; the staging's playVoice of the same part goes on from the hold)
+    const first = voicePart(talk.lines[0]);
+    if (first) {
+      AudioMixer.playVoice(voiceUrl(first[0]), { startSec: first[1], endSec: first[2] });
+      AudioMixer.holdVoice();
+    }
+    setScene3d({ ready: false });
+    void s.playQuestScene(talk, frame, costumes).then((r) => {
+      if (stage.current !== s) return;
+      if (r === "started") setScene3d((was) => (was ? { ready: true } : was));
+      else {
+        setScene3d(null);
+        // (closed while it loaded, or let go: no note)
+        if (r === "failed") {
+          AudioMixer.stopVoice();
+          setNote("Couldn't load the scene.");
+        }
+      }
+    });
+    return true;
+  }, [frame, step, scenario]);
+  const sceneAct = useRef({ can: false, start: startScene });
+  sceneAct.current = { can: canStartScene, start: startScene };
+  // E there starts it (walkState.ts ACTS: after a talk, giving way to a door as a talk does)
+  useEffect(() => {
+    const s = madeStage;
+    if (!s) return;
+    s.walk.setAct("scene", {
+      prompt: () => (sceneAct.current.can ? "Start scene" : null),
+      run: () => sceneAct.current.can && sceneAct.current.start(),
+      yields: ["door", "exit"],
+    });
+    return () => s.walk.setAct("scene", null);
+  }, [madeStage]);
+  const endScene = useCallback(() => {
+    stage.current?.endQuestScene();
+    setScene3d(null);
+  }, []);
+  // (the stage let the scene go itself, its place going: its window closes)
+  useEffect(() => {
+    if (!madeStage) return;
+    madeStage.onSceneDropped = () => setScene3d(null);
+    return () => void (madeStage.onSceneDropped = undefined);
+  }, [madeStage]);
 
   useEffect(() => {
     const s = new CampusStage(host.current!);
@@ -470,7 +535,7 @@ export default function CampusGame() {
           }
         />
       )}
-      {status === "ready" && walk && !game && !performing && !talk && !scene2d && !places && list === null && walk.top === "walk" && (
+      {status === "ready" && walk && !game && !performing && !talk && !scene2d && !scene3d && !places && list === null && walk.top === "walk" && (
         <QuestTracker
           part={quest.activePart}
           step={quest.currentStep}
@@ -483,6 +548,7 @@ export default function CampusGame() {
             const id = quest.currentStep?.placeId;
             if (id) stage.current?.jump(id);
           }}
+          onStartScene={canStartScene ? () => void startScene() : undefined}
           onPlay2D={() => {
             if (quest.currentStep?.mode === "2d" && quest.activeScenario) setScene2d(true);
           }}
@@ -534,7 +600,7 @@ export default function CampusGame() {
         />
       )}
       {scene2d && walk && quest.activePart && quest.activeScenario && quest.currentStep?.mode === "2d" && (
-        <QuestScene2D
+        <QuestSceneWindow
           part={quest.activePart}
           scenario={quest.activeScenario}
           step={quest.currentStep}
@@ -545,6 +611,21 @@ export default function CampusGame() {
             quest.advance();
           }}
           onClose={() => setScene2d(false)}
+        />
+      )}
+      {scene3d && walk && quest.activePart && quest.activeScenario && quest.currentStep && (
+        <QuestSceneWindow
+          part={quest.activePart}
+          scenario={quest.activeScenario}
+          step={quest.currentStep}
+          walk={walk}
+          touch={touch}
+          scene3d={{ ready: scene3d.ready, onLine: (i) => stage.current?.questSceneLine(i) }}
+          onComplete={() => {
+            endScene();
+            quest.advance();
+          }}
+          onClose={endScene}
         />
       )}
       {talk && data && (

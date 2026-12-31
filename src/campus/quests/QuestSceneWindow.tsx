@@ -28,17 +28,22 @@ interface Props {
   step: QuestStep;
   walk: WalkState;
   touch: boolean;
+  /**
+   * A 3D step's scene, played in the walk (sceneStage.ts): no picture behind the window, the voices the staging's, nothing
+   * shown until its cast is in (`ready`), and each line after the first told (`onLine`, from the tap or key).
+   */
+  scene3d?: { ready: boolean; onLine: (index: number) => void };
   onComplete: () => void;
   onClose: () => void;
 }
 
 /**
- * 2D story scene player for unmapped 2D quest steps (`mode === "2d"`): shows the story's own 2D background picture
- * behind the game's message window (`.game-subtitle-*`, matching `Dialogue.tsx`), plays each line's voice via
- * `AudioMixer`, advances through `step.startTurn..step.endTurn`, and offers "Read in Story Reader" + "Continue"
- * on the final turn to complete the step.
+ * A quest step's message window (the game's `.game-subtitle-*`, matching `Dialogue.tsx`) through
+ * `step.startTurn..step.endTurn`, with "Read in Story Reader" and "Continue" on the last line to complete the step. A 2D
+ * step (`mode === "2d"`) shows the story's own background picture behind it and plays each line's voice via
+ * `AudioMixer`; a 3D step's scene (`scene3d`) plays in the walk behind it.
  */
-export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, onClose }: Props) {
+export function QuestSceneWindow({ part, scenario, step, walk, touch, scene3d, onComplete, onClose }: Props) {
   const turns = useMemo(
     () => scenario.turns.slice(step.startTurn, step.endTurn + 1),
     [scenario.turns, step.startTurn, step.endTurn],
@@ -58,7 +63,11 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
   }, [part.slug, step.index, step.startTurn, step.endTurn]);
 
   const n = turns.length;
+  const scene = useRef(scene3d);
+  scene.current = scene3d;
   const playTurnVoice = (index: number) => {
+    // (a 3D scene's voices are its staging's)
+    if (scene.current) return;
     const t = turns[index];
     if (!t) {
       AudioMixer.stopVoice();
@@ -92,17 +101,18 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
   useEffect(() => {
     playTurnVoiceRef.current(0);
     return () => {
-      AudioMixer.stopVoice();
+      if (!scene.current) AudioMixer.stopVoice();
     };
   }, [part.slug, step.index, step.startTurn, step.endTurn]);
 
   const next = () => {
     const at = shown.current;
-    if (at >= n - 1) return false;
+    if (at >= n - 1 || (scene.current && !scene.current.ready)) return false;
     const nextIdx = at + 1;
     shown.current = nextIdx;
     setI(nextIdx);
     playTurnVoiceRef.current(nextIdx);
+    scene.current?.onLine(nextIdx);
     return true;
   };
   const nextNow = useRef(next);
@@ -133,6 +143,8 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
         return true;
       }
       if (enter) {
+        // (nothing's shown while a 3D scene's cast loads: Enter can't complete it then)
+        if (scene.current && !scene.current.ready) return true;
         if (shown.current >= actionsNow.current.n - 1) {
           AudioMixer.stopVoice();
           actionsNow.current.onComplete();
@@ -147,9 +159,10 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
 
   const turn = turns[Math.min(i, Math.max(0, n - 1))];
   if (!turn) return null;
+  const loading = !!scene3d && !scene3d.ready;
 
   const last = i >= n - 1;
-  const bgPath = turnBackgroundAssetPath(turn, step.background);
+  const bgPath = scene3d ? null : turnBackgroundAssetPath(turn, step.background);
   const bgSrc = bgPath ? assetUrl(bgPath) : null;
   const showBg = bgSrc && bgFailed !== bgSrc;
   const enText = turnEnglishText(turn);
@@ -158,7 +171,7 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
 
   return (
     <div
-      className={`fixed inset-0 z-20 bg-ink [container-type:size] ${last ? "" : "cursor-pointer"}`}
+      className={`fixed inset-0 z-20 ${scene3d ? "" : "bg-ink"} [container-type:size] ${last ? "" : "cursor-pointer"}`}
       role="dialog"
       aria-label={stepTitle}
       onPointerDown={(e) => e.stopPropagation()}
@@ -201,31 +214,39 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
             background: "linear-gradient(to top, rgba(0,0,0,0.65), rgba(0,0,0,0))",
           }}
         >
-          {turn.speakerJp && (
-            <p className="game-subtitle-stroke" style={{ ...textBox, fontSize: u(WINDOW.name), lineHeight: 1.448 }} lang="ja">
-              [{turn.speakerJp}]
+          {loading ? (
+            <p className="game-subtitle-stroke font-sans font-normal" style={{ ...textBox, fontSize: `max(${u(WINDOW.english)}, 12px)` }}>
+              Loading the scene…
             </p>
-          )}
-          <p
-            className="game-subtitle-stroke whitespace-pre-line"
-            style={{ ...textBox, fontSize: u(WINDOW.message), lineHeight: 1.188 }}
-            lang="ja"
-          >
-            {turn.textJp}
-          </p>
-          {enText && (
-            <p
-              className="game-subtitle-stroke font-sans font-normal"
-              style={{ ...textBox, fontSize: `max(${u(WINDOW.english)}, 12px)`, lineHeight: 1.3, color: "rgba(255,255,255,0.85)" }}
-            >
-              {enText}
-            </p>
+          ) : (
+            <>
+              {turn.speakerJp && (
+                <p className="game-subtitle-stroke" style={{ ...textBox, fontSize: u(WINDOW.name), lineHeight: 1.448 }} lang="ja">
+                  [{turn.speakerJp}]
+                </p>
+              )}
+              <p
+                className="game-subtitle-stroke whitespace-pre-line"
+                style={{ ...textBox, fontSize: u(WINDOW.message), lineHeight: 1.188 }}
+                lang="ja"
+              >
+                {turn.textJp}
+              </p>
+              {enText && (
+                <p
+                  className="game-subtitle-stroke font-sans font-normal"
+                  style={{ ...textBox, fontSize: `max(${u(WINDOW.english)}, 12px)`, lineHeight: 1.3, color: "rgba(255,255,255,0.85)" }}
+                >
+                  {enText}
+                </p>
+              )}
+            </>
           )}
           <div
             className="flex flex-wrap items-center justify-center font-sans font-medium"
             style={{ minHeight: u(WINDOW.foot), paddingTop: u(WINDOW.footTop), gap: u(PILL.gap) }}
           >
-            {!last ? (
+            {loading ? null : !last ? (
               <span className="font-normal text-white/60" style={{ fontSize: `max(${u(WINDOW.hint)}, 12px)` }}>
                 {i + 1} / {n} · {touch ? "tap" : "click"}
               </span>

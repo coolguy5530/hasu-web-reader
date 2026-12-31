@@ -16,6 +16,8 @@ interface Props {
   way?: QuestWay;
   /** Straight there, as the Places list goes (a place no door leads to from here). */
   onGo?: () => void;
+  /** Where she's arrived and the step's scene can play in the walk (sceneStage.ts): start it. */
+  onStartScene?: () => void;
   onPlay2D: () => void;
   onAdvance: () => void;
   onOpenList: () => void;
@@ -35,6 +37,7 @@ export function QuestTracker({
   onCampus = true,
   way = null,
   onGo,
+  onStartScene,
   onPlay2D,
   onAdvance,
   onOpenList,
@@ -108,14 +111,25 @@ export function QuestTracker({
                     Go there
                   </button>
                 )}
-                <a
-                  href={readerStepLink(part.slug, step.startTurn, { startLine: step.startLine })}
-                  target="_blank"
-                  rel="noopener"
-                  className="flex min-h-10 items-center rounded-full bg-game-grad px-3.5 text-xs font-medium text-white shadow"
-                >
-                  Read scene
-                </a>
+                {onStartScene ? (
+                  <button
+                    type="button"
+                    onClick={onStartScene}
+                    className="flex min-h-10 items-center gap-1.5 rounded-full bg-game-grad px-3.5 text-xs font-medium text-white shadow"
+                  >
+                    {!touch && <KeyCap k="E" height={20} />}
+                    Start scene
+                  </button>
+                ) : (
+                  <a
+                    href={readerStepLink(part.slug, step.startTurn, { startLine: step.startLine })}
+                    target="_blank"
+                    rel="noopener"
+                    className="flex min-h-10 items-center rounded-full bg-game-grad px-3.5 text-xs font-medium text-white shadow"
+                  >
+                    Read scene
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={onAdvance}
