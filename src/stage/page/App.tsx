@@ -181,6 +181,7 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
     <>
       <div className={`max-w-[22rem] ${group ? "hidden md:block" : ""}`}><ModeBanner banner={bannerOf(mode).banner} label={bannerOf(mode).label} /></div>
       {mode === "grandprix" && <div className={group ? "hidden md:block" : ""}><GrandPrixBanner g={gp} onOpen={onGroup} /></div>}
+      {/* side by side from md (768 px): App's back button leaves the mode from there (besideList), so change both together */}
       <div className="mt-4 grid gap-x-8 md:grid-cols-2">
         <div className={group ? "hidden md:block" : ""}>
           {mode === "learning" && (

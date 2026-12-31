@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react"
 import { Check, ChevronRight, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
-import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
+import { type DeckSlot, type Library, type LibraryCard, CLOSED, isFree, sideSlots } from "../library";
 import { CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
@@ -53,8 +53,9 @@ function Figure({ series }: { series: number }) {
  * The deck's members as the game's deck screens lay them out (above). `onTap` a card or an empty place; `chosen` is the card the
  * ace popup has picked (DeckCharaView's ImageChoice), and an empty place can't be tapped there.
  */
-function DeckGrid({ lib, term, slots, ace, chosen, disabled = false, className = "", onTap }: {
+function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, className = "", onTap }: {
   lib: Library;
+  byId: Map<number, LibraryCard>;
   term: number;
   slots: DeckSlot[];
   ace: number;
@@ -63,13 +64,8 @@ function DeckGrid({ lib, term, slots, ace, chosen, disabled = false, className =
   className?: string;
   onTap: (chara: number, place: 1 | 2 | 3, id: number) => void;
 }) {
-  const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
-  const cost = (id: number) => {
-    const c = byId.get(id);
-    return c?.skill ? lib.cards.skills[c.skill].cost : undefined;
-  };
   const picking = chosen !== undefined;
   return (
     <ul className={`grid grid-cols-3 ${className}`}
@@ -81,13 +77,14 @@ function DeckGrid({ lib, term, slots, ace, chosen, disabled = false, className =
         const figure = byId.get(main)?.series;
         const face = (id: number, place: 1 | 2 | 3, [w, h]: [number, number], style: CSSProperties) => {
           const c = byId.get(id);
+          const ap = c?.skill ? lib.cards.skills[c.skill].cost : undefined;
           const isAce = !!c && id === ace;
           const picked = picking && !!c && id === chosen;
           return (
             <button disabled={disabled || (picking && !c)} key={place} type="button" onClick={() => onTap(chara, place, id)} aria-pressed={picking && c ? picked : undefined}
               className={`absolute block rounded-md ${picked ? "outline outline-[3px] outline-offset-0 outline-action" : ""} ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
-              aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}${isAce ? ", first card drawn" : ""}` : "empty"}`}>
-              {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
+              aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${ap !== undefined ? `, ${ap} AP` : ""}${isAce ? ", first card drawn" : ""}` : "empty"}`}>
+              {c ? <CardFace card={c} lib={lib} cost={ap} />
                 : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted">{!picking && <Plus size={16} aria-hidden />}</span>}
               {isAce && (
                 <span className="absolute flex aspect-square items-center justify-center rounded-full bg-action text-ink"
@@ -125,8 +122,9 @@ function DeckGrid({ lib, term, slots, ace, chosen, disabled = false, className =
  * The first card drawn, as the game sets it (TPopupAceCard): the deck's grid, a tap picks a card (OnGridCellCardTap; an empty place
  * does nothing), and the button sets it, or clears it when the card picked is the one set already (UpdateOkButton: 決定 / 解除).
  */
-function AcePicker({ lib, term, slots, ace, onSet, onClose }: {
+function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
   lib: Library;
+  byId: Map<number, LibraryCard>;
   term: number;
   slots: DeckSlot[];
   ace: number;
@@ -145,7 +143,8 @@ function AcePicker({ lib, term, slots, ace, onSet, onClose }: {
     )}>
       <div className="px-4 pb-4">
         <p className="pt-3 text-sm text-muted">Drawn first whenever a live starts.</p>
-        <DeckGrid lib={lib} term={term} slots={slots} ace={ace} chosen={chosen} onTap={(_, __, id) => id && setChosen(id)} />
+        {/* narrower than the sheet, so two rows of a deck fit on a laptop's screen */}
+        <DeckGrid className="mx-auto max-w-md" lib={lib} byId={byId} term={term} slots={slots} ace={ace} chosen={chosen} onTap={(_, __, id) => id && setChosen(id)} />
       </div>
     </Sheet>
   );
@@ -171,6 +170,9 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
   const [lending, setLending] = useState(false);
   const [pickingAce, setPickingAce] = useState(false);
+  // the popup gone, focus goes back to the row that opened it
+  const aceButton = useRef<HTMLButtonElement>(null);
+  const closeAce = () => (setPickingAce(false), requestAnimationFrame(() => aceButton.current?.focus()));
   /** the name being typed, while renaming */
   const [naming, setNaming] = useState<string | null>(null);
   // Escape leaves the old name: the field's blur as it goes mustn't save it
@@ -294,10 +296,10 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
       </div>
       <div className="relative mt-3">
         <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
-        <DeckGrid lib={lib} term={term} slots={deck.slots} ace={deck.ace} disabled={!!coming} className={`transition-opacity ${coming ? "opacity-50" : ""}`}
+        <DeckGrid lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} disabled={!!coming} className={`transition-opacity ${coming ? "opacity-50" : ""}`}
           onTap={(chara, place) => setOpen({ chara, place })} />
       </div>
-      <button type="button" disabled={!!coming} onClick={() => setPickingAce(true)}
+      <button type="button" ref={aceButton} disabled={!!coming} onClick={() => setPickingAce(true)}
         className={`mt-4 flex h-11 w-full items-center gap-2 rounded-md bg-surface px-3 text-left text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`}>
         <Star size={14} aria-hidden className="shrink-0" /> First card drawn
         <span className="min-w-0 flex-1 truncate text-right text-sm text-fg">{ace ? <><Words ja={ace.name} /> ({CAST_NAMES_EN[ace.chara]})</> : "Not set"}</span>
@@ -314,8 +316,8 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
         </div>
       </div>
       {pickingAce && (
-        <AcePicker lib={lib} term={term} slots={deck.slots} ace={deck.ace} onClose={() => setPickingAce(false)}
-          onSet={(id) => (onSave(mine(places.map(slot), id)), setPickingAce(false))} />
+        <AcePicker lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} onClose={closeAce}
+          onSet={(id) => (onSave(mine(places.map(slot), id)), closeAce())} />
       )}
       {lending && (
         <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
