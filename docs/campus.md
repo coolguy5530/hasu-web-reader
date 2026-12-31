@@ -476,12 +476,17 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
   wall's back from its full distance, as a With×MEETS stream's camera stands outside the room's front wall. Until then
   the rule was the other way round (walls from inside stopped it), and in a small room the wall half a metre behind her
   pulled the camera in to its least, 0.39 m, into her hair (Kaho's and Sayaka's rooms at their spawn; the lesson room
-  0.67 m); now every room's is 3.38 m. A member's room also stops it at its door, as Unity's box across its With×MEETS
-  rooms' `CampusBootstrap.RoomDoor` (0.1 × 2.6 × 1.1 m, here at the reference's `DORM_ROOM_DOOR`): the entrance passage
-  before it is narrow and its end wall one-sided, and past it the camera shows the void beside the passage (1.2 m behind
-  her at Kozue's and Megumi's spawn, 1.4 m facing into Kaho's from her door). Kozue's and Megumi's rooms had it from
-  #872; since they're story sets (item 4) every member's room has it, the reference's nine too: all eleven are the same
-  shell with the same passage and door (Unity's story sets never stood in for a member's room). The rule holds where the
+  0.67 m); now every room's is 3.38 m. A room's doors out onto the campus also stop it (the room side of its outdoor doors,
+  `roomDoors`, each with its own heading and width), and a member's room's own door (`DORM_ROOM_DOOR`), as the Unity walk's box across a room's door (`CampusColliders.Load`, at
+  `CampusBootstrap.RoomDoor`: 0.1 m thick just outside the door, 2.6 m high, the door's width and 0.15 m). Without
+  it a camera behind her at a door left the room: past a member's room's door the narrow entrance passage's one-sided
+  end wall showed the void, past the club building's glass front the porch's frame stood against the lens (the user,
+  2026-12-31). Kozue's and Megumi's With×MEETS rooms had the box first (#872), every member's room with #876, the doors to
+  the campus since. Not the doors along a corridor or between rooms: the camera's line sweeps across those with the walls
+  beside them seen through from behind, and stopping at each would pull it in and out as she walks past. Arriving from the campus she's 1.1 m inside the door (the Unity walk's `RoomEntry`, its door's reach and 0.3 m;
+  the reference's first-person viewer has 0.7), so the camera stopped at the door is 0.95 m behind her (the club
+  building's lobby, the foyer, the dorm's entrance) rather than in her hair; the reference's doors between rooms already
+  arrive 1.4 m in. The rule holds where the
   Unity walk's does (`forCamera`): the reference's rooms but the music halls, the members' rooms, the studio (24) and the
   story sets; on the campus, in the
   music halls, 31 and the off-campus venues every surface stops it (`camerasSideOnly`). The talk camera's checks follow
@@ -505,8 +510,8 @@ Teleport doors, the reference's own default (D3: seamless doors later, item 26).
 goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out onto the campus):
 
 - **On the campus**, the reference's seven outdoor doors (`OUTDOOR_PORTALS`), each in reach within its manifest
-  entrance's radius on the flat and 1.5 m up or down (`main.js` nearestWithin). She arrives just inside, 0.7 m from the
-  door plane, facing in (`outdoor-portals.js` enterPose, ARRIVE_IN). Prompt: "Enter School Foyer".
+  entrance's radius on the flat and 1.5 m up or down (`main.js` nearestWithin). She arrives inside, 1.1 m from the door
+  plane (the Unity walk's `RoomEntry`; the reference's enterPose has 0.7, `outdoor-portals.js` ARRIVE_IN), facing in. Prompt: "Enter School Foyer".
 - **In a room**, its manifest's portals: to the room behind each, at the portal's own `arrive` pose (the eye less 1.62 m,
   `main.js` EYE, then settled on the floor), or out onto the campus 1.2 m outside the door, facing out (exitPose,
   ARRIVE_OUT). Prompt: "Back to

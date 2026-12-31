@@ -35,8 +35,13 @@ export interface Door {
 /** The parts of the reference's rooms manifest the doors read (referenceRoom.ts's). */
 export type DoorManifest = Pick<RoomManifest, "entrances"> & { scenes: Pick<RoomManifest["scenes"][number], "id" | "portals">[] };
 
-/** From the door plane: where a door puts you inside, and outside (outdoor-portals.js ARRIVE_IN, ARRIVE_OUT). */
-const ARRIVE_IN = 0.7;
+/**
+ * From the door plane: where a door from the campus puts her inside, and one out onto it outside. Outside, the
+ * reference's (outdoor-portals.js ARRIVE_OUT); inside, the Unity walk's (`CampusBootstrap.RoomEntry`, its door's reach
+ * and 0.3 m) rather than the reference's 0.7 m: its viewer is seen from her eyes, the walk from behind her, and the
+ * camera stops at the room's door (CampusStage's door boxes), so at 0.7 m it would be in her hair.
+ */
+const ARRIVE_IN = 1.1;
 const ARRIVE_OUT = 1.2;
 /** A door is in reach within its radius on the flat and this much above or below (main.js nearestWithin). */
 const LEVELS = 1.5;
