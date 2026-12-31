@@ -11,6 +11,7 @@ import type { StageCast } from "../view/stage";
 import { CardPicker } from "./CardPicker";
 import { DeckPanel } from "./DeckPanel";
 import { SetupWindow } from "./SetupWindow";
+import { GradeChallenge } from "./GradeChallenge";
 import { LiveView, showSubtitles, subtitlesOn } from "./LiveView";
 import { type Lent, type NamedDeck, chooseDeck, chooseSupport, chosenDeck, decksFor, saveDecks, savedDecks, supportCard } from "./decks";
 import { MODES, type Mode, loadChart, loadLibrary, loadStages } from "./load";
@@ -231,7 +232,8 @@ function Stages({ lib, mode, groups, group, onGroup, onStage }: {
         <div className={group ? "" : "hidden md:block"}>
           {group ? (
             <>
-              {mode === "standard" ? <AreaMap group={group} title={<Words ja={group.name} />} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} /> : (
+              {mode === "standard" ? <AreaMap group={group} title={<Words ja={group.name} />} best={bestLove} onStage={(id) => onStage(group.id, id)} fallback={stageRows} />
+                : mode === "challenge" ? <GradeChallenge group={group} songs={songs} best={bestLove} onStage={(id) => onStage(group.id, id)} /> : (
                 <>
                   <h2 className="flex items-center gap-2 pb-1 text-base font-medium"><span aria-hidden className="h-4 w-1 rounded-full" style={{ background: colour }} /><Words ja={group.name} /></h2>
                   {mode === "dream" && <img src={dreamCard(group, bestLove)} alt="" className="my-2 block aspect-[510/331] w-full max-w-[22rem] select-none" draggable={false} />}

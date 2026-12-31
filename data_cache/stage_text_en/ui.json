@@ -14,7 +14,11 @@
   "説明テキスト",
   "名前は８文字まで",
   "スクステ",
-  "ミッション「ライブを500回クリアしよう」を達成"
+  "ミッション「ライブを500回クリアしよう」を達成",
+  "開催期間：12/10 00:00 ～ 12/10 00:00",
+  "アイテム名アイテム名アイテム名アイテム名アイテム名アイテム名アイテム名アイテム名",
+  "獲得したGrade Pt.：999,999 pt\n",
+  "このステージ中、手札の上限枚数1枚増加する。さらにボルテージPt.を+20する。"
  ],
  "words": {
   "一時停止": "Paused",
@@ -128,6 +132,32 @@
   "課題曲": "Set song",
   "盛り上がりやすさ": "Voltage gain",
   "疲れやすさ": "Mental drain",
-  "教室": "Classroom"
+  "教室": "Classroom",
+  "詳細": "Details",
+  "他": "more",
+  "一覧": "List",
+  "あと": "To go",
+  "総合ランキング": "Overall ranking",
+  "獲得合計LOVE：": "Total LOVE: ",
+  "開催期間：": "Period: ",
+  "ドリームスタイル": "Dream style",
+  "入手クエスト": "Get this card",
+  "入手準備完了": "Ready to get",
+  "スペシャルアピール": "Special appeal",
+  "強化": "Upgrade",
+  "EXスペシャルアピール": "EX special appeal",
+  "スキル": "Skill",
+  "特性": "Ability",
+  "マスタリーサポート": "Mastery support",
+  "楽曲マスタリーボーナス": "Song mastery bonus",
+  "Season Fan Lv.ボーナス": "Season Fan Lv. bonus",
+  "解放Lv.ボーナス": "Unlock Lv. bonus",
+  "ボーナス": "Bonus",
+  "SIDE編成": "SIDE",
+  "センタースキル": "Center skill",
+  "エクステボルテージ": "Extend Voltage",
+  "消費スキルAP：": "Skill AP cost: ",
+  "センター特性": "Center ability",
+  "大沢 瑠璃乃": "Rurino Osawa"
  }
 }

@@ -396,11 +396,20 @@ def stages(mode: str, used: list[dict], lives: set[str]) -> dict:
         for g in table(group):
             groups[g["Id"]]["name"] = f"{season[g['GradeQuestSeasonId']]['Name']} {g['Name']}"
             groups[g["Id"]]["skills"] = ids(g["DefaultGradeAddSkillsId"])
+    # a Grade Challenge season's screen (GradeChallengeSceneView, level52): its period (masterdata's UTC), its background
+    # (image_grade_challenge_background_<BgImageId>) and its prize ladder, the season's total LOVE each prize needs
+    # (GradeChalTotalScoreRewards); each stage's medallion (image_grade_challenge_stage_icon/frame_<StageIconId>) and member
+    if mode == "challenge":
+        ladder = grouped("GradeChalTotalScoreRewards", "GradeChalSeasonId")
+        for g in table(group):
+            groups[g["Id"]].update({"times": [g["StartTime"], g["EndTime"]], "bg": int(g["BgImageId"]),
+                                    "prizes": sorted(int(x["TotalScore"]) for x in ladder.get(g["Id"], []))})
     for r in sorted(table(kind), key=lambda r: int(r["Id"])):
         g = owner.get(r["Id"]) if key is None else r[key]
         if g not in groups:
             continue
-        groups[g]["stages"].append(stage_entry(mode, r, used, lives))
+        groups[g]["stages"].append({**stage_entry(mode, r, used, lives),
+                                    **({"icon": int(r["StageIconId"]), "chara": int(r["CharacterId"])} if mode == "challenge" else {})})
     return {"groups": [g for g in groups.values() if g["stages"]]}
 
 

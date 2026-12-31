@@ -17,19 +17,25 @@ export type Box = { left: number; top: number; w: number; h: number };
 export const W = 1080;
 export const MIN_H = 1920;
 
-let load: Promise<{ json: Json; sheet: HTMLImageElement }> | null = null;
-const loadStandby = () => {
-  load ??= (async () => {
-    const r = await fetch(assetUrl("/assets/live/idol-stage/ui/standby.json"));
-    if (!r.ok) throw new Error(`no LIVE準備 window: ${r.status}`);
-    const json = (await r.json()) as Json;
-    const sheet = new Image();
-    sheet.crossOrigin = "anonymous";
-    sheet.src = assetUrl(`/assets/live/idol-stage/ui/${json.pages[0][0]}.webp`);
-    await sheet.decode();
-    return { json, sheet };
-  })();
-  load.catch(() => (load = null));
+/** the exported screens the page draws (scripts/export_stage_ui.py): LIVE準備, Grade Challenge's, Dream Live's member popup */
+export type ScreenName = "standby" | "gradechallenge" | "dreamdetail";
+const loads = new Map<ScreenName, Promise<{ json: Json; sheet: HTMLImageElement }>>();
+const loadScreen = (name: ScreenName) => {
+  let load = loads.get(name);
+  if (!load) {
+    load = (async () => {
+      const r = await fetch(assetUrl(`/assets/live/idol-stage/ui/${name}.json`));
+      if (!r.ok) throw new Error(`no ${name} screen: ${r.status}`);
+      const json = (await r.json()) as Json;
+      const sheet = new Image();
+      sheet.crossOrigin = "anonymous";
+      sheet.src = assetUrl(`/assets/live/idol-stage/ui/${json.pages[0][0]}.webp`);
+      await sheet.decode();
+      return { json, sheet };
+    })();
+    load.catch(() => loads.delete(name));
+    loads.set(name, load);
+  }
   return load;
 };
 
@@ -37,21 +43,22 @@ export type Standby = {
   json: Json;
   /** each node's box, for a canvas `height` tall */
   boxes: (height: number) => Box[];
-  /** the node at the end of `path` (names from it up its parents, the last the node's own): the first that matches */
-  find: (path: string) => number;
+  /** the node at the end of `path` (names from it up its parents, the last the node's own): the first that matches, or the `nth` */
+  find: (path: string, nth?: number) => number;
   /** a sprite as a picture of its own (its full size, its packed part where it sits) */
   picture: (name: string) => string | null;
 };
 
-export function useStandby(): Standby | null | "failed" {
+export function useGameScreen(name: ScreenName): Standby | null | "failed" {
   const [s, setS] = useState<Standby | null | "failed">(null);
   useEffect(() => {
     let live = true;
-    loadStandby().then(({ json, sheet }) => live && setS(make(json, sheet)), () => live && setS("failed"));
+    loadScreen(name).then(({ json, sheet }) => live && setS(make(json, sheet)), () => live && setS("failed"));
     return () => void (live = false);
-  }, []);
+  }, [name]);
   return s;
 }
+export const useStandby = () => useGameScreen("standby");
 
 function make(json: Json, sheet: HTMLImageElement): Standby {
   const { nodes } = json;
@@ -67,7 +74,8 @@ function make(json: Json, sheet: HTMLImageElement): Standby {
     const walk = (i: number, px: number, py: number, pw: number, ph: number) => {
       const r = nodes[i].r;
       let [x, y, w, h] = [px, py, pw, ph];
-      if (r) {
+      // a scene's canvas has no size of its own (the screen gives it one): it's the whole canvas
+      if (r && !(nodes[i].p < 0 && r.slice(0, 8).every((v) => v === 0))) {
         const [ax0, ay0, ax1, ay1, ox, oy, sw, sh, pvx, pvy] = r;
         w = (ax1 - ax0) * pw + sw;
         h = (ay1 - ay0) * ph + sh;
@@ -81,13 +89,14 @@ function make(json: Json, sheet: HTMLImageElement): Standby {
     memo.set(height, out);
     return out;
   };
-  const find = (path: string) => {
+  const find = (path: string, nth = 0) => {
     const names = path.split("/");
-    const i = nodes.findIndex((n, k) => {
+    const matches = (k: number) => {
       for (let j = names.length - 1, at = k; j >= 0; j--, at = nodes[at].p) if (at < 0 || nodes[at].n !== names[j]) return false;
       return true;
-    });
-    if (i < 0) throw new Error(`no ${path} in the LIVE準備 window`);
+    };
+    const i = nodes.flatMap((_, k) => (matches(k) ? [k] : []))[nth] ?? -1;
+    if (i < 0) throw new Error(`no ${path} in the screen`);
     return i;
   };
   const cut = new Map<string, string>();

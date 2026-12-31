@@ -22,6 +22,9 @@ export interface StageRef {
    *  that opens it (0: none) and whether it may be skipped */
   level?: number;
   clear?: number[];
+  /** a Grade Challenge stage's medallion (StageIconId) and member (CharacterId) */
+  icon?: number;
+  chara?: number;
   after?: number;
   skip?: number;
 }
@@ -49,6 +52,10 @@ export interface StageGroup {
   skills?: number[];
   /** a Live Grand Prix's own data */
   grandPrix?: GrandPrix;
+  /** a Grade Challenge season's: its period (masterdata's UTC), background (BgImageId) and the season's total LOVE each prize needs */
+  times?: [string, string];
+  bg?: number;
+  prizes?: number[];
   stages: StageRef[];
 }
 interface LiveStage {
