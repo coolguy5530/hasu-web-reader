@@ -374,8 +374,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   port, item 33: part one (talks with you through each line's story shot, the turn kept clear, the blends: #851) is in
   (2026-12-30), part two (the depth of field and the pull-in: #867) and part three (members closing to the story's gap,
   then Watch for their chats: #870, #875).
-- **The follow camera ends up inside the cherry trees' crowns** (#850) (2026-12-30, seen checking #851): its pull-in sees
-  only the walk's ground; the trees and the story ground's leaves are occluders the talk camera sees (`occluders.ts`).
 - **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
 - **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
 - **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
@@ -393,8 +391,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
   its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data). Since #878
   (2026-12-30, the user's OK, hasu-campus #208) the site also has 倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕 and 膝上: hasu-campus
-  needs those too (a note for its session went with #878). Candidates the user hasn't decided: 大の字 (50232–50234),
-  転倒 and 転ぶ (04321, 07132, 50240, 07110–07112, 90180, 90181), 肩に頭を乗せる (07450), the kneeling 04441 and 06830.
+  needs those too (a note for its session went with #878). Since #881 (2026-12-30, the user's words) also 転倒, 転ぶ,
+  転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち and 膝をつ (thirteen motions), but Kosuzu's 小鈴アイドルステップから転ぶ
+  (mot_00_90180, 90181) plays anyway, Sayaka catching her (#898, by id); for hasu-campus too. Not decided: 尻もち
+  (04571, 04652, 07163), the plank (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226,
+  07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
