@@ -346,6 +346,14 @@ export class CampusMember {
   get walkSpeed() {
     return this.walk?.stride.speed ?? 0;
   }
+  /** How far her walk carries her on once she's asked to stand (its gait blending down over BLEND_S, m). */
+  get stopDistance() {
+    return (this.walkSpeed * BLEND_S) / 2;
+  }
+  /** Whether she stands: no stride left in her pose. */
+  get standing() {
+    return this.weights.idle >= 0.999;
+  }
   get runSpeed() {
     return this.run?.stride.speed ?? 0;
   }

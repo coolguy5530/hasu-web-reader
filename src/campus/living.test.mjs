@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   AMBIENT_RANGE, ARRIVE_RADIUS, AUTO_DELAY_S, CHAT_COOLDOWN_S, CHAT_LINE_S, CampusLiving, LOD_BAND, STUCK_S, TALK_COOLDOWN_S, VIRTUAL_WALK_SPEED,
-  lineSeconds, newAgent,
+  lineSeconds, newAgent, storyGap,
 } from "./living.ts";
 import { CampusSchedule, SLOT_S } from "./schedule.ts";
 
@@ -290,4 +290,59 @@ test("off the campus's clock, the chats wait and go silent", () => {
   living.hold();
   assert.ok(st.held);
   assert.equal(st.heard, null);
+});
+
+test("the story's gap: each one's first pose in the shots, on the level", () => {
+  const shot = (p) => ({ c: [0, 0, 0, 0, 0, 0, 10], d: 0, p });
+  const talk = { p: 0, l: 1, lines: [["一", null, null, 1031, {}, null, shot({ 1031: [0, 0, 0, 0] })], ["二", null, null, 1032, {}, null, shot({ 1031: [5, 0, 5, 0], 1032: [0.6, 1, 0.8, 0] })]] };
+  assert.equal(storyGap(talk, 1031, 1032), 1);
+  assert.equal(storyGap(talk, 1031, 1033), null);
+});
+
+test("before its first line, the one walking closes to the gap the story stands them at; nothing's said till then", () => {
+  const shot = { c: [0, 0, 0, 0, 0, 0, 10], d: 0, p: { 1031: [0, 0, 0, 0], 1032: [0.8, 0, 0, 0] } };
+  const talk = { p: 0, l: 1, at: "gate", lines: [["一", "one", null, 1031, {}, null, shot], ["二", "two", null, 1032, {}, null, shot]] };
+  const exchange = (a, b, place) => ({ talk, atPlace: place === "gate", data: { npcs: [] } });
+  const { residents, living, host } = stage({ 1031: { x: 6, y: -1.2, z: 46 }, 1032: { x: 3.8, y: -1.2, z: 45 } }, { built: true, exchange });
+  for (const r of residents) {
+    r.member.stopDistance = 0.11;
+    Object.defineProperty(r.member, "standing", { get() { return this.wantSpeed === 0; } });
+  }
+  host.you = { x: 4.9, y: -1.2, z: 43 };
+  const st = stager();
+  Object.assign(host, { stager: st, nearLod: () => 18 });
+  living.tick(0.01);
+  const chat = residents[0].agent.chat;
+  assert.ok(chat?.walker, "one of them closes");
+  const walker = chat.walker.member, other = (chat.walker === chat.a ? chat.b : chat.a).member;
+  assert.equal(living.overheard, null, "nothing said yet");
+  assert.equal(st.on.size, 0, "nor staged");
+  // she walks at her walk toward the other (moved here as the stage would)
+  for (let i = 0; i < 100 && chat.walker; i++) {
+    walker.position.x += Math.sin(walker.wantYaw) * walker.wantSpeed * 0.05;
+    walker.position.z += Math.cos(walker.wantYaw) * walker.wantSpeed * 0.05;
+    living.tick(0.05);
+  }
+  assert.equal(chat.walker, null);
+  const d = Math.hypot(walker.position.x - other.position.x, walker.position.z - other.position.z);
+  assert.ok(Math.abs(d - 0.8) < 0.15, `${d.toFixed(2)} m apart`);
+  assert.equal(chat.line, 0);
+  living.tick(0.01);
+  assert.equal(living.overheard?.line[1], "one");
+  assert.equal(st.on.size, 1);
+});
+
+test("closing, she stops after a second getting no nearer (something in her way)", () => {
+  const shot = { c: [0, 0, 0, 0, 0, 0, 10], d: 0, p: { 1031: [0, 0, 0, 0], 1032: [0.8, 0, 0, 0] } };
+  const talk = { p: 0, l: 1, lines: [["一", "one", null, 1031, {}, null, shot]] };
+  const { residents, living } = stage({ 1031: { x: 6, y: -1.2, z: 46 }, 1032: { x: 3.8, y: -1.2, z: 45 } }, { built: true, exchange: () => ({ talk, atPlace: false, data: { npcs: [] } }) });
+  for (const r of residents) {
+    r.member.stopDistance = 0.11;
+    Object.defineProperty(r.member, "standing", { get() { return this.wantSpeed === 0; } });
+  }
+  living.tick(0.01);
+  const chat = residents[0].agent.chat;
+  assert.ok(chat.walker);
+  for (let i = 0; i < 12; i++) living.tick(0.1); // (she doesn't move: blocked)
+  assert.equal(chat.walker, null);
 });

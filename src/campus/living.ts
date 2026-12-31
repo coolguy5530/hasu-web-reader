@@ -24,6 +24,9 @@ export interface Walker {
   wantYaw: number;
   wantSpeed: number;
   readonly walkSpeed: number;
+  /** How far her walk carries her on once she's asked to stand (m), and whether she stands (no stride left in her pose). */
+  readonly stopDistance: number;
+  readonly standing: boolean;
 }
 
 export type AgentState = "idle" | "walking" | "chatting";
@@ -42,6 +45,15 @@ export interface Chat {
   /** How long the line has been up, and how long it stays (s). */
   timer: number;
   lineSeconds: number;
+  /**
+   * Before its first line, the one of the two who closes to the gap the story first stands them at (null: none, or done),
+   * that gap (m), how long she's walked (s), how far she has left (m) and how long she's got no nearer (s).
+   */
+  walker: Resident | null;
+  walkGap: number;
+  walkTime: number;
+  walkLeft: number;
+  walkStall: number;
 }
 
 /** A member's plan (CampusBootstrap.Slot's M6 fields). */
@@ -154,6 +166,15 @@ export const CHAT_LINE_S = 3.2;
 export const AUTO_DELAY_S = 0.8;
 /** A chat is staged within the near level of detail of you (member.ts lodLevel) and let go this far (m) past it (LodBand). */
 export const LOD_BAND = 1.5;
+/**
+ * A chat's two close to the gap the story first stands them at (CampusLiving.BeginApproach) where they stand farther apart
+ * than it by more than GAP_SLACK (m), but no nearer than MIN_GAP (two bodies); for at most APPROACH_S, or STALL_S
+ * getting no nearer (5 cm), before the chat starts wherever she is (something in her way).
+ */
+export const GAP_SLACK = 0.15;
+export const MIN_GAP = 0.5;
+export const APPROACH_S = 4;
+export const STALL_S = 1;
 /** A chat this close to you (m) is overheard (the chip); its members' files are fetched once two built ones are this near each other. */
 export const AMBIENT_RANGE = 10;
 
@@ -175,6 +196,22 @@ export function lineSeconds(talk: CampusTalk, i: number, seconds: (id: string) =
   const next = voicePart(talk.lines[i + 1]);
   const goesOn = next?.[0] === id && to !== null && Math.abs(next[1] - to) < 0.05;
   return Math.max(voice + (goesOn ? 0 : AUTO_DELAY_S), commands);
+}
+
+/**
+ * How far apart the story first stands a talk's two (each one's first pose in its lines' shots: CampusLiving.StoryGap), on
+ * the level (m), or null where it doesn't show both.
+ */
+export function storyGap(talk: CampusTalk, a: number, b: number): number | null {
+  const first = new Map<number, readonly number[]>();
+  for (const l of talk.lines) {
+    for (const [k, p] of Object.entries(l[6]?.p ?? {})) {
+      const cid = Number(k);
+      if ((cid === a || cid === b) && !first.has(cid)) first.set(cid, p);
+    }
+  }
+  const pa = first.get(a), pb = first.get(b);
+  return pa && pb ? Math.hypot(pa[0] - pb[0], pa[2] - pb[2]) : null;
 }
 
 const flat = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -275,6 +312,11 @@ export class CampusLiving {
         this.endChat(c, false);
         continue;
       }
+      // (nothing's said yet while they close to their story's gap)
+      if (c.walker) {
+        this.approach(c, dt);
+        continue;
+      }
       // facing each other, standing
       for (const [s, o] of [[c.a, c.b], [c.b, c.a]] as const) {
         const m = s.member!, p = o.member!.position;
@@ -327,7 +369,9 @@ export class CampusLiving {
     const [a, b] = x.data.cid < y.data.cid ? [x, y] : [y, x];
     const chat: Chat = {
       a, b, talk: exchange.talk, exchange, place, atPlace: exchange.atPlace, line: 0, timer: 0, lineSeconds: this.lineLength(exchange.talk, 0),
+      walker: null, walkGap: 0, walkTime: 0, walkLeft: 0, walkStall: 0,
     };
+    const closing = this.beginApproach(chat);
     this.host.wantVoices?.(exchange.talk);
     for (const [s, o] of [[a, b], [b, a]] as const) {
       s.agent.chat = chat;
@@ -336,7 +380,55 @@ export class CampusLiving {
       s.member.wantSpeed = 0;
       s.member.wantYaw = Math.atan2(o.member.position.x - s.member.position.x, o.member.position.z - s.member.position.z);
     }
-    console.info(`[campus] ${a.data.cid} and ${b.data.cid} met${place ? ` at the ${place}` : ""}: a ${chat.talk.lines.length}-line exchange ${chat.atPlace ? "the story has there" : "from elsewhere at school"}`);
+    console.info(`[campus] ${a.data.cid} and ${b.data.cid} met${place ? ` at the ${place}` : ""}: a ${chat.talk.lines.length}-line exchange ${chat.atPlace ? "the story has there" : "from elsewhere at school"}${closing ? `; ${closing}` : ""}`);
+  }
+
+  /**
+   * Before a chat's first line, the one of the two who was walking as they met (both or neither: the second) walks on
+   * toward the other till the gap the story first stands them at, where they stand farther apart than it (#164: watched
+   * through the story's cameras, one of them needn't slide metres to her story place; composed, a row). What it says, or
+   * null where they don't close.
+   */
+  private beginApproach(c: Chat): string | null {
+    const { a, b } = c;
+    const story = storyGap(c.talk, a.data.cid, b.data.cid);
+    if (!a.member || !b.member || story === null) return null;
+    const aWalks = a.member.wantSpeed > 0.01 && b.member.wantSpeed <= 0.01;
+    const [walker, stayer] = aWalks ? [a, b] : [b, a];
+    const wm = walker.member!;
+    if (wm.walkSpeed <= 0.01) return null;
+    const gap = Math.max(MIN_GAP, story);
+    const d = flat(wm.position, stayer.member!.position);
+    if (d <= gap + Math.max(GAP_SLACK, wm.stopDistance)) return null;
+    Object.assign(c, { walker, walkGap: gap, walkTime: 0, walkLeft: d - gap, walkStall: 0 });
+    return `${walker.data.cid} closes ${(d - gap).toFixed(2)} m to ${stayer.data.cid}, to the ${gap.toFixed(2)} m their story stands them at`;
+  }
+
+  /** The two closing (CampusLiving.Approach): the walker on toward the other, the other turned to her, till she stands there. */
+  private approach(c: Chat, dt: number) {
+    const walker = c.walker!, stayer = walker === c.a ? c.b : c.a;
+    const wm = walker.member!, sm = stayer.member!;
+    c.walkTime += dt;
+    const dx = sm.position.x - wm.position.x, dz = sm.position.z - wm.position.z;
+    const left = Math.hypot(dx, dz) - c.walkGap;
+    if (left < c.walkLeft - 0.05) [c.walkLeft, c.walkStall] = [left, 0];
+    else c.walkStall += dt;
+    sm.wantSpeed = 0;
+    sm.wantYaw = Math.atan2(-dx, -dz);
+    const walking = left > wm.stopDistance && c.walkTime < APPROACH_S && c.walkStall < STALL_S;
+    if (walking) {
+      wm.wantYaw = Math.atan2(dx, dz);
+      wm.wantSpeed = wm.walkSpeed;
+    } else wm.wantSpeed = 0;
+    // (the minimap and building follow them)
+    for (const [s, m] of [[walker, wm], [stayer, sm]] as const) {
+      if (s.spot) put(s.spot, m.position);
+      s.yaw = m.wantYaw;
+    }
+    if (walking || (!wm.standing && c.walkTime < APPROACH_S + 1)) return;
+    c.walker = null;
+    console.info(`[campus] ${walker.data.cid} closed to ${stayer.data.cid} in ${c.walkTime.toFixed(1)} s, ${flat(wm.position, sm.position).toFixed(2)} m apart` +
+      (left > wm.stopDistance + GAP_SLACK ? ` (${left.toFixed(2)} m short: something in her way)` : ""));
   }
 
   /**
@@ -365,7 +457,8 @@ export class CampusLiving {
     let best = AMBIENT_RANGE;
     for (const c of this.chats()) {
       const pa = c.a.member?.position ?? c.a.spot, pb = c.b.member?.position ?? c.b.spot;
-      if (!pa || !pb || c.line >= c.talk.lines.length) continue;
+      // (nothing's said yet while they close to their story's gap)
+      if (!pa || !pb || c.walker || c.line >= c.talk.lines.length) continue;
       const d = Math.hypot((pa.x + pb.x) / 2 - you.x, (pa.y + pb.y) / 2 - you.y, (pa.z + pb.z) / 2 - you.z);
       if (d >= best) continue;
       best = d;
@@ -392,6 +485,8 @@ export class CampusLiving {
     for (const c of stager.stagedChats()) if (!chats.includes(c)) stager.end(c);
     const you = this.host.player(), near = this.host.nearLod?.() ?? 18;
     for (const c of chats) {
+      // (staged once they've closed to their story's gap: a story motion and a stride never show together)
+      if (c.walker) continue;
       const staged = stager.staged(c);
       const pa = c.a.member?.position, pb = c.b.member?.position;
       if (!pa || !pb || !you) {
