@@ -24,8 +24,10 @@ class VenueBatch extends THREE.BatchedMesh {
    *  Relative, not world: the mirrored view scales the whole scene for its draw. */
   private seen: Float64Array;
   private shown: boolean[];
+  /** The sources' layers before the batch took over their drawing (unbatchVenue gives them back). */
+  private masks: number[];
 
-  constructor(private sources: THREE.Mesh[], material: THREE.Material) {
+  constructor(readonly sources: THREE.Mesh[], material: THREE.Material) {
     const geometries = [...new Set(sources.map((m) => m.geometry))];
     let vertices = 0, indices = 0;
     for (const g of geometries) {
@@ -35,6 +37,7 @@ class VenueBatch extends THREE.BatchedMesh {
     super(sources.length, vertices, indices, material);
     this.seen = new Float64Array(sources.length * 16).fill(NaN);
     this.shown = sources.map(() => true);
+    this.masks = sources.map((m) => m.layers.mask);
     const ids = new Map(geometries.map((g) => [g, this.addGeometry(g)]));
     for (const m of sources) this.addInstance(ids.get(m.geometry)!);
     // culled per renderer in onBeforeRender; the batch's own bounds would go stale as fixtures move
@@ -63,6 +66,11 @@ class VenueBatch extends THREE.BatchedMesh {
   ) {
     this.sync(); // world matrices are current here: render() updates them before drawing
     super.onBeforeRender(renderer, scene, camera, geometry, material, group);
+  }
+
+  /** The sources draw themselves again, on the layers they had. */
+  restore() {
+    this.sources.forEach((m, i) => (m.layers.mask = this.masks[i]));
   }
 }
 
@@ -138,5 +146,19 @@ export function batchVenue(venue: THREE.Object3D, meshes: THREE.Mesh[], opts: Ve
       if (!stillDrawn.has(m.geometry)) m.geometry.dispose(); // its GPU buffers; the batch has a copy
     }
     opts.onBatch?.(batch, group);
+  }
+}
+
+/**
+ * Undo batchVenue under `venue`: each batch out and freed, the renderers it drew drawing themselves again (their GPU
+ * buffers upload again on their next draw). For batching again once something that decides the batches has changed
+ * (LiveVenue.enableParts: the moving lights' receivers, the lighting's driven materials). Told each batch undone.
+ */
+export function unbatchVenue(venue: THREE.Object3D, onUnbatch?: (batch: THREE.Mesh, meshes: THREE.Mesh[]) => void) {
+  for (const batch of venue.children.filter((c): c is VenueBatch => c instanceof VenueBatch)) {
+    batch.restore();
+    batch.removeFromParent();
+    batch.dispose();
+    onUnbatch?.(batch, batch.sources);
   }
 }
