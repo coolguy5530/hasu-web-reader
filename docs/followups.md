@@ -298,6 +298,14 @@ Other sessions have these. Check before starting something that overlaps.
   limb-level checks. What no dump has is in `docs/missing-archive-data.md`; asking on Discord for someone's
   old game cache (撫子祭's and A Day in Summer Light's stage timelines, the missing motion) was suggested and
   not decided.
+- **Song cameras from the archive video** (#945) (2026-12-31, needs the user's decision): the 15 MRS Fes×LIVEs, 撫子祭
+  and A Day in Summer Light hold the switcher's last shot through their songs. A pilot on Bloom Garden Party's
+  愛し愛しても (first 78 s; `screen_recon.py track`, graded every 10th frame by `scripts/recon_camera_grade.py` against
+  the viewer's own On air camera stepped frame by frame, which matched the broadcast in 5 of 6 sampled frames) solved
+  15% of the graded frames: 4% within 2% of the frame width (38 px at 1080p) of the true camera, 7% within 5%, 4%
+  further; the median error over all solved frames 47 px, and the "right" ones still visibly wider. The shot detector
+  found 65 of the song's 80 cuts (35 false); the limit is finding the camera at each ~2 s shot's start. Not tried:
+  keyframes from the live's own fixed cameras, a fit of the song cameras' rig per shot, per-member 2D keypoints.
 - **Fisheye lens in Photo Studio** (#152) (raised 2026-12-16 with #62, which took the lens slider to 8–400 mm; not decided as a
   priority). 8 mm is a very wide rectilinear lens (`THREE.PerspectiveCamera`: straight lines stay straight, the edges
   stretch), not a fisheye (shapes kept, straight lines bow). three.js has no fisheye camera. A remap pass over a wide

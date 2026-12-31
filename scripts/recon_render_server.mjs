@@ -115,12 +115,30 @@ async function main() {
   const url = new URL(args.url);
   if (!url.searchParams.has("t")) url.searchParams.set("t", "0");
   await send("Page.navigate", { url: url.toString() });
+  // the stage, then the venue's screens (LiveVenue's private `screens` since it took them out of LiveStage) where
+  // the venue loads any: LiveVenue.loadScreens' own conditions and screens.json through its own loader; a live with
+  // none (the MRS concerts) goes on at once
   const started = Date.now();
+  let expectScreens = null;
   for (;;) {
     await sleep(1000);
-    const ok = await evaluate(`(() => { const s = window.__liveStage; return !!(s && s.stageReady && s.screens); })()`, 10000).catch(() => false);
-    if (ok) break;
-    if (Date.now() - started > 300000) throw new Error("the viewer didn't load (stage or screens.json)");
+    const st = await evaluate(`(() => { const s = window.__liveStage;
+      return !s || !s.stageReady ? 0 : !s.v ? -1 : s.v.screens ? 2 : 1; })()`, 10000).catch(() => 0);
+    if (st === -1) throw new Error("LiveStage has no .v (its LiveVenue): update recon_render_page.js and this check");
+    if (st === 2) {
+      console.log("venue screens loaded");
+      break;
+    }
+    if (st === 1) {
+      expectScreens ??= await evaluate(`(async () => { const s = window.__liveStage;
+        if (!s.v.parts?.screens || !s.index.timelines?.length) return false;
+        return !!(await s.v.liveFile("screens.json")).json; })()`, 60000).catch(() => null);
+      if (expectScreens === false) {
+        console.log("no venue screens to wait for");
+        break;
+      }
+    }
+    if (Date.now() - started > 300000) throw new Error(expectScreens ? "the venue's screens didn't load" : "the viewer didn't load");
   }
   // the canvas over the whole window (the viewer's panels take part of it), so renders are width x height
   await evaluate(`(() => { const el = window.__liveStage.renderer.domElement.parentElement;
