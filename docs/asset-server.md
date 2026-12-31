@@ -193,7 +193,13 @@ live/
                            (~/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/). interiors/: its
                            manifest.json (57 KB), its 33 room GLBs (47.6 MB: KHR_mesh_quantization, WebP textures, unlit,
                            lightmaps in material extras) and shared/ (73 WebP textures several rooms share, 4.6 MB, which the
-                           GLBs point at). Under live/ for the same reason.
+                           GLBs point at). campus/ (2026-12-31, the user's OK, #853): its outdoor scene as its viewer reads it,
+                           index.json (693 KB) and the packs and pictures the walk's club building and dorm read (26 of its
+                           289 files, 3.7 MB; the rest, 51 MB in all, with #857's streaming). Under live/ for the same reason.
+                           plans/: the buildings' floor plans for the walk's Places map (2026-12-30, the user's OK): 4 lossless
+                           WebPs (School 1F and 2F, Dormitory 1F and 2F, 3–10 KB each) and plans.json (each one's top and where
+                           it lies), 37 KB in all, drawn from interiors/ by scripts/make_campus_plans.py (docs/campus.md on the
+                           slice, "Places, the map").
   campus-day/              the campus walk's day pieces (a side quest on the beta only: its code, make_campus_day.py and
                            docs/campus.md "By day and through the year" are on beta-slice/campus-walk; 2026-12-30), copied
                            out of our exports as they are: sky.glb, the story's school yard set's sky dome (ppadv159,
@@ -378,6 +384,14 @@ reader's Project SEKAI cast swap (docs/pjsk-cast-swap.md). Public since
 (its Unity-built humanoid Avatar, `scripts/export_pjsk_avatars.py`), which the live viewer's stand-ins solve the stream
 on. Upload a single file with `upload_assets_gcs.sh pjsk/3d/model/<NN><name>/<file>` rather than the whole
 `pjsk/3d/model`, which re-uploads every GLB and JSON (JSON's gzip timestamps: new versions, re-downloads).
+
+`pjsk/thumb/<id>.webp` (26 WebPs, 300×400, about 200 KB, 2026-12-31): the costume picker's Project SEKAI tiles, a
+picture of each model standing in Kaho's slot in the choreo viewer, rendered by `scripts/render_pjsk_thumbs.mjs` as the Hasu
+costumes' `live/costume-thumb/` are (docs/live-viewer.md, "Thumbnails"), with their camera, so a model is the Hasu members'
+size; the five whose heads would reach the top (Akito, Toya, Tsukasa, Rui, KAITO, 1.72–1.80 m) are framed from just far
+enough back to clear it by 10 px. (The first upload, #893 on 2026-12-31, version `b7920cba`, framed all 26 from 5% further back; this framing is #907,
+`0ae111a5`.) In the main table (`src/assetVersions.ts`), not the
+MV player's. A model exported later has none until it's rendered (its tile keeps the plain card).
 
 `pjsk/ui/` (45 WebPs, about 300 KB, 2026-12-21) holds the icons of the front page's Project SEKAI view (the song list the stamp opens, since 2026-12-27 on the site): `chr_ts_<1-26>_g2.webp`,
 the game's round character icons, `unit_<unit>.webp`, its square unit icons, and from 2026-12-21 `tab_<unit>_<on|off>.webp`
@@ -1254,7 +1268,8 @@ browser ──────┘ direct links (/sign-prefixes names the domain with
 ```
 
 **Cloudflare side** (account and the `hasu-archive.com` domain are the user's; zone on the Free plan). Set with the API
-token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone settings, DNS, Cache Rules, Transform Rules, WAF):
+token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone settings, DNS, Cache Rules, Transform Rules, WAF);
+since 2026-12-30 described in `services/cloudflare/` ("Cloudflare as code" below), which is where to change it:
 - Bucket `hasu-archive-assets`, Standard, location hint **APAC**: on Dec 26–29 about 80% of the CDN's bytes went to Asian
   edges (Hong Kong 42%, Osaka 16%, Tokyo 14%, then Singapore, Bangkok, Taipei). A bucket's location can't change.
 - Custom domain `assets.hasu-archive.com` (min TLS 1.2); `r2.dev` access stays off.
@@ -1300,6 +1315,37 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
   - Left out: a Referer rule (the crawlers already fake `Origin`, so it stops nothing, and it risks the installed app
     and embeds), and Bot Fight Mode (it can challenge asset fetches, and no rule can skip it).
 
+**Cloudflare as code** (since 2026-12-30, #757). `services/cloudflare/` describes everything above in Terraform
+(1.17.3, the cloudflare provider 5.30.0): the bucket and its custom domain, CORS, the four rulesets, Smart Tiered Cache,
+the zone settings, DNSSEC and the three mail records. Not in it: the custom domain's CNAME (Cloudflare's, read-only)
+and the bucket's r2.dev address (off, R2's default; the provider can neither import nor read it).
+- **Applied only from GitHub Actions** (`.github/workflows/cloudflare.yml`). A plan runs on every PR that touches the
+  folder (the job summary shows it) and every morning at 06:23 UTC, which fails, and so emails the user, when Cloudflare
+  and the repo differ. Apply: Actions → Cloudflare → Run workflow on `main` with "apply" ticked, **only with the user's
+  OK**; the apply job waits in the `cloudflare` environment for an approval, plans again, and applies only if that plan
+  is the one its plan job showed (else it stops: run it again). `.terraform.lock.hcl` pins the provider's hashes, and CI
+  runs `init -lockfile=readonly`: after changing the provider version, run `terraform providers lock
+  -platform=linux_amd64 -platform=darwin_arm64` and commit the file.
+- **Plans on the Mac**: Santa allows the HashiCorp-signed `terraform` (the user, 2026-12-30; kept in
+  `~/.cache/hasu-tools/terraform-1.17.3/`), but the provider is only ad-hoc signed and Santa kills it (exit 137) until
+  its SHA-256 is allowed too, again for each provider version. Then, in `services/cloudflare/`: `terraform init`, and
+  `CLOUDFLARE_API_TOKEN=$(cat ~/.config/hasu/cloudflare-api-token) terraform plan -lock=false`. Never `apply` locally.
+- **No state is kept** (the user's choice): every run imports everything from `imports.tf`, so nothing is stored,
+  locked or left stale by another session's run. Removing a whole resource from the config doesn't delete it in
+  Cloudflare (remove it there too); a new one is created by its first apply and then needs an import block. A rule
+  removed from a ruleset is deleted normally, since the whole ruleset is one resource. Rules keep their ids through `ref`.
+- **The bucket's CORS can't be imported**: a `check` compares the live CORS with `r2.tf` on every plan (a failing check
+  fails the daily run), and only the apply job writes it (`-var apply=true`, the same PUT each time).
+- **Tokens**: the repo secret `CLOUDFLARE_PLAN_TOKEN` is read-only; `CLOUDFLARE_APPLY_TOKEN`, the edit one, is a
+  secret of the `cloudflare` environment, which only `main` can deploy to, so a PR's workflow never sees it. Both are
+  custom tokens with the same six permissions, Read for the plan token and Edit for the apply token (dashboard names;
+  checked against Cloudflare's OpenAPI `x-api-token-group` per endpoint, 2026-12-30): Account › Workers R2 Storage (the
+  bucket, its CORS and custom domain); Zone › Zone Settings (the three settings, Smart Tiered Cache), DNS (records,
+  DNSSEC), Cache Rules, Transform Rules, Zone WAF (custom and rate-limit rules), the zone `hasu-archive.com` only.
+- **Don't change the zone with curl any more**: a ruleset write replaces its whole list, and the next apply would undo
+  a hand edit. If something has to change by hand in a hurry, put it in `services/cloudflare/` straight after; the
+  morning plan fails until then.
+
 **The mirror** (transitional, above; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
 2 vCPU / 4 GiB, its own account `hasu-r2-sync` with `storage.objectViewer` on this bucket and the secrets
 `hasu-r2-access-key-id` / `hasu-r2-secret-access-key`: an R2 Object Read & Write token on the bucket, also in
@@ -1333,8 +1379,9 @@ live's `audio.m4a` playing. iPhone Safari wasn't checked before the switch (the 
 
 The steps, for a rollback and the record:
 1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
-2. Enable the two WAF rules (their ids: `GET /zones/<zone>/rulesets/phases/http_request_firewall_custom/entrypoint` and
-   `…/http_ratelimit/entrypoint`; `PATCH …/rulesets/<ruleset>/rules/<rule>` with `{"enabled": true}`, or the dashboard).
+2. Enable the two WAF rules (done 2026-12-29 with a curl `PATCH`; since 2026-12-30 set `enabled` on them in
+   `services/cloudflare/rules.tf` and apply, "Cloudflare as code" above. They stay on through a rollback to `cdn`, which
+   doesn't use this domain).
 3. Move the signer:
 ```sh
 gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=r2
@@ -1350,6 +1397,39 @@ gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-
 2027-03-15, then $0.0185; Class A (writes, lists) $4.50 per million, Class B (reads, HEADs) $0.36 per million, with 10 GB,
 1M and 10M a month free; no egress fees. Only cache misses reach R2. The hourly run lists the bucket (about 160 Class A
 list calls), so 115k a month.
+
+## GCP drift
+
+`uv run scripts/gcp_drift.py` (since 2026-12-31, #757) lists where project hasu-archive differs from the repo, one line
+each, and exits 1 if anything does. Read-only, with your gcloud account; about a minute. Run it after changing anything
+by hand (a `SIGNING_MODE` flip, a scheduler paused in the console) and make the repo match, and before a deploy from a
+checkout you aren't sure of. 2026-12-31: no differences. The Cloudflare side has its own check ("Cloudflare as code").
+
+It reads what the repo says from the scripts that set things up, so nothing is written twice:
+- **Cloud Run**: every `services/*/deploy.sh` with a `gcloud run [jobs] deploy` (2026-12-31: hasu-asset-signer,
+  hasu-admin, hasu-beta, the jobs hasu-r2-sync and hasu-cf-watch, and hasu-gp from `origin/beta`, where its deploy
+  lives): the flags (service account, CPU, memory, concurrency, max instances, tasks, retries, timeout, public or not),
+  env vars and secrets against `env.yaml` / `--set-env-vars` / `--set-secrets`, and that the latest revision is ready
+  and serves all the traffic (a rollback with `update-traffic` shows up until the repo and a deploy catch up). hasu-admin's `ALLOWED_EMAILS` is only checked to be there (not in the
+  repo, `services/admin/deploy.sh`). The Cloud Scheduler triggers in the same scripts: schedule, target, account, and
+  that they aren't paused.
+- **Cloud CDN** (`services/cdn/setup.sh`): the backend bucket's cache flags and signing key, the certificate is active,
+  every load-balancer piece exists, and the IP's hostname is still the signer's `CDN_BASE_URL`.
+- **Cloud Monitoring** (`services/monitoring/`): every log metric, the log exclusion, every alert policy (enabled, with
+  a channel) and the dashboard; a live `hasu_*` metric or alert policy the repo doesn't have is listed too. A live value
+  may add server defaults; zero values the API leaves out count as zero.
+- **IAM**: every `add-iam-policy-binding` in `services/*/*.sh` (and hasu-gp's) is live; on every bucket a script grants
+  on and every secret, a member no script grants is listed, conditional grants included (legacy
+  `projectOwner/Editor/Viewer` members aside).
+
+Not checked: which code a service runs (deployed from source), secret values, bucket settings (location, uniform access,
+public-access prevention), Cloud Run settings no deploy flag sets (request timeout, CPU boost), and project-level IAM
+beyond the grants above.
+
+**Why not Terraform for GCP** (#757): the services deploy from source with `gcloud run deploy`, and settings get flipped
+by hand in a hurry (`SIGNING_MODE`); a Terraform `apply` would revert those, or Terraform and `deploy.sh` would both own
+the same thing. Several sessions work here at once, and a replace could release the Cloud CDN's IP, which must never
+happen.
 
 ## Deploying the site
 

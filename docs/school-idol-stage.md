@@ -80,7 +80,19 @@ around them, the user's pick of two mockups).
   doesn't do. The series button (RightTitlePanels' `DreamLiveSeriesPanel`) opens the three `dream_series_banner_*`
   (`TPopupDreamLiveSeasonList`). The page opens on the open member's series, else the last (`OrderBy(DisplayPosition).Last()`). The
   release conditions (missions) and the member popup (`TPopupDreamLiveDetail`) aren't drawn: a card opens its stage list.
-- Still plain: Grade Challenge and the stage setup (#716).
+- **The deck** (`page/DeckPanel.tsx`, #896, 2026-12-30): members three to a row, each laid out as the game's deck screens lay out
+  `DeckCharaView` (`DeckEditGridCell` and `QuestLiveStandbyGridCell`, 262 × 400, in `resources.assets`): the name at the top right (`frameName`: a
+  245 × 39 box 5 from the right, the name picture kept to its own size against its right edge, so it sits over the main card's column,
+  not over the figure; ours is the name in white, right-aligned in that box, #908), the main card at the top right (148 wide), the side cards under it from the right (108 wide, 8 apart), the main card's figure on the left (the
+  report's `cards/chara/` picture at `charaImageScale` 0.82) and the ace mark on the first card drawn. Nothing in the cell masks the figure: 534 of 534 reach past its left edge (up to 46 of 262) and 273 above it (up to 64 of
+  400). The game's grid viewport clips them at its edges; the page leaves that much room around the grid instead (#902), with the
+  game's gaps (26 across, 10 down). The rects are copied into the file
+  (no `standby.json` in the bucket). The panel, names and card faces are the site's; the game's coloured frames, MAIN/SIDE marks and the
+  member icon (bottom left when there's one side card) aren't drawn.
+  The first card drawn is picked as the game's `TPopupAceCard` picks it (#915): the same grid in a popup, a tap picks a card
+  (`OnGridCellCardTap`), and the button sets it or, for the card already set, clears it (`UpdateOkButton`: 決定 / 解除). Its long press
+  for a card's details isn't there.
+- Still plain: Grade Challenge and the rest of the stage setup (#716).
 
 ## How a live works
 

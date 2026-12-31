@@ -24,9 +24,6 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
       const s = window.__liveStage;
       // the new document's stage, not the last time's (navigation replaces it)
       if (!s || new URLSearchParams(location.search).get("t") !== ${JSON.stringify(String(t))}) return null;
-      let seg = null;
-      for (const x of s.index.timelines) if (x.start <= ${t}) seg = x;
-      const songCam = seg && (s.index.timelineCameras || []).includes(seg.timeline);
       return {
         core: s.store.isReady(${t}) && !s.pendingStageModels(${t}).length && s.stageReady && !s.stageLoading
           && s.rigsLoading() === 0 && s.screensReady(${t}),
@@ -39,7 +36,10 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
         "full-size textures": !s.topMipsOnStage?.(),
         // a paused landing's cloth run in (LiveStage.clothSettling, #538)
         cloth: !s.clothSettling?.(),
-        camera: !s.onAir || ((!s.index.camera || !!s.cameraTrack) && (!songCam || !!(s.timelineCams && s.timelineCams.ready.get(seg.timeline)))),
+        // a view=onair link: On air turned on and the stream's camera files at t there (OnAirCamera.loaded; null = the live
+        // has none). onAir and onAirCam are TypeScript-private: a rename reads as not loaded, so it warns, not skips
+        camera: ${JSON.stringify(u.searchParams.get("view") !== "onair")}
+          || (s.onAir === true && (s.onAirCam === null || s.onAirCam?.loaded(${t}) === true)),
       };
     })()`, 10000).catch(() => null);
     const late = state ? ["venue", "lips", "full-size textures", "camera", "cloth"].filter((k) => !state[k]) : [];

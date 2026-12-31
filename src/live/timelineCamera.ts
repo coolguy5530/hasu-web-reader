@@ -35,6 +35,8 @@ export interface TimelineCam {
   parent: Pose7;
   /** Local rest pose per rig node, parents first, keyed by the path below the rig ("" = the rig root). */
   rest: Record<string, Pose7>;
+  /** Path of the rig's Camera (GetComponentInChildren<Camera>); null if it has none, missing in files exported before 2026-12-30. */
+  camera?: string | null;
   fov: number;
   clips: CameraClip[];
 }
@@ -85,9 +87,15 @@ function makeRig(cam: TimelineCam): Rig {
     return { p: [r[0], r[1], r[2]] as Vec3, q: [r[3], r[4], r[5], r[6]] as Quat };
   });
   const r = cam.rest[""];
+  // the exported Camera, else the first Cam outside an Aim_ chain: Otome Anthology's Cam_Crane01 has a Camera at
+  // the end of its Aim_ chain too, listed first, which put the view on the floor among the crowd (the game's is
+  // under Cam_Move)
+  const camNode = cam.camera === undefined
+    ? paths.findIndex((p) => p.endsWith("/Cam") && !/^aim_/i.test(p))
+    : cam.camera === null ? -1 : (index.get(cam.camera) ?? -1);
   return {
     cam, paths, parents, rest, index,
-    camNode: Math.max(0, paths.findIndex((p) => p.endsWith("/Cam"))),
+    camNode: Math.max(0, camNode),
     rootQ: qmul([cam.parent[3], cam.parent[4], cam.parent[5], cam.parent[6]], [r[3], r[4], r[5], r[6]]),
   };
 }
@@ -143,7 +151,7 @@ function rigPose(rig: Rig, t: number): { p: Vec3[]; q: Quat[]; fov: number } {
       if (pc) lp = sample(pc, 3, f, v3).slice(0, 3) as Vec3;
       const ec = clip.channels[`${path}/e`];
       if (ec) lq = unityEuler(sample(ec, 3, f, v3) as unknown as Vec3);
-      const fc = clip.channels[`${path}/fov`];
+      const fc = i === rig.camNode ? clip.channels[`${path}/fov`] : undefined; // the rig's Camera's, not another's
       if (fc) fov = sample(fc, 1, f, v1)[0];
     }
     const k = rig.parents[i];
@@ -237,6 +245,7 @@ export class TimelineCameraPlayer {
         .then(async (r) => {
           if (r.status === 404) {
             this.ready.set(timeline, null);
+            this.onLoad(); // a paused frame redraws, as after a load
             return;
           }
           if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -257,6 +266,11 @@ export class TimelineCameraPlayer {
   set(timeline: string, json: TimelineCameraJson | null) {
     this.ready.set(timeline, json && { json, rigs: new Map(Object.entries(json.cameras).map(([k, c]) => [k, makeRig(c)])) });
     if (timeline === this.lastKey) this.trackers = [];
+  }
+
+  /** Whether a timeline's camera file has arrived (or is known missing). */
+  loaded(timeline: string): boolean {
+    return this.ready.has(timeline);
   }
 
   /** Load the timelines playing now and next, and drop the others (0.5–1.7 MB each). */
