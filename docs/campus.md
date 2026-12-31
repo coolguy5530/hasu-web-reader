@@ -639,7 +639,7 @@ blocks round the stairs, not the gap. Nothing puts her inside the box (she arriv
 restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
 closing the gap: the gap is the set's, and its cameras never look there.
 
-### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`; port item 26, part 1, 2026-12-31)
+### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`; port item 26, parts 1–2, 2026-12-31)
 
 D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
 `portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
@@ -690,17 +690,39 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   back out on a phone (390 × 844, its budget), step by step, the camera following through the doorway.
   While the camera's still in the room she's left, the next room's picture shows its other doors shut (their modelled
   leaves: only the doorway's own open leaf goes into the picture).
-- **Not yet** (item 26's next parts): the open stairs (the club building's lobby up to the 2F hallway, the classroom
-  corridor up the school stairs), the dorm's stair hand-off between its two floors (the reference's guest suite), the
-  campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
-  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
-  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`.
 - **Her cloth through a doorway** (#938, 2026-12-31): the switch moves her into the next room's space with
   `CampusMember.rebase` (the turn and shift between the two rooms' spaces: where `toNew` puts the origin), which carries her cloth with her
   (`CostumeCloth.rebase`, main's #955) instead of starting it again from rest as `placeAt` did. Measured on a phone
   walking through door 23: her cloth particles move at most 28.9 mm in her own frame on the switch frame, against a
   median of 27.7 mm and a 95th percentile of 44.0 mm on the other frames; with `placeAt` that frame was 455 mm. No test
   here covers it (main's `tests_sim.rs` and `cloth_check.ts rebase` cover the cloth's part).
+- **The open stairs** (part 2, 2026-12-31; `stairs.ts`): the club building's lobby up to the 2F hallway (P1) and the
+  classroom corridor up the school stairs (U), the reference's passages, walked without a teleport. As its
+  `suite-manager.js` has them: no mark, leaf or picture; the two rooms a flight joins are drawn together, in the stage's
+  scene while the camera's in either (the doorways of both get their pictures), else in one side scene of their own; the
+  room up or down the stairs of the room she's in must be here (it loads at once, before the rooms behind doors); a door
+  of that room counts 2 s later for the loading order, and so does one more than 3.5 m above or below her. Neither room
+  is fenced in at the flight (each counts all over its box), and what stands where the stairs lead on goes while the
+  other room's here: the club lobby's `Club1F_StairwellCap` (a level slab at the hallway's floor over the stairwell)
+  and the school stairs' `portal_U` (the corridor painted on its wall), hidden and left out of her floor, walls and the
+  camera's sightline (only surfaces lying as the cap does: the floor at the painted way's foot still counts). The school
+  stairs' floor and the corridor's don't meet (10 cm apart at z −2.35 to −2.45): where an open flight's rooms leave no
+  floor across its threshold (probed every 5 cm along three lines across it within the reference's `_inThreshold`
+  reach, 0.6 m each way, each time her floor's made again), a strip of floor at the door's height bridges it, never
+  drawn. The reference lets you stand anywhere in an
+  open threshold; a strip only over the gap keeps a flight's own steps her floor (P1 is halfway up the club's lower
+  flight, where a flat threshold would hold her over the steps). A room's lamps light the scene it's in
+  only if it's the camera's room (or a side scene's first), since every room carries its own. The E prompt at P1 and
+  U is gone while the flight is open (its sign stays). Checked 2026-12-31 on a phone-sized page (390 × 844): up both
+  flights of the club stairs into the hallway and down again, and from the classroom corridor up to the rooftop door's
+  porch (y 3.47) and back, switching rooms once each way. Seen and left: going down a flight, the follow camera behind
+  her at her head's height sits just above the floor she left, which hides her body at the landing (the 2F hallway's
+  own stairs, teleport doors, show the same); by the school stairs the corridor's model ends (no ceiling, a blank wall:
+  the reference's closures, below).
+- **Not yet** (item 26's next parts): the dorm's stair hand-off between its two floors (the reference's guest suite),
+  the campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
+  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
+  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`.
 
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 
