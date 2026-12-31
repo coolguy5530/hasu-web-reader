@@ -3,7 +3,7 @@ import { Check, ChevronRight, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lu
 import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, type LibraryCard, CLOSED, isFree, sideSlots } from "../library";
-import { CardPicker } from "./CardPicker";
+import { CardDetail, CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
 import { CardFace, Sheet, Words, facesReady, figureUrl, loadFaces, rarityName } from "./parts";
@@ -24,6 +24,8 @@ const NAME = { right: 5, middle: 14, w: 245, h: 39 };
 const MAIN = { right: 10, top: 36, w: 148, h: 201 };
 const SIDES = { right: 10, bottom: 10, w: 108, h: 146, gap: 8 };
 const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
+/** a hold that opens a card's details (CardView.Awake 0x4A65818: OnHoldAsObservable(_buttonCard, 0.3)) */
+const HOLD_SEC = 0.3;
 /** the first card drawn's mark (ImageAceMark: 36 across, its top right corner 5 past the card's) */
 const ACE = { size: 36, out: 5 };
 /**
@@ -53,7 +55,7 @@ function Figure({ series }: { series: number }) {
  * The deck's members as the game's deck screens lay them out (above). `onTap` a card or an empty place; `chosen` is the card the
  * ace popup has picked (DeckCharaView's ImageChoice), and an empty place can't be tapped there.
  */
-function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, className = "", onTap }: {
+function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, className = "", onTap, onHold }: {
   lib: Library;
   byId: Map<number, LibraryCard>;
   term: number;
@@ -63,7 +65,22 @@ function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, class
   disabled?: boolean;
   className?: string;
   onTap: (chara: number, place: 1 | 2 | 3, id: number) => void;
+  /** a card held down HOLD_SEC (the game's long tap); the tap that ends it doesn't count */
+  onHold?: (card: LibraryCard) => void;
 }) {
+  const held = useRef<{ timer: number; fired: boolean }>({ timer: 0, fired: false });
+  useEffect(() => () => clearTimeout(held.current.timer), []);
+  const hold = (c: LibraryCard | undefined) => onHold && c ? {
+    onPointerDown: () => {
+      clearTimeout(held.current.timer);
+      held.current = { fired: false, timer: window.setTimeout(() => ((held.current.fired = true), onHold(c)), HOLD_SEC * 1000) };
+    },
+    onPointerUp: () => clearTimeout(held.current.timer),
+    onPointerLeave: () => clearTimeout(held.current.timer),
+    onPointerCancel: () => clearTimeout(held.current.timer),
+    // a phone's own long-press menu (save image, select) would open over the details
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  } : {};
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
   const picking = chosen !== undefined;
@@ -81,8 +98,9 @@ function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, class
           const isAce = !!c && id === ace;
           const picked = picking && !!c && id === chosen;
           return (
-            <button disabled={disabled || (picking && !c)} key={place} type="button" onClick={() => onTap(chara, place, id)} aria-pressed={picking && c ? picked : undefined}
-              className={`absolute block rounded-md ${picked ? "outline outline-[3px] outline-offset-0 outline-action" : ""} ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
+            <button disabled={disabled || (picking && !c)} key={place} type="button" {...hold(c)} aria-pressed={picking && c ? picked : undefined}
+              onClick={() => (held.current.fired ? (held.current.fired = false) : onTap(chara, place, id))}
+              className={`absolute block select-none rounded-md [-webkit-touch-callout:none] ${picked ? "outline outline-[3px] outline-offset-0 outline-action" : ""} ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
               aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${ap !== undefined ? `, ${ap} AP` : ""}${isAce ? ", first card drawn" : ""}` : "empty"}`}>
               {c ? <CardFace card={c} lib={lib} cost={ap} />
                 : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted">{!picking && <Plus size={16} aria-hidden />}</span>}
@@ -120,7 +138,8 @@ function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, class
 
 /**
  * The first card drawn, as the game sets it (TPopupAceCard): the deck's grid, a tap picks a card (OnGridCellCardTap; an empty place
- * does nothing), and the button sets it, or clears it when the card picked is the one set already (UpdateOkButton: 決定 / 解除).
+ * does nothing), and the button sets it, or clears it when the card picked is the one set already (UpdateOkButton: 決定 / 解除). A card
+ * held down opens its details over the popup (OnGridCellCardLongTap).
  */
 function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
   lib: Library;
@@ -132,8 +151,10 @@ function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
   onClose: () => void;
 }) {
   const [chosen, setChosen] = useState(ace);
+  const [reading, setReading] = useState<LibraryCard | null>(null);
   const clears = chosen !== 0 && chosen === ace;
   return (
+    <>
     <Sheet title="First card drawn" onClose={onClose} foot={(
       <div className="flex gap-2">
         <button type="button" onClick={onClose} className={`h-11 flex-1 rounded-md bg-surface px-4 text-sm text-muted hover:text-fg ${FOCUS}`}>Cancel</button>
@@ -144,9 +165,16 @@ function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
       <div className="px-4 pb-4">
         <p className="pt-3 text-sm text-muted">Drawn first whenever a live starts.</p>
         {/* narrower than the sheet, so two rows of a deck fit on a laptop's screen */}
-        <DeckGrid className="mx-auto max-w-md" lib={lib} byId={byId} term={term} slots={slots} ace={ace} chosen={chosen} onTap={(_, __, id) => id && setChosen(id)} />
+        <DeckGrid className="mx-auto max-w-md" lib={lib} byId={byId} term={term} slots={slots} ace={ace} chosen={chosen} onTap={(_, __, id) => id && setChosen(id)}
+          onHold={setReading} />
       </div>
     </Sheet>
+    {reading && (
+      <Sheet title={<Words ja={reading.name} />} onClose={() => setReading(null)}>
+        <div className="p-4"><CardDetail lib={lib} card={reading} /></div>
+      </Sheet>
+    )}
+    </>
   );
 }
 
