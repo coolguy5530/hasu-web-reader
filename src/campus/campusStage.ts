@@ -50,7 +50,7 @@ import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom"
 import { SuiteStream, type Switch } from "./suiteStream";
 import { OutdoorDoors } from "./outdoorDoors";
 import { toWalk } from "./referenceSpace";
-import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom, type RoomManifest } from "./referenceRoom";
+import { disposeReferenceRoom, loadReferenceRoom, roomManifest, sizeRoomTextures, type LoadedRoom, type RoomManifest } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
 import { moodOf } from "./daylightLook";
@@ -809,12 +809,13 @@ export class CampusStage {
     const sets = this.field && outdoor?.festival && standing ? this.field : null;
     if (this.field) this.field.group.visible = !!sets;
     const extra = [...(outdoor?.floorGrounds() ?? []), ...(sets?.floors() ?? [])];
-    this.walkable = this.campusGround = base && extra.length ? Ground.join([base, ...extra]) : base;
-    const g = this.walkable;
-    if (!g) return;
+    const campus = this.campusGround = base && extra.length ? Ground.join([base, ...extra]) : base;
+    // (seamless: with the rooms behind the campus's open doors and the ways up to them, outdoorDoors.ts)
+    const g = this.walkable = campus && this.outdoorDoors ? this.outdoorDoors.walkable(campus) : campus;
+    if (!g || !campus) return;
     // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders, and
-    // was built again when the field stage came or went)
-    if (paths === "now") this.buildPaths(g);
+    // was built again when the field stage came or went), the campus's own
+    if (paths === "now") this.buildPaths(campus);
     else if (streamed) {
       const now = performance.now();
       this.pathsStale ||= now;
@@ -1182,7 +1183,11 @@ export class CampusStage {
     }
     if (!this.outdoorDoors) {
       const manifest = this.manifestNow;
-      if (!manifest) return void roomManifest().then((m) => (this.manifestNow = m), () => {});
+      if (!manifest) {
+        if (performance.now() < this.manifestRetryAt) return;
+        this.manifestRetryAt = Infinity; // (one fetch at a time; a failed one tried again a while on)
+        return void roomManifest().then((m) => (this.manifestNow = m), () => (this.manifestRetryAt = performance.now() + 10_000));
+      }
       this.outdoorWorld = out.group;
       this.outdoorDoors = new OutdoorDoors(this.renderer, this.loader, manifest, this.lowMemory, out.group, () => out.meshesByName,
         (target) => this.sceneFor(placeOf(target) ?? ({ id: target } as Place), target) ?? target,
@@ -1197,6 +1202,7 @@ export class CampusStage {
   /** The outdoor group the campus's doors were made on, and the rooms' manifest once it's in. */
   private outdoorWorld: THREE.Object3D | null = null;
   private manifestNow: RoomManifest | null = null;
+  private manifestRetryAt = 0;
 
   /**
    * She's walked in through a campus door and the camera's followed (outdoorDoors.ts entered): the room behind it, loaded
@@ -1221,6 +1227,8 @@ export class CampusStage {
     for (const npc of this.npcs) this.freeNpc(npc);
     this.unloadPlace();
     this.placeRoom(place, entry.room, entry.ground, this.manifestNow);
+    // (it came with small textures: as large as the room she's in has them, as a suite's (its stream sizes those))
+    if (!this.stream) sizeRoomTextures(entry.room.group, this.lowMemory ? 512 : 1024);
     const o = entry.toRoom(0, 0, 0, 0);
     p.rebase(o.yaw, new THREE.Vector3(o.x, o.y, o.z));
     this.camYaw += o.yaw;
@@ -2169,7 +2177,8 @@ export class CampusStage {
         const from = toUnity(a), to = toUnity(b);
         return this.walkable?.sightline(from, to, this.camerasSide) != null || this.roomDoor(from, to) !== null;
       },
-      crowded: (p, r) => !!this.walkable?.near(toUnity(p), r) || this.occluders().some((o) => o.near(toUnity(p), r)),
+      // (on the campus its own surfaces: not the rooms standing behind its open doors, seamless)
+      crowded: (p, r) => !!(this.campusGround && this.place === CAMPUS_PLACE ? this.campusGround : this.walkable)?.near(toUnity(p), r) || this.occluders().some((o) => o.near(toUnity(p), r)),
       occluded: (face, eye, r) => {
         const f = toUnity(face), e = toUnity(eye);
         let first: number | null = null;

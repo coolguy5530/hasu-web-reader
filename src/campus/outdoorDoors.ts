@@ -39,6 +39,7 @@ const SHARPEN = 4; // s: only rooms she could be in this soon get larger texture
 const RETRY_MS = 8000; // a room that failed to load isn't tried again by itself for this long
 const CROSS = -0.15; // she's through at 0.15 m behind the door plane
 const DEEP = 1.1; // m behind it she's in the room whatever the camera (doors.ts ARRIVE_IN: where a teleport door puts her)
+const THROUGH_MORE = 0.9, THROUGH_SIDE = 0.6; // m: how much deeper than DEEP, and wider than the doorway, the room is hers before she's in it
 const SILL = 0.35; // how far outside the door plane its floor reaches (the reference's: the height map has pits before O2a and O6)
 /** How high the sill in front of a door is (m above its floor; the reference's, measured on the campus's models). */
 const SILL_TOP: Record<string, number> = { O1a: 0.02, O1b: 0.02, O2a: 0.068, O3_5: 0.008, O6: 0.018 };
@@ -64,6 +65,9 @@ interface OutDoor {
   prism: THREE.Mesh | null;
   back: THREE.Object3D | null;
   pane: THREE.Object3D | null;
+  /** Whether each was shown as the walk had it before the door first opened. */
+  backShown: boolean;
+  paneShown: boolean;
   mark: THREE.Mesh | null;
   reveal: THREE.Mesh | null;
   sill: Ground | null;
@@ -139,7 +143,7 @@ export class OutdoorDoors {
       const tf = makeOutdoorPortalTransform(p), o = p.outdoor;
       this.doors.push({
         p, tf, frame: new THREE.Matrix4().makeRotationY(o.inYaw).setPosition(o.at[0], o.y, o.at[1]), half: o.w / 2, height: o.h, middle: 0,
-        swings: null, prism: null, back: null, pane: null, mark: null, reveal: null, sill: null, sillFor: null, porch: 0, openSince: null, ajar: 0,
+        swings: null, prism: null, back: null, pane: null, backShown: false, paneShown: false, mark: null, reveal: null, sill: null, sillFor: null, porch: 0, openSince: null, ajar: 0,
       });
     }
   }
@@ -177,6 +181,7 @@ export class OutdoorDoors {
     const back = named[p.backName ?? `door-back-${p.id}`]?.[0] ?? null;
     if (back) {
       d.back = back;
+      d.backShown = back.visible;
       d.frame = back.matrix.clone();
       const g = (back as THREE.Mesh).geometry;
       if (g) {
@@ -190,6 +195,7 @@ export class OutdoorDoors {
       }
     }
     d.pane = named[`door-window-${p.id}`]?.[0] ?? null;
+    d.paneShown = d.pane?.visible ?? false;
     const own = new RegExp(`^door-leaf-${p.id}[LR]?$`), m = new THREE.Matrix4(), r = new THREE.Matrix4(), t = new THREE.Matrix4(), v = new THREE.Vector3();
     d.swings = [];
     for (const name of new Set([...p.leafNames, ...Object.keys(named).filter((n) => own.test(n))])) {
@@ -276,8 +282,9 @@ export class OutdoorDoors {
       d.openSince = live ? d.openSince ?? t : null;
       const ajar = live ? swung(d.openSince!, t) : 0;
       if (!live) (d.mark?.userData.portal as PortalLook | undefined)?.clear();
-      if (d.back) d.back.visible = !live;
-      if (d.pane) d.pane.visible = !live;
+      // (as they were captured while it's shut: the walk's pane hides the panel behind it where it put one)
+      if (d.back) d.back.visible = d.backShown && !live;
+      if (d.pane) d.pane.visible = d.paneShown && !live;
       if (d.prism) d.prism.visible = live;
       if (ajar === d.ajar) continue;
       d.ajar = ajar;
@@ -293,8 +300,8 @@ export class OutdoorDoors {
   /** E at a shut door: its room asked for at once, however far (the reference's ready()). Whether it can come. */
   openDoor(id: string): boolean {
     const d = this.doors.find((x) => x.p.id === id);
-    if (!d || !this.metaOf(this.roomOf(d))) return false;
-    this.failed.delete(this.roomOf(d));
+    // (a room that can't load here, or didn't a moment ago: the door's used as a teleport door instead)
+    if (!d || !this.metaOf(this.roomOf(d)) || performance.now() - (this.failed.get(this.roomOf(d)) ?? -Infinity) < RETRY_MS) return false;
     this.wanted = id;
     this.planAt = 0;
     return true;
@@ -313,10 +320,11 @@ export class OutdoorDoors {
   /** A room's surfaces count behind its door's plane only, and in its open doorway not its walls (its modelled shut door). */
   private acceptRoom(r: OutRoom) {
     const doors = this.doors.filter((d) => this.roomOf(d) === r.id);
-    return (p: THREE.Vector3, level: boolean): boolean => doors.every((d) => {
-      const o = this.outO(d, p.x, p.z);
-      if (o > 0.02) return false;
-      return level || !(o > -DOOR_MARGIN && Math.abs(this.lateral(d, p.x, p.z)) <= d.half + 0.05 && p.y < this.floorY(d) + d.height + 0.2);
+    // (in line with one of its doors, behind it: through; and there not its walls in the doorway, its modelled shut door)
+    return (p: THREE.Vector3, level: boolean): boolean => doors.some((d) => {
+      const o = this.outO(d, p.x, p.z), t = Math.abs(this.lateral(d, p.x, p.z));
+      if (!(o <= 0.02 && (o > -0.05 || this.through(d, o, t)) && t <= d.half + THROUGH_SIDE)) return false;
+      return level || !(o > -DOOR_MARGIN && t <= d.half + 0.05 && p.y < this.floorY(d) + d.height + 0.2);
     });
   }
   /**
@@ -325,14 +333,23 @@ export class OutdoorDoors {
    * behind the door plane where the room stands (her floor and walls there are the room's).
    */
   private acceptCampus: JoinFilter = (p, level, owner) => {
+    // (a room's or a sill's own surfaces are theirs to judge: acceptRoom)
+    if (this.openNow.some(([d, r]) => owner === r.ground || owner === d.sill)) return true;
     for (const [d, r] of this.openNow) {
-      if (owner === r.ground || owner === d.sill) return true;
-      const o = this.outO(d, p.x, p.z), y = this.floorY(d);
-      if (!level && o > -DOOR_MARGIN && o < Math.max(DOOR_MARGIN, d.porch) && Math.abs(this.lateral(d, p.x, p.z)) <= d.half + 0.05 && p.y > y - 0.3 && p.y < y + d.height + 0.2) return false;
-      if (o < -0.05 && this.inRoom(r, p)) return false;
+      const o = this.outO(d, p.x, p.z), y = this.floorY(d), t = Math.abs(this.lateral(d, p.x, p.z));
+      if (!level && o > -DOOR_MARGIN && o < Math.max(DOOR_MARGIN, d.porch) && t <= d.half + 0.05 && p.y > y - 0.3 && p.y < y + d.height + 0.2) return false;
+      if (this.through(d, o, t) && this.inRoom(r, p)) return false;
     }
     return true;
   };
+  /**
+   * Whether a point `o` behind a door's plane and `t` to its side (outO, lateral) is where she'd be come in by that door:
+   * in line with its doorway, as deep as she goes before she's in the room (DEEP) and a little more. Not beside its
+   * building, where a room that doesn't fit it may reach out behind its facade's plane: the campus is hers there.
+   */
+  private through(d: OutDoor, o: number, t: number) {
+    return o < -0.05 && o > -(DEEP + THROUGH_MORE) && t <= d.half + THROUGH_SIDE;
+  }
   /** Her floor and walls on the campus (`campus`), with the rooms behind its open doors and their sills, each where it counts. */
   walkable(campus: Ground): Ground {
     if (this.joined?.from === campus) return this.joined.to;
@@ -461,11 +478,10 @@ export class OutdoorDoors {
   entered(her: THREE.Vector3, eye: THREE.Vector3): string | null {
     let best: OutDoor | null = null, side = Infinity;
     for (const [d, r] of this.open()) {
-      const o = this.outO(d, her.x, her.z);
-      if (o >= CROSS || !this.inRoom(r, her, -0.3)) continue;
+      const o = this.outO(d, her.x, her.z), t = Math.abs(this.lateral(d, her.x, her.z));
+      if (o >= CROSS || t > d.half + THROUGH_SIDE || !this.inRoom(r, her, -0.3)) continue;
       if (!(o < -DEEP || (this.outO(d, eye.x, eye.z) < -0.05 && this.inRoom(r, eye)))) continue;
       // (of a room's doors the one she came in by: the school's two front doors lead into one foyer)
-      const t = Math.abs(this.lateral(d, her.x, her.z));
       if (t < side) [best, side] = [d, t];
     }
     return best?.p.id ?? null;
