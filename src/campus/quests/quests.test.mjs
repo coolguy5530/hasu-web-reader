@@ -1080,9 +1080,9 @@ test("questUi: turn English text, background URL, voice URL, and CampusList buil
   assert.equal(wentBack, true);
 });
 
-test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (Spring), and daytime (Lunch -> Day mood)", () => {
+test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and daytime (Lunch -> Day mood)", () => {
   const target = questEnvironmentTarget(CHAPTER_1_QUESTS);
-  assert.deepEqual(target, { playerCid: 1031, season: "Spring", daySlot: "Lunch" });
+  assert.deepEqual(target, { playerCid: 1031, season: "spring", daySlot: "Lunch" });
   assert.equal(dressingOf(target.season), "Spring");
   assert.equal(moodOf(target.daySlot), "Day");
 
@@ -1090,7 +1090,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (Spring), and day
   const calendar = new CampusCalendar();
   const schedule = new CampusSchedule();
   schedule.setPinned("Night");
-  assert.equal(calendar.season, "WinterDec");
+  assert.equal(calendar.season, "winterDec");
   assert.equal(schedule.slot, "Night");
 
   const switchedTo = [];
@@ -1102,7 +1102,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (Spring), and day
     walkAs: (cid) => switchedTo.push(cid),
   });
   assert.deepEqual(res1, { switchedSeason: true, switchedClock: true, switchedPlayer: true });
-  assert.equal(calendar.season, "Spring");
+  assert.equal(calendar.season, "spring");
   assert.equal(schedule.slot, "Lunch");
   assert.deepEqual(switchedTo, [1031]);
 
@@ -1127,7 +1127,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (Spring), and day
     walkAs: (cid) => switchedTo.push(cid),
   });
   assert.deepEqual(res3, { switchedSeason: false, switchedClock: true, switchedPlayer: false });
-  assert.equal(calendarBusy.season, "WinterDec");
+  assert.equal(calendarBusy.season, "winterDec");
   assert.deepEqual(switchedTo, [1031]);
 });
 

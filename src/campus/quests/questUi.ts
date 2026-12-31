@@ -72,7 +72,7 @@ export interface QuestEnvironmentTarget {
 
 /**
  * Target walk player, campus month, and daytime slot when starting a quest chapter (user-approved autoswitch):
- * Chapter 1 (103期 April) switches to Kaho (`1031`), April (`"Spring"` — cherry blossom, no snow),
+ * Chapter 1 (103期 April) switches to Kaho (`1031`), April (`"spring"` — cherry blossom, no snow),
  * and daytime (`"Lunch"`, whose `moodOf("Lunch")` is `"Day"` in `daylightLook.ts`).
  */
 export function questEnvironmentTarget(
@@ -80,16 +80,16 @@ export function questEnvironmentTarget(
 ): QuestEnvironmentTarget {
   const season: Season =
     chapter.month === "April"
-      ? "Spring"
+      ? "spring"
       : chapter.month === "March"
-        ? "SpringMar"
+        ? "springMar"
         : chapter.month === "June"
-          ? "EarlySummer"
+          ? "earlySummer"
           : chapter.month === "October"
-            ? "Autumn"
+            ? "autumn"
             : chapter.month === "February"
-              ? "WinterFeb"
-              : "WinterDec";
+              ? "winterFeb"
+              : "winterDec";
   return {
     playerCid: chapter.playerCid,
     season,
