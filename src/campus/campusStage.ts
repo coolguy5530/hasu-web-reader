@@ -760,6 +760,8 @@ export class CampusStage {
         out.setMood(this.mood());
         await warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone });
         if (gone()) return;
+        await out.castShadows(this.renderer, this.camera, gone);
+        if (gone()) return;
         const floor = out.floor();
         this.ground.add(out.group);
         [this.outdoor, this.outdoorGround, out] = [out, floor, null]; // (the campus's now: unloadPlace frees them)
