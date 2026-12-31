@@ -532,6 +532,15 @@ export class AudioMixer {
     this.voiceAudio.pause();
   }
 
+  /**
+   * The context and the voices' gain (the user's voice volume and mute), for voices played outside the mixer's own
+   * source (the campus walk's members' chats, src/campus/chatVoice.ts); null without Web Audio.
+   */
+  public voiceBus(): { ctx: AudioContext; input: AudioNode } | null {
+    this.ensureContext();
+    return this.ctx && this.voiceGain ? { ctx: this.ctx, input: this.voiceGain } : null;
+  }
+
   public isVoicePlaying(): boolean {
     return !this.voiceAudio.paused && !this.voiceAudio.ended && this.voiceAudio.currentTime > 0;
   }
