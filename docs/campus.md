@@ -958,15 +958,17 @@ the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, serve
   (on a phone the stage's pieces come within 48 m and go past 72 m of their bounds), the lit hatches and fairy lights by
   its night mood, each piece's floor built in a worker. Of the stage's three sets it has only the open one
   (`live-sceneC`); the closed curtain (`live-sceneB`) and the opening set's picture (`live-theme`) are `never` there.
-- **The two sets it leaves out** (fieldStage.ts): `live/campus-mirror/bgp/bgp-sets.glb` (3.2 MB; uploaded 2026-12-31 with
-  the user's OK), cut from `bgp.glb` by `make_campus_bgp.py --sets`. `bgp.glb` is hasu-campus's `Local/bgp.bin` (its
-  `tools/make_bgp.py`, from the private backup's raw scene) converted: x mirrored into the walk's space, positions 16-bit,
-  the pictures as lossless WebP. make_bgp.py took the mirror's x and z without the reference's shift (#860), so all of
-  `bgp.glb` stood 6.30 m −z of where the reference puts the stage on stage 38's track (its open set at the reference's own
-  x and z, its y the walk's: measured 2026-12-31); the sets' file moves them +6.30 m in z. Drawn as the Unity walk's
-  `MirrorUnlit` draws them (the curtain's vertex colour, the picture lit by it), without its fog; the picture at
-  1024 px on a phone (TextureCapper: 3.3 MB on the GPU instead of 18 MB). `bgp.glb` (29.5 MB) isn't loaded any more; it
-  stays in the store as the sets file's source.
+- **The two sets it leaves out** (fieldStage.ts): `live/campus-mirror/bgp/bgp-sets.glb` (3.2 MB), written by
+  `make_campus_bgp.py` straight from the private backup of the mirror (`~/.cache/hasu-campus/site-mirror-backup`, its
+  raw scene): hasu-campus's `tools/make_bgp.py` for these two pieces, moved here when hasu-campus was wound down
+  (2026-12-31), the same selection and the site's colours by day baked into the vertices, in the walk's space by the
+  reference's shift (REF_TO_WALK: hasu-campus #182's 1.28 m, #217's 6.30 m), positions 16-bit, the picture as lossless
+  WebP. Checked against the file it replaced (cut from `bgp.glb`, hasu-campus's `Local/bgp.bin` converted, then moved
+  +6.30 m in z): the same positions to 0.3 mm, normals, colours and triangles. Its UVs are glTF's: make_bgp.py wrote
+  Unity's (the picture's top row at v 1), so until 2026-12-31 the opening set's picture stood upside down in the walk.
+  Drawn as the Unity walk's `MirrorUnlit` draws them (the curtain's vertex colour, the picture lit by it), without its
+  fog; the picture at 1024 px on a phone (TextureCapper: 3.3 MB on the GPU instead of 18 MB). `bgp.glb` (29.5 MB, the
+  whole stage and festival from #914) isn't loaded any more.
 - **Its sets**: the opening set's picture, the closed curtain, the open set's staircase and windows, one at a time. E on
   the thrust or the field in front of it, within 3 m of its edge (`walkState.ts` ACTS' `curtain`, after a talk and a
   show's start, before the doors): "Close the curtain", "Open the curtain", "Restore the opening set". The open set is

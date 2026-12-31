@@ -14,8 +14,8 @@ import { REF_TO_WALK } from "./referenceSpace";
  * Since 2026-12-31 (#948) the stage and the festival are the reference's own (referenceOutdoor.ts with the switch on: its
  * phone pictures, simplified meshes and streaming), and so is the open set (its staircase and windows). Its other two
  * sets, the closed curtain and the opening set's picture, are `never` in the reference's outdoor scene: they come from
- * `live/campus-mirror/bgp/bgp-sets.glb` (scripts/make_campus_bgp.py --sets, from hasu-campus's `Local/bgp.bin` by way
- * of bgp.glb; the beta only, D5), drawn as the Unity walk's `MirrorUnlit` draws them (ported below), without its fog.
+ * `live/campus-mirror/bgp/bgp-sets.glb` (scripts/make_campus_bgp.py, from the private backup of the 蓮を散歩 mirror; the
+ * beta only, D5), drawn as the Unity walk's `MirrorUnlit` draws them (ported below), without its fog.
  *
  * While the switch is on (season.ts) the stage stands with one of its three sets (the mirror site's sceneStates: the
  * opening set's picture, the closed curtain, the open set), changed at once by E by the stage (`Cycle`). Its one show,
