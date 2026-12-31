@@ -26,6 +26,38 @@ const SIDES = { right: 10, bottom: 10, w: 108, h: 146, gap: 8 };
 const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
 /** a hold that opens a card's details (CardView.Awake 0x4A65818: OnHoldAsObservable(_buttonCard, 0.3)) */
 const HOLD_SEC = 0.3;
+/** how far a held pointer may move and still be a hold (px) */
+const HOLD_SLOP = 10;
+
+/**
+ * A card's hold, as the game's long tap: a primary pointer kept down HOLD_SEC without moving calls `on` with the card. `swallow`
+ * says whether a click ended that hold (a pointer's click after it; a keyboard's Enter or Space is never one), so it isn't a tap.
+ */
+function useHold(on: ((card: LibraryCard) => void) | undefined) {
+  const held = useRef<{ timer: number; fired: boolean; x: number; y: number }>({ timer: 0, fired: false, x: 0, y: 0 });
+  useEffect(() => () => clearTimeout(held.current.timer), []);
+  const stop = () => clearTimeout(held.current.timer);
+  const props = (c: LibraryCard | undefined) => (on && c ? {
+    onPointerDown: (e: React.PointerEvent) => {
+      stop();
+      held.current = { fired: false, x: e.clientX, y: e.clientY, timer: 0 };
+      if (e.button !== 0 || !e.isPrimary) return;
+      held.current.timer = window.setTimeout(() => ((held.current.fired = true), on(c)), HOLD_SEC * 1000);
+    },
+    onPointerMove: (e: React.PointerEvent) => Math.hypot(e.clientX - held.current.x, e.clientY - held.current.y) > HOLD_SLOP && stop(),
+    onPointerUp: stop,
+    onPointerLeave: stop,
+    onPointerCancel: stop,
+    // a phone's own long-press menu (save image, select) would open over the details
+    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
+  } : {});
+  const swallow = (e: React.MouseEvent) => {
+    const was = held.current.fired;
+    held.current.fired = false;
+    return was && e.detail > 0;
+  };
+  return { props, swallow };
+}
 /** the first card drawn's mark (ImageAceMark: 36 across, its top right corner 5 past the card's) */
 const ACE = { size: 36, out: 5 };
 /**
@@ -68,19 +100,7 @@ function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, class
   /** a card held down HOLD_SEC (the game's long tap); the tap that ends it doesn't count */
   onHold?: (card: LibraryCard) => void;
 }) {
-  const held = useRef<{ timer: number; fired: boolean }>({ timer: 0, fired: false });
-  useEffect(() => () => clearTimeout(held.current.timer), []);
-  const hold = (c: LibraryCard | undefined) => onHold && c ? {
-    onPointerDown: () => {
-      clearTimeout(held.current.timer);
-      held.current = { fired: false, timer: window.setTimeout(() => ((held.current.fired = true), onHold(c)), HOLD_SEC * 1000) };
-    },
-    onPointerUp: () => clearTimeout(held.current.timer),
-    onPointerLeave: () => clearTimeout(held.current.timer),
-    onPointerCancel: () => clearTimeout(held.current.timer),
-    // a phone's own long-press menu (save image, select) would open over the details
-    onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
-  } : {};
+  const hold = useHold(onHold);
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
   const picking = chosen !== undefined;
@@ -98,8 +118,8 @@ function DeckGrid({ lib, byId, term, slots, ace, chosen, disabled = false, class
           const isAce = !!c && id === ace;
           const picked = picking && !!c && id === chosen;
           return (
-            <button disabled={disabled || (picking && !c)} key={place} type="button" {...hold(c)} aria-pressed={picking && c ? picked : undefined}
-              onClick={() => (held.current.fired ? (held.current.fired = false) : onTap(chara, place, id))}
+            <button disabled={disabled || (picking && !c)} key={place} type="button" {...hold.props(c)} aria-pressed={picking && c ? picked : undefined}
+              onClick={(e) => !hold.swallow(e) && onTap(chara, place, id)}
               className={`absolute block select-none rounded-md [-webkit-touch-callout:none] ${picked ? "outline outline-[3px] outline-offset-0 outline-action" : ""} ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
               aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${ap !== undefined ? `, ${ap} AP` : ""}${isAce ? ", first card drawn" : ""}` : "empty"}`}>
               {c ? <CardFace card={c} lib={lib} cost={ap} />
@@ -152,11 +172,20 @@ function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
 }) {
   const [chosen, setChosen] = useState(ace);
   const [reading, setReading] = useState<LibraryCard | null>(null);
+  // where focus goes back to when the details close: the card held, or the Details button
+  const back = useRef<HTMLElement | null>(null);
+  const read = (c: LibraryCard | undefined) => {
+    if (!c) return;
+    back.current = document.activeElement as HTMLElement | null;
+    setReading(c);
+  };
   const clears = chosen !== 0 && chosen === ace;
   return (
     <>
     <Sheet title="First card drawn" onClose={onClose} foot={(
       <div className="flex gap-2">
+        {/* the details without a hold (a keyboard, a screen reader): the card picked */}
+        <button type="button" disabled={!chosen} onClick={() => read(byId.get(chosen))} className={`h-11 rounded-md bg-surface px-4 text-sm text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`}>Details</button>
         <button type="button" onClick={onClose} className={`h-11 flex-1 rounded-md bg-surface px-4 text-sm text-muted hover:text-fg ${FOCUS}`}>Cancel</button>
         <button type="button" disabled={!chosen} onClick={() => onSet(clears ? 0 : chosen)}
           className={`h-11 flex-1 rounded-md bg-action-gradient px-4 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>{clears ? "Clear" : "Set"}</button>
@@ -166,12 +195,13 @@ function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
         <p className="pt-3 text-sm text-muted">Drawn first whenever a live starts.</p>
         {/* narrower than the sheet, so two rows of a deck fit on a laptop's screen */}
         <DeckGrid className="mx-auto max-w-md" lib={lib} byId={byId} term={term} slots={slots} ace={ace} chosen={chosen} onTap={(_, __, id) => id && setChosen(id)}
-          onHold={setReading} />
+          onHold={read} />
       </div>
     </Sheet>
     {reading && (
-      <Sheet title={<Words ja={reading.name} />} onClose={() => setReading(null)}>
-        <div className="p-4"><CardDetail lib={lib} card={reading} /></div>
+      <Sheet title={en(reading.name)} onClose={() => (setReading(null), requestAnimationFrame(() => back.current?.focus()))}>
+        {/* opened under a finger still down: its own long-press menu and selection stay off too */}
+        <div className="select-none p-4 [-webkit-touch-callout:none]" onContextMenu={(e) => e.preventDefault()}><CardDetail lib={lib} card={reading} /></div>
       </Sheet>
     )}
     </>
