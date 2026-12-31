@@ -2158,7 +2158,9 @@ export class CampusStage {
     const g = this.walkable;
     if (!g || dist <= 0) return;
     const from = m.position;
+    // (a place's keep-out boxes: no step into one from outside it)
     const keepOut = placeOf(this.place)?.keepOut;
+    const fenced = !!keepOut && !keptOff(keepOut, from.x, from.z);
     // her step along her facing; against a wall or a hedge, what's left of it along each of the two level axes, so she
     // slides along it instead of stopping dead
     const dx = Math.sin(m.yaw) * dist, dz = Math.cos(m.yaw) * dist;
@@ -2169,7 +2171,7 @@ export class CampusStage {
       const go = Math.min(len, g.clearance(from, dir, len));
       if (go < len * 0.5) continue;
       const x = from.x + dir.x * go, z = from.z + dir.z * go;
-      if (keepOut && keptOff(keepOut, x, z) && !keptOff(keepOut, from.x, from.z)) continue; // (as against a wall)
+      if (fenced && keptOff(keepOut!, x, z)) continue; // (as against a wall)
       const y = g.floorAt(x, z, from.y);
       if (y === null) continue; // no floor there within a step: a drop or a wall's top
       m.moveTo(x, y, z); // (a stair's step up or down eased in how she's drawn, and so in the camera)

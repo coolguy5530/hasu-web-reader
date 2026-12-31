@@ -114,7 +114,7 @@ test("the library venue keeps her off the stairs behind its stands (hasu-campus 
   const box = placeOf("23").keepOut;
   for (const [x, z] of [[2.5, 29.8], [3, 30.3], [1, 29.8], [1.2, 34]]) assert.ok(keptOff(box, x, z), `off (${x}, ${z}): the stairs and the corner they climb to`);
   for (const [x, z] of [[0, 12.3], [2.5, 28.3], [-2, 29.8], [6, 29.3]]) assert.ok(!keptOff(box, x, z), `on (${x}, ${z}): where she arrives, the floor before and beside them`);
-  assert.ok(PLACES.filter((p) => p.keepOut).every((p) => p.id === "23"), "only there");
+  assert.deepEqual(PLACES.filter((p) => p.keepOut).map((p) => p.id), ["23"], "only there");
 });
 
 test("versions: the 2nd hall under Bloom Garden Party, the halls' concert stages by month", () => {
