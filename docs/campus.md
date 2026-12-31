@@ -625,9 +625,22 @@ distance.
   school are its morning (walking, its `dawnWalk` colours), day and dusk, as the walk's day already takes its presets;
   Night is its night (its lamp map). A show is Night. Its lens pass keeps only its tone curve (exposure, the soft
   shoulder, gamma), as the walk's picture holds gamma-space colour, kept to 1 so the walk's bloom leaves it; its AO,
-  bloom, veil, grading and vignette aren't drawn. **No shadows**: its programs read two shadow maps its `pipeline.js`
-  draws; theirs are set so every point is outside both (in the sun), as its 8-bit path does with the near one. Its night
-  is brighter than the game's, which lights stage 38 round it.
+  bloom, veil, grading and vignette aren't drawn. Its night is brighter than the game's, which lights stage 38 round it.
+- **Its shadows** (`referenceShadows.ts`, since 2026-12-31, #858): its programs read two shadow maps (`uNear`, `uFar`,
+  16-bit depth through a comparison) that its `pipeline.js` draws, and the walk draws them as it does below its high
+  quality (its 'mid'; its preview's default 'low' draws only the far one, which at Lunch misses the dorm): the far map over
+  the whole campus (−235..235 × −190..190 m, looking at (8, −6, 12) from 420 m up the sun), drawn when the hour changes,
+  1024 px on phones and 2048 on computers; the near one (±38 m, 1024 px) round the camera, drawn again once it's 18 m
+  from where it was. Each piece that casts is drawn with a depth-only copy of its material (`campus.js` makeMaterial:
+  not see-through, writing depth; its small details, under 8 m in radius, cast none, as `outdoor-stream.js` has it); the
+  programs keep FEW, its four taps before the other eight below its high quality. Its programs take positions in its own
+  space and move them into the walk's, so the maps' cameras stand in the walk's space at its centres moved by the shift,
+  and their matrices take its points (projection × view × the shift). Only its pieces cast and receive: stage 38 and the
+  members neither cast into them nor read them, so the club building's shadow stops at its porch where stage 38's ground
+  carries on in the sun (#887). Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
+  above and the dorm's portico, at Lunch and After school, and at 390 × 844 with touch (both maps 1024 px): 51 pieces cast,
+  through 14 depth programs; a pass took 0.1–0.2 ms on the page. Its far camera at its day is the one its index.json
+  carries (`uFarM`, its day's far map) to 6e-16.
 - **When**: after the walk is up on the campus (phones too), as the story ground; and before she arrives when she comes
   out of a door onto the campus with no floor at her spot yet (their porches). It goes with the campus (a room frees it; back out, it comes
   from the HTTP cache). Small pieces (`detail`) are hidden from 53 m (phones) or 100 m off, or under 6 px on the screen
@@ -1213,6 +1226,37 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
 
 Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs
 src/campus/places/floors.test.mjs`.
+
+## Story quests (`src/campus/quests/`; M8, hasu-campus #11, since 2026-12-30)
+
+A quest is a story part, Chapter 1 first (103期 April, five parts, 737 turns), played as Kaho. J or the Quests button
+lists its parts and a part's steps; the tracker under the clock chip shows the step and what to do.
+
+- **Steps** (`model.ts`, #799): each run of turns at one place, from the scenario's `stateBefore` (its visible 3D story
+  set, else its 2D background), mapped onto the place table (`SET_TO_PLACE`, `BG_TO_PLACE`): a reference room, a
+  Places-list place, or the campus at one of its spots (gate, front, gym…). A background no place matches is a 2D step.
+  Short cutaways (1–3 turns between two runs at the same place) fold back into it (#805, the user, 2026-12-30): 74 runs,
+  45 steps. Progress is kept in localStorage (`progress.ts`, `campus.quests.v1`).
+- **Starting a part** (#805) switches to Kaho, April and Lunch (the user, 2026-12-30). Labels are the place table's names
+  and the campus data's zone names for the spots (`questUi.ts` `SPOT_NAMES`); the scenario's background notes are
+  writers' notes and aren't shown.
+- **2D steps** (`QuestScene2D.tsx`, #805) play where she is: the story's picture behind the game's message window, with
+  the lines' voices.
+- **The way there** (`route.ts`, `useQuestWaypoint.ts`, `waypointMarker.ts`; M8 PR 3, 2026-12-30): over the walk's own
+  doors (`campusDoors`, `roomDoorsIn`: no second place model), fewest doors first, the next door to take from where she
+  is, its place named on the tracker ("Next: Club Building 1F Lobby"). On the campus a spot's point is the school day's
+  first point for it (`SPOT_POINTS`, schedule.ts), reached within 6 m (`SPOT_REACH`). A marker stands at the door or spot,
+  a column of light, a ring and a diamond drawn over everything in the walk's pink, and a pin on the minimap, held at its
+  edge pointing the way when it's off the map (both composed: their row in docs/data-not-from-the-dump.md, the user,
+  2026-12-30). No door leads to the hall or the bath (the Places list only, the user, 2026-12-30), nor anywhere from them
+  or a stage: there the tracker's Go there goes straight to the step's place, as the Places list does. In the place (at the spot) the
+  tracker says You're here. Looked at four times a second while she walks; hidden in a talk, a list, Places, a minigame
+  or a show, and while she moves between places.
+- **Not yet**: the 3D scenes played in place with the 103rd term's cast in each turn's own costumes (PR 4). Until then
+  a 3D step's scene opens in the Story Reader (Read scene) and Next step moves on.
+
+Tests: `node --test src/campus/quests/quests.test.mjs src/campus/quests/route.test.mjs` (route's door paths against the
+reference's manifest in the private backup, skipped without it).
 
 ## Debug mode and diagnostics (`src/campus/debug/`, since 2026-12-31)
 

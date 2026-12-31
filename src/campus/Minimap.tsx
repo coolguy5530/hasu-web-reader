@@ -6,16 +6,20 @@ import { MEMBER_COLORS } from "../live/memberColors";
 /** The minimap's size (CSS px) and how much of the campus it shows across (m). */
 const SIZE = 132;
 const SPAN = 90;
+/** How far in from the map's edge the quest's pin is held when its place is off the map (px). */
+const PIN_INSET = 11;
 
 /**
  * The campus from above in the top-left corner: the part round her (her arrow in the middle, the gate at the bottom),
  * and the members you can meet as the story's little face icons in their colour. A tap opens Places (places/).
  */
-export function Minimap({ stage, map, onOpen }: {
+export function Minimap({ stage, map, onOpen, waypoint }: {
   stage: CampusStage;
   map: { url: string; toMap: (x: number, z: number) => [number, number] };
   /** A tap opens Places (CampusAtlas: "a click on the minimap opens it too"). */
   onOpen: () => void;
+  /** The story quest's next door or spot (quests/route.ts): its pin, held at the edge pointing to it when it's off the map. */
+  waypoint?: { x: number; z: number } | null;
 }) {
   const [, setFrame] = useState(0);
   const raf = useRef(0);
@@ -80,6 +84,29 @@ export function Minimap({ stage, map, onOpen }: {
             />
           );
         })}
+        {waypoint && (() => {
+          const [u, v] = map.toMap(waypoint.x, waypoint.z);
+          const x = ox + u * scale, y = oy + v * scale;
+          // (off the map: on its edge, inset by the pin's size, pointing from the middle towards it)
+          const c = size / 2, r = c - PIN_INSET, dx = x - c, dy = y - c;
+          const out = Math.max(Math.abs(dx), Math.abs(dy)) > r;
+          const k = out ? r / Math.max(Math.abs(dx), Math.abs(dy)) : 1;
+          return (
+            <svg
+              viewBox="-10 -10 20 20"
+              aria-hidden
+              className="absolute h-5 w-5"
+              style={{
+                left: c + dx * k, top: c + dy * k,
+                transform: `translate(-50%,-50%)${out ? ` rotate(${Math.atan2(dy, dx) - Math.PI / 2}rad)` : ""}`,
+              }}
+            >
+              {out
+                ? <path d="M0 8 L6 -2 L-6 -2 Z" fill="#fff" stroke="#ea6a9e" strokeWidth="2" strokeLinejoin="round" />
+                : <path d="M0 -8 L6 0 L0 8 L-6 0 Z" fill="#fff" stroke="#ea6a9e" strokeWidth="2.4" strokeLinejoin="round" />}
+            </svg>
+          );
+        })()}
         <svg
           viewBox="-10 -10 20 20"
           className="absolute h-5 w-5 -translate-x-1/2 -translate-y-1/2"

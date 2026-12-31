@@ -382,6 +382,8 @@ export class CampusStage {
   readonly perf = new FramePhases();
   /** The debug mode's views (its collision and paths views: debug/debugViews.ts), in the scene. */
   readonly debugLayer = new THREE.Group();
+  /** The story quest's marker (quests/waypointMarker.ts), in the scene; left out of the map's pictures. */
+  readonly questLayer = new THREE.Group();
   /** The debug mode's keys (debug/CampusDebug.tsx), before anything else's; null outside it. */
   debugKeys: KeyHandler | null = null;
   /** The debug mode's drawing (its collision and paths views), each frame before the draw. */
@@ -427,6 +429,7 @@ export class CampusStage {
     this.scene.add(this.camera);
     this.scene.add(this.staging.tears.fx);
     this.scene.add(this.debugLayer);
+    this.scene.add(this.questLayer);
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     this.setting = new LiveSetting({
       renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
@@ -758,7 +761,7 @@ export class CampusStage {
         out = await ReferenceOutdoor.load(this.lowMemory, stop.signal);
         if (gone()) return;
         out.setMood(this.mood());
-        await warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone });
+        await Promise.all([warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone }), out.castShadows(this.renderer, this.camera, gone)]);
         if (gone()) return;
         const floor = out.floor();
         this.ground.add(out.group);
@@ -903,6 +906,11 @@ export class CampusStage {
     });
     if (!box.isEmpty()) this.wardrobe = { box, reach };
     else console.warn(`[campus] ${place.id}: no ${w.named.join(" or ")} for its wardrobe`);
+  }
+
+  /** The doors of the place she's in (none while they load, or in a minigame): the story quest's way on (quests/route.ts). */
+  get doorsHere(): readonly Door[] {
+    return this.minigames.active ? [] : this.doors;
   }
 
   /** The door she's at (doors.ts doorAt), or null (none, or in a minigame). */
@@ -1924,6 +1932,8 @@ export class CampusStage {
     for (const [a, b] of hidden) a.visible = b.visible = false;
     const debugShown = this.debugLayer.visible;
     this.debugLayer.visible = false; // (nor the debug mode's views)
+    const questShown = this.questLayer.visible;
+    this.questLayer.visible = false; // (nor the quest's marker: the minimap has its own pin)
     try {
       this.renderer.setRenderTarget(target);
       this.renderer.render(this.scene, cam);
@@ -1952,6 +1962,7 @@ export class CampusStage {
       target.dispose();
       for (const [a, b] of hidden) a.visible = b.visible = true;
       this.debugLayer.visible = debugShown;
+      this.questLayer.visible = questShown;
     }
   }
 
