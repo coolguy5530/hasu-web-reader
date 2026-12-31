@@ -111,6 +111,8 @@ export class OutdoorStream {
   private sphere = new THREE.Sphere();
   /** Whether `frustum` says where the camera looks. */
   private looking = false;
+  /** Names kept hidden (setHidden: the field stage's open set while another set is up), as they come too. */
+  private hidden = new Set<string>();
 
   constructor(private o: StreamOptions) {
     const { tier } = o;
@@ -173,7 +175,7 @@ export class OutdoorStream {
     if (item.m.matrix) mesh.matrix.fromArray(item.m.matrix);
     mesh.matrixAutoUpdate = false;
     mesh.name = item.m.name;
-    mesh.visible = !item.m.hidden;
+    mesh.visible = !item.m.hidden && !this.hidden.has(item.m.name);
     if (item.noShadow) mesh.userData.noShadow = true;
     this.o.world.add(mesh);
     mesh.updateMatrixWorld(true);
@@ -302,7 +304,7 @@ export class OutdoorStream {
     const { x, y, z } = eye, focal = this.o.viewHeight() / Math.tan((fov * Math.PI) / 360); // (pixels across a sphere of radius 1 m, 1 m away)
     for (const item of this.items) {
       const o = item.mesh;
-      if (!o || !item.isDetail) continue;
+      if (!o || !item.isDetail || this.hidden.has(item.m.name)) continue;
       const flat = Math.hypot(x - item.x, z - item.z) - item.r, d = Math.hypot(x - item.x, y - item.y, z - item.z);
       const hidden = flat > this.cutoff + (item.culled ? 0 : 3) || (d > item.r && item.r * focal < (item.culled ? SHOW_PX : MIN_PX) * d);
       if (hidden) {
@@ -334,10 +336,23 @@ export class OutdoorStream {
     });
   }
 
+  /** The meshes of that name hidden, as they come too, or shown again (those cull() hides then shown as it sees fit). */
+  setHidden(name: string, hide: boolean) {
+    if (hide === this.hidden.has(name)) return;
+    if (hide) this.hidden.add(name);
+    else this.hidden.delete(name);
+    for (const item of this.items) {
+      if (item.m.name !== name || !item.mesh) continue;
+      item.mesh.visible = !hide && !item.m.hidden;
+      item.culled = false;
+      this.tellSoon(item.mesh);
+    }
+  }
+
   /** Shows the details cull() hid again, for the shadow map that covers all of the campus. */
   uncull() {
     for (const item of this.items) {
-      if (!item.culled || !item.mesh) continue;
+      if (!item.culled || !item.mesh || this.hidden.has(item.m.name)) continue;
       item.mesh.visible = true;
       item.culled = false;
     }

@@ -24,6 +24,10 @@ node's own dequantizing transform), else none (the mesh where it stands). The fa
 
 Usage: uv run --with pygltflib python -I scripts/make_campus_bgp.py ~/github/hasu-campus/Local/bgp.bin \\
            --out public/assets/live/campus-mirror/bgp
+       uv run --with pygltflib python -I scripts/make_campus_bgp.py <bgp.glb> --sets --out <dir>
+The second writes bgp-sets.glb, what the walk loads since 2026-12-31 (#948): only the two sets the reference's outdoor
+scene leaves out (SETS), moved into the walk's space (SETS_SHIFT); the rest of the stage and the festival are the
+reference's own (src/campus/referenceOutdoor.ts).
 The file is private (the mirror's backup): never commit it; it's served from the bucket on the beta only.
 """
 from __future__ import annotations
@@ -186,11 +190,84 @@ def convert(textures, meshes, out_dir: Path) -> Path:
     return path
 
 
+# The two sets the reference's own outdoor scene has as `never` (its closed curtain, its opening set's picture), which the
+# walk takes from bgp.glb (src/campus/fieldStage.ts; the rest of the stage and the festival are the reference's own).
+SETS = ("live-theme", "live-sceneB")
+# make_bgp.py took the mirror's x and z without the reference's shift into the walk's space (src/campus/referenceSpace.ts
+# REF_TO_WALK; #860): bgp.glb's open set stands at the reference's own x and z, its y already the walk's.
+SETS_SHIFT = (0.0, 0.0, 6.3)
+
+
+def write_sets(glb: Path, out_dir: Path) -> Path:
+    """bgp-sets.glb: bgp.glb's SETS nodes (their meshes, accessors and picture as they are), moved by SETS_SHIFT."""
+    src = G.GLTF2().load(str(glb))
+    blob = src.binary_blob()
+    o = Out()
+    g = o.g
+    s = src.samplers[0]
+    g.samplers = [G.Sampler(magFilter=s.magFilter, minFilter=s.minFilter, wrapS=s.wrapS, wrapT=s.wrapT)]
+    textures: dict[int, int] = {}
+
+    def view_bytes(i: int) -> bytes:
+        bv = src.bufferViews[i]
+        return blob[(bv.byteOffset or 0):(bv.byteOffset or 0) + bv.byteLength]
+
+    def copy_accessor(i: int) -> int:
+        a = src.accessors[i]
+        bv = src.bufferViews[a.bufferView]
+        g.accessors.append(G.Accessor(bufferView=o.view(view_bytes(a.bufferView), bv.target, bv.byteStride), byteOffset=a.byteOffset,
+                                      componentType=a.componentType, normalized=a.normalized, count=a.count, type=a.type,
+                                      min=a.min, max=a.max))
+        return len(g.accessors) - 1
+
+    def copy_texture(t: int) -> int:
+        if t not in textures:
+            tex = src.textures[t]
+            webp = (tex.extensions or {}).get("EXT_texture_webp")  # (glb_webp_textures.py: the WebP as the extension's source)
+            img = src.images[webp["source"] if webp else tex.source]
+            g.images.append(G.Image(name=img.name, mimeType=img.mimeType, bufferView=o.view(view_bytes(img.bufferView))))
+            i = len(g.images) - 1
+            g.textures.append(G.Texture(name=tex.name, sampler=0, **({"extensions": {"EXT_texture_webp": {"source": i}}} if webp else {"source": i})))
+            if webp:
+                for k in ("extensionsUsed", "extensionsRequired"):
+                    if "EXT_texture_webp" not in getattr(g, k):
+                        getattr(g, k).append("EXT_texture_webp")
+            textures[t] = len(g.textures) - 1
+        return textures[t]
+
+    for name in SETS:
+        node = next((n for n in src.nodes if n.name == name), None)
+        if node is None:
+            raise SystemExit(f"{glb}: no {name}")
+        if node.rotation is not None or node.matrix is not None:
+            raise SystemExit(f"{glb}: {name} is rotated or has a matrix (this copies its translation and scale only)")
+        prim = src.meshes[node.mesh].primitives[0]
+        attrs = {k: copy_accessor(v) for k, v in vars(prim.attributes).items() if isinstance(v, int)}
+        extras = dict(node.extras)
+        if extras["texture"] >= 0:
+            extras["texture"] = copy_texture(extras["texture"])
+        g.meshes.append(G.Mesh(name=name, primitives=[G.Primitive(attributes=G.Attributes(**attrs), indices=copy_accessor(prim.indices), mode=4)]))
+        at = [float(x) + d for x, d in zip(node.translation, SETS_SHIFT)]
+        g.nodes.append(G.Node(name=name, mesh=len(g.meshes) - 1, translation=at, scale=node.scale, extras=extras))
+        g.scenes[0].nodes.append(len(g.nodes) - 1)
+    g.buffers = [G.Buffer(byteLength=len(o.blob))]
+    g.set_binary_blob(bytes(o.blob))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / "bgp-sets.glb"
+    g.save_binary(str(path))
+    return path
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("bgp", type=Path, help="hasu-campus's Local/bgp.bin (tools/make_bgp.py)")
+    ap.add_argument("bgp", type=Path, help="hasu-campus's Local/bgp.bin (tools/make_bgp.py); with --sets, bgp.glb")
     ap.add_argument("--out", type=Path, default=Path("public/assets/live/campus-mirror/bgp"))
+    ap.add_argument("--sets", action="store_true", help="write bgp-sets.glb from bgp.glb: the two sets the reference has as `never`")
     a = ap.parse_args()
+    if a.sets:
+        path = write_sets(a.bgp, a.out)
+        print(f"{a.bgp}: {', '.join(SETS)} -> {path} ({path.stat().st_size / 1e6:.2f} MB)")
+        return
     textures, meshes = read_bgp(a.bgp)
     path = convert(textures, meshes, a.out)
     print(f"{a.bgp}: {len(meshes)} pieces, {len(textures)} textures -> {path} ({path.stat().st_size / 1e6:.1f} MB)")

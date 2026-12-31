@@ -25,8 +25,13 @@ test("drawn: not its sky, nor the story's sets it copied, and of stage 38's mesh
   for (const name of ["school-details", "chapel-details", "gym-details", "land", "land-under", "hedge", "water", "door-leaf-O7L", "prop-sedan", ""]) assert.equal(drawn({ name, mat: "m1" }), true, name);
 });
 
-test("its Bloom Garden Party is the field stage's: its stage and sets, the festival, its stalls' props, the night's lights", () => {
-  for (const name of ["live-set", "live-sceneC", "festival", "market-goods", "title", "prop-stall", "prop-lantern", "prop-lit", "fairy-lights"]) assert.equal(drawn({ name, mat: "m1" }), false, name);
+test("its Bloom Garden Party only under the switch: its stage and open set, the festival, its stalls' props, the night's lights", () => {
+  for (const name of ["live-set", "live-sceneC", "festival", "market-goods", "title", "prop-stall", "prop-lantern", "prop-lit", "fairy-lights"]) {
+    assert.equal(drawn({ name, mat: "m1" }), false, name);
+    assert.equal(drawn({ name, mat: "m1" }, true), true, `${name}, the switch on`);
+  }
+  assert.equal(drawn({ name: "live-sceneB", never: 1 }, true), false, "its closed curtain: never (fieldStage.ts's)");
+  assert.equal(drawn({ name: "court_road", mat: "m1" }, true), false, "the story's sets stay the story ground's");
   assert.ok(onFieldStage(-189, 23), "the field stage's middle (the reference's space)");
   assert.ok(!onFieldStage(-80, 117), "the outdoor stage's");
 });
