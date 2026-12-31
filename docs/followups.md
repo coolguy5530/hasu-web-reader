@@ -403,9 +403,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The standing words in make_campus_npcs.py, and the motions not decided** (#925) (2026-12-31, left from #781): hasu-campus
   #207 matched `src/campus/standingWords.ts` as of #780; the site's words since, #878 (倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕,
   膝上) and #881 (転倒, 転ぶ, 転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち, 膝をつ; Kosuzu's idol-step fall plays anyway,
-  #898), go into `make_campus_npcs.py` once it moves here (hasu-campus is frozen since 2026-12-31, its docs/wind-down.md
-  step 1), then `public/data/campus/` regenerated. Not decided **(ask)**: 尻もち (04571, 04652, 07163), the plank
-  (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226, 07333); none is cued in today's talks.
+  #898), go into `scripts/make_campus_npcs.py` (moved here from hasu-campus on 2026-12-31, #968, on the campus walk's
+  slice), then `public/data/campus/` regenerated. With the generator here, hasu-campus #208's second half is simple: the
+  generator writes the not-standing motion ids into `public/data/campus/` and `standingWords.ts` reads them. Not decided
+  **(ask)**: 尻もち (04571, 04652, 07163), the plank (50220–50228), squats (しゃがみ), and motions that follow a left-out
+  one (06831, 50226, 07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
