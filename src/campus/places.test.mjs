@@ -9,7 +9,7 @@ import {
   DOOR_SPECS, OUTDOOR_PORTALS, SCENE_VARIANTS, SUITES, localToSuite, makeOutdoorPortalTransform, makeOutdoorRoomTransform,
   roomDoors, solveSuite, suiteToLocal, wrapAngle,
 } from "./suiteLayout.ts";
-import { CAMPUS, PLACES, hallStage, isPlace, placeOf, sceneOf } from "./places.ts";
+import { CAMPUS, PLACES, hallStage, isPlace, keptOff, placeOf, sceneOf } from "./places.ts";
 
 const MANIFEST = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors/manifest.json`;
 const manifest = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, "utf8")) : null;
@@ -108,6 +108,13 @@ test("Kozue's and Megumi's rooms are their story sets' most complete versions, b
   assert.deepEqual([placeOf("11").wardrobe.named, placeOf("12").wardrobe.named], [["wood_shelf"], ["cloth_stand"]]);
   assert.deepEqual([placeOf("11").ownSpace, placeOf("12").ownSpace, placeOf("ppadv141_hall").ownSpace], [true, true, undefined]);
   assert.ok(!PLACES.some((p) => p.kind === "stage" && p.owner), "no member's room is a With×MEETS stream set any more");
+});
+
+test("the library venue keeps her off the stairs behind its stands (hasu-campus #201), not off its arena", () => {
+  const box = placeOf("23").keepOut;
+  for (const [x, z] of [[2.5, 29.8], [3, 30.3], [1, 29.8], [1.2, 34]]) assert.ok(keptOff(box, x, z), `off (${x}, ${z}): the stairs and the corner they climb to`);
+  for (const [x, z] of [[0, 12.3], [2.5, 28.3], [-2, 29.8], [6, 29.3]]) assert.ok(!keptOff(box, x, z), `on (${x}, ${z}): where she arrives, the floor before and beside them`);
+  assert.deepEqual(PLACES.filter((p) => p.keepOut).map((p) => p.id), ["23"], "only there");
 });
 
 test("versions: the 2nd hall under Bloom Garden Party, the halls' concert stages by month", () => {

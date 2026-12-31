@@ -555,6 +555,23 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
 
+### The library venue's corner (hasu-campus #201; item 5 of the port's leftovers, 2026-12-30)
+
+The Unity walk's void check (`CampusPlacesTest.EveryPlaceLoads`) found a gap in the prefectural library's stage
+(`3d_stage_23`) that shows the void, from a corner the concert's cameras never see. The three.js walk reaches it too:
+her floor flooded from where she arrives with the walk's own step rules (`clearance`, `floorAt`, 0.5 m apart) covers the
+whole set (14,838 points, x ±37.5, z −36 to 35), and of 216 rays round each point at eye height (24 headings, 9 pitches
+from −40° to +20°), 13 points meet nothing: at x 1 to 3.5, z 29.3 to 30.8 (Unity's (−2.5, 0, 29.8), x mirrored),
+towards +x. They're on stairs behind and under the stepped seating that climb from the arena's floor (−1.28 m) at about
+(1, 28.8) to a ledge at 0.4 m and on to 1.6 m, among dark untextured blocks: a backstage corner. She's kept off them:
+`Place.keepOut` boxes (x, z in the place's space) that a step into is refused as against a wall (`moveMember`), here
+x 0.25 to 4.75, z 28.55 to 35.5, the stairs' foot and all they lead to. Flooded again with it: 14,775 points, the corner
+gone, one point at the set's far edge (x −35) with a single ray into nothing left: looked at, the set's dark surround,
+nothing missing. From the open floor beside the stairs (x 5 to 6, z 28.8 to 29.3, facing +x) the follow camera sees the
+blocks round the stairs, not the gap. Nothing puts her inside the box (she arrives at z 12.3, and a concert or a
+restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
+closing the gap: the gap is the set's, and its cameras never look there.
+
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 
 Where the game has a room both as a With×MEETS stream set (`3d_stage_NN`) and a story set (`ppadv…`), the walk has the
