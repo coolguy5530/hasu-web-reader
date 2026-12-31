@@ -196,6 +196,10 @@ live/
                            GLBs point at). campus/ (2026-12-31, the user's OK, #853): its outdoor scene as its viewer reads it,
                            index.json (693 KB) and the packs and pictures the walk's club building and dorm read (26 of its
                            289 files, 3.7 MB; the rest, 51 MB in all, with #857's streaming). Under live/ for the same reason.
+                           plans/: the buildings' floor plans for the walk's Places map (2026-12-30, the user's OK): 4 lossless
+                           WebPs (School 1F and 2F, Dormitory 1F and 2F, 3–10 KB each) and plans.json (each one's top and where
+                           it lies), 37 KB in all, drawn from interiors/ by scripts/make_campus_plans.py (docs/campus.md on the
+                           slice, "Places, the map").
   campus-day/              the campus walk's day pieces (a side quest on the beta only: its code, make_campus_day.py and
                            docs/campus.md "By day and through the year" are on beta-slice/campus-walk; 2026-12-30), copied
                            out of our exports as they are: sky.glb, the story's school yard set's sky dome (ppadv159,
