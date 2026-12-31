@@ -215,8 +215,8 @@ live/
                            festival from the mirror's raw scene (hasu-campus's tools/make_bgp.py → Local/bgp.bin, converted by
                            scripts/make_campus_bgp.py: KHR_mesh_quantization, WebP pictures), 29.5 MB, 11.1 MB stored (Brotli);
                            not loaded since #948, kept as the source of bgp-sets.glb (2026-12-31, the user's OK, #948): the two
-                           sets the reference's own scene leaves out (its closed curtain, its opening picture), 3.2 MB,
-                           make_campus_bgp.py --sets.
+                           sets the reference's own scene leaves out (its closed curtain, its opening picture), 3.2 MB
+                           (stored Brotli, as every GLB; nearly all of it the picture's lossless WebP), make_campus_bgp.py --sets.
                            plans/: the buildings' floor plans for the walk's Places map (2026-12-30, the user's OK): 4 lossless
                            WebPs (School 1F and 2F, Dormitory 1F and 2F, 3–10 KB each) and plans.json (each one's top and where
                            it lies), 37 KB in all, drawn from interiors/ by scripts/make_campus_plans.py (docs/campus.md on the
