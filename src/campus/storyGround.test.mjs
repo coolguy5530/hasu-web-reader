@@ -2,16 +2,17 @@
 //   node --experimental-strip-types --test src/campus/storyGround.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coverAt, coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, split, unwalked, versionsOf, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
+import { coverAt, coverOf, cutPiece, daySkyAt, keyOf, listed, pieceOf, split, unwalked, versionsOf, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
 
 test("the versions by month and hour (CampusStoryGround.VersionsOf)", () => {
   assert.deepEqual(versionsOf("spring", "Morning"), { courtyard: "ppadv139_courtyard", gate: "ppadv164_schoolgate_spring" });
   assert.deepEqual(versionsOf("springMar", "AfterSchool"), { courtyard: "ppadv153_courtyard_evening", gate: "ppadv164_schoolgate_spring" });
-  assert.deepEqual(versionsOf("winterDec", "Lunch"), { courtyard: "ppadv139_courtyard", gate: null });
+  assert.deepEqual(versionsOf("winterDec", "Lunch"), { courtyard: "ppadv157_courtyard_snow", gate: null });
+  assert.deepEqual(versionsOf("winterFeb", "AfterSchool"), { courtyard: "ppadv153_courtyard_evening", gate: null });
   assert.deepEqual(versionsOf("autumn", "Lunch"), { courtyard: "ppadv139_courtyard", gate: "ppadv165_schoolgate_normal" });
   assert.deepEqual(versionsOf("winterFeb", "Night"), { courtyard: "ppadv154_courtyard_night", gate: "ppadv166_schoolgate_snow_night" });
   assert.deepEqual(versionsOf("spring", "Night"), { courtyard: "ppadv154_courtyard_night", gate: null });
-  assert.equal(keyOf(versionsOf("winterDec", "Morning")), "ppadv139_courtyard/38");
+  assert.equal(keyOf(versionsOf("winterDec", "Morning")), "ppadv157_courtyard_snow/38");
   assert.ok(daySkyAt("AfterSchool") && !daySkyAt("Night"));
 });
 
@@ -22,6 +23,10 @@ test("stage 38's pieces by group and name (CampusStoryGround.PieceOf)", () => {
   assert.deepEqual(pieceOf([root, `${root}_1`, "kousya", "kousya_tile", "x"]), ["kousya", "kousya_tile"]);
   assert.deepEqual(pieceOf([root, root, "enkei"]), ["enkei", "enkei"]);
   assert.equal(pieceOf(["Sky_Moon", "sky"]), null);
+  // (beside the inner root: the school's shadow cards, which go with the courtyard)
+  assert.deepEqual(pieceOf(["3d_stage_38_1", root, "Sc_bg038_kousyaShadow"]), ["Sc_bg038_kousyaShadow", "Sc_bg038_kousyaShadow"]);
+  assert.ok(listed(pieceOf([root, "Sc_bg038_PillarShadow"]), UNDER_COURTYARD));
+  assert.ok(listed(["snow_seimon", "snow_seimon002"], UNDER_COURTYARD) && !listed(["snow_seimon", "snow_seimon001"], UNDER_COURTYARD));
   assert.ok(listed(["snow_seimon", "snow_seimon002"], UNDER_GATE));
   assert.ok(!listed(["prop", "bush"], UNDER_GATE));
 });

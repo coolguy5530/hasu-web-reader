@@ -9,13 +9,19 @@
 import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 
-/** The versions a month lays at an hour (`CampusStoryGround.VersionsOf`): the courtyard's, and the gate's (null: stage 38's own). */
+/**
+ * The versions a month lays at an hour (`CampusStoryGround.VersionsOf`): the courtyard's, and the gate's (null: stage 38's
+ * own). By day in December and February the courtyard is the story's snowy one (157), beside stage 38's snow: the Unity
+ * walk's green one (139) stood out against it. The story has no snowy evening or night courtyard.
+ */
 export function versionsOf(season: Season, slot: DaySlot): { courtyard: string; gate: string | null } {
-  const courtyard = slot === "Night" ? "ppadv154_courtyard_night" : slot === "AfterSchool" ? "ppadv153_courtyard_evening" : "ppadv139_courtyard";
+  const winter = season === "winterDec" || season === "winterFeb";
+  const courtyard = slot === "Night" ? "ppadv154_courtyard_night" : slot === "AfterSchool" ? "ppadv153_courtyard_evening"
+    : winter ? "ppadv157_courtyard_snow" : "ppadv139_courtyard";
   const gate = slot === "Night"
     ? (season === "winterFeb" ? "ppadv166_schoolgate_snow_night" : null)
     : season === "spring" || season === "springMar" ? "ppadv164_schoolgate_spring"
-    : season === "winterDec" || season === "winterFeb" ? null
+    : winter ? null
     : "ppadv165_schoolgate_normal";
   return { courtyard, gate };
 }
@@ -42,6 +48,12 @@ export const UNDER_COURTYARD: readonly [string, string | null][] = [
   ["kousya", null], ["snow_kousya", null],
   ["prop", "bush"], ["prop", "polelight_plane"], ["prop", "tesuri"], ["prop", "tree_cross"], ["prop", "ueki_plane"],
   ["tyuukei", "06_watarirouka"], ["enkei", "tree_flat"],
+  // the gate road's snow along the school's front (x −19 to 40, z 3 to 13: all of it on the courtyard's ground, half
+  // under it), which stage 38's own gate (December and February by day, most nights) left as mounds across the courtyard
+  ["snow_seimon", "snow_seimon002"],
+  // the school's dark see-through shadow cards, laid on its walls and arcade (beside the groups, not under them): on the
+  // courtyard set's school they float off its walls as a ghost of the bell tower and the wings
+  ["Sc_bg038_kousyaShadow", null], ["Sc_bg038_PillarShadow", null],
 ];
 /** And the gate set's: the gate road, its trees, lights and snow, and the ground out to the gate. */
 export const UNDER_GATE: readonly [string, string | null][] = [
@@ -64,12 +76,15 @@ export const SKY_SCALE = 3;
 
 /**
  * A stage 38 node's [group, name] under Sc_bg038_Gakuen_all_00/Sc_bg038_Gakuen_all_00 (`CampusStoryGround.PieceOf`; a
- * renderer on the group itself is [group, group]), or null. `path`: its names from the stage's root down.
+ * renderer on the group itself is [group, group]), or, for one beside that inner root (the school's shadow cards),
+ * [its name, its name]; else null. `path`: its names from the stage's root down.
  */
 export function pieceOf(path: readonly string[], root = "Sc_bg038_Gakuen_all_00"): [string, string] | null {
   for (let i = 0; i + 2 < path.length; i++) {
     if (path[i] === root && path[i + 1].startsWith(root)) return [path[i + 2], path[i + 3] ?? path[i + 2]];
   }
+  const i = path.indexOf(root);
+  if (i >= 0 && i + 1 < path.length && !path[i + 1].startsWith(root)) return [path[i + 1], path[i + 1]];
   return null;
 }
 
@@ -88,8 +103,11 @@ export const GATE_GROUND: Record<string, boolean> = {
   "ground/grass": false, "ground/road1": false, "ground/polySurface1694": false, "Snow/snow_ground2": false,
   "ground/brick": true, "ground/asphalt1": true, "Snow/brick_snow": true,
 };
-/** The courtyard set's ground pieces (the cover the gate's is cut against). */
-export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground"];
+/**
+ * The courtyard set's ground pieces (the cover the gate's is cut against), with its steps and rails (`nakaniwa_objects`):
+ * without them the gate's road lay over the steps up to the school's west wing as a flat beige sheet.
+ */
+export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground", "nakaniwa/nakaniwa_objects"];
 /** The cover's cell (m), the longest edge a cut piece keeps (m), and how near the courtyard's ground paving lies on it (m). */
 export const CELL = 0.5, SEAM = 1.0, ON_IT = 0.15;
 /**

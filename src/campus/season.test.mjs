@@ -12,7 +12,7 @@ test("what a month shows, its night and its dressing", () => {
   assert.equal(note("springMar", false), "cherry blossom · the spring gate");
   assert.deepEqual(SEASONS.map((s) => isNight(s.season)), [false, false, false, true, true, true, false]);
   assert.deepEqual(SEASONS.map((s) => dressingOf(s.season)), ["Spring", "Green", "Green", "Green", "Winter", "Winter", "Spring"]);
-  assert.equal(DEFAULT_SEASON, "winterDec");
+  assert.equal(DEFAULT_SEASON, "spring");
 });
 
 test("the month list: the months, then the switch; a pick changes the calendar", () => {
@@ -21,18 +21,18 @@ test("the month list: the months, then the switch; a pick changes the calendar",
   cal.onChange(() => changes++);
   const items = seasonItems(cal);
   assert.deepEqual(items.map((i) => i.label), ["April", "June", "October", "Halloween", "December", "February", "March", "Bloom Garden Party"]);
-  assert.equal(items.find((i) => i.on && i.key !== "bloom-garden-party").label, "December");
+  assert.equal(items.find((i) => i.on && i.key !== "bloom-garden-party").label, "April");
   assert.equal(items[2].sub, "10月  ·  秋装飾Ver · green");
-  items[0].pick();
-  assert.equal(cal.season, "spring");
-  items[0].pick();
+  items[4].pick();
+  assert.equal(cal.season, "winterDec");
+  items[4].pick();
   assert.equal(changes, 1, "the same month again changes nothing");
   items[7].pick();
   assert.equal(cal.bloomGardenParty, false);
   assert.equal(seasonItems(cal)[2].sub, "10月  ·  秋装飾Ver · 八重咲ステージ2510 · green");
   assert.match(seasonItems(cal)[7].sub, /^Off/);
-  seasonItems(cal, () => true)[4].pick();
-  assert.equal(cal.season, "spring", "not while the walk is busy");
+  seasonItems(cal, () => true)[0].pick();
+  assert.equal(cal.season, "winterDec", "not while the walk is busy");
 });
 
 test("the time-of-day list: auto, a slot pinned, pause; each pick closes it", () => {

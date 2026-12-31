@@ -171,7 +171,8 @@ export const isPlace = (id: string) => placeOf(id) != null;
  * (items 4, 29).
  */
 export type Season = "spring" | "earlySummer" | "autumn" | "halloween" | "winterDec" | "winterFeb" | "springMar";
-export const DEFAULT_SEASON: Season = "winterDec";
+/** The month at the start: April (the user, 2026-12-30; December before). */
+export const DEFAULT_SEASON: Season = "spring";
 /** Bloom Garden Party's switch at the start: on (`CampusSeason.BloomGardenPartyDefault`). */
 export const BLOOM_GARDEN_PARTY_DEFAULT = true;
 

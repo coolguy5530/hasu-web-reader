@@ -188,7 +188,8 @@ export class CampusStoryGround {
         if (!(o as THREE.Mesh).isMesh || !shows(o) || !(Array.isArray(m) ? m : [m]).some((x) => x && /sakura/i.test(x.name))) return;
         ground.cherries.push(new THREE.Box3().setFromObject(o).expandByVector(new THREE.Vector3(4, 0, 4)));
       });
-      for (const set of ground.sets) void (set.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.();
+      // (aborted when the month or the hour lays other versions before they're in)
+      for (const set of ground.sets) void (set.userData.__upgradeMip0 as (() => Promise<void>) | undefined)?.().catch(() => {});
       console.info(`[campus] story ground: ${v.courtyard} and ${v.gate ?? "stage 38's gate"} (${ground.daySky ? "their sky" : "stage 38's night"}), ` +
         `${ground.stage38.length} of stage 38's renderers under them`);
       return ground;

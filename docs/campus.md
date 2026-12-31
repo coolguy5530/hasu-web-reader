@@ -92,9 +92,12 @@ months on the campus"). The game has no campus by day: stage 38 is its December 
 The Unity walk's `CampusStoryGround` ported (its row in `docs/data-not-from-the-dump.md`: "The story's courtyard and gate
 laid on the campus walk"): one campus, no separate story areas.
 
-- **What's laid**: the story's courtyard (ppadv139 by day, 153 at After school, 154 at Night) and its gate (164 in spring,
-  165 the normal one; by day in December and February, and at night but in February's snow (166), the gate is stage 38's
-  own: the story's December gate, 167, is stage 38's geometry). `versionsOf`, as the Unity walk's `VersionsOf`.
+- **What's laid**: the story's courtyard (ppadv139 by day, its snowy 157 by day in December and February, 153 at After
+  school, 154 at Night) and its gate (164 in spring, 165 the normal one; by day in December and February, and at night
+  but in February's snow (166), the gate is stage 38's own: the story's December gate, 167, is stage 38's geometry).
+  `versionsOf`, as the Unity walk's `VersionsOf` but for the snowy courtyard (2026-12-30: the green 139 stood beside stage
+  38's December snow). The story has no snowy evening or night courtyard, so winter's After school and Night keep 153 and
+  154 beside the snow.
 - **Where**: the Unity walk's fitted frames (ICP on our exports of the same GLBs: hasu-campus's `make_collision.py`
   reads this repo's store), in glTF space (x mirrored, the turn reversed): the courtyard's root at (−35.532, −4.497,
   35.865) turned −77.351°, the gate's at (0.057, −1.268, 6.174). The sets load as the story reader loads them
@@ -106,10 +109,16 @@ laid on the campus walk"): one campus, no separate story areas.
   particles under `pt_Snow` and `SkyEffectSet2512`) and far scenery under a day or evening courtyard, whose own sky dome
   is scaled 3× round the walk (the day's dome, "By day and through the year", steps aside for it). Each set hides its own
   pieces that are the other's. Hides are shared with the day's (`hides.ts`): a renderer shows once neither holds it.
+  The courtyard also takes (2026-12-30, seen from the walk) the school's dark see-through shadow cards
+  (`Sc_bg038_kousyaShadow`, `Sc_bg038_PillarShadow`, beside the groups under `Sc_bg038_Gakuen_all_00`, not in them), which
+  floated off the set's school as a ghost of the bell tower and the wings, and the gate road's snow along the school's
+  front (`snow_seimon.002`, x −19 to 40, z 3 to 13, all on the courtyard's ground), mounds across the courtyard where
+  stage 38's gate stays.
 - **The gate's ground** lies over the courtyard's, up to 0.8 m above its banks and steps, so it's drawn from copies cut at
   run time (`cutPiece`, as `make_collision.py` cuts them ahead for the Unity walk): split to 1 m, then only the triangles
-  with a corner off the courtyard's ground kept (its cover: the highest of its ground per 0.5 m cell), and paving also
-  where it lies within 0.15 m of it; the pieces' own materials and vertex colours.
+  with a corner off the courtyard's ground kept (its cover: the highest of its ground, steps and rails per 0.5 m cell;
+  without the steps, `nakaniwa_objects`, the gate's road lay over the steps to the west wing as a flat beige sheet), and
+  paving also where it lies within 0.15 m of it; the pieces' own materials and vertex colours.
 - **The walk's ground** (`Ground`, now from several roots, a skip rule and a triangle drop) is built again from what shows:
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
@@ -788,8 +797,8 @@ white. The cards are the character viewer's own (`characters/OutfitCard.tsx`, sh
   on the outfit she's in now. It opens in her own room only, as Unity's (`CampusRooms`; since item 22: F and the button
   there, and E by her wardrobe, "The game's places" above).
 - **The month** (T, or Places' Season / Date button; `season.ts`, Unity's `CampusSeason` and `CampusDaylight.DressingOf`,
-  its months places.ts's `Season`; `lists/pickers.ts`): April, June, October, Halloween, December (the start), February,
-  March, each with what it shows, and the Bloom Garden Party switch under them (on at the start); not changed while the
+  its months places.ts's `Season`; `lists/pickers.ts`): April (the start, since 2026-12-30: the user;
+  December before), June, October, Halloween, December, February, March, each with what it shows, and the Bloom Garden Party switch under them (on at the start); not changed while the
   walk is busy. `CampusStage.calendar` holds it, for the halls' versions (places.ts `hallStage`, the hall concerts: item
   23) and the day's dressing (item 29: `dressingOf`, read each frame since 2026-12-30: "By day and through the year");
   Places' picture shows it the next time it opens.
