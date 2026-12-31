@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import { signSession } from "../shared/auth.mjs";
 import { createBetaStore } from "../shared/betaStore.mjs";
-import { BETA_COOKIE, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, inviteToken, pastedPage, previewPath, siteObject } from "./server.mjs";
+import { BETA_COOKIE, edgeKey, cacheControl, cleanContext, createBetaHandler, createCaps, decodeJpeg, inviteToken, pastedPage, previewPath, siteObject } from "./server.mjs";
 
 let now = Date.UTC(2026, 11, 17, 12);
 const clock = () => now;
@@ -189,6 +189,22 @@ assert.equal((await get("/_beta/invite.css")).status, 200);
 assert.equal(await (await get("/manifest.webmanifest")).text(), '{"name":"x"}');
 assert.equal((await get("/favicon.ico")).status, 404); // public, just not in this fake bucket
 assert.equal((await get("/data/catalog.webmanifest")).status, 401); // the root only
+
+// the edge Worker's tester ids (services/beta/edge/): only with the edge key, ids and nothing else
+assert.equal((await get("/api/edge/testers")).status, 403);
+assert.equal((await get("/api/edge/testers", { authorization: "Bearer nope" })).status, 403);
+assert.equal((await get("/api/edge/testers", { authorization: `Bearer ${edgeKey("x".repeat(40))}` })).status, 403);
+r = await get("/api/edge/testers", { authorization: `Bearer ${edgeKey(SECRET)}` });
+assert.equal(r.status, 200);
+assert.equal(r.headers.get("cache-control"), "no-store");
+assert.deepEqual(await r.json(), { ids: [friend.id, other.id] });
+// a POST the edge sends on: its own host as X-Forwarded-Host, so the page's Origin is this site's (http here, as the
+// test's Host is 127.0.0.1: shared/http.mjs selfOrigin)
+assert.equal((await fetch(`${base}/api/tab-end`, {
+  method: "POST",
+  headers: { ...as(friend), "content-type": "application/json", origin: "http://beta.example", "x-forwarded-host": "beta.example" },
+  body: JSON.stringify({ how: "killed", page: "/live.html" }),
+})).status, 200);
 
 // an invite link: a 90-day cookie, then the same address without the token
 r = await get(`/characters.html?chara=1041&invite=${friend.token}#x`);

@@ -5,6 +5,7 @@
 // open the invite link, carrying the page's own link-preview tags (chat apps' crawlers have no cookie). POST
 // /api/feedback stores the in-app feedback button's reports (src/beta/), each filed as a GitHub issue too when the
 // service has a token (feedbackIssue.mjs).
+import { createHmac, timingSafeEqual } from "node:crypto";
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, dirname } from "node:path";
@@ -16,6 +17,7 @@ import { createMetadataAuth, createStorage } from "../shared/gcp.mjs";
 import { SITE_PREFIX, createBetaStore } from "../shared/betaStore.mjs";
 import { isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 import { createIssueFiler, parseParents } from "./feedbackIssue.mjs";
+import { PUBLIC_FILE, cacheControlFor } from "./siteRules.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 export const BETA_COOKIE = "hasu_beta";
@@ -32,11 +34,6 @@ const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends 
 const SCREENSHOT_MAX_BYTES = 2_500_000;
 const PER_TESTER_PER_DAY = 30;
 const ALL_PER_DAY = 300;
-/**
- * Files at the site's root a browser fetches without cookies (a web app manifest is requested with credentials
- * "omit"), served signed out: the manifests and icons, which say nothing a tester's page doesn't.
- */
-const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
 const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 /** The signed-out page: our stylesheet and nothing else. */
 const INVITE_PAGE_HEADERS = {
@@ -60,6 +57,12 @@ const MESSAGES = {
   badInvite: "That invite link doesn't work anymore. Ask for a new one.",
   unavailable: "Couldn't check your invite just now. Try again in a minute.",
 };
+
+/**
+ * The key the edge Worker sends for the tester ids (services/beta/edge/worker.mjs edgeKey): HMAC-SHA256 of a fixed
+ * message under the session secret, so the two share no other secret.
+ */
+export const edgeKey = (secret) => createHmac("sha256", secret).update("hasu-beta-edge-testers").digest("base64url");
 
 const str = (v, max) => (typeof v === "string" ? v.slice(0, max) : "");
 const num = (v) => (Number.isFinite(v) ? v : null);
@@ -145,12 +148,8 @@ export function previewable(object) {
   return PREVIEW_PAGES.has(rel) || /^card\/\d{7}\.html$/.test(rel) || /^gacha\/\d{1,10}\.html$/.test(rel);
 }
 
-/** Vite's content-hashed files (its assetsDir, static/) never change; the rest can, at the next deploy-site.sh. */
-export function cacheControl(object) {
-  if (object.endsWith(".html")) return "no-cache";
-  if (object.startsWith(`${SITE_PREFIX}static/`)) return "private, max-age=31536000, immutable";
-  return "private, max-age=300";
-}
+/** A bucket object's Cache-Control (siteRules.mjs, shared with the edge Worker). */
+export const cacheControl = (object) => cacheControlFor(`/${object.slice(SITE_PREFIX.length)}`);
 
 /**
  * Feedback caps per UTC day, in memory (one instance: deploy.sh sets --max-instances=1; a restart starts the day's
@@ -351,6 +350,17 @@ export function createBetaHandler({ sessionSecret, storage, store, clock = () =>
       if (req.method === "GET" && path === "/_beta/invite.css") {
         res.writeHead(200, { "Content-Type": "text/css; charset=utf-8", "Cache-Control": "no-cache", ...COMMON });
         return res.end(await readFile(join(PUBLIC_DIR, "invite.css")));
+      }
+
+      // the edge Worker's tester ids (it serves the build to their sessions and sends everything else here): ids only,
+      // never names or invite tokens
+      if (req.method === "GET" && path === "/api/edge/testers") {
+        const want = Buffer.from(`Bearer ${edgeKey(sessionSecret)}`);
+        const got = Buffer.from(String(req.headers.authorization || ""));
+        if (got.length !== want.length || !timingSafeEqual(got, want)) return send(res, 403, { error: "forbidden" });
+        const list = await testerList();
+        if (!list.until) return send(res, 503, { error: "tester list unavailable" });
+        return send(res, 200, { ids: [...list.byId.keys()] });
       }
 
       const { byId } = await testerList();

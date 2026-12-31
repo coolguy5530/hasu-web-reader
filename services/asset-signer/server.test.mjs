@@ -95,6 +95,16 @@ assert.equal(
 );
 assert.equal(checkRequestOrigin({ origin: "http://localhost:5173" }), true);
 assert.equal(checkRequestOrigin({ origin: "https://evil.example.com" }), false);
+// "*" entries match a suffix: the beta's Previews (pr-<N>-hasu-beta.<subdomain>.workers.dev)
+{
+  const hosts = ["beta.hasu-archive.com", "*-hasu-beta.sub.workers.dev"];
+  assert.equal(checkRequestOrigin({ origin: "https://pr-12-hasu-beta.sub.workers.dev" }, hosts), true);
+  assert.equal(checkRequestOrigin({ referer: "https://pr-3-hasu-beta.sub.workers.dev/live.html" }, hosts), true);
+  assert.equal(checkRequestOrigin({ origin: "https://beta.hasu-archive.com" }, hosts), true);
+  assert.equal(checkRequestOrigin({ origin: "https://-hasu-beta.sub.workers.dev.evil.com" }, hosts), false);
+  assert.equal(checkRequestOrigin({ origin: "https://pr-12-hasu-beta.other.workers.dev" }, hosts), false);
+  assert.equal(checkRequestOrigin({ origin: "https://anything.example" }, ["*"]), false, "a bare * allows nothing");
+}
 assert.equal(checkRequestOrigin({}), false);
 
 // 3. RFC 3986 path encoding & V4 canonical signing input
@@ -679,6 +689,13 @@ assert.equal(stageLogged[4].severity, "INFO");
 await postStage({ ...stage, outcome: "killed", phase: "loading", t: undefined });
 assert.equal(stageLogged[5].message, "stage-report killed while loading stage 103010101 song 103102");
 assert.equal(sanitizeStageReport({ ...stage, phase: "paused" }).phase, undefined);
+// a beta Preview's reports pass the "*" entry too (loadReport.mjs hostMatcher)
+{
+  const previewStage = createStageReportHandler({ allowedHosts: ["*-hasu-beta.hasu-archive.workers.dev"], log: () => {} });
+  const post = (origin) => invoke(previewStage, { method: "POST", url: "/stage-report", headers: { origin }, body: JSON.stringify(stage) });
+  assert.equal((await post("https://pr-7-hasu-beta.hasu-archive.workers.dev")).status, 204);
+  assert.equal((await post("https://pr-7-hasu-beta.elsewhere.workers.dev")).status, 403);
+}
 // the route is on the signer
 const routed = [];
 const stageSigner = createSignerHandler({
