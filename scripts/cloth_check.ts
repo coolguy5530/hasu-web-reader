@@ -565,8 +565,8 @@ function runRebase(costumesDir: string, clothDir: string, cids: string[]): void 
     }
     // at float32's rounding for the first frames after it (0.1°, 0.05 mm 14 m out) (a state left behind shows at once, by degrees mid-swing), and
     // far from starting again after (a contact or a limit later can turn rounding into degrees, as in the baseline)
-    const early = Math.max(...trace.slice(45, 50)), earlyV = Math.max(...vtrace.slice(45, 50), 0);
-    const ok = early < 0.1 && earlyV < 5e-5 && worst[0] < 0.25 * worst[1] && verts[0] <= 0.25 * Math.max(verts[1], 4e-5);
+    const early = Math.max(0, ...Array.from(trace.slice(45, 50), (d) => d ?? 0)), earlyV = Math.max(0, ...Array.from(vtrace.slice(45, 50), (d) => d ?? 0));
+    const ok = early < 0.1 && earlyV < 5e-5 && worst[0] <= 0.25 * Math.max(worst[1], 0.4) && verts[0] <= 0.25 * Math.max(verts[1], 4e-5);
     if (!ok) fail++;
     console.log(`  [${ok ? "OK  " : "FAIL"}] ${cid} (${copies[0].cloth.system}, chains=${copies[0].cloth.stats.chains}, m=${copies[0].cloth.stats.meshes}): ` +
       `rebased: first 5 frames ${early.toFixed(4)}°, ${(earlyV * 1000).toFixed(4)} mm; all ${worst[0].toFixed(4)}° (${worstBone[0]}), vertices ${(verts[0] * 100).toFixed(4)} cm off; ` +

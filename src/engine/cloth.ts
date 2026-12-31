@@ -4145,7 +4145,7 @@ export function createCostumeCloth(
       }
     },
     rebase(rot, move) {
-      for (const c of activeColliders) c.rebase(rot, move);
+      for (const c of colliders) c?.rebase(rot, move); // (every one, as the WASM solver's: a disabled one's poses are unused)
       for (const b of boneSims) b.sys.rebase(rot, move);
       for (const m of meshSims) m.rebase(rot, move);
     },
