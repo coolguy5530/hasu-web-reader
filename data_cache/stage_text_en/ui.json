@@ -9,7 +9,12 @@
   "本日のサプライズボックス獲得数：100/500",
   "ステージ名aaaaaaa",
   "3回",
-  "10000位"
+  "10000位",
+  "102期",
+  "説明テキスト",
+  "名前は８文字まで",
+  "スクステ",
+  "ミッション「ライブを500回クリアしよう」を達成"
  ],
  "words": {
   "一時停止": "Paused",
@@ -100,6 +105,29 @@
   "自分の順位": "Your rank",
   "位": "",
   "レアリティがDRのカードは\n　ライブグランプリでは編成できません。": "DR cards can't be used\nin the Live Grand Prix.",
-  "ライブグランプリのステージ\n「{0}」を\nクリアすると解放されます": "Clear the Live Grand Prix stage\n“{0}”\nto unlock it."
+  "ライブグランプリのステージ\n「{0}」を\nクリアすると解放されます": "Clear the Live Grand Prix stage\n“{0}”\nto unlock it.",
+  "LIVE開始": "Start LIVE",
+  "マイデッキ": "My deck",
+  "BEST LOVE時": "Best LOVE deck",
+  "解放条件": "To unlock",
+  "EX SA詳細": "EX SA details",
+  "フレンドカードを選択してください": "Choose a friend card",
+  "フレンドカードが選択されていません": "No friend card chosen",
+  "選択解除": "Deselect",
+  "フォロー": "Following",
+  "サークルメンバー": "Circle members",
+  "選択できるフレンドカードがありません": "No friend cards to choose",
+  "レアリティ": "Rarity",
+  "編成ボーナス": "Deck bonus",
+  "必要LOVE": "LOVE needed",
+  "消費行動Pt.設定": "Action Pt. to use",
+  "※得られるライブPt.は消費行動Pt.に比例します。": "*Live Pt. earned is proportional to the Action Pt. used.",
+  "LIVE会場": "Venue",
+  "セクション効果": "Section effects",
+  "楽曲": "Song",
+  "課題曲": "Set song",
+  "盛り上がりやすさ": "Voltage gain",
+  "疲れやすさ": "Mental drain",
+  "教室": "Classroom"
  }
 }

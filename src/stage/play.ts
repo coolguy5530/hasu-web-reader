@@ -40,6 +40,8 @@ export interface PlayOptions {
   /** what the result names it (QuestLiveResultSceneController's stageName) and which mode's setup it follows: see page/App.tsx */
   result: {
     stage: string; kind: ResultKind; /** a Grade Challenge's: its season's stages, for their total best */ season?: number[];
+    /** the deck it's played with, kept as the stage's BEST LOVE deck when the run beats its best (bestDeck) */
+    deck?: BestDeck;
     /** a Live Grand Prix stage's: its Grand Prix's bonus ladders and the stage's clear-status bonus, and whether the run is a rehearsal;
      *  `submit` sends the run's record to the Grand Prix service (gp/api.ts), whose Pt. the result shows (null: it didn't answer) */
     grandPrix?: {
@@ -279,6 +281,7 @@ export class Play {
     const before = bestLove(stage.id);
     const best = love > before ? love : before;
     localStorage.setItem(bestKey(stage.id), String(best));
+    if (love > before && this.o.result.deck) localStorage.setItem(bestDeckKey(stage.id), JSON.stringify(this.o.result.deck));
     const { kind, season } = this.o.result;
     const total = season?.reduce((sum, id) => sum + bestLove(id), 0n);
     void this.view.popups.prepareReport(this.live);
@@ -389,6 +392,16 @@ export class Play {
 }
 
 const bestKey = (stage: number) => `idol-stage:best:${stage}`;
+/** the LIVE準備 window's BEST LOVE時 tab (QuestLiveStandbyBestLoveDeckView): the deck of the stage's best LOVE in this browser */
+export interface BestDeck { term: number; slots: [number, number, number, number][]; ace: number }
+const bestDeckKey = (stage: number) => `idol-stage:best-deck:${stage}`;
+export function bestDeck(stage: number): BestDeck | null {
+  try {
+    return JSON.parse(localStorage.getItem(bestDeckKey(stage)) ?? "null") as BestDeck | null;
+  } catch {
+    return null;
+  }
+}
 export function bestLove(stage: number): bigint {
   try {
     return BigInt(localStorage.getItem(bestKey(stage)) ?? 0);

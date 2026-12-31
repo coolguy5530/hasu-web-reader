@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Check, ChevronRight, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
@@ -208,8 +208,23 @@ function AcePicker({ lib, byId, term, slots, ace, onSet, onClose }: {
   );
 }
 
-/** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
-export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
+/** what the LIVE準備 window (SetupWindow) shows of the deck, in its own places */
+export interface DeckParts {
+  deckName: ReactNode;
+  deckCount: string;
+  onRename?: () => void;
+  onDeckList: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  deck: ReactNode;
+}
+
+/**
+ * The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first). With `frame`, the LIVE準備 window
+ * draws it: the name, the list, ‹ › and the grid go to it, and the rest (the decks' list and their buttons, the first card drawn)
+ * to a sheet its list button opens, as the game's DeckListPopup does.
+ */
+export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading, frame }: {
   lib: Library;
   /** a Live Grand Prix's start: Fill takes only the cards the game had then */
   from?: string;
@@ -224,7 +239,9 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
   onSupport: (id: number) => void;
   /** a deck's cards are on their way: it isn't the one on show yet, so it can't be played */
   onLoading: (loading: boolean) => void;
+  frame?: (parts: DeckParts) => ReactNode;
 }) {
+  const [listing, setListing] = useState(false);
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
   const [lending, setLending] = useState(false);
   const [pickingAce, setPickingAce] = useState(false);
@@ -318,6 +335,91 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
     setOpen(null);
   };
 
+  const grid = (
+    <div className="relative">
+      <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
+      <DeckGrid lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} disabled={!!coming} className={`transition-opacity ${coming ? "opacity-50" : ""}`}
+        onTap={(chara, place) => setOpen({ chara, place })} />
+    </div>
+  );
+  const copy = () => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false });
+  const fillIt = () => {
+    const filled = mine(fill(lib, deck, from));
+    whenShown(filled.slots, deck.id, () => onSave(filled));
+  };
+  const aceRow = (
+    <button type="button" ref={aceButton} disabled={!!coming} onClick={() => setPickingAce(true)}
+      className={`mt-4 flex h-11 w-full items-center gap-2 rounded-md bg-surface px-3 text-left text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`}>
+      <Star size={14} aria-hidden className="shrink-0" /> First card drawn
+      <span className="min-w-0 flex-1 truncate text-right text-sm text-fg">{ace ? <><Words ja={ace.name} /> ({CAST_NAMES_EN[ace.chara]})</> : "Not set"}</span>
+      <ChevronRight size={16} aria-hidden className="shrink-0" />
+    </button>
+  );
+  const pickers = (
+    <>
+      {pickingAce && (
+        <AcePicker lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} onClose={closeAce}
+          onSet={(id) => (onSave(mine(places.map(slot), id)), closeAce())} />
+      )}
+      {lending && (
+        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
+          onPick={(c) => (onSupport(c?.id ?? 0), setLending(false))} />
+      )}
+      {open && (
+        <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
+          onPick={(c, place) => put(open.chara, place, c?.id ?? 0)} />
+      )}
+    </>
+  );
+
+  if (frame) {
+    const at = decks.findIndex((d) => d.id === (coming?.id ?? deck.id));
+    const step = (k: number) => () => choose(decks[(at + k + decks.length) % decks.length].id);
+    return (
+      <>
+        {frame({
+          deckName: en(deck.name), deckCount: `${at + 1}/${decks.length}`, deck: grid,
+          onRename: deck.lent || coming ? undefined : () => ((keepName.current = false), setNaming(deck.name)),
+          onDeckList: () => setListing(true), onPrev: decks.length > 1 && !coming ? step(-1) : undefined, onNext: decks.length > 1 && !coming ? step(1) : undefined,
+        })}
+        {naming !== null && (
+          <Sheet title="Deck name" onClose={() => setNaming(null)}>
+            <form className="flex gap-2 p-4" onSubmit={(e) => (e.preventDefault(), rename())}>
+              <input value={naming} onChange={(e) => setNaming(e.target.value.slice(0, 40))} aria-label="Deck name" autoFocus onFocus={(e) => e.target.select()}
+                className={`h-11 min-w-0 flex-1 rounded-md border border-action bg-transparent px-3 font-jp text-sm ${FOCUS}`} />
+              <button type="submit" aria-label="Save name" className={button}><Check size={14} aria-hidden /></button>
+            </form>
+          </Sheet>
+        )}
+        {listing && (
+          <Sheet title="Decks" onClose={() => setListing(false)}>
+            <div className="p-4">
+              <ul className="divide-y divide-line">
+                {decks.map((d) => (
+                  <li key={d.id}>
+                    <button type="button" onClick={() => (choose(d.id), setListing(false))} aria-current={d.id === deck.id || undefined}
+                      className={`flex h-12 w-full items-center gap-2 text-left text-sm ${d.id === deck.id ? "text-action" : ""} ${FOCUS}`}>
+                      {d.id === deck.id && <Check size={16} aria-hidden />}<span className="min-w-0 flex-1 truncate font-jp">{en(d.name)}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button disabled={!!coming} type="button" className={button} onClick={copy}><Copy size={14} aria-hidden /> Copy</button>
+                <button disabled={!!coming} type="button" className={button} onClick={fillIt}><Wand2 size={14} aria-hidden /> Fill</button>
+                {!deck.lent && (
+                  <button disabled={!!coming} type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && (onDelete(deck.id), setListing(false))}><Trash2 size={14} aria-hidden /></button>
+                )}
+              </div>
+              {aceRow}
+            </div>
+          </Sheet>
+        )}
+        {pickers}
+      </>
+    );
+  }
+
   return (
     <section aria-label="Deck">
       <div className="flex flex-wrap items-center gap-2">
@@ -341,28 +443,14 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
             )}
           </div>
         )}
-        <button disabled={!!coming} type="button" className={button} onClick={() => onSave({ ...mine(places.map(slot)), id: `mine-${Date.now().toString(36)}`, name: `My deck ${decks.filter((d) => !d.lent).length + 1}`, lent: false })}>
-          <Copy size={14} aria-hidden /> Copy
-        </button>
-        <button disabled={!!coming} type="button" className={button} onClick={() => {
-          const filled = mine(fill(lib, deck, from));
-          whenShown(filled.slots, deck.id, () => onSave(filled));
-        }}><Wand2 size={14} aria-hidden /> Fill</button>
+        <button disabled={!!coming} type="button" className={button} onClick={copy}><Copy size={14} aria-hidden /> Copy</button>
+        <button disabled={!!coming} type="button" className={button} onClick={fillIt}><Wand2 size={14} aria-hidden /> Fill</button>
         {!deck.lent && (
           <button disabled={!!coming} type="button" className={button} aria-label={`Delete ${deck.name}`} onClick={() => confirm(`Delete ${deck.name}?`) && onDelete(deck.id)}><Trash2 size={14} aria-hidden /></button>
         )}
       </div>
-      <div className="relative mt-3">
-        <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
-        <DeckGrid lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} disabled={!!coming} className={`transition-opacity ${coming ? "opacity-50" : ""}`}
-          onTap={(chara, place) => setOpen({ chara, place })} />
-      </div>
-      <button type="button" ref={aceButton} disabled={!!coming} onClick={() => setPickingAce(true)}
-        className={`mt-4 flex h-11 w-full items-center gap-2 rounded-md bg-surface px-3 text-left text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`}>
-        <Star size={14} aria-hidden className="shrink-0" /> First card drawn
-        <span className="min-w-0 flex-1 truncate text-right text-sm text-fg">{ace ? <><Words ja={ace.name} /> ({CAST_NAMES_EN[ace.chara]})</> : "Not set"}</span>
-        <ChevronRight size={16} aria-hidden className="shrink-0" />
-      </button>
+      <div className="mt-3">{grid}</div>
+      {aceRow}
       <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent ? en(lent.name) : "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
           {lent ? <CardFace card={lent} lib={lib} cost={cost(support)} />
@@ -373,18 +461,7 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
           <p className="truncate">{lent ? <><Words ja={lent.name} /> ({CAST_NAMES_EN[lent.chara]})</> : "One more card for the deck, from any member"}</p>
         </div>
       </div>
-      {pickingAce && (
-        <AcePicker lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} onClose={closeAce}
-          onSet={(id) => (onSave(mine(places.map(slot), id)), closeAce())} />
-      )}
-      {lending && (
-        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
-          onPick={(c) => (onSupport(c?.id ?? 0), setLending(false))} />
-      )}
-      {open && (
-        <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
-          onPick={(c, place) => put(open.chara, place, c?.id ?? 0)} />
-      )}
+      {pickers}
     </section>
   );
 }

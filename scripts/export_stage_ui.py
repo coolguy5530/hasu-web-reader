@@ -49,7 +49,9 @@ POPUPS = {"settings": ["TPopupQuestLiveSettings"], "menu": ["TPopupQuestLiveMenu
           # the Live Grand Prix (docs/grand-prix.md): its top with the select panels, the ranking popup and its rows, the start confirm
           "grandprix": ["TPopupVirtualLoveLiveTop", "VirtualLoveLiveSelectStageCell", "VirtualLoveLiveSelectDifficultyCell"],
           "gpranking": ["TPopupVirtualLoveLiveRanking", "VirtualLoveLiveSoloRankingCell", "VirtualLoveLiveHighScoreCell", "VirtualLoveLiveRankingSelectorCell"],
-          "gpconfirm": ["TPopupLiveGrandPrixStartConfirm"]}
+          "gpconfirm": ["TPopupLiveGrandPrixStartConfirm"],
+          # the stage page's setup: the game's pre-live LIVE準備 window (its stage and song, deck pages, tabs, start and settings)
+          "standby": ["TPopupLiveStandby"]}
 BLEND = "Mobile/Particles/Alpha Blended"
 UNITY_UI = {"Image", "ProceduralImage", "TextMeshProUGUI", "TextMeshPro", "Mask", "RectMask2D", "HorizontalLayoutGroup", "VerticalLayoutGroup",
             "GridLayoutGroup", "ContentSizeFitter", "LayoutElement", "GraphicRaycaster", "CanvasScaler", "UniformModifier", "FreeModifier", "RawImage"}

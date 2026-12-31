@@ -225,7 +225,9 @@ def section_rows() -> dict[str, list[dict]]:
 def live_stage(sid: str) -> dict:
     st = rows("LiveStages")[sid]
     return {"place": st["Name"], "bg": int(st["BackGroundId"]), "mental": int(st["BaseUseMental"]), "voltage": int(st["BaseGainVoltage"]),
-            "stageSkills": st["StageSkillSetIds"], "collectCooldown": int(st["IsHeartCollectCTAvailable"])}
+            "stageSkills": st["StageSkillSetIds"], "collectCooldown": int(st["IsHeartCollectCTAvailable"]),
+            # the LIVE準備 window's dots, how many of three lit (QuestLiveStandbyStageView.Init 0x4040D1C): 盛り上がりやすさ, 疲れやすさ
+            "voltageStep": int(st["VoltageStepClass"]), "mentalStep": int(st["MentalStepClass"])}
 
 
 def shared() -> dict:

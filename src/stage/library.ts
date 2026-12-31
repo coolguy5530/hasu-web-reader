@@ -59,6 +59,9 @@ interface LiveStage {
   collectCooldown: number;
   stageSkills: NonNullable<StageSet["stageSkills"]>;
   text: string;
+  /** the LIVE準備 window's dots, how many of three lit: 盛り上がりやすさ (VoltageStepClass), 疲れやすさ (MentalStepClass) */
+  voltageStep: number;
+  mentalStep: number;
 }
 /** What scripts/build_stage_data.py writes to public/data/idol-stage/ */
 export interface Library {
