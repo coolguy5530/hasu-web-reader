@@ -12,7 +12,7 @@ resource "cloudflare_r2_bucket" "assets" {
   }
 }
 
-# The domain the site and the signer link to. Cloudflare makes its CNAME itself (read-only, so not in dns.tf). The
+# The domain the site and the signer link to. Cloudflare makes its CNAME itself (read-only, so not in zone.tf). The
 # bucket's r2.dev address stays off: R2's default, and the provider can't import or read it.
 resource "cloudflare_r2_custom_domain" "assets" {
   account_id  = local.account_id

@@ -21,10 +21,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: cloudflare
-  cancel-in-progress: false
-
 env:
   TERRAFORM_VERSION: "1.17.3"
 
@@ -46,7 +42,7 @@ jobs:
           terraform_version: ${{ env.TERRAFORM_VERSION }}
           terraform_wrapper: false
       - run: terraform fmt -check -diff
-      - run: terraform init -input=false
+      - run: terraform init -input=false -lockfile=readonly
       - run: terraform validate
       - name: Preconditions
         run: |
@@ -65,7 +61,8 @@ jobs:
           terraform show -json plan.bin > plan.json
           # Every run imports everything (no state), so an import alone isn't a change.
           changes=$(jq '[.resource_changes[]? | select(.change.actions != ["no-op"] and .change.actions != ["read"])] | length' plan.json)
-          failed=$(jq '[.checks[]? | select(.status == "fail" or .status == "error")] | length' plan.json)
+          # A check whose data source couldn't be read is "unknown": count it too.
+          failed=$(jq '[.checks[]? | select(.status != "pass")] | length' plan.json)
           jq -r '.checks[]? | "check \(.address.to_display): \(.status)"' plan.json
           {
             echo "### Cloudflare plan"
@@ -102,6 +99,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: cloudflare
+    # Plans only read, so only applies queue (one may wait hours for its approval).
+    concurrency:
+      group: cloudflare-apply
+      cancel-in-progress: false
     defaults:
       run:
         shell: bash
@@ -117,7 +118,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: cloudflare-plan
-          path: services/cloudflare
-      - run: terraform init -input=false
-      # The plan the plan job showed, not a fresh one.
-      - run: terraform apply -input=false -lock=false plan.bin
+          path: services/cloudflare/approved
+      - run: terraform init -input=false -lockfile=readonly
+      # Apply what was approved, and only if Cloudflare hasn't changed since: with no state, an old saved plan can't
+      # tell, and a ruleset write would undo a rule changed in the meantime. So plan again and compare.
+      - name: Apply
+        run: |
+          terraform plan -input=false -lock=false -no-color -var apply=true -out=plan.bin >/dev/null
+          changes() { terraform show -json "$1" | jq -S '[.resource_changes[]? | {address, actions: .change.actions, after: .change.after}]'; }
+          if ! diff <(changes approved/plan.bin) <(changes plan.bin); then
+            echo "::error::Cloudflare or main changed since the approved plan: run the workflow again and approve the new plan"
+            exit 1
+          fi
+          terraform apply -input=false -lock=false -no-color plan.bin

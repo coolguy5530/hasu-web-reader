@@ -1306,7 +1306,10 @@ and the bucket's r2.dev address (off, R2's default; the provider can neither imp
 - **Applied only from GitHub Actions** (`.github/workflows/cloudflare.yml`). A plan runs on every PR that touches the
   folder (the job summary shows it) and every morning at 06:23 UTC, which fails, and so emails the user, when Cloudflare
   and the repo differ. Apply: Actions → Cloudflare → Run workflow on `main` with "apply" ticked, **only with the user's
-  OK**; the apply job waits in the `cloudflare` environment for an approval and applies the plan its plan job showed.
+  OK**; the apply job waits in the `cloudflare` environment for an approval, plans again, and applies only if that plan
+  is the one its plan job showed (else it stops: run it again). `.terraform.lock.hcl` pins the provider's hashes, and CI
+  runs `init -lockfile=readonly`: after changing the provider version, run `terraform providers lock
+  -platform=linux_amd64 -platform=darwin_arm64` and commit the file.
 - **Plans on the Mac**: Santa allows the HashiCorp-signed `terraform` (the user, 2026-12-30; kept in
   `~/.cache/hasu-tools/terraform-1.17.3/`), but the provider is only ad-hoc signed and Santa kills it (exit 137) until
   its SHA-256 is allowed too, again for each provider version. Then, in `services/cloudflare/`: `terraform init`, and
@@ -1360,8 +1363,9 @@ live's `audio.m4a` playing. iPhone Safari wasn't checked before the switch (the 
 
 The steps, for a rollback and the record:
 1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
-2. Enable the two WAF rules (their ids: `GET /zones/<zone>/rulesets/phases/http_request_firewall_custom/entrypoint` and
-   `…/http_ratelimit/entrypoint`; `PATCH …/rulesets/<ruleset>/rules/<rule>` with `{"enabled": true}`, or the dashboard).
+2. Enable the two WAF rules (done 2026-12-29 with a curl `PATCH`; since 2026-12-30 set `enabled` on them in
+   `services/cloudflare/rules.tf` and apply, "Cloudflare as code" above. They stay on through a rollback to `cdn`, which
+   doesn't use this domain).
 3. Move the signer:
 ```sh
 gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=r2
