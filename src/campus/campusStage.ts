@@ -17,13 +17,14 @@ import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
 import { Ground, STEP_UP } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
-import { CampusMember, lodLevel } from "./member";
+import { CampusMember, lodLevel, nearLod } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
 import { CampusPaths } from "./paths";
-import { CampusLiving, newAgent, type Agent, type LivingHost } from "./living";
+import { CampusLiving, newAgent, type Agent, type Chat, type ChatStager, type LivingHost, type Resident } from "./living";
+import { voiceSeconds, wantTalkVoices } from "./chatVoice";
 import { PairTalks } from "./pairTalks";
 import { FAR, NEAR, buildDone, buildFailed, toBuild, toFree, unbuildable as offMap, type Kept, type Placing } from "./keepMembers";
 import { loadStandingRule } from "./standing";
@@ -248,7 +249,7 @@ export class CampusStage {
   private closeMinigame: (() => void) | null = null;
   private placeBefore = CAMPUS_PLACE;
   /** The talk's lines played as the story plays them (motions, faces, voices). */
-  private staging = new TalkStaging();
+  private staging = new TalkStaging<Chat>();
   /** Builds of members under way (counted here: one goes on for someone no longer met, after a switch of who you walk as). */
   private builds = 0;
   private npcCheck = 0;
@@ -1169,6 +1170,29 @@ export class CampusStage {
       wantPair: (a, b) => this.pairTalks.want(a, b),
       placeAt: (at) => this.schedule.placeAt(at.x, at.z),
       overhearing: () => this.walk.top === "walk",
+      stager: this.chatStager(),
+      nearLod: () => nearLod(this.lowMemory),
+      voiceSeconds,
+      wantVoices: wantTalkVoices,
+    };
+  }
+
+  /** What plays the members' chats near you (talkStaging.ts), for the living campus. */
+  private chatStager(): ChatStager {
+    // (the stage's own npc, for her CampusMember: living.ts knows her as a Walker)
+    const member = (r: Resident) => this.npcs.find((n) => n === r)?.member ?? null;
+    return {
+      staged: (c) => this.staging.staged(c),
+      stagedChats: () => this.staging.stagedChats(),
+      begin: (c) => {
+        const a = member(c.a), b = member(c.b);
+        if (a && b) this.staging.beginChat(c, a, b, c.talk, c.line, c.timer);
+      },
+      at: (c) => this.staging.chatAt(c, c.line, c.timer),
+      holding: (c) => this.staging.chatHolding(c),
+      hear: (c, volume) => this.staging.hearChat(c, volume),
+      hold: () => this.staging.holdChats(),
+      end: (c) => this.staging.endChat(c),
     };
   }
 
@@ -1254,6 +1278,8 @@ export class CampusStage {
     // (the one talked to before goes on to where she's headed)
     if (this.talking && this.talking !== n) this.living.endTalk(this.talking);
     if (n !== this.talking) campusLog(n ? `talking to ${n.data.name}${talk ? ` (story part ${talk.p}, line ${talk.l})` : ""}` : "talk over");
+    // (out of her chat first: its end puts her back to standing and her live face, which the talk takes from there)
+    if (n) this.living.startTalk(n);
     this.talking = n;
     this.stick = { x: 0, y: 0 };
     this.staging.end();
@@ -1630,7 +1656,8 @@ export class CampusStage {
     this.renderer.info.reset();
     if (p && this.minigames.active) {
       perf.gap(); // (a minigame's place draws its own: its frames aren't the walk's)
-      // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself
+      // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself (the campus held)
+      this.living.hold();
       p.wantSpeed = 0;
       p.step(dt);
       this.minigames.update(dt);
@@ -1883,8 +1910,7 @@ export class CampusStage {
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.blur);
     this.minigames.leave();
-    this.staging.end();
-    this.staging.tears.dispose();
+    this.staging.dispose();
     this.walk.onChange = this.walk.onLeaveWalk = undefined;
     for (const m of this.everyone()) m.dispose();
     this.members = [];

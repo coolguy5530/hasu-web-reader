@@ -347,9 +347,9 @@ show or in a room they stand where they are, and the clock waits too (it's ticke
   their exchanges: one the story has at the campus place they're at (`placeAt`: their `meet`, then their talks marked
   there), else one of their school exchanges from anywhere, each pool taken in turn; then 45 s before either chats again.
   A pair's exchanges are in either one's `npcs-<cid>.json` (the lower id's first): the player's own is in already, the
-  others' (about 40 kB gzipped each) fetched once two built members come within 10 m of each other. A line moves on every
-  3.2 s, the Unity walk's pace where a line's voice isn't played: the chats' staging (their motions, faces and voices from
-  the speaker) is track B's item 9, which can read them from `CampusLiving.chats()`. Talked to mid-chat, the pair stops
+  others' (about 40 kB gzipped each) fetched once two built members come within 10 m of each other. Its lines move on
+  as the reader's auto mode moves on (`lineSeconds`), and near you it's staged: its motions, faces and voice (below,
+  "The members' staged chats"). Talked to mid-chat, the pair stops
   chatting and waits 15 s before chatting again; a new slot ends a chat where it is. The nearest chat within 10 m of you
   (on the walk, nothing open) shows its line on the HUD's overheard chip, `[セラス] 先輩。 / Senpai.`; watching one through
   the story's cameras (Q) is the port's talk cameras, phase 3.
@@ -646,9 +646,51 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   but not 一歩 or 二歩 (she stays standing, though 一歩後ろ待機 and the like leave her a step off her spot until the next
   motion), running 走 or 駆け, lying 寝, 仰向け or うつぶせ (none of the last three's new words is cued in today's talks).
 
-Both composed, approved for the Unity walk and the browser alike (rows in `docs/data-not-from-the-dump.md`). Still to
-come in item 9: the members' own chats staged the same way, their voices from the speaker (needs the living campus,
-item 6).
+Both composed, approved for the Unity walk and the browser alike (rows in `docs/data-not-from-the-dump.md`), and the
+members' chats left out the same way (below).
+
+## The members' staged chats (`talkStaging.ts`, `chatVoice.ts`, `voiceData.ts`; the port's item 9, part two, 2026-12-30)
+
+The Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `ChatHolding` / `HearChat` / `EndChat` and `CampusLiving`'s
+`UpdateChatStaging` and `LineSeconds` (hasu-campus #127): the members' own chats (the living campus, above) played as the
+talks with you play their lines. `talkStaging.ts` has one `Stage` for a talk or a chat, as Unity's has; `living.ts` says
+when (its `ChatStager`, which the stage gives it).
+
+- **Staged near you**: a chat is staged (its motions loaded, both members' cues played, their story faces on) while its
+  middle is within the near level of detail of you (`nearLod`: 18 m, 12 m on phones) and let go 1.5 m past it; further
+  off both stand, as before. Staged partway through a line it picks the line up there: a motion that started on the line
+  from that far in, one under way from its `t` plus that, its commands so far at once (a voiceless flap for what's left
+  of it). A motion a quarter of a second late or less plays from its start (a seek skips a playType 0 motion's wait for
+  the old one's `@o`, and its sounds: storyMotion.ts). No tears or blush in chats (the Unity walk's).
+- **Its clock** is the living campus's (`chat.timer`, given to the stage each frame): a staged chat's waits at a line's
+  start while its motions and, heard, its voice load, 5 s at most (`CHAT_HOLD_LIMIT_S`); once begun, a command's motion
+  still loading doesn't hold it.
+- **Its pace** (`lineSeconds`): the line's voice (its part of a shared recording), then 0.8 s (App.tsx's
+  `autoPlayDelaySec`), or none where the next line goes on in the same recording; never before its last command has run;
+  3.2 s where the voice's length isn't known. The lengths come from the voices' own files, their first 4 kB fetched (a
+  range request) as a chat starts: a WebM's Duration and TimecodeScale (`webmSeconds`; ffmpeg writes its Info within
+  the first 300 bytes; it matched ffprobe on 41 voices across the local store), as `CampusVoice.Seconds` reads an Ogg's
+  last granule; a heard chat's decoded clip gives its length too. Until a length is in, the line's is 3.2 s, worked out
+  again each frame.
+- **Heard**: only the chat whose overheard chip shows (the nearest within 10 m, on the walk), as loud as 1 − your
+  distance from the pair's middle / 10 m; the others silent (their voices aren't fetched for decoding), mouths still.
+  Its voices are decoded on the mixer's context once it's heard (`loadVoiceClip`) and play on their own source
+  (`ChatVoice`: a buffer source, its gain, a `PannerNode` at the speaker's head with no roll-off of its own) into the
+  mixer's voice gain (`AudioMixer.voiceBus`), so the user's voice volume and mute apply; the listener is the camera.
+  The speaker's mouth flaps while her voice is audible: the reader's gate (the RMS of the last 1024 samples as
+  (dB + 48) / 30, over 0.08: `voiceLevel`) read from the decoded clip at the chat's own clock, as `CampusVoice.Level` does,
+  rather than from the analyser, which is the talk's. A talk with you silences them (the chip goes).
+- **Off the campus's clock** (a list, a show, a room, a minigame) the staged chats wait where they are, their voices
+  stopped, and go on from where their clock is.
+- **Talked to mid-chat**, its staging ends before the talk's begins (`living.startTalk`, from `setTalking`), so the
+  talk takes her from standing and her live face going back.
+- Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store), at Morning by the school front:
+  Kosuzu and Ceras met for a 4-line exchange the story has there, staged from its first line 1.0 s in, both in their
+  story motions with their faces (Kosuzu `mot_00_06711`, then `mot_00_00010` and `mot_00_00700`; Ceras `mot_00_01680`,
+  then `mot_00_00050`), lines of 4.8, 3.1 and 6.2 s by their voices; walking Kaho in from 9.5 m to 2.5 m, the heard
+  volume went from 0.05 to 0.75, each line's voice from its speaker, and the recorded voice bus about 23 dB louder
+  (−50 to −27 dB). `living.test.mjs` covers the pace, the staging by distance, the hold, the heard volume and a talk
+  ending it; `chatVoice.test.mjs` the WebM length and the gate.
 
 ## Shows (`performance.ts`, `shows.ts`, `hud/ConcertBar.tsx`; the port's items 10–14, since 2026-12-30)
 

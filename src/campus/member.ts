@@ -56,11 +56,13 @@ const SAMPLE_HZ = 120;
  * cloth on and off (each time the cloth comes back its simulation starts over).
  */
 export function lodLevel(was: number, distance: number, phone: boolean): number {
-  const near = phone ? 12 : 18, mid = 35, band = 1.5;
+  const near = nearLod(phone), mid = 35, band = 1.5;
   const toMid = near + (was === 0 ? band : -band);
   const toFar = mid + (was === 2 ? -band : band);
   return distance <= toMid ? 0 : distance <= toFar ? 1 : 2;
 }
+/** Where her nearest level of detail ends (m: CampusLiving.NearLodDistance); the members' chats are staged within it. */
+export const nearLod = (phone: boolean) => (phone ? 12 : 18);
 /** Tecotec SECONDS_TO_END_LIP_SYNC: how long a flap takes to close after its last pulse. */
 const LIP_END_S = 0.2;
 
