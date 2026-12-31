@@ -727,23 +727,25 @@ the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, serve
   the campus for the switch; here only the stage comes or goes.
 - **What it costs on a phone** (measured 2026-12-31, #948; `scripts/campus_memory.mjs`: headless Chrome on this Mac, an
   iPhone's 390×844 at DPR 3 as a touch screen, so the walk's phone limits are on; canvas 780×1688; the start spot, the
-  clock pinned to Morning; the same page with the switch on and off, and a page that never loaded it):
+  clock pinned to Morning; the same page with the switch on and off, and a page that never loaded it; three runs):
 
-  | at the start spot | switch off | switch on | added |
+  | at the start spot (over the festival) | switch off | switch on | added |
   | --- | --- | --- | --- |
   | JS heap + ArrayBuffers | 474 MB | 506 MB | +32 MB (its geometry arrays and floor) |
-  | GPU (textures) | 376 MB (332) | 467 MB (411) | +91 MB (+79 of textures, +12 of buffers) |
-  | triangles a frame (looking at it) | 629k (510k) | 2.04M (2.2M) | +1.4M (+1.7M) |
-  | draw calls | 172 | 184 | +12 |
-  | GPU ms a frame on this Mac (looking at it) | 1.1 (0.8) | 1.9 (2.1) | ×1.7 (×2.6) |
+  | GPU (textures) | 371–376 MB (327–332) | 462–467 MB (406–411) | +91 MB (+79 of textures, +12 of buffers) |
+  | triangles a frame | 629k (433k) | 2.04M (1.73M) | +1.41M (+1.30M) |
+  | draw calls | 172 (153) | 184 (160) | +12 (+7) |
+  | GPU ms a frame on this Mac | 1.1–1.2 (2.6–2.7) | 1.8–1.9 (3.0–3.1) | +0.7 (+0.4) |
 
-  Its 8 pictures are 79 MB as RGBA with mipmaps: the walk's 512 px phone cap (`TEXTURE_CAP_PX`) isn't applied to them.
-  The 61 stalls, 16,384 triangles each, are one `InstancedMesh` (1.0M of the stage's 1.78M triangles), culled as one, so
-  all are drawn whenever any is in view. Turned off, it's all freed: the same numbers as the page that never loaded it,
-  three rounds of off and on (each `FieldStage` and its arrays collected, checked with a `FinalizationRegistry`).
-  Loading it from the switch with the CPU throttled 4× takes 1.6–2.8 s, with 5–13 long tasks (1.1–1.6 s in all), the
-  longest 450–610 ms: its floor's BVH (435–740 ms at 4×, 57 ms unthrottled). At the walk's start it loads in the middle
-  of the walk's own start-up. Not checked on a real iPhone (Safari's memory limit, its GPU). Whether that's too much
+  "Over the festival" is a free camera 60 m from the middle of the stage's pieces and 12 m up: the festival spreads over
+  the campus (its box ~430 × 310 m), so that view takes in much of it. Its 8 pictures are 79 MB as RGBA with mipmaps:
+  the walk's 512 px phone cap (`TEXTURE_CAP_PX`) isn't applied to them. The 61 stalls, 16,384 triangles each, are one
+  `InstancedMesh` (1.0M of the stage's 1.78M triangles), culled as one, so all are drawn whenever any is in view.
+  Turned off, it's all freed: the same numbers as the page that never loaded it, three rounds of off and on (each
+  `FieldStage` and its arrays collected, checked with a `FinalizationRegistry`). Loading it from the switch with the CPU
+  throttled 4× took 1.6–4.7 s (as busy as the Mac was), the longest long task 450–910 ms: its floor's BVH, each time
+  ~30 ms over the floor's own time in the walk's log (435–874 ms at 4×, 57 ms unthrottled). At the walk's start it loads
+  in the middle of the walk's own start-up. Not checked on a real iPhone (Safari's memory limit, its GPU). Whether that's too much
   for phones, and what to do about it (phones skip it, the stalls culled one by one, smaller pictures, the festival
   only near it, the floor built off the main thread), is #948's.
   A harness that waits on the stage with Playwright's `waitForFunction(() => …field)` holds it through the returned

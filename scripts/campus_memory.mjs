@@ -28,7 +28,7 @@ const args = {};
 const argv = process.argv.slice(2);
 for (let i = 0; i < argv.length; i += 2) args[argv[i].replace(/^--/, "")] = argv[i + 1];
 if (!args.url) {
-  console.error("usage: campus_memory.mjs --url <campus.html> [--settle 20] [--cpu-throttle 1] [--slot Morning] [--out mem.json]");
+  console.error("usage: campus_memory.mjs --url <campus.html> [--settle 20] [--cpu-throttle 1] [--slot Morning] [--cycles 2] [--desktop 1] [--chrome <path>] [--out mem.json]");
   process.exit(1);
 }
 const settle = Number(args.settle ?? 20) * 1000;
@@ -68,15 +68,18 @@ function frameRecorder() {
     };
     r.__timed = true;
   };
-  let last = performance.now();
+  let last = performance.now(), prev = null;
   const step = (t) => {
     hook();
+    // (this step runs before the walk's tick in a frame, so the render() calls since the last step were the last row's)
+    if (queries.length && prev) pending.push([prev, queries]);
+    queries = [];
     const s = window.__campusStage;
     const field = s?.field ? 2 : s?.fieldLoading ? 1 : 0;
     const row = [t, t - last, null, field];
     frames.push(row);
-    if (queries.length) pending.push([row, queries]);
-    queries = [];
+    if (frames.length > 20000) frames.splice(0, 10000); // (the recorder's own memory kept small: a few minutes of frames)
+    prev = row;
     last = t;
     // the timer results of earlier frames, as they arrive
     if (tq && pending.length) {
@@ -99,6 +102,15 @@ const stat = (xs) => {
   const q = (p) => v[Math.min(v.length - 1, Math.floor(p * v.length))];
   return { n: v.length, median: +q(0.5).toFixed(1), p95: +q(0.95).toFixed(1), max: +v[v.length - 1].toFixed(1) };
 };
+/** The frames from a to b (page ms). */
+const span = (frames, a, b) => frames.filter((f) => f[0] >= a && f[0] < b);
+/** The long tasks that started from a to b: how many, their sum and the longest (ms). */
+const tasks = (longTasks, a, b) => {
+  const t = longTasks.filter(([s]) => s >= a && s < b);
+  return { count: t.length, totalMs: Math.round(t.reduce((s, [, d]) => s + d, 0)), maxMs: Math.round(Math.max(0, ...t.map(([, d]) => d))) };
+};
+/** When the stage came in: the first frame from `at` on that saw it (its load's end, without the polling's delay). */
+const cameIn = (frames, at) => frames.find((f) => f[0] >= at && f[3] === 2)?.[0];
 
 await holdHeavyLock("campus_memory.mjs", { kind: "exclusive" }); // measures memory and time, so it runs alone on the Mac
 const { chromium } = await import("playwright");
@@ -117,6 +129,7 @@ const resident = () => {
     .map((l) => l.trim().match(/^(\d+)\s+(\d+)\s+(\d+)\s+(.*)$/)).filter(Boolean)
     .map(([, pid, ppid, rss, cmd]) => ({ pid: +pid, ppid: +ppid, mb: +rss / 1024, cmd }));
   const main = procs.find((p) => p.ppid === process.pid && p.cmd.includes("--remote-debugging-pipe"));
+  if (!main) return null; // (Chrome not found as Playwright starts it)
   const kids = procs.filter((p) => p.ppid === main?.pid);
   const sum = (type) => Math.round(kids.filter((p) => p.cmd.includes(`--type=${type}`)).reduce((s, p) => s + p.mb, 0));
   return { renderer: sum("renderer"), gpuProcess: sum("gpu-process") };
@@ -156,36 +169,32 @@ async function visit(name) {
 
     if (name === "on") {
       await page.waitForFunction(() => !!window.__campusStage.field, null, { timeout: 600000, polling: 100 });
-      const inAt = await page.evaluate(() => performance.now());
       await page.waitForTimeout(10000);
       // the frames from the walk up to 10 s after the stage came in, split by where the load was
       const [frames, longTasks] = await page.evaluate(() => [window.__frames, window.__longTasks]);
       const from = frames.findIndex((f) => f[3] === 1);
       const startAt = from >= 0 ? frames[from][0] : readyAt;
-      const span = (a, b) => frames.filter((f) => f[0] >= a && f[0] < b);
-      const tasks = (a, b) => {
-        const t = longTasks.filter(([s]) => s >= a && s < b);
-        return { count: t.length, totalMs: Math.round(t.reduce((s, [, d]) => s + d, 0)), maxMs: Math.round(Math.max(0, ...t.map(([, d]) => d))) };
-      };
+      const inAt = cameIn(frames, startAt);
       const before = [Math.max(readyAt, startAt - 10000), startAt];
       res.load = {
         startAfterReadyS: +((startAt - readyAt) / 1000).toFixed(1),
         loadS: +((inAt - startAt) / 1000).toFixed(1),
-        before: { frameMs: stat(span(...before).map((f) => f[1])), longTasks: tasks(...before) },
-        loading: { frameMs: stat(span(startAt, inAt).map((f) => f[1])), longTasks: tasks(startAt, inAt) },
-        after10s: { frameMs: stat(span(inAt, inAt + 10000).map((f) => f[1])), longTasks: tasks(inAt, inAt + 10000) },
-        worst: span(startAt, inAt + 2000).sort((a, b) => b[1] - a[1]).slice(0, 5).map((f) => ({ atS: +((f[0] - startAt) / 1000).toFixed(2), ms: Math.round(f[1]) })),
+        before: { frameMs: stat(span(frames, ...before).map((f) => f[1])), longTasks: tasks(longTasks, ...before) },
+        loading: { frameMs: stat(span(frames, startAt, inAt).map((f) => f[1])), longTasks: tasks(longTasks, startAt, inAt) },
+        after10s: { frameMs: stat(span(frames, inAt, inAt + 10000).map((f) => f[1])), longTasks: tasks(longTasks, inAt, inAt + 10000) },
+        worst: span(frames, startAt, inAt + 2000).sort((a, b) => b[1] - a[1]).slice(0, 5).map((f) => ({ atS: +((f[0] - startAt) / 1000).toFixed(2), ms: Math.round(f[1]) })),
       };
       console.log(`[${name}] the stage in ${res.load.loadS} s:`, JSON.stringify(res.load));
       stageView = await page.evaluate(() => {
-        const s = window.__campusStage, THREE_box = s.field.group;
-        // (the stage's box, from the world matrices of what it draws)
+        const s = window.__campusStage, group = s.field.group;
+        // (the stage's box, from the world matrices of what it draws; an InstancedMesh's box covers its instances)
         const min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
-        THREE_box.updateMatrixWorld(true);
-        THREE_box.traverse((o) => {
+        group.updateMatrixWorld(true);
+        group.traverse((o) => {
           if (!o.geometry) return;
-          o.geometry.computeBoundingBox?.();
-          const b = o.geometry.boundingBox;
+          if (o.isInstancedMesh) o.computeBoundingBox();
+          else o.geometry.computeBoundingBox?.();
+          const b = o.isInstancedMesh ? o.boundingBox : o.geometry.boundingBox;
           if (!b) return;
           for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {
             const e = o.matrixWorld.elements;
@@ -211,18 +220,24 @@ async function visit(name) {
     const views = async (label) => {
       for (const view of ["start", "stage"]) {
         if (view === "stage" && !stageView) continue;
-        await page.evaluate(([view, v]) => {
+        const ok = await page.evaluate(([view, v]) => {
           const s = window.__campusStage;
-          if (view === "start") return void s.setFreeCam(false);
-          s.setFreeCam(true);
+          if (view === "start") return s.setFreeCam(false);
+          if (!s.setFreeCam(true)) return false; // (a minigame or a show has the camera)
           s.camera.position.set(...v.at);
           s.freeCam = { yaw: v.yaw, pitch: v.pitch };
+          return true;
         }, [view, stageView]);
+        if (!ok) {
+          console.warn(`[${name}] ${label}: no free camera, so no stage view`);
+          continue;
+        }
         await page.waitForTimeout(3000);
-        const from = await page.evaluate(() => window.__frames.length);
-        await page.waitForFunction((n) => window.__frames.length >= n + 120, from, { timeout: 120000 });
+        const from = await page.evaluate(() => performance.now());
+        await page.waitForFunction((t) => window.__frames.filter((f) => f[0] > t).length >= 121, from, { timeout: 120000 });
         await page.waitForTimeout(500); // (the timer results of the last frames)
-        const [rows, d] = await page.evaluate((n) => [window.__frames.slice(n, n + 120), window.__campusStage.diagnostics()], from);
+        // (121 rows: the 120 frames after `from`, each row's GPU time arriving with the next)
+        const [rows, d] = await page.evaluate((t) => [window.__frames.filter((f) => f[0] > t).slice(0, 120), window.__campusStage.diagnostics()], from);
         const s = {
           label, view,
           frameMs: stat(rows.map((f) => f[1])),
@@ -260,16 +275,15 @@ async function visit(name) {
         const at = await page.evaluate((on) => (window.__campusStage.calendar.setBloomGardenParty(on), performance.now()), on);
         if (on) {
           await page.waitForFunction(() => !!window.__campusStage.field, null, { timeout: 600000, polling: 100 });
-          const inAt = await page.evaluate(() => performance.now());
           await page.waitForTimeout(2000);
           const [frames, longTasks] = await page.evaluate(() => [window.__frames, window.__longTasks]);
-          const span = frames.filter((f) => f[0] >= at && f[0] < inAt + 2000);
-          const t = longTasks.filter(([s]) => s >= at && s < inAt + 2000);
+          const inAt = cameIn(frames, at);
+          const rows = span(frames, at, inAt + 2000);
           const l = {
             loadS: +((inAt - at) / 1000).toFixed(2),
-            frameMs: stat(span.map((f) => f[1])),
-            longTasks: { count: t.length, totalMs: Math.round(t.reduce((s, [, d]) => s + d, 0)), maxMs: Math.round(Math.max(0, ...t.map(([, d]) => d))) },
-            over50ms: span.filter((f) => f[1] > 50).length,
+            frameMs: stat(rows.map((f) => f[1])),
+            longTasks: tasks(longTasks, at, inAt + 2000),
+            over50ms: rows.filter((f) => f[1] > 50).length,
           };
           res.toggleLoads.push(l);
           console.log(`[${name}] load from the switch:`, JSON.stringify(l));
@@ -310,6 +324,6 @@ for (const [name, p] of Object.entries(out.pages)) {
     const a = p.samples.find((s) => s.label === label && s.view === "start");
     const b = p.samples.find((s) => s.label === label && s.view === "stage");
     const fr = (s) => (s ? `${s.drawCalls}, ${(s.triangles / 1e3).toFixed(0)}k, ${s.gpuMs?.median ?? "–"} (p95 ${s.gpuMs?.p95 ?? "–"})` : "");
-    console.log(`| ${name} | ${label} | ${f(a.totalMB)} | ${f(a.jsMB)} | ${f(a.gpuMB)} (${f(a.texMB)}) | ${a.resident.renderer} / ${a.resident.gpuProcess} | ${fr(a)} | ${fr(b)} |`);
+    console.log(`| ${name} | ${label} | ${f(a.totalMB)} | ${f(a.jsMB)} | ${f(a.gpuMB)} (${f(a.texMB)}) | ${a.resident ? `${a.resident.renderer} / ${a.resident.gpuProcess}` : "–"} | ${fr(a)} | ${fr(b)} |`);
   }
 }
