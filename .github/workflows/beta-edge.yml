@@ -55,7 +55,8 @@ jobs:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
           VITE_REMOTE_ASSET_PREFIXES: ""
         run: |
-          VITE_BETA_SHA="$(git rev-parse --short HEAD)" npm run build
+          # 12 characters, as deploy-site.sh: the two builds must name their files alike
+          VITE_BETA_SHA="$(git rev-parse HEAD | cut -c1-12)" npm run build
           test -f dist/index.html && test -f dist/data/catalog.json
       # production only from `beta` (a hand run on another branch builds and stops here)
       - name: Deploy
