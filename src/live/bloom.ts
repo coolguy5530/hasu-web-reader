@@ -102,6 +102,13 @@ function pass(fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
  * writes the result to the canvas viewport the renderer has set. One per view, since the passes
  * size their targets from the view (the game's Screen.width/height).
  */
+/** A depth texture with the stencil (the toon materials use it; without the stencil format, the multisampled depth doesn't resolve either: StoryPost's). */
+export function depthStencilTexture(): THREE.DepthTexture {
+  const t = new THREE.DepthTexture(1, 1, THREE.UnsignedInt248Type);
+  t.format = THREE.DepthStencilFormat;
+  return t;
+}
+
 export class InspixBloom {
   /**
    * The scene, rendered as it would go to the canvas (see constructor): the game's HDR camera target,
@@ -125,7 +132,21 @@ export class InspixBloom {
     this.source = InspixBloom.makeSource(format);
   }
 
-  private static makeSource({ samples, noAlpha }: { samples: number; noAlpha: boolean }): THREE.WebGLRenderTarget {
+  /** The scene pass's depth (`useDepth`), or null. */
+  get depthTexture(): THREE.DepthTexture | null {
+    return this.source.depthTexture;
+  }
+
+  /** Keep the scene pass's depth as a texture, resolved from its samples (a depth of field drawn after: the campus walk's talks), or not. */
+  useDepth(on: boolean) {
+    if (on === !!this.source.depthTexture) return;
+    this.source.dispose();
+    this.source = InspixBloom.makeSource(this.format, on);
+    this.width = this.height = 0;
+    this.checked = false;
+  }
+
+  private static makeSource({ samples, noAlpha }: { samples: number; noAlpha: boolean }, depth = false): THREE.WebGLRenderTarget {
     const source = new THREE.WebGLRenderTarget(1, 1, {
       type: THREE.HalfFloatType,
       ...(noAlpha ? { format: THREE.RGBFormat, internalFormat: "R11F_G11F_B10F" as const } : {}),
@@ -133,9 +154,10 @@ export class InspixBloom {
       samples,
       depthBuffer: true,
       stencilBuffer: true,
-      // only the colour is read after the scene pass: the multisampled depth and stencil are dropped after it (since
-      // r186 three keeps them unless told to, even when they aren't resolved)
-      resolveDepthBuffer: false,
+      // only the colour is read after the scene pass (and, asked for, the depth): the multisampled depth and stencil are
+      // dropped after it (since r186 three keeps them unless told to, even when they aren't resolved)
+      ...(depth ? { depthTexture: depthStencilTexture() } : {}),
+      resolveDepthBuffer: depth,
       resolveStencilBuffer: false,
       storeMultisampledDepthBuffer: false,
       storeMultisampledStencilBuffer: false,
@@ -219,9 +241,10 @@ export class InspixBloom {
       const gl = renderer.getContext();
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
         console.warn("[live] bloom: R11F_G11F_B10F target incomplete, using RGBA16F");
+        const depth = !!this.source.depthTexture;
         this.source.dispose();
         this.format = { ...this.format, noAlpha: false };
-        this.source = InspixBloom.makeSource(this.format);
+        this.source = InspixBloom.makeSource(this.format, depth);
         this.width = this.height = 0;
         this.setSize(Math.max(1, Math.floor(viewW * pr)), Math.max(1, Math.floor(viewH * pr)));
         renderer.setRenderTarget(this.source);
