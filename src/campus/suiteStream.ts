@@ -154,9 +154,22 @@ export interface Switch {
  */
 interface Guest {
   slot: string;
+  /** Its box (the stairwell's, from the corridor: it shares x and z with it), or null. */
+  bounds: RoomMeta["bounds"] | null;
   frame: Frame;
   away: StairsAway;
   layout: SolvedSuite;
+}
+
+/** She's in another room: it, and how to turn her onto it from the old one (`before` and `after`: their frames in one space). */
+function switched(room: LoadedRoom, ground: Ground, before: Frame, after: Frame): Switch {
+  return {
+    room, ground,
+    toNew: (x, y, z, yaw) => {
+      const s = localToSuite(before, x, y, z, yaw), l = suiteToLocal(after, s.x, s.y, s.z, s.yaw);
+      return { x: l.x, y: l.y, z: l.z, yaw: l.yaw };
+    },
+  };
 }
 
 export class SuiteStream {
@@ -168,6 +181,8 @@ export class SuiteStream {
   private handoffGuard: { at: number; cleared: boolean } | null = null;
   /** E at the stairs' teleport door while the room across isn't here: it's asked for at once. */
   private guestForced = false;
+  /** Each suite's layout, solved once (the dorm's two, again at every hand-off otherwise). */
+  private layouts = new Map<string, SolvedSuite>();
   private rooms = new Map<string, StreamRoom>();
   private doors: StreamDoor[] = [];
   private active: string;
@@ -232,7 +247,10 @@ export class SuiteStream {
   get suiteId() { return this.suite; }
   /** A suite's layout (the reference's `_layout`), its warnings told once. */
   private solve(suiteId: string): SolvedSuite {
+    const known = this.layouts.get(suiteId);
+    if (known) return known;
     const layout = solveSuite(suiteId, this.manifest);
+    this.layouts.set(suiteId, layout);
     if (layout.warnings.length) console.warn(`[campus] suite ${suiteId}: ${layout.warnings.join("; ")}`);
     return layout;
   }
@@ -243,6 +261,7 @@ export class SuiteStream {
   private buildDoors() {
     for (const d of this.doors) this.unmake(d);
     this.doors = [];
+    this.doorFrames.clear();
     for (const d of this.layout.doors) {
       const spec = doorSpec(d.id, d.world.w ?? Math.min(d.a.w, d.b.w));
       this.doors.push({
@@ -257,7 +276,10 @@ export class SuiteStream {
       if (other) this.stairs.set(slot, other);
     }
     const away = stairsAway(this.suite), mine = away && this.layout.placed[away.mine];
-    this.guest = away && mine ? { slot: away.theirs, frame: guestFrame(away, mine), away, layout: this.solve(away.otherSuite) } : null;
+    this.guest = away && mine ? {
+      slot: away.theirs, frame: guestFrame(away, mine), away, layout: this.solve(away.otherSuite),
+      bounds: this.manifest.scenes.find((s) => s.id === this.sceneFor(away.theirs))?.bounds ?? null,
+    } : null;
     if (this.guest) {
       // (drawn with the room at the stairs, as a flight's two rooms are)
       this.stairs.set(this.guest.away.mine, this.guest.slot);
@@ -621,6 +643,7 @@ export class SuiteStream {
       if (this.rooms.get(slot) === room) this.rooms.delete(slot);
       this.failed.set(slot, performance.now());
       for (const d of this.doors) if (d.aSlot === slot || d.bSlot === slot) d.forced = false;
+      if (slot === this.guest?.slot) this.guestForced = false;
       console.warn(`[campus] ${meta.name} didn't load beside the room she's in`, e);
     });
   }
@@ -718,7 +741,7 @@ export class SuiteStream {
     if (!g || this.active !== g.away.mine) return null;
     const inZone = inHandoffZone(g.away, her.x, her.y, her.z);
     if (g.away.dir === "up") return { inZone, near: true };
-    const b = this.manifest.scenes.find((s) => s.id === this.sceneFor(g.slot))?.bounds;
+    const b = g.bounds;
     const dx = b ? Math.max(b.min[0] - her.x, 0, her.x - b.max[0]) : 0, dz = b ? Math.max(b.min[2] - her.z, 0, her.z - b.max[2]) : 0;
     return { inZone, near: Math.hypot(dx, dz) < STAIR_APPROACH };
   }
@@ -766,6 +789,8 @@ export class SuiteStream {
     const active = this.rooms.get(this.active);
     if (active) active.lastUsed = t;
     for (const d of this.doors) if (d.forced && this.passable(d)) d.forced = false;
+    // (asked for at the stairs' end: done once it's here, or once she's left the room at the stairs)
+    if (this.guestForced && (!this.guest || this.ready(this.guest.slot) || this.active !== this.guest.away.mine)) this.guestForced = false;
     if (t - this.planAt > PLAN_MS) {
       this.planAt = t;
       this.plan(you, clear);
@@ -814,8 +839,9 @@ export class SuiteStream {
       this.handoffGuard = null;
     }
     if (!hand.inZone || !this.ready(g.slot)) return null;
-    this.handoffGuard = { at: t, cleared: false };
-    return this.promote();
+    const sw = this.promote();
+    if (sw) this.handoffGuard = { at: t, cleared: false };
+    return sw;
   }
   /**
    * The suite across the stairs becomes hers (the reference's `_promoteGuest`): of the suite she's leaving only the room at
@@ -833,13 +859,7 @@ export class SuiteStream {
     this.buildDoors();
     this.reframe();
     this.placeAll();
-    return {
-      room: room.loaded, ground: room.ground,
-      toNew: (x, y, z, yaw) => {
-        const s = localToSuite(before, x, y, z, yaw), l = suiteToLocal(after, s.x, s.y, s.z, s.yaw);
-        return { x: l.x, y: l.y, z: l.z, yaw: l.yaw };
-      },
-    };
+    return switched(room.loaded, room.ground, before, after);
   }
 
   /** She's walked into another room: it's the one she's in now, and everything turns round onto it. */
@@ -852,13 +872,7 @@ export class SuiteStream {
     for (const d of this.doors) if (d.aSlot !== slot && d.bSlot !== slot) d.forced = false; // (asked for from the room she's left)
     this.reframe();
     this.placeAll();
-    return {
-      room: room.loaded, ground: room.ground,
-      toNew: (x, y, z, yaw) => {
-        const s = localToSuite(before, x, y, z, yaw), l = suiteToLocal(after, s.x, s.y, s.z, s.yaw);
-        return { x: l.x, y: l.y, z: l.z, yaw: l.yaw };
-      },
-    };
+    return switched(room.loaded, room.ground, before, after);
   }
 
   /** The room she's in, as a slot of the suite. */

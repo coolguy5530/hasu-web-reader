@@ -717,7 +717,7 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   flights of the club stairs into the hallway and down again, and from the classroom corridor up to the rooftop door's
   porch (y 3.47) and back, switching rooms once each way. Seen and left: going down a flight, the follow camera behind
   her at her head's height sits just above the floor she left, which hides her body at the landing (the 2F hallway's
-  own stairs, teleport doors, show the same); by the school stairs the corridor's model ends (no ceiling, a blank wall:
+  own stairs, teleport doors, show the same; #992); by the school stairs the corridor's model ends (no ceiling, a blank wall:
   the reference's closures, below).
 - **The dorm's stairs** (part 3, 2026-12-31; `stairs.ts`): its two floors are two suites (1F: the lounge, the entrance,
   the stairs room; 2F: the corridor and the members' rooms), joined by `STAIR_HANDOFFS`, the reference's stair hand-off.
@@ -738,7 +738,7 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   across is here; E while it isn't asks for it at once. Checked 2026-12-31 on a phone-sized page (390 × 844): from the
   stairs room's foot up to the corridor and along it, handed over on the landing; from the corridor down to the stairs'
   foot and on through L14 into the lounge, and back up. Seen and left: in a doorway's picture she's drawn paler than
-  in the room (since part 1).
+  in the room (since part 1; #991), and going down a flight the camera sits as on the open stairs (#992).
 - **Not yet** (item 26's next parts): the campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
   game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
   Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`.
