@@ -1089,6 +1089,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and day
   // Applies cleanly to real CampusCalendar + CampusSchedule and calls walkAs when playing someone else
   const calendar = new CampusCalendar();
   const schedule = new CampusSchedule();
+  calendar.setSeason("winterDec"); // (the walk starts in April since 2026-12-30)
   schedule.setPinned("Night");
   assert.equal(calendar.season, "winterDec");
   assert.equal(schedule.slot, "Night");
@@ -1119,6 +1120,7 @@ test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (spring), and day
 
   // While walk.busy -> skips season & walkAs cleanly without throwing
   const calendarBusy = new CampusCalendar();
+  calendarBusy.setSeason("winterDec");
   const res3 = applyQuestEnvironment(target, {
     busy: true,
     playingCid: 1032,
