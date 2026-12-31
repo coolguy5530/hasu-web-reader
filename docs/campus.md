@@ -76,8 +76,9 @@ months on the campus"). The game has no campus by day: stage 38 is its December 
   it), where stage 38's night dome is and as large (its bounds: the centre across, the bottom), its texture × the hour's
   colour (蓮を散歩's middle band of the sky against noon's), by day only.
 - **Spring's blossom** (`blossom.ts`, `blossomLook.ts`): in April and March, at any hour, a cherry tree at each of
-  蓮を散歩's 29 (planted on the walk's ground: the lowest upward-facing surface under each, `Ground.groundUnder`; all 29 stand on
-  stage 38), each a crown of seven of stage 33's dense sprays rooted together 3.6 m up (one standing and one hanging at
+  蓮を散歩's 29 (brought from the reference's space by its 6.3 m shift, `toWalk`: so they stand in the gate road's beds and
+  on the bank by the steps as there, #860; planted on the walk's ground: the lowest upward-facing surface under each,
+  `Ground.groundUnder`; all 29 stand on stage 38), each a crown of seven of stage 33's dense sprays rooted together 3.6 m up (one standing and one hanging at
   1.7×, five leaning 80° out at 1.9×, each turned at random: a seeded mulberry32, as the Unity walk's System.Random(38)
   doesn't replay here), drawn as one `BatchedMesh` (203 sprays, 1.44 M vertices) with the sprays' own lightbake material
   (stage 33's bake, not relit, as the Unity walk draws it). Stage 04's own petal system (`live/stage-fx/3d_stage_04.json`,

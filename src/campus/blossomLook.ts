@@ -8,7 +8,9 @@ import type { SystemJson } from "../live/particles";
 
 /**
  * Where 蓮を散歩 stood its cherry trees (its scene's `sakura` instances, x turned into stage 38's Unity frame): both sides
- * of the gate road, the gate, the road past the courtyard and the school's steps.
+ * of the gate road, the gate, the road past the courtyard and the school's steps. In the reference's space, as the Unity
+ * walk's list has them: blossom.ts brings them into the walk's (`toWalk`, 6.3 m along z), which stands them in the gate
+ * road's beds and on the bank by the steps, as the reference does (#860).
  */
 export const CHERRY_TREES: readonly [number, number][] = [
   [6.99, 6.15], [-7.8, 7.51], [-8.13, 9.95], [7.05, 10.09], [-8.1, 13.22], [7.26, 14.7],
