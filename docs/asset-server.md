@@ -121,6 +121,12 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
                                   and the same five ASTC files as a costume (<propId>_astc.glb, _astc_lo,
                                   _astc_mip0, _astc_lo256, _astc_top256: export_astc.py) except for the
                                   4 sets with the venues' lightbake shaders
+  ppadv-campus/<setId>/           the campus walk's copies of the 7 story courtyard and gate sets it lays on stage 38
+                                  (139, 153, 154, 157; 164, 165, 166), all six files of each, without the pieces it never
+                                  draws (scripts/make_campus_story_sets.py, a side quest on the beta only: its code and
+                                  docs/campus.md "The story ground" are on beta-slice/campus-walk). 42 files, 1.2 GB raw;
+                                  uploaded 2026-12-31 with the user's OK (#860's follow-up). A gate set loses 59% of its
+                                  triangles; a spring day downloads 56.2 → 42.7 MB on a phone
   motions/mot_00_NNNNN.glb        2,533 body animations (scripts/export_motions.py)
   motion_thumbs/<motionId>.webp   the character viewer's motion thumbnails (2026-12-18): 12 frames a second of the
                                   motion (8 to 36) in one strip of 96×120 frames, rendered in the viewer
@@ -782,7 +788,7 @@ Paths in the bucket aren't versioned, so the URLs are:
   Only file paths are versioned (the last segment has an extension). Code that derives a sibling URL
   from an asset URL must keep the query (`x.glb?v=…` → `x_materials.json?v=…`). The module
   puts the beta lane's folders (`live/sifas-*`, `live/idol-stage/`, `live/campus-hud/`, `live/campus-mirror/`,
-  `live/campus-day/`) in
+  `live/campus-day/`, `3d/ppadv-campus/`) in
   `src/assetVersionsBeta.ts` instead, which only the beta build and dev servers read (docs/beta.md, #310), and the gacha's
   (`gacha/`) and the MV player's (`pjsk/mv/`, `pjsk/ui/`, 2,545 entries) in tables of their own that only their pages
   register (`addAssetVersions`: `src/gacha/versions.ts`, `src/mv/versions.ts`). The campus walk's web build

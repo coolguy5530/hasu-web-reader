@@ -439,6 +439,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The streamed reference campus on real phones** (#929) (2026-12-31, #857): checked only in headless Chrome on an M5 Max
   (390 × 844 with touch: 219 draws and 0.99 M triangles at the gate road against stage 38's 151 and 0.55 M); the frame rate,
   GPU memory and the first frames after it comes in on an iPhone and an Android phone.
+- **The Bloom Garden Party stage and festival 6.3 m off** (#956) (2026-12-31, #860's follow-up): #914's port takes them
+  from the Unity walk's `make_bgp.py` export and `FieldStage.Origin`, which apply the reference's 1.28 m but not its 6.3 m
+  along z (reported there as hasu-campus #217); re-convert once that's fixed, or apply `toWalk`'s z on load.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
