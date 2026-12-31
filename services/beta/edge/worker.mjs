@@ -172,3 +172,5 @@ export function createHandler({ testerIdsFor = new Map() } = {}) {
 }
 
 export default { fetch: createHandler() };
+
+// (preview smoke test, #912: this PR is closed without landing)
