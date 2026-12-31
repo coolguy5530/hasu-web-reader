@@ -4,7 +4,7 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createLightbakeMaterial } from "../live/stageLighting";
 import { VenueEffects, type EffectsTimelineJson } from "../live/timelineEffects";
 import type { Ground } from "./ground";
-import { CHERRY_TREES, CROWN, crown, petalSystem, seeded } from "./blossomLook";
+import { CHERRY_TREES, CROWN, cherryTrees, crown, petalSystem, seeded } from "./blossomLook";
 
 /**
  * Spring's blossom on the campus (the Unity walk's `CampusDaylight.Plant` and `Petal`; docs/data-not-from-the-dump.md,
@@ -50,19 +50,19 @@ export class CampusBlossom {
     const random = seeded(38);
     const roots: [number, number, number][] = [];
     const m = new THREE.Matrix4(), place = new THREE.Matrix4(), q = new THREE.Quaternion();
-    for (const [x, z] of CHERRY_TREES) {
-      // (stage 38's Unity x is the page's -x)
+    for (const { x, z } of cherryTrees()) {
       // (each tree's turns drawn whether it's planted or not, so a tree left out doesn't turn the rest)
       const sprays = crown(random);
-      const y = ground.groundUnder(-x, z, 30, 60);
+      const y = ground.groundUnder(x, z, 30, 60);
       if (y === null) continue;
-      roots.push([x, y + CROWN.up, z]);
+      // (the petals' emitters in stage 38's Unity frame: the page's x mirrored)
+      roots.push([-x, y + CROWN.up, z]);
       const ids: number[] = [];
-      this.planting.push({ x: -x, z, ids });
+      this.planting.push({ x, z, ids });
       for (const s of sprays) {
         // glTF's mirrored frame (setUnityLocalTransform): the rotation (x, -y, -z, w)
         q.set(s.rotation.x, -s.rotation.y, -s.rotation.z, s.rotation.w);
-        place.compose(new THREE.Vector3(-x, y + CROWN.up, z), q, new THREE.Vector3(s.scale, s.scale, s.scale));
+        place.compose(new THREE.Vector3(x, y + CROWN.up, z), q, new THREE.Vector3(s.scale, s.scale, s.scale));
         const id = trees.addInstance(geometryIds[s.spray]);
         trees.setMatrixAt(id, m.copy(place));
         ids.push(id);

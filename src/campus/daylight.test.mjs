@@ -78,9 +78,15 @@ test("the lightbake shader still has the lines daylight.ts adds to", () => {
 });
 
 test("spring's crowns: seven sprays, one standing, one hanging, five leaning 80° out round it (CampusDaylight.Plant)", async () => {
-  const { CHERRY_TREES, crown, petalSystem, seeded } = await import("./blossomLook.ts");
+  const { CHERRY_TREES, cherryTrees, crown, petalSystem, seeded } = await import("./blossomLook.ts");
   const THREE = await import("three");
   assert.equal(CHERRY_TREES.length, 29);
+  // where the walk plants them: x mirrored, 6.3 m along +z (#860): the gate road's in its beds (z 10.44–57.08), the last
+  // on the bank by the steps
+  const at = cherryTrees();
+  near(at[0].x, -6.99), near(at[0].z, 12.45);
+  near(at[28].x, 1.8), near(at[28].z, 77);
+  for (const t of at.slice(0, 22)) assert.ok(t.z > 10.44 && t.z < 57.08, `${t.z} in the beds`);
   const c = crown(seeded(38));
   assert.deepEqual(c.map((s) => s.spray), [0, 1, 0, 1, 0, 1, 0]);
   assert.deepEqual(c.map((s) => s.scale), [1.7, 1.7, 1.9, 1.9, 1.9, 1.9, 1.9]);
