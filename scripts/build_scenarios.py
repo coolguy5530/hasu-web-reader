@@ -172,8 +172,13 @@ def normalize_bgm_id(raw_bgm: str) -> str:
 
 
 def parse_vec(s: str, default: list[float]) -> list[float]:
+    """A comma-separated operand. A Vector3 one may have two numbers, z 0: the game's
+    StoryScriptConverter.TryVector3Parse (RVA 0x41627C4) takes 2 or 3 (10400404's
+    `[キャラ移動 吟子 -0.8,-1.25]` seats her at z 0)."""
     try:
         parts = [float(x) for x in s.split(",")]
+        if len(default) == 3 and len(parts) == 2:
+            return parts + [0.0]
         return parts if len(parts) == len(default) else default
     except Exception:
         return default

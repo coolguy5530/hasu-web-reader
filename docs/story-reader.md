@@ -596,6 +596,11 @@ Commands `scripts/build_scenarios.py` handles:
   arguments are single-space separated (an empty speaker leaves two spaces, 10300401). All 71 (55 live) have a
   `viewSec`; until 2026-12-16 it was shown as text (`～♪ 5`) and nothing waited, so the montage shots after it ran at once
   (103 Episode 15 Part 6 lines 10–13).
+- **Vectors**: a comma-separated operand is a Vector3 with two or three numbers; with two, z is 0
+  (`StoryScriptConverter.TryVector3Parse`, 5.1.0 RVA 0x41627C4; any other count fails). 104 Episode 4 Part 4 seats five
+  members with `[キャラ移動 吟子 -0.8,-1.25]`, and 34 light rotations in 3 scripts are `0.0,0` / `0.180,0` (the latter
+  is (0.18°, 0, 0)). Until 2026-12-30 the build put those members at (0, −1, −2), behind the camera, so Kaho's line 14
+  and Ginko's line 41 showed only the sliding doors.
 
 The game's story is one timeline. Voiced messages don't block (`MessageCommand.IsWaitPlayEnd`,
 RVA 0x413A9C0, returns false); only `待機` (`WaitCommand`) and fades with `完了待ち`
