@@ -29,6 +29,8 @@ export interface MinigameHost {
   readonly player: CampusMember;
   /** A member's names (English, and as the story's message window writes them), from the walk's data; null if it hasn't her. */
   member?(cid: number): { en: string; ja: string | null } | null;
+  /** A phone (low memory): the smaller pictures, details hidden nearer (the lake's: referenceOutdoor.ts). */
+  readonly coarse?: boolean;
   /** Whether something over the game has the keys (a menu or list open, a talk): the game's are off. */
   menuOpen(): boolean;
   /** Back to the campus (Esc, or Back on the result). */

@@ -455,6 +455,9 @@ export class CampusStage {
         const d = self.npcs.find((n) => n.data.cid === cid)?.data;
         return d ? { en: d.name, ja: d.ja } : null;
       },
+      get coarse() {
+        return self.lowMemory;
+      },
       // (a list or the map opened over the game has the keys)
       menuOpen: () => self.walk.top !== "minigame",
       leave: () => self.leaveMinigame(),
