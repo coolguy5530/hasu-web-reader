@@ -149,6 +149,12 @@ laid on the campus walk"): one campus, no separate story areas.
   the plaza before the stage, down the steps to the courtyard (y −4.5 to −6.7), the cafeteria and gym fronts (−7.2,
   −10.3), the outdoor stage (−9.9), the parking lot and 2nd music hall (1.0) and the track (−16.6). The hedge down the
   gate road (`seimon_bush`, low cross planes) is a wall.
+- **Steps eased** (since 2026-12-30): the floor under her moves a stair at a time, in one frame, so the camera (aimed
+  at her hips) jumped 19 cm a step on the School Stairs. Her stand still takes the floor's height (`moveTo`), but her
+  costume eases onto it with Unity's `SmoothDamp` (0.1 s; `STEP_EASE_S` in `member.ts`), and the camera follows the
+  eased hips: at most 6.6 cm a frame on the same stairs (headless Chrome, 2026-12-30). Being set down somewhere new
+  (`placeAt`: doors, jumps, the debug teleport) doesn't ease. This is the walk's own, not the game's (it has no walk) or
+  the Unity walk's (its follow camera doesn't ease).
 - **Gaits** (since 2026-12-30, the port's item 2: the Unity walk's `CampusMember`): 5.1.0 has no looping 3D walk of its
   own (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`), so the walk and run are story motions'
   own loops, which walk and run in place and close without a seam: `mot_00_40420@l` (歩く, Kaho's in 105-ep12-part13,
