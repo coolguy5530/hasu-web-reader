@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { setToonLighting } from "../../../engine/gameToonMaterial";
 import { warmUp } from "../../../engine/gpuWarmup";
+import { Occluders, seeThrough } from "../../occluders";
 import { ReferenceOutdoor } from "../../referenceOutdoor";
 import { HORIZON, LAKE_SUN, inLake } from "./lakeParts.ts";
 
@@ -16,7 +17,11 @@ import { HORIZON, LAKE_SUN, inLake } from "./lakeParts.ts";
 export class LakePlace {
   private ray = new THREE.Raycaster();
 
-  private constructor(readonly outdoor: ReferenceOutdoor) {}
+  private constructor(
+    readonly outdoor: ReferenceOutdoor,
+    /** Its solid pieces in one tree (not see-through or blended), for the camera's pull-in. */
+    private solid: Occluders | null,
+  ) {}
 
   /** The lake, loaded and in `scene` (its programs compiled: warmed with `renderer` and `camera`), or null. */
   static async load(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, coarse: boolean, signal: AbortSignal): Promise<LakePlace | null> {
@@ -29,7 +34,8 @@ export class LakePlace {
       // the lake's, which defines HAS_NORMAL itself: #900)
       await warmUp(renderer, out.group, camera, scene, { stop: () => signal.aborted });
       if (signal.aborted) return null;
-      const lake = new LakePlace(out);
+      const solid = Occluders.fromMeshes([out.group], (m) => !seeThrough(m) && !(Array.isArray(m.material) ? m.material : [m.material]).some((x) => x.transparent));
+      const lake = new LakePlace(out, solid);
       out = null;
       return lake;
     } catch (e) {
@@ -51,17 +57,15 @@ export class LakePlace {
   }
 
   /**
-   * The camera pulled in where a piece of the lake stands between it and her head (the walk's FollowCamera: its sphere
-   * cast from her head, here a ray, and the camera 0.1 m short of what it meets, at least 0.4 m out): `eye` moved.
+   * The camera pulled in where a solid piece of the lake stands between it and her head (the walk's FollowCamera: its
+   * sphere cast from her head, here a ray through one tree, and the camera 0.1 m short of what it meets, at least 0.4 m
+   * out): `eye` moved.
    */
   pullIn(head: THREE.Vector3, eye: THREE.Vector3) {
-    const to = eye.clone().sub(head);
-    const far = to.length();
-    if (far < 1e-3) return;
-    this.ray.set(head, to.divideScalar(far));
-    this.ray.far = far;
-    const hit = this.ray.intersectObject(this.outdoor.group, true)[0];
-    if (hit) eye.copy(head).addScaledVector(to, Math.max(0.4, hit.distance - 0.1));
+    const hit = this.solid?.hit(head, eye) ?? null;
+    if (hit === null) return;
+    const to = eye.clone().sub(head).normalize();
+    eye.copy(head).addScaledVector(to, Math.max(0.4, hit - 0.1));
   }
 
   /** The lake's light on the members (the Unity walk's LakePlace.Light: the reference's day), and its horizon behind. */
@@ -76,6 +80,7 @@ export class LakePlace {
   }
 
   dispose() {
+    this.solid?.dispose();
     this.outdoor.dispose();
   }
 }

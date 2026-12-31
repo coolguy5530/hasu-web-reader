@@ -6,9 +6,9 @@ import { useLiveLighting } from "../../../live/memberToon";
 import { assetUrl } from "../../../remoteAssets";
 import type { CharacterItemState, PropState } from "../../../types/scenario";
 import { CampusMinigame, loadStoryScene, registerMinigame } from "../frame";
-import { saveBest, type MinigameKeys } from "../frameParts";
+import { readBest, saveBest, type MinigameKeys } from "../frameParts";
 import { C } from "../hud/hudKit";
-import { GAP, HudStore, NOTE, Watched, key, number, stopwatch, words } from "../hud/hudStore";
+import { HudStore, NOTE, Watched, key, number, stopwatch, words } from "../hud/hudStore";
 import { RaftRound, TIRED, rank, type RaftPhase } from "../raftRules";
 import { StoryProps, attachItem } from "../storyProps";
 import { LakePlace } from "../lake/lakePlace";
@@ -248,7 +248,8 @@ export class RaftParty extends CampusMinigame {
     this.hud.scoreText("TIME", stopwatch(r.time));
     this.hud.clock(`${Math.max(0, r.left).toFixed(0)} m`, false);
     this.hud.counter(r.capsizes > 0 ? `CAPSIZED ${r.capsizes}` : null);
-    if (phase === "Floating") this.hud.hint(words("Tap"), key("Space", true), words("fast"), GAP, words("Climb on"));
+    // (a key's words after it are its button's on a touch screen: Climb on, pulsing)
+    if (phase === "Floating") this.hud.hint(words("Tap fast"), key("Space", true), words("Climb on"));
     else if (phase === "Paddling") this.hud.hint(key("A"), key("D"), words("Paddle"));
     else this.hud.hint();
     if (phase === "Paddling" && r.strokes > 0) this.hud.tip(TIP_SIDES, "Switch sides each stroke");
@@ -267,7 +268,9 @@ export class RaftParty extends CampusMinigame {
     this.drop("wake");
     this.drop("oar"); // (gone under with her, as the scene takes her broken branch)
     this.act(FLOAT);
-    const at = this.host.player.position.clone();
+    // (on the water where she went in: this frame still stands her on the raft)
+    const p = this.host.player.position;
+    const at = new THREE.Vector3(p.x, WATER, p.z);
     if (this.splash) {
       void this.props.copy(this.splash).then((model) => {
         if (!model || !this.running) return;
@@ -309,7 +312,7 @@ export class RaftParty extends CampusMinigame {
       ]);
       return;
     }
-    const kept = readBest();
+    const kept = readBest(BEST_KEY);
     best = kept !== null ? stopwatch(kept / 100) : null;
     this.hud.showResultNote(null, "TIME", stopwatch(r.time), "TIME UP", NOTE.warning, [
       { label: "LEFT", value: `${Math.max(0, r.left).toFixed(0)} m` },
@@ -342,7 +345,7 @@ export class RaftParty extends CampusMinigame {
     this.splashes = [];
     const p = this.host.player;
     this.acts++;
-    if (p.inAct) p.endAct();
+    p.endAct(); // (her motions let go too, also after a build that never began)
     this.view.set(null);
     this.lake?.dispose();
     this.lake = null;
@@ -350,16 +353,6 @@ export class RaftParty extends CampusMinigame {
     useLiveLighting();
     applyLight(DEFAULT_LIGHT);
     void this.props?.dispose();
-  }
-}
-
-/** The quickest crossing kept (hundredths of a second), or null (none, or storage blocked). */
-function readBest(): number | null {
-  try {
-    const v = globalThis.localStorage?.getItem(BEST_KEY);
-    return v != null && v !== "" && Number.isFinite(Number(v)) ? Number(v) : null;
-  } catch {
-    return null;
   }
 }
 

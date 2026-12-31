@@ -341,7 +341,7 @@ export class FishParty extends CampusMinigame {
     this.rod = this.fishOnLine = null;
     const p = this.host.player;
     this.acts++;
-    if (p.inAct) p.endAct();
+    p.endAct(); // (her motions let go too, also after a build that never began)
     this.view.set(null);
     this.lake?.dispose();
     this.lake = null;
