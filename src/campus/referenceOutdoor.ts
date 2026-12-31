@@ -1,105 +1,55 @@
 import * as THREE from "three";
-import { assetUrl } from "../remoteAssets";
-import { MIRROR } from "./referenceRoom";
-import { gunzip, readPack, type PackArray, type PackPart } from "./packCodec";
+import type { LiveVenue } from "../live/liveVenue";
+import { warmUp } from "../engine/gpuWarmup";
 import { REF_TO_WALK } from "./referenceSpace";
 import { Ground } from "./ground";
-import { ReferenceShadows } from "./referenceShadows";
+import { Hides } from "./hides";
+import { scenePath } from "./daylight";
+import { listed, pieceOf, schoolShadow, UNDER_COURTYARD, UNDER_GATE } from "./storyGroundLook";
 import type { Mood } from "./daylightLook";
+import type { PackPart } from "./packCodec";
+import { OutdoorData, type OutdoorMaterial, type OutdoorTexture } from "./referenceData";
+import { OutdoorStream, type Tier } from "./referenceStream";
+import { OutdoorFlora } from "./referenceFlora";
+import { ReferenceShadows } from "./referenceShadows";
+import { floorOf } from "./referenceJobs";
+import { slices, uploadVertices } from "./referenceTasks";
+import { drawn, hiddenUnder, IS_GROUND, IS_LOWEST, NOT_FLOOR, onFieldStage } from "./referenceLook";
 
 /**
- * The reference's outdoor buildings where stage 38 has none (docs/campus.md "The reference's buildings"; the port plan's
- * D1, D2): hoo-knows' campus archive's outdoor scene (its `?seamless` preview's `scene/campus/`, served from
- * `live/campus-mirror/campus/`), read as its viewer reads it (`campus-data.js`, `pack-codec.js`: packCodec.ts) and drawn
- * with its own programs (`campus.js` makeMaterial), in the walk's space (referenceSpace.ts). First the club building and
- * the dorm, whose doors (O7, O6) stood on bare ground: their pieces (`club-details`, `dorm-details`, nine each in the
- * preview, split by region) and their doors' leaves and window panes.
+ * The reference's outdoor campus on stage 38's ground (docs/campus.md "The reference's buildings"; the port plan's D1,
+ * D2): hoo-knows' campus archive's outdoor scene (its `?seamless` preview's `scene/campus/`, served from
+ * `live/campus-mirror/campus/`), read as its viewer reads it (`campus-data.js`: referenceData.ts, `pack-codec.js`:
+ * packCodec.ts), streamed by distance as it is (`outdoor-stream.js`: referenceStream.ts), its trees, props and grass
+ * chosen for each view (`campus.js`, `outdoor-optimize.js`: referenceFlora.ts), and drawn with its own programs
+ * (`campus.js` makeMaterial) in the walk's space (referenceSpace.ts). What of it is drawn and what of stage 38 it hides:
+ * referenceLook.ts.
  *
- * Its shadow maps are referenceShadows.ts's (castShadows()). What's left of its drawing, said where it's done: of its lens
- * pass only its tone curve (exposure, shoulder, gamma), as the walk's picture is gamma-space; its AO, bloom, veil and
- * grading aren't drawn.
+ * Its shadow maps are referenceShadows.ts's (castShadows()). What's left of its drawing, said where it's done: its sky
+ * (the walk keeps its own), and of its lens pass only its tone curve (exposure, shoulder, gamma), as the walk's picture is
+ * gamma-space; its AO, bloom, veil and grading aren't drawn.
+ *
+ * A minigame's place takes some of its pieces instead (OutdoorPick: the lake's), streamed in the same way, without its
+ * trees, props and grass, its doors, her floor or stage 38 under it.
  */
 
-/** scene/campus/index.json, the parts of it read here (tools/build-campus.mjs writes it). */
-interface OutdoorIndex {
-  version: number;
-  packs: [string, number][];
-  pictures: [string, number, number, number, string, string][];
-  textures: Record<string, OutdoorTexture>;
-  uniforms: Record<string, unknown>;
-  shaders: string[];
-  materials: Record<string, OutdoorMaterial>;
-  geometries: Record<string, { sphere: [number, number, number, number]; tris: number; pack: number; each?: string[] }>;
-  meshes: OutdoorMesh[];
-  panes: { geo: string; mat: string; matrix: number[] }[];
-  parts: Record<string, number>;
-}
-interface OutdoorMesh {
-  name: string;
-  geo: string;
-  mat: string;
-  /** Where it stands (a sphere: x, y, z, r, in the reference's space); none: always there. */
-  where?: [number, number, number, number];
-  /** A detail nobody misses from afar (hidden when small on the screen or far). */
-  detail?: number;
-  matrix?: number[];
-  hidden?: boolean;
-  noShadow?: boolean;
-}
-interface OutdoorTexture {
-  same?: string;
-  wrap: [number, number];
-  mip?: number;
-  width?: number;
-  widths?: number[];
-  pictures?: [number, number, number];
-  format?: number;
-  type?: number;
-  size?: [number, number];
-  srgb?: boolean;
-}
-interface OutdoorMaterial {
-  side: number;
-  blending: number;
-  transparent?: number;
-  noDepth?: number;
-  defines: Record<string, string | number>;
-  uniforms: Record<string, unknown>;
-  vert: number;
-  frag: number;
-}
-
-const HOME = `${MIRROR}/campus`;
-
 /**
- * The pieces taken (the reference's names): the club building's own, and the dorm's (`dorm-details`, its forecourt, pool,
- * paving, kerbs, walls and its road, which leaves stage 38's outfield road at x −222) with the reference's ground under
- * them: of its terrain (`land`, 220 m cells), the two west of the campus the dorm and its road stand in, where stage 38
- * has only its far base plane, 6 m lower.
- */
-const DORM_LAND = { minX: -440, maxX: -220, minZ: 0, maxZ: 440 };
-const taken = (m: OutdoorMesh) =>
-  m.name === "club-details" || m.name.startsWith("dorm-")
-  || (m.name === "land" && !!m.where && m.where[0] > DORM_LAND.minX && m.where[0] < DORM_LAND.maxX && m.where[2] > DORM_LAND.minZ && m.where[2] < DORM_LAND.maxZ);
-/** Their doors (O7, O6): the frames and leaves (`door-fix-`, `door-leaf-`); the dark panel behind (`door-back-`) the window pane stands in for. */
-const DOORS = ["O6", "O7"];
-const isDoorPiece = (name: string) => DOORS.some((d) => name === `door-fix-${d}` || name === `door-leaf-${d}L` || name === `door-leaf-${d}R`);
-
-/**
- * Which of its meshes to load instead of the club building and the dorm (a minigame's place: the lake, hosts.ts's
- * fishing and rafting), by its name and where it stands, and what the console calls them. No doors' window panes.
+ * Which of its meshes to load instead of the campus (a minigame's place: the lake, hosts.ts's fishing and rafting), by
+ * its name and where it stands, and what the console calls them. Its copies of stage 38's meshes come too if picked.
  */
 export interface OutdoorPick {
   name: string;
   meshes: (m: { name: string; where?: [number, number, number, number] }) => boolean;
 }
 
-/** Pieces that are neither floor nor wall: the dorm's grass tufts (upright blades, 44k triangles), which she walks through. */
-const NOT_FLOOR = /^dorm-tufts$/;
-
-/** outdoor-stream.js RANGES' detail cut-off (m from a detail's sphere, flat), phones and computers ('mid'); MIN_PX, SHOW_PX: details smaller on the screen are hidden. */
-const DETAIL_CUTOFF = { coarse: 48 + 5, fine: 95 + 5 };
-const MIN_PX = 6, SHOW_PX = 7;
+/** The reference's quality: a phone its lowest ('mobile'), a computer its 'mid'. */
+const tierOf = (coarse: boolean): Tier => (coarse ? "mobile" : "mid");
+/** Before a piece's floor that didn't build is tried again (ms; outdoor-stream.js RETRY_MS). */
+const FLOOR_RETRY_MS = 5000;
+/** How long the streaming is held at a spot she's to arrive at (ms), and within how far of it the camera lets it go (m). */
+const HOLD_MS = 8000, HOLD_NEAR = 40;
+/** Its far props' reaches (campus.js DETAIL_REACH, FAR_REACH: low, mid), for the draw order. */
+const DETAIL_REACH = [16, 22], FAR_REACH = [40, 48];
 
 // ---- its time of day (pipeline.js, copied from the site's page/app.js: Zl, and setMood's y(), p()) --------------------
 const v3 = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -126,6 +76,8 @@ const COLOURS = [["uSun", "sun"], ["uSky", "sky"], ["uGround", "ground"], ["uHaz
 const PANE = { day: "#7fa3be", morning: "#94a2c8", dusk: "#a07c6b", night: "#2f3d58" };
 /** The walk's hour (daylightLook.ts) as the site's moods: Morning, Lunch and After school are its morning, day and dusk (as the walk's day already takes them), Night its night. */
 const SITE_MOOD: Record<Mood, "morning" | "day" | "dusk" | "night"> = { Morning: "morning", Day: "day", Dusk: "dusk", Night: "night" };
+/** campus.js setMood: what's lit only at night (the stalls' lamps, the festival's string lights: the field stage's now, fieldStage.ts). */
+const AT_NIGHT = ["prop-lit", "fairy-lights"];
 
 /**
  * campus.js noiseTable(): what the programs' hash() gives for the whole numbers from −128 to 127 both ways, looked up
@@ -191,112 +143,86 @@ function inWalkFragment(src: string): string {
   return IN_WALK_FRAGMENT + src.replace(main, "void refShade_()") + TONE;
 }
 
-/** The reference's files: the index, its packs (unpacked once each, kept only while asked for) and its pictures. */
-class OutdoorFiles {
-  private packs = new Map<number, Promise<Uint8Array>>();
-  constructor(readonly index: OutdoorIndex, private signal: AbortSignal) {}
-
-  static async open(signal: AbortSignal): Promise<OutdoorFiles> {
-    const r = await fetch(assetUrl(`${HOME}/index.json`), { signal });
-    if (!r.ok) throw new Error(`campus-mirror campus/index.json: ${r.status}`);
-    const index = (await r.json()) as OutdoorIndex;
-    if (index.version !== 1) throw new Error(`campus-mirror campus/index.json has the unknown version ${index.version}`);
-    return new OutdoorFiles(index, signal);
-  }
-
-  private async fetch(file: string): Promise<Response> {
-    const r = await fetch(assetUrl(`${HOME}/${file}`), { signal: this.signal });
-    if (!r.ok) throw new Error(`campus-mirror ${file}: ${r.status}`);
-    return r;
-  }
-
-  private pack(k: number): Promise<Uint8Array> {
-    let p = this.packs.get(k);
-    if (!p) {
-      p = this.fetch(this.index.packs[k][0]).then((r) => r.arrayBuffer()).then(gunzip);
-      this.packs.set(k, p);
-    }
-    return p;
-  }
-
-  /** The parts `ids` (models or data pictures, by their ids), from as few packs as they're in. */
-  async parts(ids: readonly string[]): Promise<Map<string, PackPart>> {
-    const by = new Map<number, string[]>();
-    for (const id of ids) {
-      const k = this.index.geometries[id]?.pack ?? this.index.parts[id];
-      if (k === undefined) throw new Error(`campus-mirror has no ${id}`);
-      by.set(k, [...(by.get(k) ?? []), id]);
-    }
-    const out = new Map<string, PackPart>();
-    await Promise.all([...by].map(async ([k, want]) => {
-      for (const [id, part] of readPack(await this.pack(k), want)) out.set(id, part);
-    }));
-    for (const id of ids) if (!out.has(id)) throw new Error(`campus-mirror's pack has no ${id}`);
-    this.packs.clear(); // (each pack is read for all its parts at once)
-    return out;
-  }
-
-  /** A picture's blob: the size wanted of its three (`SIZE`: 0 phones, 1 computers). */
-  async picture(n: number): Promise<Blob> {
-    return (await this.fetch(this.index.pictures[n][0])).blob();
-  }
+/** campus.js arrange()'s order: what stands about first, near to far, then the ground, then cut-outs, its hills last. */
+const SOLID = 0, GROUND = 20, CUT = 40, GROUND_FROM_ABOVE = 60, HILLS = 80, STEPS = [4, 10, 20, 35, 55, 80, 120];
+interface Turn {
+  base?: number;
+  x?: number; y?: number; z?: number; r?: number;
+  /** How far from her the nearest of them can be (instanced trees and props: by their rings). */
+  from?: number;
+  /** Ground: 1 the lowest. */
+  ground?: number;
 }
 
-/** campus-data.js toAttribute(): one array of a part as an attribute (16-bit floats marked so). */
-function toAttribute({ data, size, normalised, half }: PackArray): THREE.BufferAttribute {
-  const a = new THREE.BufferAttribute(data, size, normalised);
-  if (half) (a as unknown as { isFloat16BufferAttribute: boolean }).isFloat16BufferAttribute = true;
-  return a;
-}
-
-/** A model: its arrays as attributes, its corners as the index; `sphere` (the reference's space), else measured. */
-function toGeometry({ index: corners, ...attributes }: PackPart, sphere: [number, number, number, number] | null): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry();
-  for (const [name, a] of Object.entries(attributes)) geo.setAttribute(name, toAttribute(a));
-  geo.setIndex(toAttribute(corners));
-  if (sphere) geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(sphere[0], sphere[1], sphere[2]), sphere[3]);
-  else geo.computeBoundingSphere();
-  return geo;
-}
-
-interface Detail {
-  mesh: THREE.Mesh;
-  x: number; y: number; z: number; r: number;
-  culled: boolean;
-}
+type Uniform = { value: unknown };
 
 export class ReferenceOutdoor {
   /** At the shift (the reference's space in the walk's); its meshes keep the reference's own placements. */
   readonly group = new THREE.Group();
   /** The uniforms all its programs share (campus.js `$t`), and the shift's. */
-  private shared: Record<string, { value: unknown }> = {};
-  private materials: THREE.ShaderMaterial[] = [];
-  private textures: THREE.Texture[] = [];
+  private shared: Record<string, Uniform> = {};
+  private materials = new Map<string, THREE.ShaderMaterial>();
+  /** Material id ('': all of them) -> [uniform, the texture it gets]; and those that have them (or are getting them). */
+  private pictures = new Map<string, [Uniform, string][]>([["", []]]);
+  private dressed = new Map<string, Promise<unknown>>();
+  private noise = noiseTable();
   private paneMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, name: "door-window" });
-  private details: Detail[] = [];
-  private cutoff: number;
+  /** name -> meshes (the night's lamps, the doors' panels behind their panes). */
+  private named: Record<string, THREE.Object3D[]> = {};
+  private data: OutdoorData | null = null;
+  private stream: OutdoorStream | null = null;
+  private flora: OutdoorFlora | null = null;
+  private ridges: THREE.Object3D[] = [];
+  /** Draw-order distances of the instanced meshes (trees by their rings, props by their reaches). */
+  private from = new Map<THREE.Object3D, number>();
   private mood: Mood | null = null;
-  private refEye = new THREE.Vector3();
+  /**
+   * Where the streaming is held while what's round a spot comes in for her to arrive at (ready): the reference's x, z,
+   * until the camera comes near it or HOLD_MS have gone by.
+   */
+  private hold: { x: number; z: number; until: number } | null = null;
+  /** The walk's camera in the reference's space. */
+  private refCamera = new THREE.PerspectiveCamera();
+  private unshift = new THREE.Matrix4().makeTranslation(-REF_TO_WALK.x, -REF_TO_WALK.y, -REF_TO_WALK.z);
+  private gone = new AbortController();
+  // ---- her floor -----------------------------------------------------------------------------------------------------
+  /** Each streamed piece's floor (by its mesh number), built off the page's thread; and its doors' (always there). */
+  private floors = new Map<number, Ground>();
+  private doorFloor: Ground | null = null;
+  /** A piece's floor on its way: its number's try (a floor that comes after its piece went is dropped). */
+  private floorTry = new Map<number, number>();
+  /** The floors being built. */
+  private floorsComing = new Set<Promise<void>>();
+  /** Floors let go, freed once the walk no longer asks them (floorGrounds). */
+  private retired: Ground[] = [];
+  /** Told (once per batch) when a floor came or went. */
+  onFloors: (() => void) | null = null;
+  private floorsTimer: ReturnType<typeof setTimeout> | null = null;
+  // ---- stage 38 under it ---------------------------------------------------------------------------------------------
+  private hides = new Hides();
+  private stage38: THREE.Object3D[] = [];
+  private standing = true;
   private shadows: ReferenceShadows | null = null;
+  /** The shadow maps' cameras in the reference's space (for its trees and props). */
+  private shadowCamera = new THREE.OrthographicCamera();
 
-  private constructor(private coarse: boolean) {
+  private constructor(private renderer: THREE.WebGLRenderer, private coarse: boolean, private pick: OutdoorPick | null = null) {
     this.group.name = "campus-mirror outdoors";
     this.group.position.set(REF_TO_WALK.x, REF_TO_WALK.y, REF_TO_WALK.z);
     this.group.updateMatrix();
     this.group.matrixAutoUpdate = false;
-    this.cutoff = coarse ? DETAIL_CUTOFF.coarse : DETAIL_CUTOFF.fine;
+    for (const c of [this.refCamera, this.shadowCamera]) c.matrixAutoUpdate = c.matrixWorldAutoUpdate = false;
   }
 
   /**
-   * The club building and the dorm, with their doors, loaded and ready to add to the scene (their programs not compiled:
-   * warm them as the walk's other things are). `coarse`: a phone (the smaller pictures, details hidden nearer). `pick`:
-   * other pieces instead (OutdoorPick).
+   * Its campus around `at` (the walk's x, z) loaded and ready to add to the scene (its programs not compiled: warm()).
+   * `coarse`: a phone (its lowest quality: the smaller pictures, nearer reaches).
    */
-  static async load(coarse: boolean, signal: AbortSignal, pick?: OutdoorPick): Promise<ReferenceOutdoor> {
-    const files = await OutdoorFiles.open(signal);
-    const out = new ReferenceOutdoor(coarse);
+  static async load(renderer: THREE.WebGLRenderer, coarse: boolean, at: { x: number; z: number }, signal: AbortSignal): Promise<ReferenceOutdoor> {
+    const out = new ReferenceOutdoor(renderer, coarse);
+    signal.addEventListener("abort", () => out.gone.abort(), { once: true });
     try {
-      await out.build(files, pick);
+      await out.build(at);
     } catch (e) {
       out.dispose();
       throw e;
@@ -304,153 +230,348 @@ export class ReferenceOutdoor {
     return out;
   }
 
-  private async build(files: OutdoorFiles, pick?: OutdoorPick) {
-    const { index } = files;
-    const meshes = index.meshes.filter((m) => !m.hidden && (pick ? m.geo && pick.meshes(m) : taken(m) || isDoorPiece(m.name)));
-    if (pick ? !meshes.length : !meshes.some((m) => m.name === "club-details") || !meshes.some((m) => m.name === "dorm-details"))
-      throw new Error(`campus-mirror has no ${pick?.name ?? "club building or dorm"}`);
-    // the window panes in the doorways, in place of the dark panel behind each door (campus.js: a pane and its door-back
-    // were made for the same door, in the same place)
-    const backs = pick ? [] : index.meshes.filter((m) => DOORS.some((d) => m.name === `door-back-${d}`) && m.matrix);
-    const panes = index.panes.filter((p) => backs.some((b) => [12, 13, 14].every((j) => Math.abs(b.matrix![j] - p.matrix[j]) < 0.01)));
+  /** The pieces `pick` takes (a minigame's place) loaded round their middle and ready to add to its scene, its programs not compiled (warm them). */
+  static async loadPick(renderer: THREE.WebGLRenderer, coarse: boolean, signal: AbortSignal, pick: OutdoorPick): Promise<ReferenceOutdoor> {
+    const out = new ReferenceOutdoor(renderer, coarse, pick);
+    signal.addEventListener("abort", () => out.gone.abort(), { once: true });
+    try {
+      await out.build(null);
+    } catch (e) {
+      out.dispose();
+      throw e;
+    }
+    return out;
+  }
+
+  /** Gets a material its pictures (campus.js dress): one that only stands far away has none until the first of its models comes. */
+  private dress(id: string): Promise<unknown> {
+    let p = this.dressed.get(id);
+    if (!p) {
+      const data = this.data!;
+      p = Promise.all((this.pictures.get(id) ?? []).map(async ([u, tex]) => {
+        u.value = await data.texture(tex);
+      }));
+      p.catch(() => this.dressed.delete(id)); // (to be tried again)
+      this.dressed.set(id, p);
+    }
+    return p;
+  }
+
+  /** campus.js makeMaterial, below its high quality, in the walk's space. */
+  private makeMaterial(id: string, m: OutdoorMaterial): THREE.ShaderMaterial {
+    const data = this.data!, list: [Uniform, string][] = [];
+    this.pictures.set(id, list);
+    const vertexShader = data.index.shaders[m.vert], fragmentShader = data.index.shaders[m.frag];
+    const uniforms: Record<string, Uniform> = { ...this.shared };
+    // (FEW suits shadow maps' texels, which aren't drawn here; three defines HAS_NORMAL itself for a model with normals,
+    // as its build gave it the models that have them)
+    const { HAS_NORMAL, ...own } = m.defines;
+    const defines: Record<string, string | number> = { ...own, FEW: 1, NOISE_TABLE: 1 };
+    for (const [k, v] of Object.entries(m.uniforms)) {
+      uniforms[k] = { value: uniformValue(v) };
+      const tex = (v as { tex?: string } | null)?.tex;
+      if (!tex) continue;
+      list.push([uniforms[k], tex]);
+      // (levels named in the shader stay the same detail in a smaller picture)
+      if (`${vertexShader}${fragmentShader}`.includes(`LESS_${k}`)) defines[`LESS_${k}`] = data.lessOf(tex).toFixed(4);
+    }
+    const mat = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, uniforms, defines, side: m.side as THREE.Side,
+      vertexShader: inWalkVertex(vertexShader), fragmentShader: inWalkFragment(fragmentShader),
+      transparent: Boolean(m.transparent), depthWrite: !m.noDepth, blending: m.blending as THREE.Blending,
+    });
+    mat.name = `campus-mirror ${id}`;
+    mat.userData.normals = HAS_NORMAL !== undefined;
+    return mat;
+  }
+
+  private material(id: string): THREE.ShaderMaterial {
+    const mat = this.materials.get(id);
+    if (!mat) throw new Error(`campus-mirror has no material ${id}`);
+    return mat;
+  }
+
+  /** `at`: the walk's x, z its streaming starts round; null: a pick's, round its pieces' middle. */
+  private async build(at: { x: number; z: number } | null) {
+    const signal = this.gone.signal, pick = this.pick;
+    const data = (this.data = await OutdoorData.open(this.renderer, this.coarse, signal, Boolean(pick)));
+    const { index } = data, { meshes } = index, rest = slices();
+    const take = meshes.flatMap((m, i) => ((pick ? m.geo && !m.hidden && pick.meshes(m) : drawn(m)) ? [i] : []));
+    if (!take.length) throw new Error(`campus-mirror has no ${pick?.name ?? "outdoor campus"}`);
 
     // the uniforms all of them share, their pictures, the noise table, the shift's
-    const pictures: [{ value: unknown }, string][] = [];
     for (const [k, v] of Object.entries(index.uniforms)) {
       this.shared[k] = { value: uniformValue(v) };
       const tex = (v as { tex?: string } | null)?.tex;
-      if (tex && index.textures[tex]) pictures.push([this.shared[k], tex]);
+      if (tex && index.textures[tex]) this.pictures.get("")!.push([this.shared[k], tex]); // (the shadow maps have no file)
     }
-    const noise = noiseTable();
-    this.textures.push(noise);
-    this.shared.uNoise = { value: noise };
+    this.shared.uNoise = { value: this.noise };
     const shift = new THREE.Vector3(REF_TO_WALK.x, REF_TO_WALK.y, REF_TO_WALK.z);
     this.shared.uRefShift = { value: shift };
     this.shared.uRefShiftM = { value: new THREE.Matrix4().makeTranslation(shift) };
     this.shared.uRefUnshiftM = { value: new THREE.Matrix4().makeTranslation(shift.clone().negate()) };
     this.shared.uRefExpo = { value: 1 };
-    // (until castShadows()' maps are drawn: their matrices put every point outside both, so its programs find it in the
-    // sun, as the site's 8-bit path does with the near one; three binds an empty depth texture to the samplers)
+    // (no shadow maps: their matrices put every point outside both, so its programs find it in the sun, as the site's
+    // 8-bit path does with the near one; three binds an empty depth texture to the samplers)
     const outside = new THREE.Matrix4().set(0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1);
     for (const k of ["uNearM", "uFarM"]) if (this.shared[k]) this.shared[k].value = outside;
     for (const k of ["uNear", "uFar"]) if (this.shared[k]) this.shared[k].value = null;
 
-    // materials (campus.js makeMaterial), only those its pieces use
-    const material = new Map<string, THREE.ShaderMaterial>();
-    for (const id of new Set(meshes.map((m) => m.mat))) {
+    // materials, those its drawn meshes use
+    for (const id of new Set(take.map((i) => meshes[i].mat))) {
+      if (rest.due()) await rest.pause();
       const m = index.materials[id];
       if (!m) throw new Error(`campus-mirror has no material ${id}`);
-      const uniforms: Record<string, { value: unknown }> = { ...this.shared };
-      const defines: Record<string, string | number> = { ...m.defines, FEW: 1, NOISE_TABLE: 1 }; // (campus.js: below its high quality; FEW suits the texels of the shadow maps of that quality, referenceShadows.ts)
-      for (const [k, v] of Object.entries(m.uniforms)) {
-        uniforms[k] = { value: uniformValue(v) };
-        const tex = (v as { tex?: string } | null)?.tex;
-        if (tex) pictures.push([uniforms[k], tex]);
-      }
-      const mat = new THREE.ShaderMaterial({
-        glslVersion: THREE.GLSL3, uniforms, defines, side: m.side as THREE.Side,
-        vertexShader: inWalkVertex(index.shaders[m.vert]), fragmentShader: inWalkFragment(index.shaders[m.frag]),
-        transparent: Boolean(m.transparent), depthWrite: !m.noDepth, blending: m.blending as THREE.Blending,
-      });
-      mat.name = `campus-mirror ${id}`;
-      material.set(id, mat);
-      this.materials.push(mat);
+      const mat = this.makeMaterial(id, m);
+      this.materials.set(id, mat);
+      if ("ridgeMap" in m.uniforms) mat.userData.ridge = true;
     }
 
-    // their models and data pictures from the packs, their other pictures: at once
-    const geoIds = [...new Set([...meshes, ...panes].map((m) => m.geo))];
-    const SIZE = this.coarse ? 0 : 1;
-    const wanted = [...new Map(pictures.map(([, t]) => [t, index.textures[t].same ?? t])).values()];
-    const dataIds = [...new Set(wanted)].filter((t) => !index.textures[t].pictures);
-    const [parts, decoded] = await Promise.all([
-      files.parts([...geoIds, ...dataIds]),
-      Promise.all([...new Set(wanted)].filter((t) => index.textures[t].pictures).map(async (t) => {
-        const tt = index.textures[t];
-        const blob = await files.picture(tt.pictures![SIZE]);
-        const w = tt.widths?.[SIZE];
-        // (widths: the largest file is the smallest one, and every size is made from it)
-        const image = await createImageBitmap(blob, { premultiplyAlpha: "none", colorSpaceConversion: "none", ...(w ? { resizeWidth: w, resizeHeight: w, resizeQuality: "high" as const } : {}) });
-        return [t, image] as const;
-      })),
+    // the streamed models around her, and all that's always there: models, placements, the grass
+    const stream = (this.stream = new OutdoorStream({
+      renderer: this.renderer, world: this.group, named: this.named, data, take,
+      material: (id) => this.material(id), dress: (id) => this.dress(id), tier: tierOf(this.coarse), coarse: this.coarse,
+      viewHeight: () => this.renderer.domElement.height,
+      floor: (m) => !pick && this.isFloor(m), onFloor: (i, part) => this.floorOf(i, part),
+      onChange: (changed) => this.shadows?.refresh(changed),
+    }));
+    const always = pick ? [] : take.filter((i) => !meshes[i].where);
+    const geometry = new Map<string, THREE.BufferGeometry>(), parts = new Map<string, PackPart>();
+    const taken = new Set(take), crowds = pick ? [] : index.crowds.flatMap(([near, low], k) => (taken.has(near) ? [{ k, low }] : []));
+    const simpler = crowds.flatMap(({ low }) => (meshes[low].lod ? [`lod-${low}`] : []));
+    const blades = this.coarse ? 1 : 2; // (of its three parts of grass: low 1, mid 2)
+    const own = pick ? [] : Object.keys(index.parts).filter((id) => /^(trees|fill|mesh)-/.test(id) || id === "lawn" || (id.startsWith("blades-") && Number(id.slice(7)) < blades)
+      || crowds.some(({ k }) => id === `crowd-${k}`));
+    const middle = (k: 0 | 2) => take.reduce((sum, i) => sum + (meshes[i].where?.[k] ?? 0), 0) / take.length;
+    const ref = at ? new THREE.Vector3(at.x, 0, at.z).sub(shift) : new THREE.Vector3(middle(0), 0, middle(2));
+    await Promise.all([
+      ...["", ...always.map((i) => meshes[i].mat)].map((id) => this.dress(id)),
+      ...[...new Set([...always.map((i) => meshes[i].geo), ...(pick ? [] : index.panes.map((p) => p.geo))])].map(async (id) => void geometry.set(id, await data.geometry(id))),
+      ...simpler.map(async (id) => void geometry.set(id, await data.geometry(id))),
+      ...own.map(async (id) => void parts.set(id, await data.part(id))),
+      stream.loadInitial(ref.x, ref.z),
     ]);
-    const textures = new Map<string, THREE.Texture>();
-    for (const [t, image] of decoded) {
-      const tt = index.textures[t], tex = new THREE.Texture(image);
-      tex.generateMipmaps = Boolean(tt.mip);
-      textures.set(t, this.dress(tex, t, tt));
+    signal.throwIfAborted();
+    const flora = pick ? null : (this.flora = new OutdoorFlora(index, always, this.group, this.named, geometry, parts, (id) => this.material(id), this.shared.uRing as { value: number }, this.coarse, onFieldStage));
+    parts.clear();
+    for (const [i, o] of flora?.made ?? []) if (this.materials.get(meshes[i].mat)?.userData.ridge) this.ridges.push(o);
+    // draw-order distances (campus.js `from`): the grass's, the trees' rings', the props' reaches
+    const tier = this.coarse ? 0 : 1;
+    for (const o of this.named.blades ?? []) this.from.set(o, 0);
+    const made = flora?.made ?? new Map<number, THREE.Object3D>();
+    index.trees.forEach(({ levels }) => levels.forEach((of, lod) => of.forEach((i) => made.has(i) && this.from.set(made.get(i)!, [0, 30, 78, 125][lod]))));
+    for (const [near, low] of index.crowds) {
+      if (made.has(near)) this.from.set(made.get(near)!, 0);
+      if (made.has(low)) this.from.set(made.get(low)!, DETAIL_REACH[tier]);
     }
-    for (const t of dataIds) {
-      const tt = index.textures[t], { px } = parts.get(t)!;
-      const tex = new THREE.DataTexture(px.data, tt.size![0], tt.size![1], tt.format as THREE.PixelFormat, tt.type as THREE.TextureDataType);
-      tex.unpackAlignment = 1;
-      textures.set(t, this.dress(tex, t, tt));
-    }
-    for (const [u, t] of pictures) u.value = textures.get(index.textures[t].same ?? t) ?? null;
+    for (const o of this.group.children) if (o.userData.simpler) this.from.set(o, FAR_REACH[tier]);
 
-    // the meshes, in the reference's space under the shifted group
-    for (const m of meshes) {
-      const g = index.geometries[m.geo];
-      const mesh = new THREE.Mesh(toGeometry(parts.get(m.geo)!, m.matrix ? null : g.sphere), material.get(m.mat)!);
-      mesh.name = m.name;
-      if (m.matrix) mesh.matrix.fromArray(m.matrix);
-      mesh.matrixAutoUpdate = false;
-      if (m.noShadow || (m.detail && m.where && m.where[3] < 8)) mesh.userData.noShadow = true; // (outdoor-stream.js: small details cast none)
-      this.group.add(mesh);
-      if (m.detail && m.where) {
-        const [x, y, z, r] = m.where;
-        this.details.push({ mesh, x, y, z, r, culled: false });
+    // windows: a flat pane in every doorway, in place of the dark panel (door-back-*) right behind it
+    for (const p of pick ? [] : index.panes) {
+      const o = new THREE.Mesh(geometry.get(p.geo)!, this.paneMat);
+      o.matrix.fromArray(p.matrix);
+      o.matrixAutoUpdate = false;
+      // (a pane and its door-back were made for the same door, in the same place)
+      const back = Object.entries(this.named).find(([k, [b]]) => k.startsWith("door-back-") && [12, 13, 14].every((j) => Math.abs(b.matrix.elements[j] - p.matrix[j]) < 0.01));
+      if (back) back[1][0].visible = false;
+      o.name = `door-window-${back ? back[0].slice("door-back-".length) : p.mat}`;
+      o.userData.noShadow = true;
+      this.group.add(o);
+    }
+    for (const o of this.named["door-back-row"] ?? []) o.visible = false; // (the 2nd hall's eighteen doors once more, as one instanced mesh)
+    this.group.updateMatrixWorld(true);
+    // the doors' frames and leaves as walls (they're always there): the 2nd hall's eighteen, drawn as rows (instanced), a
+    // copy for each, for the floor alone
+    if (!pick) {
+      const rows = new THREE.Group();
+      for (const name of ["door-fix-row", "door-leaf-Lrow", "door-leaf-Rrow"]) {
+        for (const o of (this.named[name] ?? []) as THREE.InstancedMesh[]) {
+          if (!o.isInstancedMesh) continue;
+          for (let k = 0; k < o.count; k++) {
+            const copy = new THREE.Mesh(o.geometry, this.paneMat);
+            o.getMatrixAt(k, copy.matrix);
+            copy.matrix.premultiply(o.matrix);
+            copy.matrixAutoUpdate = false;
+            copy.name = "door-row-wall";
+            rows.add(copy);
+          }
+        }
+      }
+      rows.matrixAutoUpdate = false;
+      this.group.add(rows);
+      this.group.updateMatrixWorld(true);
+      this.doorFloor = new Ground(this.group, null, (mesh) => !/^door-((fix|leaf)-O|row-wall$)/.test(mesh.name) || (mesh as THREE.InstancedMesh).isInstancedMesh);
+      this.group.remove(rows);
+    }
+    const s = stream.stats();
+    console.info(`[campus] the reference's ${pick?.name ?? "campus"}: ${s.lod0 + s.lod1} of its ${s.total} streamed pieces in (${s.triangles} triangles), ${always.length} always there, ${this.materials.size} programs`);
+  }
+
+  /**
+   * What's round `at` (the walk's x, z: where she's to arrive) in and its floors built; the streaming held there until
+   * the camera comes near it.
+   */
+  async ready(at: { x: number; z: number }) {
+    const stream = this.stream;
+    if (!stream) return;
+    const x = at.x - REF_TO_WALK.x, z = at.z - REF_TO_WALK.z;
+    this.hold = { x, z, until: performance.now() + HOLD_MS };
+    stream.update(x, z, null, true);
+    await stream.settle();
+    while (this.floorsComing.size) await Promise.all(this.floorsComing);
+  }
+
+  /** Whether a streamed piece is part of her floor: not NOT_FLOOR's, not see-through or drawn without depth, not drawn as instances. */
+  private isFloor(m: { name: string; mat: string; geo: string }): boolean {
+    const mat = this.data!.index.materials[m.mat];
+    return !NOT_FLOOR.test(m.name) && !mat.transparent && !mat.noDepth && !this.data!.index.geometries[m.geo].each;
+  }
+
+  /** A streamed piece's floor came in full (built in a worker), or it went. */
+  private floorOf(i: number, part: PackPart | null) {
+    const n = (this.floorTry.get(i) ?? 0) + 1;
+    this.floorTry.set(i, n);
+    const had = this.floors.get(i);
+    if (had) {
+      this.floors.delete(i);
+      this.retired.push(had);
+      this.floorsChanged();
+    }
+    if (!part) return;
+    const m = this.data!.index.meshes[i], mat = this.data!.index.materials[m.mat];
+    const coming: Promise<void> = floorOf(part.position.data as Float32Array, part.index.data, m.matrix ?? null, [REF_TO_WALK.x, REF_TO_WALK.y, REF_TO_WALK.z], mat.side === THREE.DoubleSide)
+      .then((f) => {
+        if (this.floorTry.get(i) !== n || this.gone.signal.aborted) return;
+        this.floors.set(i, Ground.built(f));
+        this.floorsChanged();
+      }, (e) => {
+        if (this.gone.signal.aborted || this.floorTry.get(i) !== n) return;
+        console.warn(`[campus] the reference's ${m.name}'s floor (tried again in ${FLOOR_RETRY_MS / 1000} s):`, e);
+        setTimeout(() => this.floorTry.get(i) === n && !this.gone.signal.aborted && this.stream?.refloor(i), FLOOR_RETRY_MS);
+      })
+      .finally(() => this.floorsComing.delete(coming));
+    this.floorsComing.add(coming);
+  }
+
+  /** Several floors that came or went told at once. */
+  private floorsChanged() {
+    this.floorsTimer ??= setTimeout(() => {
+      this.floorsTimer = null;
+      if (!this.gone.signal.aborted) this.onFloors?.();
+    }, 250);
+  }
+
+  /**
+   * Its floors as they are now (her floor joins them to the walk's: Ground.join), none while it steps aside for a show;
+   * the floors let go before are freed (the walk asks these instead).
+   */
+  floorGrounds(): Ground[] {
+    for (const g of this.retired) g.dispose();
+    this.retired = [];
+    if (!this.standing) return [];
+    return [...(this.doorFloor ? [this.doorFloor] : []), ...this.floors.values()];
+  }
+
+  /**
+   * Compile every program it can need (those of pieces that come later too, on stand-ins: which program a material gets
+   * depends on whether it's drawn as instances and with colours of their own, not on the model), as the walk warms
+   * anything else (gpuWarmup.ts), then move the vertex data of what's in to the GPU a batch per task (its viewer skips
+   * that behind its loading screen; the walk's campus is up meanwhile).
+   */
+  async warm(camera: THREE.Camera, scene: THREE.Scene, stop: () => boolean) {
+    const stand = new THREE.BufferGeometry(), standN = new THREE.BufferGeometry(), ins = new THREE.Group(), kinds = new Set<string>();
+    stand.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+    standN.setAttribute("position", stand.getAttribute("position"));
+    standN.setAttribute("normal", new THREE.BufferAttribute(new Float32Array(9), 3));
+    const index = this.data!.index;
+    const crowd = new Set(index.crowds.flat()), tree = new Set(index.trees.flatMap((t) => t.levels.flat()));
+    for (const [i, m] of index.meshes.entries()) {
+      const mat = m.mat && this.materials.get(m.mat);
+      if (!mat) continue;
+      for (const kind of crowd.has(i) ? ["many", "tinted"] : tree.has(i) || m.groups ? ["tinted"] : m.placed ? ["many"] : ["plain"]) {
+        if (kinds.has(`${m.mat} ${kind}`)) continue;
+        kinds.add(`${m.mat} ${kind}`);
+        const geo = mat.userData.normals ? standN : stand;
+        const o = kind === "plain" ? new THREE.Mesh(geo, mat) : new THREE.InstancedMesh(geo, mat, 1);
+        if (kind === "tinted") (o as THREE.InstancedMesh).instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(3), 3);
+        o.frustumCulled = false;
+        o.userData.noShadow = true; // (not the shadow maps' casters, which castShadows may collect meanwhile)
+        ins.add(o);
       }
     }
-    for (const p of panes) {
-      const mesh = new THREE.Mesh(toGeometry(parts.get(p.geo)!, null), this.paneMat);
-      mesh.name = "door-window";
-      mesh.matrix.fromArray(p.matrix);
-      mesh.matrixAutoUpdate = false;
-      mesh.userData.noShadow = true;
-      this.group.add(mesh);
-    }
-    this.group.updateMatrixWorld(true);
-    console.info(`[campus] the reference's ${pick?.name ?? "club building and dorm"}: ${meshes.length} pieces, ${panes.length} windows, ${this.materials.length} programs, ${textures.size} pictures`);
-  }
-
-  private dress(tex: THREE.Texture, id: string, t: OutdoorTexture): THREE.Texture {
-    const smaller = Boolean(t.mip);
-    [tex.wrapS, tex.wrapT] = t.wrap as [THREE.Wrapping, THREE.Wrapping];
-    tex.name = id;
-    tex.flipY = false;
-    tex.colorSpace = t.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-    tex.anisotropy = smaller ? 4 : 1;
-    tex.magFilter = THREE.LinearFilter;
-    tex.minFilter = smaller ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
-    tex.needsUpdate = true;
-    this.textures.push(tex);
-    return tex;
-  }
-
-  /**
-   * Its floor and walls (ground.ts) from its pieces as loaded, before update() first hides the far details: every piece
-   * but its grass tufts (NOT_FLOOR). Built on the page, as the story ground's is (timed in the console).
-   */
-  floor(): Ground {
-    const t0 = performance.now();
-    const g = new Ground(this.group, null, (mesh) => NOT_FLOOR.test(mesh.name));
-    console.info(`[campus] the reference's buildings' floor: ${g.triangleCount} triangles in ${Math.round(performance.now() - t0)} ms`);
-    return g;
-  }
-
-  /**
-   * Its shadow maps (referenceShadows.ts), drawn by `renderer` from the next update(); resolves once their programs are
-   * compiled (`camera`: the walk's, as for its other warm-ups). Without them (its programs read no maps) it stays in the
-   * sun, as before.
-   */
-  async castShadows(renderer: THREE.WebGLRenderer, camera: THREE.Camera, stop: () => boolean): Promise<void> {
+    const pane = new THREE.Mesh(stand, this.paneMat);
+    pane.userData.noShadow = true;
+    ins.add(pane);
+    this.group.add(ins);
     try {
-      this.shadows ??= new ReferenceShadows(renderer, this.coarse, this.shared, this.group);
+      await warmUp(this.renderer, this.group, camera, scene, { stop });
+    } finally {
+      this.group.remove(ins);
+      for (const o of ins.children) (o as THREE.InstancedMesh).dispose?.();
+      stand.dispose();
+      standN.dispose();
+    }
+    const meshes: THREE.Mesh[] = [];
+    this.group.traverse((o) => (o as THREE.Mesh).isMesh && meshes.push(o as THREE.Mesh));
+    if (!stop()) await uploadVertices(this.renderer, meshes, stop);
+  }
+
+  /**
+   * Its shadow maps (referenceShadows.ts), drawn from the next update(); resolves once their programs are compiled, those
+   * of every material its pieces can have (`camera`: the walk's, as for its other warm-ups). Without them (its programs
+   * read no maps) it stays in the sun.
+   */
+  async castShadows(camera: THREE.Camera, stop: () => boolean): Promise<void> {
+    try {
+      this.shadows ??= new ReferenceShadows(this.renderer, this.coarse, this.shared, this.group, (mode, cam) => this.chooseFor(mode, cam));
     } catch (e) {
       console.warn("[campus] the reference's shadows:", e);
       return;
     }
-    await this.shadows.warm(camera, stop);
+    await this.shadows.warm(camera, stop, [...this.materials.values()]);
+  }
+
+  /** Before a shadow map is drawn by `cam` (the walk's space): its details all in for the far one, its trees and props chosen for it. */
+  private chooseFor(mode: "near" | "far", cam: THREE.Camera) {
+    if (mode === "far") this.stream?.uncull();
+    const c = this.shadowCamera;
+    c.matrixWorld.multiplyMatrices(this.unshift, cam.matrixWorld);
+    c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    c.projectionMatrix.copy(cam.projectionMatrix);
+    this.flora?.choose(mode, c, this.refCamera.position, this.renderer);
+  }
+
+  /**
+   * Stage 38's renderers it stands in for (referenceLook.ts hiddenUnder), hidden while it stands (standsOn): every piece
+   * of its campus but the ground the reference keeps and what the story ground stands in for, and the show's stage.
+   */
+  coverStage38(venue: LiveVenue) {
+    const root = venue.object;
+    if (!root) return;
+    const story = [...UNDER_COURTYARD, ...UNDER_GATE];
+    this.stage38 = venue.meshes.filter((mesh) => {
+      const path = scenePath(mesh, root), piece = pieceOf(path);
+      return hiddenUnder(path, piece, listed(piece, story), schoolShadow(path));
+    });
+    console.info(`[campus] the reference's campus stands in for ${this.stage38.length} of stage 38's renderers`);
+    this.apply();
+  }
+
+  /** Whether it stands (and stage 38's pieces it stands in for are hidden), or steps aside for a show on stage 38 as it was. */
+  get standsOn(): boolean {
+    return this.standing;
+  }
+
+  set standsOn(on: boolean) {
+    if (on === this.standing) return;
+    this.standing = on;
+    this.apply();
+  }
+
+  private apply() {
+    this.group.visible = this.standing;
+    this.hides.release();
+    if (this.standing) this.hides.hide(this.stage38);
   }
 
   /** Its light for the walk's hour (pipeline.js setMood, and render()'s walking morning: the colours of `dawnWalk`). */
@@ -471,39 +592,92 @@ export class ReferenceOutdoor {
     set("uLod", 0);
     u.uRefExpo.value = colours.expo;
     this.paneMat.color.set(PANE[site]);
+    for (const k of AT_NIGHT) for (const o of this.named[k] ?? []) o.visible = site === "night";
     this.shadows?.sunMoved();
   }
 
+  /** campus.js turnOf: where a mesh comes in the draw order (null: it keeps its place). */
+  private turnOf(o: THREE.Object3D): Turn | null {
+    const mesh = o as THREE.Mesh, mat = mesh.material as THREE.ShaderMaterial | undefined;
+    if (!mesh.isMesh || !mat?.isShaderMaterial || mat.transparent) return null;
+    if (this.ridges.includes(o)) return { base: HILLS + this.ridges.indexOf(o), from: 0 };
+    if (IS_GROUND.test(o.name)) return { ground: IS_LOWEST.test(o.name) ? 1 : 0 };
+    const base = ((mat.uniforms.cut?.value as number) ?? 0) > 0 ? CUT : SOLID;
+    if (this.from.has(o)) return { base, from: this.from.get(o) };
+    const s = ((mesh as THREE.InstancedMesh).boundingSphere ?? mesh.geometry.boundingSphere ?? (mesh.geometry.computeBoundingSphere(), mesh.geometry.boundingSphere))!;
+    const w = new THREE.Sphere().copy(s).applyMatrix4(mesh.matrix);
+    return { base, x: w.center.x, y: w.center.y, z: w.center.z, r: w.radius };
+  }
+
   /**
-   * Each frame, before the picture: where the camera is in the reference's space (its programs' eye, `uEye`), its clock
-   * (`uTime`), its details hidden where they're small or far (outdoor-stream.js cull()), then its shadow maps as due.
+   * campus.js arrange(): what ends up behind something already drawn is never shaded, so what stands about comes first,
+   * near to far, then the ground most of it hides, then cut-outs, its hills last. `eye`: the reference's space.
    */
-  update(camera: THREE.PerspectiveCamera, viewHeight: number) {
-    const u = this.shared;
-    this.refEye.copy(camera.position).sub(u.uRefShift.value as THREE.Vector3);
-    if (u.uEye) (u.uEye.value as THREE.Vector3).copy(this.refEye);
-    if (u.uTime) u.uTime.value = performance.now() / 1000;
-    const { x, y, z } = this.refEye, focal = viewHeight / Math.tan((camera.fov * Math.PI) / 360); // pixels across a sphere of radius 1 m, 1 m away
-    for (const d of this.details) {
-      const flat = Math.hypot(x - d.x, z - d.z) - d.r, away = Math.hypot(x - d.x, y - d.y, z - d.z);
-      const hidden = flat > this.cutoff + (d.culled ? 0 : 3) || (away > d.r && d.r * focal < (d.culled ? SHOW_PX : MIN_PX) * away);
-      if (hidden !== d.culled) {
-        d.culled = hidden;
-        d.mesh.visible = !hidden;
+  private arrange({ x, y, z }: THREE.Vector3) {
+    const ground = y > 18 ? GROUND_FROM_ABOVE : GROUND;
+    for (const o of this.group.children) {
+      const turn = (o.userData.turn === undefined ? (o.userData.turn = this.turnOf(o)) : o.userData.turn) as Turn | null;
+      if (!turn) continue;
+      if (turn.ground !== undefined) {
+        o.renderOrder = ground + turn.ground;
+        continue;
       }
+      const d = turn.from ?? Math.hypot(turn.x! - x, turn.y! - y, turn.z! - z) - turn.r!;
+      let k = 0;
+      while (k < STEPS.length && d > STEPS[k]) k++;
+      o.renderOrder = turn.base! + k;
     }
+  }
+
+  /**
+   * Each frame: the walk's camera in the reference's space (its programs' eye, `uEye`), its clock (`uTime`); what's
+   * streamed around her asked for (what the camera sees first), its details hidden where they're small or far, its trees,
+   * props and grass chosen for the view, and the draw order.
+   */
+  update(camera: THREE.PerspectiveCamera) {
+    if (!this.standing || !this.stream) return;
+    const c = this.refCamera, u = this.shared;
+    camera.updateMatrixWorld();
+    c.matrixWorld.multiplyMatrices(this.unshift, camera.matrixWorld);
+    c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    c.position.setFromMatrixPosition(c.matrixWorld);
+    c.projectionMatrix.copy(camera.projectionMatrix);
+    c.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+    c.fov = camera.fov;
+    c.aspect = camera.aspect;
+    if (u.uEye) (u.uEye.value as THREE.Vector3).copy(c.position);
+    if (u.uTime) u.uTime.value = performance.now() / 1000;
+    const hold = this.hold;
+    if (hold && (performance.now() > hold.until || Math.hypot(c.position.x - hold.x, c.position.z - hold.z) < HOLD_NEAR)) this.hold = null;
+    if (this.hold) this.stream.update(this.hold.x, this.hold.z, null);
+    else this.stream.update(c.position.x, c.position.z, c);
+    // (the shadow maps as due, before the view's details and trees are chosen: they choose their own)
     this.shadows?.update(camera);
+    this.stream.cull(c.position, c.fov);
+    this.flora?.update(c, this.renderer, this.named);
+    this.arrange(c.position);
+  }
+
+  /** What's streamed in now (the diagnostics). */
+  stats() {
+    return this.stream?.stats() ?? null;
   }
 
   dispose() {
+    this.gone.abort();
+    if (this.floorsTimer) clearTimeout(this.floorsTimer);
+    this.hides.release();
     this.group.removeFromParent();
-    this.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-    for (const m of this.materials) m.dispose();
-    for (const t of this.textures) {
-      (t.image as ImageBitmap | null)?.close?.();
-      t.dispose();
-    }
-    this.paneMat.dispose();
+    this.stream?.dispose();
+    this.flora?.dispose();
     this.shadows?.dispose();
+    this.data?.dispose(); // (its jobs under way are let finish, their results dropped; the workers go once idle)
+    for (const m of this.materials.values()) m.dispose();
+    this.paneMat.dispose();
+    this.noise.dispose();
+    for (const g of [...this.floors.values(), ...this.retired, ...(this.doorFloor ? [this.doorFloor] : [])]) g.dispose();
+    this.floors.clear();
+    this.retired = [];
+    this.doorFloor = null;
   }
 }

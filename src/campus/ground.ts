@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
+import { slices } from "./referenceTasks";
 
 /**
  * Where she can walk on the campus: one bounding volume tree (three-mesh-bvh) over the venue's solid surfaces in world
@@ -20,6 +21,16 @@ export const RADIUS = 0.25;
 export const LEVEL = 0.6;
 
 const DOWN = new THREE.Vector3(0, -1, 0);
+
+/** A floor built elsewhere: its triangles in world space, their tree (MeshBVH.serialize's roots, the index it reordered), the box round them. */
+export interface BuiltFloor {
+  positions: Float32Array;
+  index: Uint32Array;
+  twoSided: Uint8Array;
+  roots: ArrayBuffer[];
+  /** min x, y, z, max x, y, z */
+  box: number[];
+}
 
 /** One tree of surfaces: a Ground's own, or one of those a joined Ground asks (Ground.join). */
 interface Part {
@@ -46,10 +57,10 @@ export class Ground {
    * sets, storyGround.ts). `skip`: meshes left out by their path's names (SKIP, the venue's lights and effects; null for a
    * room, whose names are its own); `leaveOut`: others left out (the story ground's skies and leaves); `drop`: for a mesh,
    * which of its triangles to leave out by their centre in world space (the gate's bollards), or null: all kept.
-   * `{ joined }`: several Grounds asked as one (Ground.join).
+   * `{ joined }`: several Grounds asked as one (Ground.join). `{ built }`: one built elsewhere (Ground.built).
    */
   constructor(
-    scenes: THREE.Object3D | THREE.Object3D[] | { joined: readonly Ground[] },
+    scenes: THREE.Object3D | THREE.Object3D[] | { joined: readonly Ground[] } | { built: BuiltFloor },
     skip: RegExp | null = SKIP,
     leaveOut?: (mesh: THREE.Mesh) => boolean,
     drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null,
@@ -59,6 +70,20 @@ export class Ground {
       this.meshes = this.parts.map((p) => p.mesh);
       this.owned = false;
       for (const x of scenes.joined) this.box.union(x.box);
+      return;
+    }
+    if ("built" in scenes) {
+      const { positions, index, twoSided, roots, box } = scenes.built;
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+      geometry.setIndex(new THREE.BufferAttribute(index, 1));
+      geometry.boundsTree = MeshBVH.deserialize({ version: 1, roots, index, indirectBuffer: null } as unknown as Parameters<typeof MeshBVH.deserialize>[0], geometry);
+      this.box.set(new THREE.Vector3(box[0], box[1], box[2]), new THREE.Vector3(box[3], box[4], box[5]));
+      geometry.boundingBox = this.box.clone();
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+      mesh.raycast = acceleratedRaycast;
+      this.parts = [{ geometry, mesh, twoSided }];
+      this.meshes = [mesh];
       return;
     }
     const roots = Array.isArray(scenes) ? scenes : [scenes];
@@ -129,15 +154,24 @@ export class Ground {
     return new Ground({ joined: grounds });
   }
 
+  /** One piece's floor built off the page's thread (referenceUnpack.ts floor: its triangles in world space and their tree). */
+  static built(floor: BuiltFloor): Ground {
+    return new Ground({ built: floor });
+  }
+
   /**
    * Its triangles (world space, as its meshes face) whose level extent overlaps the box `within` (x and z), for the
    * paths' navmesh: copies, the vertices those triangles use renumbered.
    */
   triangles(within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
+    return Ground.trianglesOf(this.parts, within);
+  }
+
+  private static trianglesOf(parts: readonly Part[], within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
     const keep: number[] = [];
     const kept: Float32Array[] = [];
     let vertices = 0;
-    for (const { geometry } of this.parts) {
+    for (const { geometry } of parts) {
       const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
       const idx = geometry.getIndex()!;
       const p = pos.array as Float32Array, ix = idx.array as Uint32Array;
@@ -167,6 +201,39 @@ export class Ground {
       at += k.length;
     }
     return { positions, indices: Uint32Array.from(keep) };
+  }
+
+  /**
+   * triangles(), a part at a time with the page free to draw in between (referenceTasks.ts slices: the reference's
+   * streamed floors are hundreds of parts, 700k triangles, tens of milliseconds in one go); null once `wanted` says no.
+   */
+  async trianglesInSlices(within: { minX: number; maxX: number; minZ: number; maxZ: number }, wanted: () => boolean = () => true): Promise<{ positions: Float32Array; indices: Uint32Array } | null> {
+    if (this.parts.length === 1) return this.triangles(within);
+    const each: { positions: Float32Array; indices: Uint32Array }[] = [];
+    const rest = slices();
+    for (const p of this.parts) {
+      if (p.geometry.boundingBox && (p.geometry.boundingBox.max.x < within.minX || p.geometry.boundingBox.min.x > within.maxX
+        || p.geometry.boundingBox.max.z < within.minZ || p.geometry.boundingBox.min.z > within.maxZ)) continue;
+      each.push(Ground.trianglesOf([p], within));
+      if (rest.due()) {
+        await rest.pause();
+        if (!wanted()) return null;
+      }
+    }
+    let vertices = 0, corners = 0;
+    for (const e of each) {
+      vertices += e.positions.length / 3;
+      corners += e.indices.length;
+    }
+    const positions = new Float32Array(vertices * 3), indices = new Uint32Array(corners);
+    let v = 0, c = 0;
+    for (const e of each) {
+      positions.set(e.positions, v * 3);
+      for (let i = 0; i < e.indices.length; i++) indices[c + i] = e.indices[i] + v;
+      v += e.positions.length / 3;
+      c += e.indices.length;
+    }
+    return { positions, indices };
   }
 
   /** The floor's height under (x, z) for feet at y: the highest level surface within STEP_UP above and STEP_DOWN below. */

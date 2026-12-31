@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import { setToonLighting } from "../../../engine/gameToonMaterial";
-import { warmUp } from "../../../engine/gpuWarmup";
 import { Occluders, seeThrough } from "../../occluders";
 import { ReferenceOutdoor } from "../../referenceOutdoor";
 import { HORIZON, LAKE_SUN, inLake } from "./lakeParts.ts";
@@ -27,12 +26,11 @@ export class LakePlace {
   static async load(scene: THREE.Scene, renderer: THREE.WebGLRenderer, camera: THREE.Camera, coarse: boolean, signal: AbortSignal): Promise<LakePlace | null> {
     let out: ReferenceOutdoor | null = null;
     try {
-      out = await ReferenceOutdoor.load(coarse, signal, { name: "lake", meshes: inLake });
+      out = await ReferenceOutdoor.loadPick(renderer, coarse, signal, { name: "lake", meshes: inLake });
       out.setMood("Day");
       scene.add(out.group);
-      // (no shadow maps, unlike the walk's reference buildings: referenceShadows.ts's depth programs don't build for one of
-      // the lake's, which defines HAS_NORMAL itself: #900)
-      await warmUp(renderer, out.group, camera, scene, { stop: () => signal.aborted });
+      // (no shadow maps, unlike the walk's reference buildings)
+      await out.warm(camera, scene, () => signal.aborted);
       if (signal.aborted) return null;
       const solid = Occluders.fromMeshes([out.group], (m) => !seeThrough(m) && !(Array.isArray(m.material) ? m.material : [m.material]).some((x) => x.transparent));
       const lake = new LakePlace(out, solid);
@@ -74,9 +72,9 @@ export class LakePlace {
     scene.background = new THREE.Color().setRGB(...HORIZON, THREE.SRGBColorSpace);
   }
 
-  /** Each frame: its details shown or hidden by how near and big they are (referenceOutdoor.ts update). */
-  update(camera: THREE.PerspectiveCamera, viewHeight: number) {
-    this.outdoor.update(camera, viewHeight);
+  /** Each frame: its pieces streamed round the camera, its details shown or hidden by how near and big they are (referenceOutdoor.ts update). */
+  update(camera: THREE.PerspectiveCamera) {
+    this.outdoor.update(camera);
   }
 
   dispose() {
