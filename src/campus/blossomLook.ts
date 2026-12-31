@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { SystemJson } from "../live/particles";
+import { toWalk } from "./referenceSpace.ts";
 
 /**
  * Spring's blossom on the campus, its numbers and rules (the Unity walk's `CampusDaylight.Plant` and `Petal`; blossom.ts
@@ -8,7 +9,8 @@ import type { SystemJson } from "../live/particles";
 
 /**
  * Where 蓮を散歩 stood its cherry trees (its scene's `sakura` instances, x turned into stage 38's Unity frame): both sides
- * of the gate road, the gate, the road past the courtyard and the school's steps.
+ * of the gate road, the gate, the road past the courtyard and the school's steps. In the reference's space, as the Unity
+ * walk's list has them: `cherryTrees` brings them into the walk's.
  */
 export const CHERRY_TREES: readonly [number, number][] = [
   [6.99, 6.15], [-7.8, 7.51], [-8.13, 9.95], [7.05, 10.09], [-8.1, 13.22], [7.26, 14.7],
@@ -17,6 +19,13 @@ export const CHERRY_TREES: readonly [number, number][] = [
   [-7.39, 43.5], [8, 44.02], [-8.2, 46], [-7.64, 46.07], [-13.3, 47.5], [-19.1, 47.7],
   [29, 48.6], [-28.4, 49.3], [30, 54], [4.1, 69.2], [-1.8, 70.7],
 ];
+
+/**
+ * The trees where the walk plants them (the page's x and z): the Unity x mirrored, and the reference's space brought into
+ * the walk's (`toWalk`, 6.3 m along z), which stands them in the gate road's beds and on the bank by the steps, as the
+ * reference does (#860).
+ */
+export const cherryTrees = (): { x: number; z: number }[] => CHERRY_TREES.map(([unityX, z]) => toWalk(-unityX, 0, z));
 
 /** The crown's height over the ground (m), and its sprays' scales: the standing and hanging ones, the five leaning out. */
 export const CROWN = { up: 3.6, middle: 1.7, round: 1.9 };

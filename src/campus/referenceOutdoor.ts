@@ -4,6 +4,7 @@ import { MIRROR } from "./referenceRoom";
 import { gunzip, readPack, type PackArray, type PackPart } from "./packCodec";
 import { REF_TO_WALK } from "./referenceSpace";
 import { Ground } from "./ground";
+import { ReferenceShadows } from "./referenceShadows";
 import type { Mood } from "./daylightLook";
 
 /**
@@ -14,9 +15,9 @@ import type { Mood } from "./daylightLook";
  * the dorm, whose doors (O7, O6) stood on bare ground: their pieces (`club-details`, `dorm-details`, nine each in the
  * preview, split by region) and their doors' leaves and window panes.
  *
- * What's left of its drawing, said where it's done: no shadows (its `pipeline.js` shadow maps; the programs read none, so
- * everything is in the sun), and of its lens pass only its tone curve (exposure, shoulder, gamma), as the walk's picture
- * is gamma-space; its AO, bloom, veil and grading aren't drawn.
+ * Its shadow maps are referenceShadows.ts's (castShadows()). What's left of its drawing, said where it's done: of its lens
+ * pass only its tone curve (exposure, shoulder, gamma), as the walk's picture is gamma-space; its AO, bloom, veil and
+ * grading aren't drawn.
  */
 
 /** scene/campus/index.json, the parts of it read here (tools/build-campus.mjs writes it). */
@@ -43,6 +44,7 @@ interface OutdoorMesh {
   detail?: number;
   matrix?: number[];
   hidden?: boolean;
+  noShadow?: boolean;
 }
 interface OutdoorTexture {
   same?: string;
@@ -82,6 +84,15 @@ const taken = (m: OutdoorMesh) =>
 /** Their doors (O7, O6): the frames and leaves (`door-fix-`, `door-leaf-`); the dark panel behind (`door-back-`) the window pane stands in for. */
 const DOORS = ["O6", "O7"];
 const isDoorPiece = (name: string) => DOORS.some((d) => name === `door-fix-${d}` || name === `door-leaf-${d}L` || name === `door-leaf-${d}R`);
+
+/**
+ * Which of its meshes to load instead of the club building and the dorm (a minigame's place: the lake, hosts.ts's
+ * fishing and rafting), by its name and where it stands, and what the console calls them. No doors' window panes.
+ */
+export interface OutdoorPick {
+  name: string;
+  meshes: (m: { name: string; where?: [number, number, number, number] }) => boolean;
+}
 
 /** Pieces that are neither floor nor wall: the dorm's grass tufts (upright blades, 44k triangles), which she walks through. */
 const NOT_FLOOR = /^dorm-tufts$/;
@@ -266,6 +277,7 @@ export class ReferenceOutdoor {
   private cutoff: number;
   private mood: Mood | null = null;
   private refEye = new THREE.Vector3();
+  private shadows: ReferenceShadows | null = null;
 
   private constructor(private coarse: boolean) {
     this.group.name = "campus-mirror outdoors";
@@ -277,13 +289,14 @@ export class ReferenceOutdoor {
 
   /**
    * The club building and the dorm, with their doors, loaded and ready to add to the scene (their programs not compiled:
-   * warm them as the walk's other things are). `coarse`: a phone (the smaller pictures, details hidden nearer).
+   * warm them as the walk's other things are). `coarse`: a phone (the smaller pictures, details hidden nearer). `pick`:
+   * other pieces instead (OutdoorPick).
    */
-  static async load(coarse: boolean, signal: AbortSignal): Promise<ReferenceOutdoor> {
+  static async load(coarse: boolean, signal: AbortSignal, pick?: OutdoorPick): Promise<ReferenceOutdoor> {
     const files = await OutdoorFiles.open(signal);
     const out = new ReferenceOutdoor(coarse);
     try {
-      await out.build(files);
+      await out.build(files, pick);
     } catch (e) {
       out.dispose();
       throw e;
@@ -291,13 +304,14 @@ export class ReferenceOutdoor {
     return out;
   }
 
-  private async build(files: OutdoorFiles) {
+  private async build(files: OutdoorFiles, pick?: OutdoorPick) {
     const { index } = files;
-    const meshes = index.meshes.filter((m) => !m.hidden && (taken(m) || isDoorPiece(m.name)));
-    if (!meshes.some((m) => m.name === "club-details") || !meshes.some((m) => m.name === "dorm-details")) throw new Error("campus-mirror has no club building or dorm");
+    const meshes = index.meshes.filter((m) => !m.hidden && (pick ? m.geo && pick.meshes(m) : taken(m) || isDoorPiece(m.name)));
+    if (pick ? !meshes.length : !meshes.some((m) => m.name === "club-details") || !meshes.some((m) => m.name === "dorm-details"))
+      throw new Error(`campus-mirror has no ${pick?.name ?? "club building or dorm"}`);
     // the window panes in the doorways, in place of the dark panel behind each door (campus.js: a pane and its door-back
     // were made for the same door, in the same place)
-    const backs = index.meshes.filter((m) => DOORS.some((d) => m.name === `door-back-${d}`) && m.matrix);
+    const backs = pick ? [] : index.meshes.filter((m) => DOORS.some((d) => m.name === `door-back-${d}`) && m.matrix);
     const panes = index.panes.filter((p) => backs.some((b) => [12, 13, 14].every((j) => Math.abs(b.matrix![j] - p.matrix[j]) < 0.01)));
 
     // the uniforms all of them share, their pictures, the noise table, the shift's
@@ -315,8 +329,8 @@ export class ReferenceOutdoor {
     this.shared.uRefShiftM = { value: new THREE.Matrix4().makeTranslation(shift) };
     this.shared.uRefUnshiftM = { value: new THREE.Matrix4().makeTranslation(shift.clone().negate()) };
     this.shared.uRefExpo = { value: 1 };
-    // (no shadow maps: their matrices put every point outside both, so its programs find it in the sun, as the site's
-    // 8-bit path does with the near one; three binds an empty depth texture to the samplers)
+    // (until castShadows()' maps are drawn: their matrices put every point outside both, so its programs find it in the
+    // sun, as the site's 8-bit path does with the near one; three binds an empty depth texture to the samplers)
     const outside = new THREE.Matrix4().set(0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 1);
     for (const k of ["uNearM", "uFarM"]) if (this.shared[k]) this.shared[k].value = outside;
     for (const k of ["uNear", "uFar"]) if (this.shared[k]) this.shared[k].value = null;
@@ -327,7 +341,7 @@ export class ReferenceOutdoor {
       const m = index.materials[id];
       if (!m) throw new Error(`campus-mirror has no material ${id}`);
       const uniforms: Record<string, { value: unknown }> = { ...this.shared };
-      const defines: Record<string, string | number> = { ...m.defines, FEW: 1, NOISE_TABLE: 1 }; // (campus.js: below its high quality; FEW suits shadow maps' texels, which aren't drawn here)
+      const defines: Record<string, string | number> = { ...m.defines, FEW: 1, NOISE_TABLE: 1 }; // (campus.js: below its high quality; FEW suits the texels of the shadow maps of that quality, referenceShadows.ts)
       for (const [k, v] of Object.entries(m.uniforms)) {
         uniforms[k] = { value: uniformValue(v) };
         const tex = (v as { tex?: string } | null)?.tex;
@@ -380,6 +394,7 @@ export class ReferenceOutdoor {
       mesh.name = m.name;
       if (m.matrix) mesh.matrix.fromArray(m.matrix);
       mesh.matrixAutoUpdate = false;
+      if (m.noShadow || (m.detail && m.where && m.where[3] < 8)) mesh.userData.noShadow = true; // (outdoor-stream.js: small details cast none)
       this.group.add(mesh);
       if (m.detail && m.where) {
         const [x, y, z, r] = m.where;
@@ -391,10 +406,11 @@ export class ReferenceOutdoor {
       mesh.name = "door-window";
       mesh.matrix.fromArray(p.matrix);
       mesh.matrixAutoUpdate = false;
+      mesh.userData.noShadow = true;
       this.group.add(mesh);
     }
     this.group.updateMatrixWorld(true);
-    console.info(`[campus] the reference's club building and dorm: ${meshes.length} pieces, ${panes.length} windows, ${this.materials.length} programs, ${textures.size} pictures`);
+    console.info(`[campus] the reference's ${pick?.name ?? "club building and dorm"}: ${meshes.length} pieces, ${panes.length} windows, ${this.materials.length} programs, ${textures.size} pictures`);
   }
 
   private dress(tex: THREE.Texture, id: string, t: OutdoorTexture): THREE.Texture {
@@ -422,6 +438,21 @@ export class ReferenceOutdoor {
     return g;
   }
 
+  /**
+   * Its shadow maps (referenceShadows.ts), drawn by `renderer` from the next update(); resolves once their programs are
+   * compiled (`camera`: the walk's, as for its other warm-ups). Without them (its programs read no maps) it stays in the
+   * sun, as before.
+   */
+  async castShadows(renderer: THREE.WebGLRenderer, camera: THREE.Camera, stop: () => boolean): Promise<void> {
+    try {
+      this.shadows ??= new ReferenceShadows(renderer, this.coarse, this.shared, this.group);
+    } catch (e) {
+      console.warn("[campus] the reference's shadows:", e);
+      return;
+    }
+    await this.shadows.warm(camera, stop);
+  }
+
   /** Its light for the walk's hour (pipeline.js setMood, and render()'s walking morning: the colours of `dawnWalk`). */
   setMood(mood: Mood) {
     if (mood === this.mood) return;
@@ -440,11 +471,12 @@ export class ReferenceOutdoor {
     set("uLod", 0);
     u.uRefExpo.value = colours.expo;
     this.paneMat.color.set(PANE[site]);
+    this.shadows?.sunMoved();
   }
 
   /**
-   * Each frame: where the camera is in the reference's space (its programs' eye, `uEye`), its clock (`uTime`), and its
-   * details hidden where they're small or far (outdoor-stream.js cull()).
+   * Each frame, before the picture: where the camera is in the reference's space (its programs' eye, `uEye`), its clock
+   * (`uTime`), its details hidden where they're small or far (outdoor-stream.js cull()), then its shadow maps as due.
    */
   update(camera: THREE.PerspectiveCamera, viewHeight: number) {
     const u = this.shared;
@@ -460,6 +492,7 @@ export class ReferenceOutdoor {
         d.mesh.visible = !hidden;
       }
     }
+    this.shadows?.update(camera);
   }
 
   dispose() {
@@ -471,5 +504,6 @@ export class ReferenceOutdoor {
       t.dispose();
     }
     this.paneMat.dispose();
+    this.shadows?.dispose();
   }
 }

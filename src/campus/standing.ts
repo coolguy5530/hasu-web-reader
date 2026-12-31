@@ -1,5 +1,5 @@
 import { assetUrl } from "../remoteAssets";
-import { describesNotStanding } from "./standingWords";
+import { notStandingIds } from "./standingWords";
 
 /**
  * Which story motions can be played standing (the Unity walk's TalkStaging.Standing): not one the game's motion list
@@ -19,7 +19,7 @@ export function loadStandingRule(): Promise<void> {
       return r.json() as Promise<{ id: string; description?: string }[]>;
     })
     .then((list) => {
-      notStanding = new Set(list.filter((m) => describesNotStanding(m.description ?? "")).map((m) => m.id));
+      notStanding = notStandingIds(list);
     })
     .catch((e) => {
       // (without it every motion plays, as the Unity walk does; asked again as the next talk starts)

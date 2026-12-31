@@ -34,6 +34,9 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **Export MP4 doesn't wait for the on-air camera files** (#913) (2026-12-30, from #911's review): `exportReady` →
+  `timedReady` leaves out the on-air camera (`OnAirCamera.loaded(t)`), so an On air export starting in or crossing into a song whose camera
+  file hasn't arrived may hold the last view for its first frames. Not reproduced yet.
 - **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
   `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
   (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms
@@ -374,8 +377,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   port, item 33: part one (talks with you through each line's story shot, the turn kept clear, the blends: #851) is in
   (2026-12-30), part two (the depth of field and the pull-in: #867) and part three (members closing to the story's gap,
   then Watch for their chats: #870, #875).
-- **The follow camera ends up inside the cherry trees' crowns** (#850) (2026-12-30, seen checking #851): its pull-in sees
-  only the walk's ground; the trees and the story ground's leaves are occluders the talk camera sees (`occluders.ts`).
 - **A Unity version, after browser v1** (#419) (2026-12-22, M12; the browser stays the shared-link version).
 - **The rhythm game on a stage, the live behind the notes** (#417) (2026-12-22, M11, flagship): decode the charts first.
 - **Members make the story's motion on each line, and its expression** (#406) (2026-12-22): the motions are in
@@ -393,8 +394,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
   its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data). Since #878
   (2026-12-30, the user's OK, hasu-campus #208) the site also has 倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕 and 膝上: hasu-campus
-  needs those too (a note for its session went with #878). Candidates the user hasn't decided: 大の字 (50232–50234),
-  転倒 and 転ぶ (04321, 07132, 50240, 07110–07112, 90180, 90181), 肩に頭を乗せる (07450), the kneeling 04441 and 06830.
+  needs those too (a note for its session went with #878). Since #881 (2026-12-30, the user's words) also 転倒, 転ぶ,
+  転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち and 膝をつ (thirteen motions), but Kosuzu's 小鈴アイドルステップから転ぶ
+  (mot_00_90180, 90181) plays anyway, Sayaka catching her (#898, by id); for hasu-campus too. Not decided: 尻もち
+  (04571, 04652, 07163), the plank (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226,
+  07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
@@ -427,8 +431,18 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
   trace should say what it is.
 
+- **Sachi's line as a talk, and her skirt's seat, in the council room** (#909) (2026-12-30): she sits at the table
+  (#903) without her line (the Unity walk's one-line resident talk, a view across the table) or a seat under her skirt
+  (`SeatedCloth`).
+- **The talk camera's "where you stand" checks** (#910) (2026-12-30): `talkCamera.ts` checks where you can stand with
+  the camera's one-sided rule; the Unity walk's `WalkMask` sees both sides.
+
 ## Story reader (`index.html`)
 
+- **Project SEKAI picker pictures: nothing flags them out of date** (#895) (2026-12-31, from #893): `pjsk/thumb/` (26,
+  `scripts/render_pjsk_thumbs.mjs`) isn't in `check_costume_thumbs.mjs`, so a model exported later has none (its tile keeps
+  the plain card) and a change to the stand-ins' drawing doesn't flag them. Record them in that check, or at least check
+  every `pjsk/models.json` id has one; the user's call.
 - **Cast swap: constraint weights by true slerp** (#598) (2026-12-26, from #428): `sekaiRigDriver` blends each constraint
   by its weight with three's slerp (Airi's skirt AimConstraints, 0.25–0.7). Unity's `ConstraintJob::ComputeConstraints`
   (2022.3.62f2 editor binary) calls no `acosf` / `sinf`, so its blend is something else. Read it or measure it in
@@ -581,12 +595,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
-- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: the Cloudflare half started
-  2026-12-30 at the user's word: `services/cloudflare/` (Terraform, applied from Actions, no stored state;
-  `docs/asset-server.md`, "Cloudflare as code"). Left: the user makes the two tokens, then a clean plan on `main`. The GCP
-  half (still to decide): GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN
-  and alert settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand
-  flips like `SIGNING_MODE`, and a replace could release the CDN's IP.
+- **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
+  by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
+  plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:
+  a GCP IAM change, the user's call.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.

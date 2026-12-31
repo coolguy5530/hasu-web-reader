@@ -4,8 +4,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { GAME_ROOM_DOORS, campusDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
-import { CAMPUS, isPlace } from "./places.ts";
+import { GAME_ROOM_DOORS, campusDoors, councilDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
+import { CAMPUS, isPlace, placeOf } from "./places.ts";
 
 const MANIFEST = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors/manifest.json`;
 const m = existsSync(MANIFEST) ? JSON.parse(readFileSync(MANIFEST, "utf8")) : null;
@@ -31,8 +31,8 @@ test("every room's doors lead to places, arriving inside them", { skip }, () => 
   for (const s of m.scenes) {
     for (const d of roomDoorsIn(m, s.id)) {
       assert.ok(d.to === CAMPUS || isPlace(d.to), `${s.id} ${d.id} → ${d.to}`);
-      // (a game room, Kozue's or Megumi's, isn't in the manifest: its doors are tested below)
-      if (d.to !== CAMPUS && !GAME_ROOM_DOORS.some((g) => g.place === d.to)) assert.ok(inside(d.to, d.arrive), `${s.id} ${d.id} arrives inside ${d.to}`);
+      // (a game room, Kozue's or Megumi's, and the council room aren't in the manifest: their doors are tested below)
+      if (d.to !== CAMPUS && d.to !== "council" && !GAME_ROOM_DOORS.some((g) => g.place === d.to)) assert.ok(inside(d.to, d.arrive), `${s.id} ${d.id} arrives inside ${d.to}`);
     }
   }
   const foyer = roomDoorsIn(m, "school_foyer");
@@ -103,4 +103,21 @@ test("Kozue's and Megumi's rooms behind the corridor's doors 24 and 10, as the r
   near(back.at.x, -3.77); near(back.at.z, 0.475);
   near(back.arrive.z, 5.956 - 3.31); near(Math.sin(back.arrive.yaw), 1); // (out facing +x, across the corridor)
   assert.equal(roomDoorsIn(m, "12")[0].arrive.z.toFixed(3), (6.494 - 3.31).toFixed(3));
+});
+
+test("the council room behind the 2F hallway's middle south door, as the Unity walk has it, and back", () => {
+  const [into] = councilDoors("hallway_2f");
+  assert.deepEqual([into.id, into.to, doorPrompt(into)], ["council", "council", "Enter Council room"]);
+  // (CampusHallway.CouncilDoor (10.915, 0, 1.60), x mirrored; in reach as the Unity walk's hallway doors, 1.35 m)
+  assert.deepEqual([into.at.x, into.at.z, into.radius], [-10.915, 1.6, 1.35]);
+  const spawn = placeOf("council").spawn;
+  assert.deepEqual([into.arrive.x, into.arrive.z, into.arrive.yaw], [spawn.x, spawn.z, spawn.yaw], "in at the room's entry");
+  const [out] = councilDoors("council");
+  assert.deepEqual([out.to, doorPrompt(out)], ["hallway_2f", "Enter 2F hallway"]);
+  assert.equal(doorAt([out], spawn.x, 0, spawn.z), null, "the entry is out of the way back's reach");
+  assert.equal(doorAt([out], out.at.x + 0.3, 0, out.at.z + 1.0), out, "by a leaf's outer edge it's in reach (ByDoor's zone)");
+  assert.deepEqual([out.arrive.x, out.arrive.z], [-10.915, 0.55], "1.05 m into the hallway from its door");
+  assert.ok(doorAt([into], out.arrive.x, 0, out.arrive.z) === into, "back in the hallway, by its door");
+  assert.deepEqual(councilDoors("hallway_2f_night"), [], "nowhere else");
+  assert.equal(placeOf("council").kind, "council");
 });

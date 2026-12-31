@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from "react";
 import { Check, Loader2, RotateCcw, Shirt, Users, X } from "lucide-react";
 import { assetUrl } from "../remoteAssets";
 import { CAST_NAMES_EN, MEMBER_COLORS } from "./memberColors";
@@ -15,8 +15,8 @@ import type { PjskModelEntry } from "../engine/castSwap/castSwap";
  * CastOverride (wardrobe.ts). The story reader's cast editor opens the same picker (CostumePickerDialog;
  * src/components/CastStrip.tsx), with Project SEKAI stand-ins as another "character". The picker also chooses whose recorded motion drives the slot. Costumes
  * (named by their masterdata series) come from public/data/live_costumes.json; thumbnails from
- * live/costume-thumb/ (rendered by the viewer, scripts/costume_thumbs_driver.js); costumes not exported
- * for the viewer are listed but can't be worn.
+ * live/costume-thumb/ (rendered by the viewer, scripts/costume_thumbs_driver.js), the stand-ins' from pjsk/thumb/
+ * (scripts/render_pjsk_thumbs.mjs); costumes not exported for the viewer are listed but can't be worn.
  */
 
 /** The costume catalog, loaded the first time `enabled` is true (null until then or on failure). */
@@ -38,6 +38,9 @@ export function useCostumeCatalog(enabled: boolean): CostumeCatalog | null {
 const CHARACTERS = CAST_ORDER;
 const nameOf = (cid: number, fallback = `#${cid}`) => CAST_NAMES_EN[cid] ?? fallback;
 export const thumbUrl = (id: string) => assetUrl(`/assets/live/costume-thumb/${id}.webp`);
+/** A Project SEKAI model's picture (a model exported after the last render has none: its tile keeps the plain card). */
+const pjskThumbUrl = (id: string) => assetUrl(`/assets/pjsk/thumb/${id}.webp`);
+const hideBroken = (e: SyntheticEvent<HTMLImageElement>) => (e.currentTarget.style.display = "none");
 
 /**
  * A member's badge in the cast editor. The game has symbols for the 11 members only; here Maika's and Aoi's (9012,
@@ -477,11 +480,13 @@ export function CostumePickerDialog({
                       title={`${m.name}\nDouble-click to wear`}
                       className={`${card} ${selected ? on : off}`}
                     >
-                      <div className="relative flex aspect-[3/4] w-full items-end bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
-                        <span className="px-2.5 pb-2 text-sm font-medium leading-tight text-white">{m.name}</span>
+                      <div className="relative aspect-[3/4] w-full overflow-hidden bg-slate-900 bg-gradient-to-br from-sky-300/25 via-fuchsia-300/10 to-transparent">
+                        <img src={pjskThumbUrl(m.id)} alt="" loading="lazy" onError={hideBroken} className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.04]" />
                         {pjsk.current === m.id && <span className="absolute right-1 top-1 rounded bg-action-gradient px-1 text-[10px] font-medium uppercase tracking-wide text-white">wearing</span>}
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent px-2 pb-1.5 pt-6">
+                          <div className="truncate text-xs font-medium text-white">{m.name}</div>
+                        </div>
                       </div>
-                      <div className="truncate px-2 py-1.5 text-[11px] text-slate-400">Project SEKAI</div>
                     </button>
                   );
                 })}
@@ -650,7 +655,7 @@ export function CostumePickerDialog({
 const PREVIEW_PANE = "relative h-52 shrink-0 border-b sm:h-64 md:h-auto md:w-[36%] md:border-b-0 md:border-r sideways:h-auto sideways:w-[36%] sideways:border-b-0 sideways:border-r";
 
 /**
- * The picker's preview without a 3D one: a Project SEKAI stand-in's card (over the 3D pane, `overlay`), or, with no
+ * The picker's preview without a 3D one: a Project SEKAI stand-in's picture (pjsk/thumb/, over the 3D pane, `overlay`), or, with no
  * stage to build models with, the outfit's picture (live/costume-thumb/, the grid's) with the head's beside it when
  * another's is grafted on.
  */
@@ -663,19 +668,27 @@ function StillPreview({ catalog, outfit, head, pjsk, overlay }: {
 }) {
   const has = (id: string | null | undefined) => !!id && !!catalog?.costumes.find((c) => c.id === id)?.thumb;
   const tint = pjsk ? "#7dd3fc" : MEMBER_COLORS[characterOf(head ?? outfit ?? "")] ?? "#64748b";
+  // the stand-in whose picture failed to load (none rendered yet): its name alone
+  const [noPicture, setNoPicture] = useState<string | null>(null);
+  // its own dark ground faded into the preview's at the sides and foot
+  const fade = "h-full max-h-full object-contain [mask-image:linear-gradient(to_right,transparent,black_22%,black_78%,transparent),linear-gradient(to_bottom,black_85%,transparent)] [mask-composite:intersect]";
   return (
     <div
       className={`flex items-center justify-center overflow-hidden ${overlay ? "absolute inset-0 z-10 bg-slate-950" : `${PREVIEW_PANE} border-white/10`}`}
       style={{ backgroundImage: `radial-gradient(ellipse at 50% 60%, ${tint}40, transparent 70%)` }}
     >
-      {pjsk ? (
+      {pjsk && noPicture !== pjsk.id ? (
+        <>
+          <img key={pjsk.id} src={pjskThumbUrl(pjsk.id)} alt="" onError={() => setNoPicture(pjsk.id)} className={fade} />
+          <div className="absolute inset-x-0 bottom-2 text-center text-xs text-slate-300">{pjsk.name}</div>
+        </>
+      ) : pjsk ? (
         <div className="text-center">
           <div className="text-xl font-medium text-white">{pjsk.name}</div>
           <div className="mt-1 text-xs text-slate-400">Project SEKAI</div>
         </div>
       ) : has(outfit) ? (
-        // its own dark ground faded into the preview's at the sides and foot
-        <img key={outfit} src={thumbUrl(outfit!)} alt="" className="h-full max-h-full object-contain [mask-image:linear-gradient(to_right,transparent,black_22%,black_78%,transparent),linear-gradient(to_bottom,black_85%,transparent)] [mask-composite:intersect]" />
+        <img key={outfit} src={thumbUrl(outfit!)} alt="" className={fade} />
       ) : (
         <Shirt size={48} className="text-slate-700" />
       )}

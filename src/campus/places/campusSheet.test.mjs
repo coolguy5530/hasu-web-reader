@@ -83,7 +83,9 @@ test("with the floors: a building's doors open its floor's sheet, its rooms on i
   assert.equal(door("Dormitory entrance").closed, false, "a building's sheet opens though its rooms can't be gone to yet");
   const rest = campus.nodes.slice(campus.nodes.findIndex((n) => n.section === "Elsewhere")).map((n) => n.id);
   assert.ok(rest.includes("ppadv141_hall") && rest.includes("classroom_day"), "the list's places, and the rooms of a floor with no plan");
-  assert.ok(!rest.includes("dorm_room_kaho") && !rest.includes("11") && !rest.includes("hallway_2f"), "rooms on a floor's sheet");
+  assert.ok(!rest.includes("dorm_room_kaho") && !rest.includes("11") && !rest.includes("hallway_2f") && !rest.includes("council"), "rooms on a floor's sheet");
+  const council = sheets.find((s) => s.id === "school_2f").nodes.find((n) => n.id === "council");
+  assert.deepEqual(council.at, [-10.915, 3.1], "the council room on School 2F, behind its door");
   assert.equal(campus.picture.filter, "brightness(1.25) saturate(0.85)", "the campus's render brightened, the plans as drawn");
   assert.equal(sheets[1].picture.filter, undefined);
 });

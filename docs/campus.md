@@ -76,8 +76,9 @@ months on the campus"). The game has no campus by day: stage 38 is its December 
   it), where stage 38's night dome is and as large (its bounds: the centre across, the bottom), its texture × the hour's
   colour (蓮を散歩's middle band of the sky against noon's), by day only.
 - **Spring's blossom** (`blossom.ts`, `blossomLook.ts`): in April and March, at any hour, a cherry tree at each of
-  蓮を散歩's 29 (planted on the walk's ground: the lowest upward-facing surface under each, `Ground.groundUnder`; all 29 stand on
-  stage 38), each a crown of seven of stage 33's dense sprays rooted together 3.6 m up (one standing and one hanging at
+  蓮を散歩's 29 (brought from the reference's space by its 6.3 m shift, `toWalk`: so they stand in the gate road's beds and
+  on the bank by the steps as there, #860; planted on the walk's ground: the lowest upward-facing surface under each,
+  `Ground.groundUnder`; all 29 stand on stage 38), each a crown of seven of stage 33's dense sprays rooted together 3.6 m up (one standing and one hanging at
   1.7×, five leaning 80° out at 1.9×, each turned at random: a seeded mulberry32, as the Unity walk's System.Random(38)
   doesn't replay here), drawn as one `BatchedMesh` (203 sprays, 1.44 M vertices) with the sprays' own lightbake material
   (stage 33's bake, not relit, as the Unity walk draws it). Stage 04's own petal system (`live/stage-fx/3d_stage_04.json`,
@@ -444,7 +445,7 @@ every door's size (`DOOR_SPECS`). Its space is the site's: the 2nd hall's doors 
   rooftop, and With×MEETS's club room (03) and lesson room (07).
 - **The minigames' places** (as the Unity walk's ids): tea's way out goes to the reference's club room, the boxes' to its
   dorm corridor; fishing and rafting are on the mirror's lake, the beta only (D5).
-- The council room and the field stage (kept, D8) come with their own items (28, 28b).
+- The council room (kept, D8) comes with its own item (28); the field stage (28b) is in, "The field stage" below.
 
 Versions: the reference's rooms load their default light for now (the clock and the day pick among them later, items
 4 and 29), except the 2nd hall, in its Bloom Garden Party dressing under the walk's switch (on at the start, as the Unity
@@ -555,6 +556,49 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
 
+### The student council room (`councilRoom.ts`, `stageMesh.ts`; port item 28, part 1, 2026-12-30)
+
+D8 kept it; the user picked its door on 2026-12-30: where the Unity walk has it. The reference's 2F hallway
+(`hallway_2f`) is the story's own `ppadv148_schoolhouse_hallway2f`, the set the Unity walk's school hallway is, in the
+same space (the same bounds and 73,394 faces; x mirrored from Unity's), so the council room's door is the Unity walk's:
+the middle door of its south wall (`CampusHallway.CouncilDoor`, (10.915, 0, 1.60) in Unity's space, (−10.915, 0, 1.6)
+here), with its 生徒会室 plaque beside it (a 0.16 × 0.435 m card cut from picture 053, 0.7 m along the wall, 1.64 m up),
+in reach within 1.35 m (`CampusHallway.Door.Reach`), out 1.05 m into the hallway facing along it.
+
+- **The room** is the Unity walk's `CouncilRoom.cs` and `CouncilInterior.cs` ported line for line (the game has no such
+  room: hasu-campus's rows for it, M4 #33): a 7 × 7.5 × 2.8 m shell composed from story pictures 043, 044 and 053 (the
+  panelling, the window bays with pleated lace and gathered curtains, the glazed cabinets with the awards and
+  certificates, the ceiling with its air conditioner, strip lights, screen and projector, the braided plant, the
+  sliding doors, a herringbone carpet with soft contact shadows drawn into a 768 px texture), built by `StageMesh`
+  (ported: faces batched, coloured ones through a two-colour palette, patches of a picture) and drawn unlit from both
+  sides, as the Unity walk's URP Unlit with no culling. Built in Unity's space under a group mirrored in x into the site's.
+  The plant's 940 leaves are scattered by `System.Random(43)` as .NET's seeded generator runs it (Knuth's subtractive
+  generator from the .NET reference source, `councilLayout.ts` dotnetRandom, checked against .NET's own first numbers),
+  so they lie as the Unity walk's do. Built once a session and kept (its data, as the Unity walk keeps its
+  `CouncilInterior` between visits).
+- **The game's props** stand as 103-ep12-part7 shows them on 043 (its first turn on that background: the table, four
+  chairs, the cookie box, the tablet; `loadStoryScene`, `StoryProps`, as the minigames load them), fitted as the Unity
+  walk fits them (`CouncilRoom.Furnish`): turned so the table's two occupied sides face the cabinets and the windows,
+  the whole table scaled to 0.73 m high (at the close-up's scale it's 1.16 m), the chairs' backs along the window's side
+  at least 0.60 m apart and one at the end, each on a composed seat (cushion, column, five wheels), the cookie box and
+  tablet kept together on the tabletop.
+- **Its floor and walls** are the Unity walk's colliders (`Solid`: the floor, the ceiling, walls 0.56 m deep so the
+  follow camera has room, the table's parts, the cabinets, the plant, each seat), as boxes never drawn that the place's
+  `Ground` is built from; every surface stops the camera there (not a `camerasSideOnly` place). She comes in 0.87 m
+  inside the sliding doors facing in (`CouncilInterior.Entry`); the way back is in reach where the Unity walk's is
+  (`CouncilInterior.ByDoor`: within 0.6 m of the doors' face, along it their width and 9 cm; a door's `zone`). The
+  measures are in `councilLayout.ts`, which the doors and the place read. The Unity walk also lights the room for its
+  lit materials (a warm flat ambient and a low sun through the lace); the site draws the game's props in the story's own
+  shaders and her in its light for rooms, as in every other room of the walk (its row), so those two lights aren't ported.
+- On Places it's a node on School 2F behind its door (not drawn: the plan is the reference's rooms).
+- **Sachi** (part 2, the Unity walk's #58, `CouncilRoom.SeatSachi`) sits at the table as 103-ep12-part7 has her on
+  043: story character 1011 in her uniform (`3d_costume_1001900701`, costume character 9007) and seated loop
+  (`mot_00_20911`, 着座通常待機脇締め), built as the walk's members are (`CampusMember`, the site's light for rooms), at
+  chair 01's seat (the script's, hers: the seat's middle 0.256 m along the chair's +x, facing the table), her hips moved
+  over the seat's middle (the story places the chair at its own shot's scale; the room's seats are fitted). Left for
+  later: her line as a talk (the walk's talks are another session's), and her skirt's seat (`SeatedCloth`; the site's
+  seated cloth isn't ported).
+
 ### The library venue's corner (hasu-campus #201; item 5 of the port's leftovers, 2026-12-30)
 
 The Unity walk's void check (`CampusPlacesTest.EveryPlaceLoads`) found a gap in the prefectural library's stage
@@ -624,9 +668,22 @@ distance.
   school are its morning (walking, its `dawnWalk` colours), day and dusk, as the walk's day already takes its presets;
   Night is its night (its lamp map). A show is Night. Its lens pass keeps only its tone curve (exposure, the soft
   shoulder, gamma), as the walk's picture holds gamma-space colour, kept to 1 so the walk's bloom leaves it; its AO,
-  bloom, veil, grading and vignette aren't drawn. **No shadows**: its programs read two shadow maps its `pipeline.js`
-  draws; theirs are set so every point is outside both (in the sun), as its 8-bit path does with the near one. Its night
-  is brighter than the game's, which lights stage 38 round it.
+  bloom, veil, grading and vignette aren't drawn. Its night is brighter than the game's, which lights stage 38 round it.
+- **Its shadows** (`referenceShadows.ts`, since 2026-12-31, #858): its programs read two shadow maps (`uNear`, `uFar`,
+  16-bit depth through a comparison) that its `pipeline.js` draws, and the walk draws them as it does below its high
+  quality (its 'mid'; its preview's default 'low' draws only the far one, which at Lunch misses the dorm): the far map over
+  the whole campus (−235..235 × −190..190 m, looking at (8, −6, 12) from 420 m up the sun), drawn when the hour changes,
+  1024 px on phones and 2048 on computers; the near one (±38 m, 1024 px) round the camera, drawn again once it's 18 m
+  from where it was. Each piece that casts is drawn with a depth-only copy of its material (`campus.js` makeMaterial:
+  not see-through, writing depth; its small details, under 8 m in radius, cast none, as `outdoor-stream.js` has it); the
+  programs keep FEW, its four taps before the other eight below its high quality. Its programs take positions in its own
+  space and move them into the walk's, so the maps' cameras stand in the walk's space at its centres moved by the shift,
+  and their matrices take its points (projection × view × the shift). Only its pieces cast and receive: stage 38 and the
+  members neither cast into them nor read them, so the club building's shadow stops at its porch where stage 38's ground
+  carries on in the sun (#887). Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
+  above and the dorm's portico, at Lunch and After school, and at 390 × 844 with touch (both maps 1024 px): 51 pieces cast,
+  through 14 depth programs; a pass took 0.1–0.2 ms on the page. Its far camera at its day is the one its index.json
+  carries (`uFarM`, its day's far map) to 6e-16.
 - **When**: after the walk is up on the campus (phones too), as the story ground; and before she arrives when she comes
   out of a door onto the campus with no floor at her spot yet (their porches). It goes with the campus (a room frees it; back out, it comes
   from the HTTP cache). Small pieces (`detail`) are hidden from 53 m (phones) or 100 m off, or under 6 px on the screen
@@ -642,6 +699,43 @@ distance.
   flood fill with her step rules reaches O6's porch from stage 38's outfield road at (−200, 170) (30,897 m²).
 - Where the reference's terrain meets stage 38's flat grass west of the club building, the edge is uneven (the
   reference blends the two over the whole campus; the rest of its terrain comes with the next step).
+
+### The field stage (`fieldStage.ts`, `scripts/make_campus_bgp.py`; the port's item 28b, 2026-12-31)
+
+Under the Bloom Garden Party switch (on at the start), the 蓮を散歩 mirror's field stage stands on the running track and
+its festival on the campus, as in the Unity walk (`FieldStage`, `BloomGardenPartyMirror`; hasu-campus #177, #186): not
+the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, served on the beta only (D5).
+
+- **Where from**: hasu-campus's `Local/bgp.bin` (its `tools/make_bgp.py`, from the private backup's raw scene: the
+  site's own colours by day baked into the vertices, its flowers' light per flower), converted by `make_campus_bgp.py`
+  into `live/campus-mirror/bgp/bgp.glb` (uploaded 2026-12-31 with the user's OK): x mirrored into the walk's space, the
+  positions 16-bit over each piece's box (KHR_mesh_quantization, under 2.5 mm), normals as bytes, the flowers' light and
+  cell as bytes, the pictures as lossless WebP. 28 pieces and 8 pictures: 47.6 MB raw, 29.5 MB as the GLB, 11.1 MB as
+  the bucket stores it (Brotli). Not the reference's outdoor scene (above): its `live-sceneB` (the closed curtain) and
+  `live-theme` (the opening set's picture) are `never` there, so it can't give the three sets.
+- **Drawn** as the Unity walk's three shaders draw them, ported to GLSL: `MirrorUnlit` (the vertex colour as it is, a
+  picture lit by it, or a placed prop lit by its normal with the site's day light), `MirrorFlower` (the site's atlas,
+  tinted, swaying 8 mm) and `MirrorFairyLight` (billboards added onto what's behind, twinkling). Without the Unity walk's
+  fog. The stalls, posts, urns, pillars, lanterns and open hatches are instanced at their placements.
+- **Its sets**: the opening set's picture, the closed curtain, the open set's staircase and windows, one at a time. E on
+  the thrust or the field in front of it, within 3 m of its edge (`walkState.ts` ACTS' `curtain`, after a talk and a
+  show's start, before the doors): "Close the curtain", "Open the curtain", "Restore the opening set". The set is kept
+  while she's elsewhere and while the switch is off. The festival's lit hatches and fairy lights show at Night (the
+  walk's clock; not changed while a show holds the walk).
+- **When**: loaded once the walk is up on the campus with the switch on (phones too, as the reference's buildings), in
+  the background; it goes with the campus. The switch turned off takes it away, on brings it back. The Unity walk reloads
+  the campus for the switch; here only the stage comes or goes. On a computer it's about 70 MB of pictures with their
+  mipmaps and 25 MB of models on the GPU (not yet measured on a phone).
+- **Floor and paths**: the stage's colliding pieces (`live-set` and each set's) are `Ground`s of their own, joined to the
+  walk's (the set up now's only: E swaps it without planning the members' paths again, as the Unity walk's NavMesh kept
+  the set it was built with); the paths are planned again when the stage comes or goes (the Unity walk's NavMesh was
+  built again then), and everyone is put on the floor under where they stood, looked for from 6 m above
+  (`CampusBootstrap.Reground`: over the open staircase, under the trusses, down to the field).
+- **Checked** in headless Chrome (2026-12-31), against the Unity walk's pictures (hasu-campus #186's `sets.jpg`,
+  `festival.jpg`): from 40 m out on the field the three sets as E cycles them, the open staircase from its foot
+  ("Restore the opening set" there), the festival's stalls, arches and bunting by day and at Night (the lit hatches and
+  fairy lights on), the switch off (no stage, no floor) and on again. Its floor built in 57 ms. Its one show, Hana Sakeba,
+  stays skipped (the user, 2026-12-30).
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 
@@ -745,8 +839,9 @@ story's.
     --test src/campus/minigames/boxes/boxes.test.mjs` (the staging, the camera).
 - **The hosts** (`hosts.ts`, the Unity walk's `MinigameHosts` and `CampusBootstrap`'s host slots; port plan item 31,
   2026-12-31): a member by each minigame's way in asks you along: Kozue in the club room for the tea, Kaho beside her
-  door in the dorm corridor for the boxes (Rurino and Kosuzu by the lake come with the fishing and the rafting: a host
-  stands only for a minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
+  door in the dorm corridor for the boxes, Rurino at the outfield track's far end for the fishing (the Unity walk's spot
+  by the lake, x mirrored: (−165, −16.6, −34.5); Kosuzu beside her comes with the rafting: a host stands only for a
+  minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
   Kosuzu: Sayaka; Kozue has none, so walking as her nobody stands for the tea: the Places list still goes there). Each
   is a member of her own in her uniform and standing motion, built near her as the members are (keepMembers.ts, their
   builds counted together, one that didn't load tried again) and freed with her place, never one of the members met on
@@ -764,6 +859,40 @@ story's.
   her it talks; Start plays the minigame and Esc comes back out in front of her; the second talk is her invitation; as
   Kaho (the walk's default) Sayaka hosts the boxes. Tests: `node --experimental-strip-types --test
   src/campus/hosts.test.mjs src/campus/walkState.test.mjs`.
+- **The lake** (`lake/lakePlace.ts`, `lake/lakeParts.ts`; the Unity walk's `LakePlace`; port plan item 32, 2026-12-31):
+  the place the fishing and the rafting play on. The Unity walk built it from the 蓮を散歩 mirror's outdoor scene
+  (`tools/make_lake.py` → `Local/lake.bin`, never on the web) and drew its meshes by their vertex colours under the
+  site's day. Here it's the same reference's outdoor scene as the walk already serves it (`live/campus-mirror/campus/`,
+  D2: a folder only the beta reads, so the lake is on the beta only, D5, and nothing new went up): every piece whose sphere
+  touches the lake's region (make_lake.py's: x −310 to −95, z −265 to −40 in the reference's space), its copies of stage
+  38's ground there (`campus_*`) too (the Unity walk left those to the campus round its lake; a minigame's scene here is
+  its own), loaded by `ReferenceOutdoor.load`'s pick (referenceOutdoor.ts) and drawn with the reference's own
+  programs in its day, without its shadow maps (`castShadows`' depth programs don't build for its `m121`, which defines
+  `HAS_NORMAL` itself: #900): its water (its `m3` shader), streams, the lakeside's pier, its land, reed bank and pond
+  garden, in
+  the walk's space (referenceSpace.ts's shift); her feet on the pier by one ray down there (no floor built: she doesn't
+  walk), and a build left before it's done stops its downloads (`CampusMinigame.abandon`). What's missing next to the Unity walk's: its trees (the reference
+  viewer's instanced trees, index.json's `trees`, which the walk doesn't draw yet) and its sky (its program wants the
+  viewer's cloud and streak pictures; behind the lake is the Unity walk's horizon colour, as there). The members are lit
+  as the Unity walk lit them there: the reference's day sun (`dir`, 0.86/0.80/0.66) and its sky as the ambient, in the
+  walk's own light space. The Unity walk's points on it come into the walk's space x mirrored, then shifted
+  (`fromUnityLake`: the pier's end (185, −18.9, −104.5) is (−185, −20.18, −98.2)). Tests: `node
+  --experimental-strip-types --test src/campus/minigames/lake/lake.test.mjs`.
+- **Fishing** (`fishing/fishParty.ts`, `fishing/FishHud.tsx`; the Unity walk's `FishParty`, `FishHud`; port plan item 32,
+  2026-12-31): from the lake's pier, the story's own fishing: the rod as Tsuzuri holds it with its line out, standing
+  (`mot_00_04311`, `ppadv303` in her right hand at 103-ep17-part5's offsets); the bite's sound (`se_adv_loop_drown_0001`,
+  looped while the bite lasts; a nibble plays it softly for 0.3 s and twitches the rod 5°) and Hime's snatch of the rod
+  (`05270`, the rod in her left hand at 104-ep6-part4's turn 42); the catch's splash (`se_adv_waterrise_0001`), the fish
+  on the line (`ppadv613_getfish` in her right hand), her look at it and holding it up (`05280`, then `05281` once the look
+  has played). The rules are `FishRound`'s (borrowed: a row). As the Unity walk's (composed there): she stands at the
+  pier's end facing out over the lake, and the camera is the walk's own behind her (14° down, 3.2 m from her head, 45°),
+  drawn on the whole screen. The HUD: in the fight the line as the rhythm HUD's bar (the safe zone in the score
+  gradient, the tension the white marker, the orange cap where it snaps) with the catch and the escape as the game's two
+  rings, the bite as BITE! in the speech bubble, CAUGHT with the fish's kind or the loss (TOO SOON, TOO LATE, SNAPPED, GOT
+  AWAY) in the judgements' place, the clock, CAUGHT n and Lv., and the result's CAUGHT and LEVEL. Reached from Rurino,
+  the Places list or `campus.html?place=fishing`. Checked in headless Chrome: a round played by keys (Space at the bite,
+  held while the line's tension was under the safe zone's middle): four fish in 60 s, combo and level rising, no page
+  errors. Tests: `node --experimental-strip-types --test src/campus/minigames/fishing/fishing.test.mjs` (the staging).
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 
@@ -835,8 +964,8 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   `standing.test.mjs`): a cued motion the game's motion list (`3d/metadata/motions.json`, fetched as the walk comes up,
   49 kB compressed) describes as seated, walking, running or lying. On the walk everyone stands, and a seated motion sat
   her on air. She stays in the motion she's in, or standing; her expression, voice, blush and tears go on. Until the
-  list is in, every motion plays (as the Unity walk without its file). 734 of the list's 2,522 motions; in the site's
-  talk files (2026-12-31) 1,363 of the 7,488 cued motions, in 398 of 1,530 talks.
+  list is in, every motion plays (as the Unity walk without its file). 732 of the list's 2,522 motions; in the site's
+  talk files (2026-12-30) 1,361 of the 7,488 cued motions, in 397 of 1,530 talks.
   The words were the Unity walk's (着座, 歩, 走, 座る, 寝, 720 motions) until the user's change on 2026-12-30, for
   hasu-campus too: they missed 体育座り, 女の子座り and 座席に座って, and left out 25 gestures with a step (一歩近づいて抱き着く,
   一歩踏み出す…). Now seated is 着座, 座る, 座り, 座ったまま or に座って (not 座っている人に…, where someone else sits), walking 歩
@@ -845,10 +974,11 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   Then (hasu-campus #208, the user's OK 2026-12-30) falling or lying down, 倒れ込, 倒れこ (ゴールして倒れこむ), 倒れる,
   ゴロゴロ and 膝枕 (her head on someone's lap), and seated with something on her lap, 膝上: seven more motions (50330, 50331, 07220, 50305, 50231, 22420, 22523),
   none cued in today's talks. 膝に手を当ててかがむ (a crouch) and 机に倒れた人を心配する (someone else fell) still play.
-  Then (the user, 2026-12-31) falls, 転倒, 転ぶ and 転ん (04321, 07132, 50240, 07110–07112, 90180, 90181; not
+  Then (the user, 2026-12-30) falls, 転倒, 転ぶ and 転ん (04321 twice, 07132, 50240, 07110–07112; not
   バランスを崩して転びそうになる, she only nearly falls), spread-eagle on the floor, 大の字 and 上半身を起こ (50232–50234),
-  seated against the next one, 肩に頭を乗せ (07450), and kneeling, 膝立ち and 膝をつ (04441, 06830): fifteen more. Two
-  are cued today, Kosuzu's 小鈴アイドルステップから転ぶ (90180, 90181, once each): there she now stays standing.
+  seated against the next one, 肩に頭を乗せ (07450), and kneeling, 膝立ち and 膝をつ (04441, 06830): thirteen more, none cued
+  today. Kosuzu's 小鈴アイドルステップから転ぶ (90180, 90181, cued once each) plays anyway, by its ids (`PLAYED_ANYWAY`), as
+  Sayaka's さやかアイドルステップから支える catches her in the same talk (the user: both play).
 
 Both composed, approved for the Unity walk and the browser alike (rows in `docs/data-not-from-the-dump.md`), and the
 members' chats left out the same way (below).
@@ -924,6 +1054,12 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   hold the talk, she isn't turned to you by the living campus (`storyCamerasHold`).
 - **The blends**: 1 s, smoothstep, swinging round the point between your heads (`arc`), the rotation by Unity's Slerp
   (`subBoneController.ts`), the FOV even in tan(FOV/2); Bye blends back to the follow camera behind you, facing her.
+- **The follow camera and the leaves** (#850, 2026-12-30): the walk's own follow camera pulls in front of the cherry
+  trees' crowns and the story ground's trees too (`CampusStage.foliage`: their occluders, a ray from her head to the
+  camera, 0.15 m short as for the ground), not only the walk's ground: after a talk or a watch under the trees by the gate
+  it had ended inside a crown, the picture all pink. Not stage 38's see-through set: it would hop in and out under the
+  gate's light strings. The Unity walk's FollowCamera casts against colliders only (its trees have none). Checked in
+  headless Chrome on the Ginko talk by the gate: the blend back ends in front of the crown, Kaho in view.
 - **Occluders** (`occluders.ts`, the Unity walk's `CampusOccluders`): what the walk's ground leaves out that's drawn,
   seen by the story's cameras alone: stage 38's additive and see-through meshes (the light strings, glows; taken as the
   venue comes in, before it batches them), the story ground's leaves (`CampusStoryGround.occluders`: `unwalked` but not
