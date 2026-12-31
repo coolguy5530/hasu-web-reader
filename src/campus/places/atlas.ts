@@ -166,6 +166,34 @@ export function toward(placed: Placed[], from: number, side: 1 | -1): number | n
   return best;
 }
 
+/** How much wider than its frame a zoomed sheet can be drawn. */
+export const MAX_ZOOM = 2.5;
+
+/**
+ * A sheet's size in its frame (px): fitted whole, as the Unity walk's Arrange; but where that leaves it a short strip in
+ * a tall frame (a phone held upright: the campus fitted to 358 px across is 190 px high, its seven names on each other,
+ * hasu-campus #209), drawn to the frame's height instead, at most MAX_ZOOM times as wide, to pan sideways. `pans` when
+ * it's wider than the frame.
+ */
+export function fitSheet(frame: [number, number], aspect: number): { w: number; h: number; pans: boolean } {
+  const [fw, fh] = frame;
+  if (!(fw > 0) || !(fh > 0) || !(aspect > 0)) return { w: 0, h: 0, pans: false };
+  const w = Math.min(fw, fh * aspect);
+  if (w / aspect >= 0.6 * fh) return { w, h: w / aspect, pans: false };
+  const zw = Math.min(fh * aspect, MAX_ZOOM * fw);
+  return { w: zw, h: zw / aspect, pans: zw > fw + 0.5 };
+}
+
+/**
+ * Where a panning sheet's view scrolls to (px from its left) to show `x`: as it is (`scroll`) while `x` is in it with
+ * `margin` to spare, else (or with no `scroll`) with `x` in the middle; inside the sheet's ends.
+ */
+export function panTo(x: number, scroll: number | null, view: number, width: number, margin = 48): number {
+  const max = Math.max(0, width - view);
+  if (scroll !== null && x >= scroll + margin && x <= scroll + view - margin) return Math.min(max, Math.max(0, scroll));
+  return Math.min(max, Math.max(0, x - view / 2));
+}
+
 /** The sheet she starts on: the building she's in, else the campus (the first). */
 export const startSheet = (sheets: AtlasSheet[], campusId: string) =>
   sheets.find((s) => s.id !== campusId && s.nodes.some((n) => n.here)) ?? sheets[0] ?? null;
