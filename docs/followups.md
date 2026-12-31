@@ -593,13 +593,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
-- **The beta at the edge: the next rebuild** (#912) (2026-12-31): `beta.hasu-archive.com` is live (Worker, Previews,
-  signer, admin invite links, Grand Prix origin; `docs/beta.md`, "At the edge"), but `rebuild.sh` stopped on a conflict
-  between `beta-slice/shared` and `main` in `src/live/LiveStage.ts` and `src/live/timelineCamera.ts` (other sessions'
-  live-viewer changes), so the live `beta` still has the Worker from before #924 (a tester's file request can fall back
-  to Cloud Run, whose build names files differently) and `wrangler.jsonc` from before #931/#933 (logs and preview URLs
-  were set through the API instead). The next successful rebuild deploys both; until then don't run the Beta edge
-  workflow by hand on `beta`.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:
