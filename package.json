@@ -11,11 +11,13 @@
     "build-scenarios": "uv run scripts/build_scenarios.py"
   },
   "dependencies": {
+    "@esotericsoftware/spine-core": "4.2.121",
     "gifenc": "^1.0.3",
     "lucide-react": "^0.468.0",
     "mediabunny": "^1.66.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "recast-navigation": "^0.44.0",
     "three": "^0.187.0",
     "three-mesh-bvh": "^0.10.1"
   },
