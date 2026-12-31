@@ -1080,14 +1080,38 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
 - **On a phone held upright** (hasu-campus #209, 2026-12-30): fitted whole, the campus's sheet was 358 × 190 px at
   390 × 844, under half the height left for it, and its names covered each other ("Music Hall" under "2nd Music Hall").
   Unity's layout was already ported, and no layout fits seven names in that strip, so where a sheet fitted whole would
-  fill less than 60% of its frame's height it's drawn to the frame's height instead (at most 2.5 times as wide: 358 ×
+  fill less than 60% of its frame's height it's drawn to the frame's height instead (at most 5 times as wide: 358 ×
   408 there, about 2.3 times) and pans sideways (`fitSheet`, `panTo`): it opens on her arrow (else the place picked), a
   pick by the keys brings its node into view, and a mouse gets paging arrows (`EdgeArrows`). A phone on its side and a
-  desktop fit it whole, as before.
-- **Still to come** (part 2): each building's floor plan from its `Ground` as a sheet of its own (the school, the club
-  building, the dorm with the members' rooms by their faces), once item 20 loads the rooms.
+  desktop fit the campus whole, as before. (The cap was 2.5 until the floor plans: the dorm's 2nd floor, 4.3 times as
+  wide as it's high, needs 4.9 to fill a phone's frame, and at 2.5 its eleven faces covered each other.)
+- **The buildings' floors** (part 2, 2026-12-30; `places/floors.ts`): a sheet for each floor of the reference's
+  buildings, as Unity's hall maps (`CampusAtlas.Build`, `CampusFloorPlan`) but on its suites (D1): **School 1F** (the
+  foyer, the lobby, the classroom corridor, the stairs, the classroom), **School 2F** (the 2F hallway, the club room,
+  the lesson room, and the club building's lobby the stairs come up from, a floor below: a node, not drawn),
+  **Dormitory 1F** (entrance, lounge, stairs) and **Dormitory 2F** (the corridor and the members' rooms). Each room is
+  where its suite puts it (`solveSuite`) and a node at its middle (its bounds' in the manifest), a member's room her
+  face named by her first name; Kozue's and Megumi's (the game's rooms) a node behind their doors 24 and 10 where a
+  reference dorm room would stand, not drawn; each dormitory floor a node at its stairs' end (`STAIR_HANDOFFS`) that
+  opens the other. On the campus, a door into one of these buildings (the foyer's into School 1F, the club building's
+  into School 2F, the dorm's into Dormitory 1F) opens its floor instead of going there, ringed while she's on it or a
+  floor its stairs lead to (the dorm's door while she's upstairs); the roof's door still goes to the school's stairs
+  (one door a floor); their rooms leave "Elsewhere". Opened in one of their rooms, Places starts on her floor with
+  her arrow (her place in its building's space; none from the club building's lobby, a floor below School 2F). Unity's club room had a sheet because its discs were there; the
+  reference's club room has one door, so it's a node on School 2F.
+  - **The pictures** (`live/campus-mirror/plans/`, the user, 2026-12-30): drawn by `scripts/make_campus_plans.py`
+    (`uv run --with trimesh python -I scripts/make_campus_plans.py --out <dir>`) from the reference's room GLBs as
+    `CampusFloorPlan` draws a hall from its collision mesh: from above, faces looking up within 0.35 m of the room's
+    floor filled (#dce1ec), faces looking sideways from under 1.5 m to over 0.4 m above it as lines (#3a435a), glass
+    and baked shadows left out, the rooms placed through `floors.ts` (node runs it, so the site and the pictures agree),
+    cropped to the floor and a metre round it, 48 px a metre (the dorm's 2nd floor, 72 m long, 33.5 at the 2400 px cap).
+    Lossless WebP, 3–10 KB each, 37 KB with `plans.json` (each picture's top and where it lies, `FloorPlan`). The rooms
+    would be 4.8 MB of GLBs for the school's 2nd floor and about 15 MB for the dorm's to draw them on the page instead.
+    Fetched with the manifest the first time Places opens; without them, the buildings' rooms are listed under
+    "Elsewhere" as before.
 
-Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs`.
+Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs
+src/campus/places/floors.test.mjs`.
 
 ## Debug mode and diagnostics (`src/campus/debug/`, since 2026-12-31)
 

@@ -86,16 +86,29 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
   const [view, setView] = useState<HTMLDivElement | null>(null);
   const { ends, page } = useEdgeEnds(pans ? view : null);
 
+  /** A sheet was opened or a place picked (else the floors' sheets, arriving after it opened, open on the one she's on). */
+  const chosen = useRef(false);
   const pick = (i: number, keys: boolean) => {
+    chosen.current = true;
     byKeys.current = keys;
     setSelected(i);
   };
   const show = (id: string) => {
     const s = sheets.find((x) => x.id === id);
     if (!s) return;
+    chosen.current = true;
     setSheetId(id);
     setSelected(Math.max(0, s.nodes.findIndex((n) => n.here)));
   };
+  useEffect(() => {
+    if (chosen.current) return;
+    const s = startSheet(sheets, CAMPUS);
+    if (!s) return;
+    setSheetId(s.id);
+    setSelected(Math.max(0, s.nodes.findIndex((n) => n.here)));
+    // (only when sheets come or go, not as each redraw makes them anew)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sheets.length]);
   const activate = (i: number) => {
     const n = sheet?.nodes[i];
     if (!n) return;
@@ -212,7 +225,7 @@ export function PlacesMap({ sheets, walk, seasonWords, onSeason, onTravel, onClo
             <div className="absolute" style={{ left: (frameSize[0] - vw) / 2, top: (frameSize[1] - ch) / 2, width: vw, height: ch }}>
               <div ref={setView} className="absolute inset-0 overflow-y-hidden overscroll-contain rounded-3xl bg-[#0d1424] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden" style={{ overflowX: pans ? "auto" : "hidden" }}>
                 <div className="relative overflow-hidden" style={{ width: cw, height: ch }}>
-                  <img src={sheet.picture.url} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ filter: "brightness(1.25) saturate(0.85)" }} />
+                  <img src={sheet.picture.url} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ filter: sheet.picture.filter }} />
                   <svg className="pointer-events-none absolute inset-0 h-full w-full">
                     {placed.filter((p) => Math.hypot(p.px[0] - p.spot[0], p.px[1] - p.spot[1]) >= 4).map((p) => (
                       <g key={p.i}>
