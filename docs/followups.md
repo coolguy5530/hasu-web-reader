@@ -423,8 +423,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
-- **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
-  (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
   streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
@@ -438,13 +436,16 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The streamed reference campus on real phones** (#929) (2026-12-31, #857): checked only in headless Chrome on an M5 Max
   (390 × 844 with touch: 219 draws and 0.99 M triangles at the gate road against stage 38's 151 and 0.55 M); the frame rate,
   GPU memory and the first frames after it comes in on an iPhone and an Android phone.
-- **The Bloom Garden Party stage and festival 6.3 m off** (#956) (2026-12-31, #860's follow-up): #914's port takes them
-  from the Unity walk's `make_bgp.py` export and `FieldStage.Origin`, which apply the reference's 1.28 m but not its 6.3 m
-  along z (reported there as hasu-campus #217); re-convert once that's fixed, or apply `toWalk`'s z on load.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
   trace should say what it is.
+- **E on the field stage's thrust drops her under the deck** (#965) (2026-12-31, found with #948): the `curtain` act re-grounds
+  whoever stands on the stage with `Ground.topUnder`, which misses the deck (y −14.58) and puts her on the field under it
+  (−16.62); `floorsUnder` finds the deck at the same spot. The same before and after #948. The two differ twice:
+  `topUnder` raycasts the parts' meshes directly (not through `cast()`'s per-part filter, so not the parts' `twoSided`)
+  and keeps only normal y > 0.7, where `floorsUnder` takes |normal y|. Read the deck as Unity's Physics.Raycast does
+  against the Unity walk's colliders, not by tuning the normal test.
 
 - **Sachi's line as a talk, and her skirt's seat, in the council room** (#909) (2026-12-30): she sits at the table
   (#903) without her line (the Unity walk's one-line resident talk, a view across the table) or a seat under her skirt

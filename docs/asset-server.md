@@ -207,13 +207,16 @@ live/
                            index.json (693 KB) and the packs and pictures the walk's club building and dorm read (26 of its
                            289 files, 3.7 MB), the lake's for the minigames' fishing and rafting (21 more, 2.3 MB,
                            2026-12-31, the user's OK, #888), and the rest the walk's streamed campus reads (153 more, 23.2 MB,
-                           2026-12-31, the user's OK, #857): 200 files, 168 of them read (32 are its festival's, which the
-                           field stage draws from its own bgp/ file, #914). Not its other 89 (22.1 MB: its high quality's
+                           2026-12-31, the user's OK, #857): 200 files, all read since #948 (32 of them its festival's, read
+                           with the Bloom Garden Party switch on). Not its other 89 (22.1 MB: its high quality's
                            picture sizes, its third part of grass, its ground's heights, its sky, its copies of the story's
                            sets), which the walk doesn't read. Under live/ for the same reason.
                            bgp/ (2026-12-31, the user's OK, #914): bgp.glb, the Bloom Garden Party field stage and
                            festival from the mirror's raw scene (hasu-campus's tools/make_bgp.py → Local/bgp.bin, converted by
-                           scripts/make_campus_bgp.py: KHR_mesh_quantization, WebP pictures), 29.5 MB, 11.1 MB stored (Brotli).
+                           scripts/make_campus_bgp.py: KHR_mesh_quantization, WebP pictures), 29.5 MB, 11.1 MB stored (Brotli);
+                           not loaded since #948, kept as the source of bgp-sets.glb (2026-12-31, the user's OK, #948): the two
+                           sets the reference's own scene leaves out (its closed curtain, its opening picture), 3.2 MB
+                           (stored Brotli, as every GLB; nearly all of it the picture's lossless WebP), make_campus_bgp.py --sets.
                            plans/: the buildings' floor plans for the walk's Places map (2026-12-30, the user's OK): 4 lossless
                            WebPs (School 1F and 2F, Dormitory 1F and 2F, 3–10 KB each) and plans.json (each one's top and where
                            it lies), 37 KB in all, drawn from interiors/ by scripts/make_campus_plans.py (docs/campus.md on the
