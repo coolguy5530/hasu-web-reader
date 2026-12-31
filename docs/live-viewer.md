@@ -1123,6 +1123,12 @@ Believers). From the 5.1.0 code (`Inspix.Timeline.ActiveCameraTrack` / `ActiveCa
   partial point. Before 2026-12-13 the viewer damped from the origin (paused, dt 0, it never moved): BGP at
   2900 s showed Kaho's legs for her face, 4100 s the member nearest the centre for Tsuzuri, depending on
   whether the motion or the camera file loaded first (`scripts/compare_archive.py`).
+- **Loading**: while On air, `OnAirCamera.prefetch` (from `LiveStage.needsUpdate`, every frame) asks for the song
+  camera files of the timeline playing and the next one within 30 s, whichever camera the switcher shows, and
+  `timedReady` (Export MP4, the headless captures) waits for the one the switcher is on (`OnAirCamera.loaded`).
+  Before 2026-12-30 (#913) only the song camera's own pose asked for its file, so a song the switcher cut to after a
+  fixed camera held the last view until the file came: an export of The Buds at 1054.0–1056.0 s (fixed camera 12 cut
+  to Vital Sign's camera at 1054.848 s) held the fixed view five frames past the cut at 30 fps.
 - Exported per song to `<live>/camera/<timeline>.json` (constant channels as one frame; 0.5–1.7 MB each),
   listed in `index.json` `timelineCameras`. Bloom Garden Party has them (and `camera.json`, from
   `alst_export.py --items`; its index only gained `camera` / `cameras` / `timelineCameras`, the original
@@ -2785,7 +2791,9 @@ work, and the traps:
   gained `characterOf` and the catalog loader moved from `wardrobe.ts` to `costumeCatalog.ts` (re-exported, the same
   code); four re-rendered (Kaho, Kozue, Hime, Ceras costumes) matched the bucket's (0 changed), and the three files'
   hashes were recorded. A change outside the hashed files that still
-  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded.
+  reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded. On 2026-12-30 (#913) `LiveStage.ts`'s `timedReady` and `needsUpdate` gained the on-air camera's
+  files, which only On air reads: four re-rendered (`3d_costume_1001102101`, `2003103204`, `3013103308`, `3033105204`)
+  matched the bucket's (0 changed), and its hash was updated.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client

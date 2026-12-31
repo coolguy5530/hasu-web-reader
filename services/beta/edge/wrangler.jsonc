@@ -1,0 +1,33 @@
+// The beta at Cloudflare's edge (worker.mjs; docs/beta.md, "At the edge"). Deployed by .github/workflows/beta-edge.yml
+// from the built `beta` branch (dist/, the same build deploy-site.sh puts in the bucket), never by hand.
+{
+  "name": "hasu-beta",
+  "main": "worker.mjs",
+  "account_id": "657159fc022e92ebe71bbdd3cb483b8c",
+  "compatibility_date": "2026-12-30",
+  "assets": {
+    "directory": "../../../dist",
+    "binding": "ASSETS",
+    // every request reaches worker.mjs first: it checks the session before serving a file
+    "run_worker_first": true,
+    // paths are served as they are, as from the bucket (/index.html is not redirected to /)
+    "html_handling": "none",
+    "not_found_handling": "none"
+  },
+  "vars": {
+    "BETA_ORIGIN": "https://hasu-beta-396219585185.us-central1.run.app"
+  },
+  "routes": [{ "pattern": "beta.hasu-archive.com", "custom_domain": true }],
+  "workers_dev": false,
+  // the Previews' workers.dev addresses, without production's (workers_dev): every deploy sets both, so this has to stay
+  "preview_urls": true,
+  // no Workers Logs: they record each request's URL, and an invite link's first request carries its token
+  "observability": { "enabled": false },
+  // a PR with base `beta` gets a Preview, pr-<N>-hasu-beta.hasu-archive.workers.dev (the workflow). SESSION_SECRET comes
+  // from the Previews base config, set once (docs/beta.md)
+  "previews": {
+    "vars": {
+      "BETA_ORIGIN": "https://hasu-beta-396219585185.us-central1.run.app"
+    }
+  }
+}

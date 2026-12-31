@@ -1121,11 +1121,12 @@ export class LiveStage {
   }
 
   /**
-   * The lips and helper bones at t have arrived (or don't exist), and the costumes on stage have their textures' top
-   * mip level (deferredMip0.ts): what an offline render (Export MP4, live_capture.mjs) waits for besides motion.
+   * The lips and helper bones at t have arrived (or don't exist), the costumes on stage have their textures' top
+   * mip level (deferredMip0.ts), and On air, the stream's camera files at t (OnAirCamera.loaded, #913): what an
+   * offline render (Export MP4, live_capture.mjs) waits for besides motion.
    */
   timedReady(t: number): boolean {
-    return this.cast.timedReady(t);
+    return this.cast.timedReady(t) && (!this.onAir || !this.onAirCam || this.onAirCam.loaded(t));
   }
 
   /**
@@ -1146,6 +1147,7 @@ export class LiveStage {
   needsUpdate(t: number): boolean {
     // the stores retry a failed chunk on a later prefetch, and while idle update() doesn't run
     this.cast.prefetch(t);
+    if (this.onAir) this.onAirCam?.prefetch(t);
     if (this.lent) return false;
     // (a paused landing's cloth runs on out of view: prerollCloth)
     return this.dirty || this.cast.prerollRunning || t !== this.drawnT || this.settingsKey() !== this.drawnKey;
