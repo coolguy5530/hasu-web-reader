@@ -49,23 +49,65 @@ export function linePoses(shot: CampusShot | undefined, frame: SceneFrame): Map<
   return out;
 }
 
+/** A line's lift from `at` s into it (m). */
+export interface LiftStep {
+  at: number;
+  lift: number;
+}
+
+/** How long a lift change eases over (s): the story's switch blend, as her motion changes (storyMotion.ts). */
+export const LIFT_BLEND_S = 0.5;
+
 /**
- * How far each line's shot is lifted (m) in a scene placed where the story has a 2D picture (the user, 2026-12-30: she
- * stands, the shot on her face): the story frames a seated head, she stands, so the shot rises by how much lower the
- * seated motion has her hips (`drops`, CampusMember.hipsDrop) — the line's speaker's where she's seated, else the most of
- * those shown seated. 0 where no one shown is in a motion that isn't played (`plays`: standing.ts).
+ * How far each line's shot is lifted (m), through the line, in a scene placed where the story has a 2D picture (the user,
+ * 2026-12-31: she stands, the shot on her face). The member it's for: the line's speaker where the shot shows her, else
+ * the most lowered of those shown seated. Her lift: how much lower her seated motion has her hips (`drops`,
+ * CampusMember.hipsDrop; 0 standing: `plays`, standing.ts) and how far the walk's floor stands her over her story place
+ * (`floorOffset`, by line). From the line's start, then again as a motion of hers during the line changes it.
  */
-export function lineLifts(talk: CampusTalk, drops: ReadonlyMap<number, ReadonlyMap<string, number>>, plays: (id: string) => boolean): number[] {
-  return talk.lines.map((l) => {
-    const seated = new Map<number, number>();
-    for (const [k, p] of Object.entries(l[6]?.p ?? {})) {
-      const m = l[4]?.[k]?.m;
-      const drop = m && !plays(m) ? drops.get(Number(k))?.get(m) ?? 0 : 0;
-      if (!isOffScreenPosition(p) && drop > 0) seated.set(Number(k), drop);
+export function lineLifts(
+  talk: CampusTalk,
+  drops: ReadonlyMap<number, ReadonlyMap<string, number>>,
+  plays: (id: string) => boolean,
+  floorOffset: (cid: number, line: number) => number = () => 0,
+): LiftStep[][] {
+  return talk.lines.map((l, i) => {
+    const shown = Object.entries(l[6]?.p ?? {}).filter(([, p]) => !isOffScreenPosition(p)).map(([k]) => Number(k));
+    const motion = new Map(shown.map((cid) => [cid, l[4]?.[String(cid)]?.m]));
+    const drop = (cid: number) => {
+      const m = motion.get(cid);
+      return m && !plays(m) ? drops.get(cid)?.get(m) ?? 0 : 0;
+    };
+    const liftNow = () => {
+      let cid = l[3] !== undefined && motion.has(l[3]) ? l[3] : undefined;
+      if (cid === undefined) {
+        const seated = shown.filter((c) => drop(c) > 0).sort((x, y) => drop(y) - drop(x));
+        cid = seated[0];
+      }
+      return cid === undefined ? 0 : drop(cid) + floorOffset(cid, i);
+    };
+    const steps: LiftStep[] = [{ at: 0, lift: liftNow() }];
+    const changes = Object.entries(l[4] ?? {}).flatMap(([k, cue]) =>
+      (cue.ev ?? []).filter((e) => e[1] === "m").map((e) => ({ at: e[0], cid: Number(k), m: e[2] as string })));
+    for (const c of changes.sort((x, y) => x.at - y.at)) {
+      if (!motion.has(c.cid)) continue;
+      motion.set(c.cid, c.m);
+      const lift = liftNow();
+      if (Math.abs(lift - steps[steps.length - 1].lift) > 1e-4) steps.push({ at: c.at, lift });
     }
-    const speaker = l[3] !== undefined ? seated.get(l[3]) : undefined;
-    return speaker ?? (seated.size ? Math.max(...seated.values()) : 0);
+    return steps;
   });
+}
+
+/** A line's lift `t` s into it: each change eased in over LIFT_BLEND_S from the lift before it. */
+export function liftAt(steps: readonly LiftStep[] | undefined, t: number): number {
+  if (!steps?.length) return 0;
+  let lift = steps[0].lift;
+  for (let k = 1; k < steps.length && steps[k].at <= t; k++) {
+    const kf = Math.min(1, (t - steps[k].at) / LIFT_BLEND_S);
+    lift += (steps[k].lift - lift) * kf;
+  }
+  return lift;
 }
 
 type Phase = "off" | "in" | "playing" | "out";
@@ -90,11 +132,11 @@ export class QuestScene {
   readonly talk: CampusTalk;
   private frameOf: SceneFrame;
   private cast: Map<number, SceneActor>;
-  /** Each line's lift of its shot (m: lineLifts), and the line shown. */
-  private lifts: readonly number[];
+  /** Each line's lift of its shot through it (lineLifts), and the line shown. */
+  private lifts: readonly (readonly LiftStep[])[];
   private lineIndex = 0;
 
-  constructor(talk: CampusTalk, frame: SceneFrame, cast: Map<number, SceneActor>, lifts: readonly number[] = []) {
+  constructor(talk: CampusTalk, frame: SceneFrame, cast: Map<number, SceneActor>, lifts: readonly (readonly LiftStep[])[] = []) {
     [this.talk, this.frameOf, this.cast, this.lifts] = [talk, frame, cast, lifts];
     this.story.onTurn = (cid, yaw) => {
       const p = this.poses.get(cid);
@@ -184,7 +226,7 @@ export class QuestScene {
     this.story.advance(dt);
     const f = this.frameOf;
     let pos = toCampus(this.story.position, f.storyAnchor, f.campusAnchor, f.turn);
-    pos.y += this.lifts[this.lineIndex] ?? 0;
+    pos.y += liftAt(this.lifts[this.lineIndex], this.story.clock);
     let rot = euler([0, f.turn, 0]).multiply(this.story.rotation);
     let fov = fitWidth(this.story.fov, this.aspect);
     let w = 1;

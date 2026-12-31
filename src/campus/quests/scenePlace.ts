@@ -22,14 +22,20 @@ const v3 = (a: readonly number[]) => new THREE.Vector3(a[0], a[1], a[2]);
 /** The parts of the talk camera's host the placing asks (the stage's, in Unity's space). */
 export type PlaceHost = Pick<TalkCameraHost, "blocked" | "crowded" | "occluded" | "floor" | "aspect">;
 
-/** Each shown pose of the cast across the lines (story space), the parked ones left out. */
+/** Each shown pose of the cast across the lines (story space), once each (by cid and place), the parked ones left out. */
 function shownPoses(talk: CampusTalk): { cid: number; at: V3; yaw: number }[] {
-  const out: { cid: number; at: V3; yaw: number }[] = [];
+  const out = new Map<string, { cid: number; at: V3; yaw: number }>();
   for (const l of talk.lines) {
-    for (const [k, p] of Object.entries(l[6]?.p ?? {})) if (!isOffScreenPosition(p)) out.push({ cid: Number(k), at: v3(p), yaw: p[3] });
+    for (const [k, p] of Object.entries(l[6]?.p ?? {})) {
+      const key = `${k}:${p[0]},${p[1]},${p[2]}`;
+      if (!isOffScreenPosition(p) && !out.has(key)) out.set(key, { cid: Number(k), at: v3(p), yaw: p[3] });
+    }
   }
-  return out;
+  return [...out.values()];
 }
+
+/** Whether the story shows any of the cast on any line (else the step plays as its picture). */
+export const showsAnyone = (talk: CampusTalk) => shownPoses(talk).length > 0;
 
 export interface Placed {
   frame: SceneFrame;
@@ -41,18 +47,20 @@ export interface Placed {
 
 /**
  * The scene placed with `anchorCid`'s first story pose (else the first shown) on `at` (Unity's space), facing `facing`
- * (Unity degrees) at first; null where the story shows no one (its picture plays instead).
+ * (Unity degrees) at first; null where the story shows no one (its picture plays instead). `lifts`: how far each line's
+ * shot will be lifted (its most, m: sceneStage.ts lineLifts), so the cameras checked are those that play.
  */
-export function placeScene(talk: CampusTalk, anchorCid: number, at: V3, facing: number, host: PlaceHost): Placed | null {
+export function placeScene(talk: CampusTalk, anchorCid: number, at: V3, facing: number, host: PlaceHost, lifts: readonly number[] = []): Placed | null {
   const poses = shownPoses(talk);
   const anchor = poses.find((p) => p.cid === anchorCid) ?? poses[0];
   if (!anchor) return null;
   const frameAt = (turn: number): SceneFrame => ({ storyAnchor: anchor.at.clone(), campusAnchor: at.clone(), turn });
   const onWalk = (story: V3, turn: number) => toCampus(story, anchor.at, at, turn);
   const aspect = host.aspect();
-  const sees = (s: CampusShot, turn: number): boolean => {
+  const sees = (s: CampusShot, turn: number, lift: number): boolean => {
     const rot = euler([0, turn, 0]).multiply(euler(s.c.slice(3, 6)));
     const cams = [onWalk(v3(s.c), turn), ...(s.ev ?? []).filter((e) => e[1] === "m").map((e) => onWalk(v3(e[2] as number[]), turn))];
+    for (const c of cams) c.y += lift;
     if (host.crowded(cams[0], NEAR)) return false;
     for (const p of Object.values(s.p ?? {})) {
       if (isOffScreenPosition(p)) continue;
@@ -70,7 +78,7 @@ export function placeScene(talk: CampusTalk, anchorCid: number, at: V3, facing: 
   const first = (((facing - anchor.yaw) % 360) + 360) % 360;
   let best = { turn: first, clear: -1, ok: false };
   for (const turn of turnsFrom(first)) {
-    const clear = talk.lines.filter((l) => !l[6] || sees(l[6], turn)).length;
+    const clear = talk.lines.filter((l, i) => !l[6] || sees(l[6], turn, lifts[i] ?? 0)).length;
     const ok = placesOk(turn);
     if (clear === talk.lines.length && ok) {
       best = { turn, clear, ok };

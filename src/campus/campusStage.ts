@@ -25,9 +25,9 @@ import { StoryDof } from "../engine/storyDof";
 import { InspixBloom, depthStencilTexture } from "../live/bloom";
 import { Occluders, seeThrough } from "./occluders";
 import { AudioMixer } from "../AudioMixerSingleton";
-import { QuestScene, lineLifts, type SceneActor } from "./quests/sceneStage";
+import { QuestScene, lineLifts, linePoses, type SceneActor } from "./quests/sceneStage";
 import type { SceneFrame } from "./quests/sceneFrame";
-import { placeScene } from "./quests/scenePlace";
+import { placeScene, showsAnyone } from "./quests/scenePlace";
 import { TalkCamera, canWatch, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
@@ -1887,18 +1887,15 @@ export class CampusStage {
    * floor. "failed" where it couldn't start (no one shown to place, a costume that didn't build or stand), "superseded"
    * where it was let go meanwhile (ended, another asked for, the place left, the page gone).
    */
-  async playQuestScene(talk: CampusTalk, frame: SceneFrame | null, costumes: Map<number, string>, anchorCid = 0): Promise<"started" | "failed" | "superseded"> {
+  async playQuestScene(talk: CampusTalk, frame: SceneFrame | null, costumes: Map<number, string>, anchorCid = 0): Promise<"started" | "failed" | "superseded" | "nobody"> {
     this.endQuestScene();
     const onSet = !!frame;
-    if (!frame) {
-      const p = this.player;
-      const placed = p && placeScene(talk, anchorCid, toUnity(p.position), yawToUnity(p.yaw), this.talkCameraHost());
-      if (!placed) return "failed";
-      frame = placed.frame;
-      campusLog(`quest scene placed: turn ${placed.frame.turn.toFixed(0)}°${placed.turned ? " (turned)" : ""}, ${placed.clearLines} of ${talk.lines.length} lines see the cast clear${placed.placesOk ? "" : ", a place not floor"}`);
-    }
-    const sceneFrame = frame;
+    // (placed where she stands as it's asked for)
+    const p = this.player;
+    const from = p ? { at: toUnity(p.position), yaw: yawToUnity(p.yaw) } : null;
+    if (!frame && (!from || !showsAnyone(talk))) return from ? "nobody" : "failed";
     const load = ++this.sceneLoads, at = this.placeLoads;
+    const current = () => !this.disposed && load === this.sceneLoads && at === this.placeLoads;
     const done = this.walk.hold("switching");
     const t0 = performance.now();
     // (each on its own: one that throws doesn't leave the others to finish unfreed)
@@ -1910,36 +1907,55 @@ export class CampusStage {
       m.dispose();
       return null;
     }));
-    done();
     const built = new Map<number, CampusMember>();
     for (const r of results) {
       if (r.status === "fulfilled" && r.value) built.set(r.value[0], r.value[1]);
       else if (r.status === "rejected") console.warn("[campus] quest scene cast", r.reason);
     }
-    const current = !this.disposed && load === this.sceneLoads && at === this.placeLoads;
-    if (!current || built.size < costumes.size) {
+    // (placed on a picture, she stands: each seated motion's drop, the motions fetched together, then sampled on her one
+    // after another before the scene's motions play)
+    const drops = new Map<number, Map<string, number>>();
+    if (!onSet && current() && built.size === costumes.size) {
+      await loadStandingRule();
+      const asked = [...built].flatMap(([cid, m]) => [...new Set(talk.lines.flatMap((l) => {
+        const cue = l[4]?.[String(cid)];
+        return [cue?.m, ...(cue?.ev ?? []).map((e) => (e[1] === "m" ? (e[2] as string) : undefined))];
+      }).filter((id): id is string => !!id && !standing(id)))].map((id) => ({ cid, m, id })));
+      await Promise.all(asked.map(({ m, id }) => m.talkMotion(id)));
+      for (const { cid, m, id } of asked) {
+        if (!drops.has(cid)) drops.set(cid, new Map());
+        drops.get(cid)!.set(id, await m.hipsDrop(id).catch(() => 0));
+      }
+    }
+    done();
+    if (!current() || built.size < costumes.size) {
       for (const m of built.values()) m.dispose();
-      if (!current) return "superseded";
+      if (!current()) return "superseded";
       campusLog(`quest scene: ${costumes.size - built.size} of its cast didn't build`, "warn");
       return "failed";
     }
-    // (placed on a picture, she stands: each seated motion's drop, sampled on her before the scene's motions play)
-    const drops = new Map<number, Map<string, number>>();
-    if (!onSet) {
-      await loadStandingRule();
-      for (const [cid, m] of built) {
-        const ids = new Set(talk.lines.map((l) => l[4]?.[String(cid)]?.m).filter((id): id is string => !!id && !standing(id)));
-        const mine = new Map<string, number>();
-        for (const id of ids) mine.set(id, await m.hipsDrop(id));
-        drops.set(cid, mine);
-      }
-      if (this.disposed || load !== this.sceneLoads || at !== this.placeLoads) {
+    let lifts = lineLifts(talk, drops, standing);
+    if (!frame) {
+      const most = lifts.map((steps) => Math.max(...steps.map((x) => x.lift)));
+      const placed = placeScene(talk, anchorCid, from!.at, from!.yaw, this.talkCameraHost(), most);
+      if (!placed) {
         for (const m of built.values()) m.dispose();
-        return "superseded";
+        return "nobody";
       }
+      frame = placed.frame;
+      campusLog(`quest scene placed: turn ${placed.frame.turn.toFixed(0)}°${placed.turned ? " (turned)" : ""}, ${placed.clearLines} of ${talk.lines.length} lines see the cast clear${placed.placesOk ? "" : ", a place not floor"}`);
+      // (and how far the walk's floor stands each of them over her story place: the shot follows the one it's on)
+      const f = frame;
+      lifts = lineLifts(talk, drops, standing, (cid, i) => {
+        const pose = linePoses(talk.lines[i]?.[6], f).get(cid);
+        if (!pose) return 0;
+        const w = toUnity(pose.at);
+        return (this.walkable?.floorAt(w.x, w.z, w.y) ?? w.y) - w.y;
+      });
     }
-    const lifts = lineLifts(talk, drops, standing);
-    campusLog(`quest scene: ${talk.lines.length} lines, ${built.size} of its cast built (${Math.round(performance.now() - t0)} ms)${lifts.some((x) => x > 0) ? `, ${lifts.filter((x) => x > 0).length} seated lines' shots lifted (up to ${Math.max(...lifts).toFixed(2)} m)` : ""}`);
+    const sceneFrame = frame;
+    const lifted = lifts.filter((steps) => steps.some((x) => Math.abs(x.lift) > 0.01)).length;
+    campusLog(`quest scene: ${talk.lines.length} lines, ${built.size} of its cast built (${Math.round(performance.now() - t0)} ms)${lifted ? `, ${lifted} lines' shots lifted to her face` : ""}`);
     this.setTalking(null);
     for (const m of built.values()) {
       m.stand.visible = m.shadow.visible = false;

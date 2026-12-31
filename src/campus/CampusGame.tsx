@@ -37,6 +37,8 @@ import { AudioMixer } from "../AudioMixerSingleton";
 import { voicePart } from "./voiceData";
 import { voiceUrl } from "./chatVoice";
 import { sceneFrame } from "./quests/sceneFrame";
+import { showsAnyone } from "./quests/scenePlace";
+import { isOffScreenPosition } from "./quests/model";
 import { useQuestWaypoint } from "./quests/useQuestWaypoint";
 
 /** Who you walk as when the link doesn't say: Kaho in her winter uniform with loafers (制服(冬)_ローファー). */
@@ -112,18 +114,24 @@ export default function CampusGame() {
     () => (step && scenario ? sceneFrame(scenario.turns[step.startTurn], step.propSet, step.placeId) : null),
     [step, scenario],
   );
-  const sceneKind = step?.mode !== "3d" ? null : frame ? "set" : Object.keys(step.costumesByCharacter).length ? "placed" : "picture";
+  // (its lines as the staging plays them, once a step; whom each shows decides placed or picture, as the stage reads them)
+  const stepTalk = useMemo(() => (step?.mode === "3d" && scenario ? sceneTalk(scenario.turns, step) : null), [step, scenario]);
+  const lineShows = useMemo(
+    () => stepTalk?.lines.map((l) => Object.values(l[6]?.p ?? {}).some((p) => !isOffScreenPosition(p))) ?? [],
+    [stepTalk],
+  );
+  const sceneKind = !stepTalk ? null : frame ? "set" : showsAnyone(stepTalk) ? "placed" : "picture";
   const canStartScene = !!sceneKind && way?.kind === "here" && !scene3d && !scene2d;
   const startScene = useCallback((): boolean => {
     const s = stage.current;
-    if (!s || !sceneKind || !step || !scenario || s.walk.taken) return false;
+    if (!s || !sceneKind || !step || !scenario || !stepTalk || s.walk.taken) return false;
     if (sceneKind === "picture") {
       setScene2d(true);
       return true;
     }
     // (each of the cast the step shows, in her costume there; one only heard isn't built)
     const costumes = new Map(Object.entries(step.costumesByCharacter).map(([cid, keys]) => [Number(cid), keys[0]] as const));
-    const talk = sceneTalk(scenario.turns, step);
+    const talk = stepTalk;
     // (its first voice started in this tap and held: the cast loads after it, and a phone plays a voice only from a
     // gesture; the staging's playVoice of the same part goes on from the hold)
     const first = voicePart(talk.lines[0]);
@@ -136,7 +144,11 @@ export default function CampusGame() {
     void s.playQuestScene(talk, frame, costumes, quest.chapter.playerCid).then((r) => {
       if (stage.current !== s) return;
       if (r === "started") setScene3d((was) => (was ? { ready: true, picture } : was));
-      else {
+      // (no one to place after all: its picture, as the story shows it)
+      else if (r === "nobody") {
+        setScene3d(null);
+        setScene2d(true);
+      } else {
         setScene3d(null);
         // (closed while it loaded, or let go: no note)
         if (r === "failed") {
@@ -146,7 +158,7 @@ export default function CampusGame() {
       }
     });
     return true;
-  }, [sceneKind, frame, step, scenario, quest.chapter.playerCid]);
+  }, [sceneKind, frame, step, scenario, stepTalk, quest.chapter.playerCid]);
   const sceneAct = useRef({ can: false, start: startScene });
   sceneAct.current = { can: canStartScene, start: startScene };
   // E there starts it (walkState.ts ACTS: after a talk, giving way to a door as a talk does)
@@ -628,7 +640,7 @@ export default function CampusGame() {
           step={quest.currentStep}
           walk={walk}
           touch={touch}
-          scene3d={{ ready: scene3d.ready, picture: scene3d.picture, onLine: (i) => stage.current?.questSceneLine(i) }}
+          scene3d={{ ready: scene3d.ready, picture: scene3d.picture, shows: lineShows, onLine: (i) => stage.current?.questSceneLine(i) }}
           onComplete={() => {
             endScene();
             quest.advance();

@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { CHAPTER_1_QUESTS, buildQuestPart } from "./model.ts";
 import { lineCues, lineShot, lineVoice, motionTimes, sceneTalk } from "./sceneLines.ts";
 import { ROOM_SETS, sceneFrame } from "./sceneFrame.ts";
-import { fitWidth, lineLifts, linePoses } from "./sceneStage.ts";
+import { LIFT_BLEND_S, fitWidth, liftAt, lineLifts, linePoses } from "./sceneStage.ts";
 import * as THREE from "three";
 import { placeScene } from "./scenePlace.ts";
 import { toCampus } from "../talkCamera.ts";
@@ -142,17 +142,31 @@ test("a step that shows no one: no placing (its picture plays)", () => {
   assert.equal(placeScene(sceneTalk(empty.sc.turns, empty.s), 1031, new THREE.Vector3(), 0, open), null);
 });
 
-test("a seated line's shot lifts by its speaker's drop, else the most of those shown seated; standing lines none", () => {
+test("a line's lift: the speaker shown, else the most lowered seated; standing speakers keep the shot; changes mid-line", () => {
   const shot = (p) => ({ c: [0, 0, -5, 0, 0, 0, 10], d: 0, p });
   const at = [0, -1.25, -2, 180];
   const talk = { p: 0, l: 1, lines: [
+    // (the speaker seated: hers)
     ["a", null, null, 1031, { 1031: { m: "sit" }, 1021: { m: "sit2" } }, null, shot({ 1031: at, 1021: at })],
+    // (the speaker shown standing: the story's shot, though another sits)
     ["b", null, null, 1021, { 1031: { m: "sit" }, 1021: { m: "stand" } }, null, shot({ 1031: at, 1021: at })],
-    ["c", null, null, 1031, { 1031: { m: "stand" } }, null, shot({ 1031: at })],
+    // (no speaker shown: the most lowered of those seated)
+    ["c", null, null, 1052, { 1031: { m: "sit" }, 1021: { m: "sit2" } }, null, shot({ 1031: at, 1021: at })],
     // (one parked off stage doesn't count)
     ["d", null, null, 1021, { 1021: { m: "sit2" } }, null, shot({ 1021: [1000, 1000, 1000, 0] })],
+    // (she sits down 2 s in)
+    ["e", null, null, 1031, { 1031: { m: "stand", ev: [[2, "m", "sit", 2, 0, 0, null]] } }, null, shot({ 1031: at })],
   ] };
   const drops = new Map([[1031, new Map([["sit", 0.4]])], [1021, new Map([["sit2", 0.3]])]]);
   const plays = (id) => id === "stand";
-  assert.deepEqual(lineLifts(talk, drops, plays), [0.4, 0.4, 0, 0]);
+  const lifts = lineLifts(talk, drops, plays);
+  assert.deepEqual(lifts.map((x) => x.map((y) => y.lift)), [[0.4], [0], [0.4], [0], [0, 0.4]]);
+  assert.equal(lifts[4][1].at, 2);
+  // (eased in over the switch blend)
+  assert.equal(liftAt(lifts[4], 1), 0);
+  assert.ok(Math.abs(liftAt(lifts[4], 2 + LIFT_BLEND_S / 2) - 0.2) < 1e-9);
+  assert.ok(Math.abs(liftAt(lifts[4], 9) - 0.4) < 1e-9);
+  // (the walk's floor under the one the shot's on)
+  const withFloor = lineLifts(talk, drops, plays, (cid) => (cid === 1031 ? 0.1 : 0));
+  assert.ok(Math.abs(withFloor[0][0].lift - 0.5) < 1e-9);
 });
