@@ -90,9 +90,9 @@ function makeRig(cam: TimelineCam): Rig {
   // the exported Camera, else the first Cam outside an Aim_ chain: Otome Anthology's Cam_Crane01 has a Camera at
   // the end of its Aim_ chain too, listed first, which put the view on the floor among the crowd (the game's is
   // under Cam_Move)
-  const camNode = cam.camera != null
-    ? (index.get(cam.camera) ?? -1)
-    : paths.findIndex((p) => p.endsWith("/Cam") && !/^aim_/i.test(p));
+  const camNode = cam.camera === undefined
+    ? paths.findIndex((p) => p.endsWith("/Cam") && !/^aim_/i.test(p))
+    : cam.camera === null ? -1 : (index.get(cam.camera) ?? -1);
   return {
     cam, paths, parents, rest, index,
     camNode: Math.max(0, camNode),
@@ -151,7 +151,7 @@ function rigPose(rig: Rig, t: number): { p: Vec3[]; q: Quat[]; fov: number } {
       if (pc) lp = sample(pc, 3, f, v3).slice(0, 3) as Vec3;
       const ec = clip.channels[`${path}/e`];
       if (ec) lq = unityEuler(sample(ec, 3, f, v3) as unknown as Vec3);
-      const fc = clip.channels[`${path}/fov`];
+      const fc = i === rig.camNode ? clip.channels[`${path}/fov`] : undefined; // the rig's Camera's, not another's
       if (fc) fov = sample(fc, 1, f, v1)[0];
     }
     const k = rig.parents[i];
