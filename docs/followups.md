@@ -445,6 +445,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
   trace should say what it is.
+- **The field stage on phones** (#948) (2026-12-31, measured with `scripts/campus_memory.mjs`, #949; `docs/campus.md`, "The
+  field stage", on the campus-walk slice): on an iPhone-sized touch page the Bloom Garden Party stage adds +91 MB on the
+  GPU (79 MB of it its 8 pictures, without the walk's 512 px phone cap), +32 MB of JS and +1.4M triangles a frame (its 61
+  stalls, 1.0M, culled as one), and its floor's BVH is a 0.45–0.9 s long task as it loads (4× CPU). Too much or not, and
+  what to do (phones skip it, the stalls culled one by one, smaller pictures, the festival only near it, the floor built
+  off the main thread) is the user's call **(ask** for a phone GLB or a split one: bucket writes**)**.
 
 - **Sachi's line as a talk, and her skirt's seat, in the council room** (#909) (2026-12-30): she sits at the table
   (#903) without her line (the Unity walk's one-line resident talk, a view across the table) or a seat under her skirt
