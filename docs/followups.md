@@ -34,6 +34,15 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **MRS lives uploaded before 2026-12-31: the virtual camera's recorded fov** (#939) **(ask)** (2026-12-31, from the 13 MRS
+  Fes×LIVEs' switcher): `mrs_export.py` reads `ReceiveFoV` since then; fes-20231228 (60°), fes-20240131 (80°), wm-20231231
+  (38°) and the 2025 With×MEETS that cut to the virtual camera (41°) still have camera.json without `virtualFov`, so 40°.
+  Re-run `--camera-only` on each and upload.
+- **MRS Fes×LIVEs: the stream's cover stills in On air** (#940) (2026-12-31): the 13 lives' recordings state
+  `SyncCoverImage` and the archive shows waiting and AFTER cards, but their index.json has no `covers`; rebuild them
+  from the video as fes-20231228's and fes-20240131's were (`withmeets_tv_images.py --covers`).
+- **105期OPENING: Izumi's and Ceras' outfits in the AFTER** (#941) (2026-12-31): at 4965.6 s the archive shows grey and
+  black outfits, the viewer the costume their recording switches to at about 2897 s. Check the recording first.
 - **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
   `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
   (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms
