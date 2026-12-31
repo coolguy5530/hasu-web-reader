@@ -1,4 +1,4 @@
-import { FRIEND, type AppealToken, type CardDef, type LiveBonus, type StageSet } from "./data.ts";
+import { FRIEND, type AppealToken, type CardDef, type LiveBonus, type StageSet, centerCard } from "./data.ts";
 import { type Buff, BuffType, MoodBuffValue, type MoodOrderBuff } from "./buffs.ts";
 import { Action, Board, ChartKey } from "./actions.ts";
 import { CardModel, CardParameter, SkillModel, SkillType, modeSkills } from "./cards.ts";
@@ -201,7 +201,7 @@ export class Live {
     this.hearts = new Hearts(this);
     this.deck = new Deck(this, rng);
     this.hand = new Hand(this);
-    const center = deck.find((d) => d.chara === music.center)?.main;
+    const center = centerCard(set);
     this.score = new ScoreGauge(this);
     const sideMax = music.term <= 103 ? 2 : 1;
     // a friend's card's place doesn't count as short of any (ExcludeFriendCardCount 0x4340240)

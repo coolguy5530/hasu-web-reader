@@ -21,6 +21,7 @@ import type { AvatarJson } from "../live/humanoid";
 import { smoothDamp } from "../live/unityMath";
 import { RUN, WALK, measureStride, perCycle, strideAt, swayAt, type GaitSpec, type Point, type Stride } from "./gait";
 import { STEP_DOWN } from "./ground";
+import { receiveOnModel } from "./referenceShade";
 
 // The choreo viewer's former blink schedule (src/live/face.ts until #460, which moved live costumes away from a stream
 // to story mode's blink): the campus walk keeps it for now (docs/data-not-from-the-dump.md).
@@ -239,6 +240,7 @@ export class CampusMember {
     kit.applyLook(built.looks, false);
     const faces = new Set<THREE.Material>(built.slots.filter((x) => x.category === 0).flatMap((x) => x.materials));
     shadeMaterials(built.model, lightPreset(DEFAULT_LIGHT).shading, faces);
+    receiveOnModel(built.model); // (the reference's buildings' shadows by day: referenceShade.ts)
     return new CampusMember(key, built.model, av, built, () => {
       built.cloth?.dispose();
       kit.freeParts([built.model], built.looks);

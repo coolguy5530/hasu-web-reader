@@ -2,7 +2,8 @@
  * The stream's own camera, as the choreo viewer's On air view plays it, out of LiveStage so the character viewer can
  * show it too (2026-12-21, #161): whichever camera the broadcast's switcher had on air (camera.json, broadcastCamera.ts),
  * its Timeline cuts playing the song's own camera (timelineCamera.ts) and its Target shots following a member
- * (idolCamera.ts BroadcastTargetCamera). A live without the switcher's track but with song cameras follows those.
+ * (idolCamera.ts BroadcastTargetCamera). A live without the switcher's track but with song cameras follows those; a
+ * Timeline cut whose song has no camera in the dump shows the switcher's last shot before it (heldShot).
  * Unity world space, video seconds.
  */
 import type { LiveIndex } from "./motion";
@@ -58,9 +59,9 @@ export class OnAirCamera {
   }
 
   /**
-   * The on-air camera at video time t, or null to hold the last view (the switcher's track still loading, a camera
-   * type it doesn't have, a Target shot whose member isn't there yet). `song`: the song timeline's camera alone,
-   * whatever the switcher shows (null outside a song with one).
+   * The on-air camera at video time t, or null to hold the last view (the switcher's track or a song camera still
+   * loading, a camera type it doesn't have, a Target shot whose member isn't there yet). `song`: the song timeline's
+   * camera alone, whatever the switcher shows (null outside a song with one).
    */
   pose(t: number, env: OnAirEnv, song = false): CameraPose | null {
     this.prefetch(t);
@@ -69,13 +70,43 @@ export class OnAirCamera {
     // one with it holds the view until the track has loaded
     if (this.index.camera && !this.track) return null;
     const [type, id] = this.track ? (programCamera(this.track, t) ?? [0, 0]) : [10, 0];
-    if (type === 10) return this.timelinePose(t, env.bone);
-    if (type === 2) {
-      let cam = this.targets.get(id);
-      if (!cam) this.targets.set(id, (cam = new BroadcastTargetCamera()));
-      return cam.step(env.focus(Math.floor(id / 100)), t);
+    if (type === 10) {
+      const pose = this.timelinePose(t, env.bone);
+      // a song camera still loading holds the view; a cut with none (its timeline isn't in the dump: the MRS
+      // concerts, 撫子祭, A Day in Summer Light) shows the switcher's last shot it can draw, the same after a
+      // seek or a shared link as in playback
+      if (pose || !this.track || this.songAt(t).current) return pose;
+      return this.heldShot(this.track, t, env);
     }
+    if (type === 2) return this.target(id, t, env);
     return broadcastPose(this.track!, this.index.cameras ?? [], t);
+  }
+
+  /** The switcher's Target camera on member id / 100, started the first time it's asked for. */
+  private target(id: number, t: number, env: OnAirEnv): CameraPose | null {
+    let cam = this.targets.get(id);
+    if (!cam) this.targets.set(id, (cam = new BroadcastTargetCamera()));
+    return cam.step(env.focus(Math.floor(id / 100)), t);
+  }
+
+  /**
+   * The last shot before the switcher's row at t that this view can draw: a fixed, virtual or cameraman camera as
+   * it was at that shot's end, or a Target camera still following its member; null if there's none.
+   */
+  private heldShot(track: CameraJson, t: number, env: OnAirEnv): CameraPose | null {
+    const rows = track.switch;
+    let k = rows.length - 1;
+    while (k >= 0 && rows[k][0] > t) k--;
+    for (k--; k >= 0; k--) {
+      const [start, type, id] = rows[k];
+      if (type === 2) return this.target(id, t, env);
+      if (type === 1 || type === 3 || type === 4) {
+        const end = Math.max(start, rows[k + 1][0] - 1e-3);
+        const pose = broadcastPose(track, this.index.cameras ?? [], end);
+        if (pose) return pose;
+      }
+    }
+    return null;
   }
 
   /**

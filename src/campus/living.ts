@@ -258,6 +258,19 @@ export class CampusLiving {
     this.overheard = null;
   }
 
+  /**
+   * The floor changed under them (the reference's pieces streamed in or out, referenceOutdoor.ts): each one walking plans
+   * her way to the same goal again over the new paths; goals and chats are kept (the walk's own, not the Unity walk's).
+   */
+  reroute() {
+    for (const s of this.host.residents()) {
+      const a = s.agent;
+      if (a.state !== "walking" || a.slot === null) continue;
+      const from = this.where(s);
+      if (from) this.buildPath(s, from, a.goal, true);
+    }
+  }
+
   /** The chats going on now (each once). */
   chats(): Chat[] {
     return this.host.residents().flatMap((s) => (s.agent.chat && s.agent.chat.a === s ? [s.agent.chat] : []));

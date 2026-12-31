@@ -295,6 +295,7 @@ const dataNotesKey = (liveId: string) => `live-viewer:data-notes-dismissed:${liv
 const DATA_NOTES = {
   unlit: "Song lighting isn't in the game data.",
   partlyLit: "Some lighting comes from another stage.",
+  noSongCameras: "Song cameras aren't in the game data.",
   noAvatars: "Nobody was in 3D in this stream.",
 };
 type DataNote = keyof typeof DATA_NOTES | "motionGaps";
@@ -566,9 +567,11 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     const notes: (keyof typeof DATA_NOTES)[] = [];
     if (unlit) notes.push("unlit");
     if (partlyLit) notes.push("partlyLit");
+    // the switcher's song cuts hold its last shot (onAirCamera.ts): said once On air is picked
+    if (onAir && index.camera && !index.timelineCameras?.length) notes.push("noSongCameras");
     if (index.members.length === 0) notes.push("noAvatars");
     return notes.filter((n) => !dataNotesDismissed.includes(n));
-  }, [index, unlit, partlyLit, dataNotesDismissed]);
+  }, [index, unlit, partlyLit, onAir, dataNotesDismissed]);
   /** The recording has stretches without motion (red on the timeline); a stream with nobody in 3D says that instead. */
   const gapsNote = !!index?.gaps?.length && index.members.length > 0 && !dataNotesDismissed.includes("motionGaps");
   /** The 3D stage switched on or off for this visit (T); null: it follows the quality. */

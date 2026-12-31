@@ -97,7 +97,8 @@ export function LiveView({ lib, set, cast, result, seed, counted = false, onLeav
   const asked = !!sheet;
   useEffect(() => {
     if (phase !== "paused" || asked) return;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && play.current?.escape();
+    // (a sheet over the live takes its own Escape: parts.tsx Sheet)
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[data-sheet]") && play.current?.escape();
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [phase, asked]);

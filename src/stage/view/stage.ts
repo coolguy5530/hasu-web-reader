@@ -4,7 +4,7 @@ import { assetUrl } from "../../remoteAssets";
 import { Background } from "./background";
 import { fitCamera, liveCamera } from "./camera";
 import { Dancer, type Dance } from "./dance";
-import type { CardDef, StageSet } from "../engine/data";
+import { type CardDef, type StageSet, centerCard } from "../engine/data";
 import type { Live } from "../engine/live";
 import { CutIns } from "./cutins";
 import { SectionEffects } from "./sections";
@@ -67,7 +67,7 @@ function cardsOf(set: StageSet): { cards: CardDef[]; icons: number[]; looks: num
       for (const key of [c.sa, c.skill, c.ability]) skill(key);
     }
   // QuestLiveSkillCutIn.Initialize (0x431CDA0) readies the center's and the deck's EX ones, by card
-  const center = set.deck.find((d) => d.chara === set.music.center)?.main?.sa;
+  const center = centerCard(set)?.sa;
   if (center) appeals.add(set.skills[center].look);
   for (const d of set.deck) for (const c of [d.main, ...d.sides]) if (c?.sa && set.skills[c.sa].ex) appeals.add(set.skills[c.sa].look);
   // SkillEffect's looks; the others are special appeals', and 0 is a 特性's
@@ -126,6 +126,8 @@ export class StageView {
       Promise.all(cast.models.map((k) => (k ? loadDancer(k) : null))),
     ]);
     this.background = background;
+    this.cards = cards;
+    this.stageBg = cast.background;
     this.hearts = hearts;
     this.ui = ui;
     this.uiScene.add(ui.object);
@@ -184,6 +186,7 @@ export class StageView {
     // UICanvas's scaler: all of 1080 x 1920 always in view
     const unit = Math.min(width / 1080, height / 1920);
     const [w, h] = [width / unit, height / unit];
+    this.result?.frame(w, h);
     this.canvasSize = { width: w, height: h };
     if (this.screen) this.screen.panels.canvas = this.canvasSize;
     Object.assign(this.uiCamera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
@@ -230,10 +233,17 @@ export class StageView {
   /** The result screen's own scene and its play report, fetched while the song plays (once, however many ask meanwhile). */
   loadResult(): Promise<ResultScreen> {
     this.resultLoad ??= (async () => {
-      // without the play report the result still comes, without its button
-      const [screen, report] = await Promise.all([Screen.load("result"), this.popups.loadReport().catch(() => null)]);
+      // its background: the center's main card's full art and the stage's picture (the live's background has it already), fetched
+      // with the scene; one that hasn't come in 8 s stays out rather than holding the result. Without the play report the result
+      // still comes, without its button
+      const center = this.live ? centerCard(this.live.set) : null;
+      const art = center ? Promise.race([this.cards!.readyResult(center), new Promise((r) => setTimeout(r, 8000))]) : null;
+      const [screen, report] = await Promise.all([Screen.load("result"), this.popups.loadReport().catch(() => null), art]);
       const result = new ResultScreen(screen);
       result.report.active = !!report;
+      const stage = this.background?.texture(`image_quest_bg_${this.stageBg}`);
+      result.backdrop(center && this.cards!.full(center), center?.focus, stage ? Screen.whole(stage, (stage.image as HTMLImageElement).width, (stage.image as HTMLImageElement).height) : null);
+      result.frame(this.canvasSize.width, this.canvasSize.height);
       this.uiScene.add(result.screen.object);
       if (report) this.uiScene.add(report);
       result.screen.object.visible = false;
@@ -245,6 +255,9 @@ export class StageView {
     return this.resultLoad;
   }
   private resultLoad: Promise<ResultScreen> | null = null;
+  /** the card pictures and the stage's background id, for the result's background */
+  private cards: CardPictures | null = null;
+  private stageBg = 0;
 
   /** Between songs: the background and the last hearts, with the dancers still. */
   idle(dt: number): void {

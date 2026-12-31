@@ -109,8 +109,13 @@ export class CampusStoryGround {
   readonly group = new THREE.Group();
   readonly key: string;
   readonly daySky: boolean;
-  /** The walk's ground with the sets laid (stage 38's pieces under them left out), built the first time they show. */
+  /**
+   * The walk's ground with the sets laid (stage 38's pieces under them left out), built the first time they show: stage
+   * 38's renderers' part and the sets' part, asked as one.
+   */
   private ground: Ground | null = null;
+  private stageGround: Ground | null = null;
+  private setsGround: Ground | null = null;
   /** The sets' leaves for the story's cameras, made when first asked for. */
   private leaves: Occluders | null | undefined = undefined;
   private sets: THREE.Group[] = [];
@@ -297,7 +302,8 @@ export class CampusStoryGround {
   /**
    * The walk's ground with the sets up (built the first time it's asked for while they show, once a story ground laid
    * before has gone: what it hid would be missing): stage 38's own renderers without its pieces under them (not what else
-   * hangs under the venue: the day's sky and trees), the sets without their skies and leaves.
+   * hangs under the venue: the day's sky and trees), the sets without their skies and leaves; the two built apart, so
+   * that stage 38's part alone is built again (forgetGround).
    */
   get walkable(): Ground | null {
     if (!this.on) return null;
@@ -305,8 +311,19 @@ export class CampusStoryGround {
     return this.ground;
   }
 
+  /**
+   * Its ground built again when next asked (stage 38's renderers it takes changed: the reference's buildings hid what
+   * they stand in for, referenceOutdoor.ts). The old one is freed: the walk asks the new one instead.
+   */
+  forgetGround() {
+    this.stageGround?.dispose();
+    this.stageGround = null;
+    this.ground = null;
+  }
+
   private buildGround(): Ground {
-    return new Ground([...this.venue.meshes, this.group], undefined, (mesh) => {
+    this.stageGround ??= new Ground(this.venue.meshes);
+    this.setsGround ??= new Ground(this.group, undefined, (mesh) => {
       const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
       if (path === undefined) return false;
       const m = mesh.material as THREE.Material;
@@ -317,6 +334,7 @@ export class CampusStoryGround {
         ? (x, _y, z) => z >= BOLLARDS.zFrom && z <= BOLLARDS.zTo && Math.abs(x) < BOLLARDS.x
         : null;
     });
+    return Ground.join([this.stageGround, this.setsGround]);
   }
 
   /** The sets' leaves (and the snow on them) as they're up, which the walk's ground leaves out but the story's cameras see (occluders.ts). */
@@ -356,8 +374,9 @@ export class CampusStoryGround {
     for (const set of this.sets) disposeRoom(set);
     for (const c of this.cut) c.geometry.dispose();
     for (const m of this.plain) m.dispose();
-    this.ground?.dispose();
-    this.ground = null;
+    this.stageGround?.dispose();
+    this.setsGround?.dispose();
+    this.ground = this.stageGround = this.setsGround = null;
     this.leaves?.dispose();
     this.leaves = undefined;
   }

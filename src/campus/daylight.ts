@@ -6,6 +6,7 @@ import type { LiveVenue } from "../live/liveVenue";
 import { CampusBlossom } from "./blossom";
 import type { Occluders } from "./occluders";
 import { Hides } from "./hides";
+import { RECEIVE, receiveInLightbake } from "./referenceShade";
 import type { Ground } from "./ground";
 import {
   DAY_GLSL, DAY_INTENSITY, LIGHTS, RECOLOR, dayColour, percentile90, recolorOf, relit, shade, sunLight,
@@ -108,6 +109,9 @@ const baked = (m: THREE.Material): boolean =>
 /** The baked maps' 90th percentiles, by texture name, kept for the walk's next visit (they're the game's). */
 const P90 = new Map<string, number>();
 
+/** A box round all of the campus. */
+const EVERYWHERE = new THREE.Box3(new THREE.Vector3(-Infinity, -Infinity, -Infinity), new THREE.Vector3(Infinity, Infinity, Infinity));
+
 export class CampusDaylight {
   /** The look on show now; Night and Winter is the game's own (nothing changed). */
   look: { mood: Mood; dressing: Dressing } = { mood: "Night", dressing: "Winter" };
@@ -131,6 +135,8 @@ export class CampusDaylight {
   /** The story ground laid on the campus (storyGround.ts): whether its courtyard brings its own sky, its cherries' areas. */
   private ownSky = false;
   private theirCherries: THREE.Box3[] = [];
+  /** Whether the reference's campus stands (referenceOutdoor.ts), whose own cherry trees stand in for ours everywhere. */
+  private referenceStands = false;
 
   /**
    * Sort the venue's renderers (the model is in) and give the relit ones' materials the day's shader code (warm the venue
@@ -213,7 +219,7 @@ export class CampusDaylight {
     if (!this.venue.object) return blossom.dispose();
     this.venue.object.add(blossom.group);
     this.blossom = blossom;
-    blossom.take(this.theirCherries);
+    blossom.take(this.cherryAreas());
     blossom.shown = this.look.dressing === "Spring";
   }
 
@@ -225,7 +231,23 @@ export class CampusDaylight {
     this.ownSky = ownSky;
     this.theirCherries = cherries;
     this.showSky();
-    this.blossom?.take(cherries);
+    this.blossom?.take(this.cherryAreas());
+  }
+
+  /**
+   * The reference's campus standing or stepped aside (referenceOutdoor.ts): while it stands, its own cherry trees (131, 29
+   * of them where ours stand: blossomLook.ts takes its spots) stand in for ours, none of ours nor their petals left, as
+   * where the story ground's own cherries stand.
+   */
+  referenceCampus(stands: boolean) {
+    if (stands === this.referenceStands) return;
+    this.referenceStands = stands;
+    this.blossom?.take(this.cherryAreas());
+  }
+
+  /** Where ours step aside: everywhere while the reference's campus stands, else where the story ground's cherries stand. */
+  private cherryAreas(): THREE.Box3[] {
+    return this.referenceStands ? [EVERYWHERE] : this.theirCherries;
   }
 
   /** Each frame once the camera has moved: the petals (while the blossom shows). `t`: the walk's time (s). */
@@ -246,15 +268,18 @@ export class CampusDaylight {
       Math.min(1, mid[0] / noon[0]), Math.min(1, mid[1] / noon[1]), Math.min(1, mid[2] / noon[2]), THREE.SRGBColorSpace);
   }
 
-  /** A relit renderer's material made ready for the day: DAY_GLSL in its shader, its uniforms at the night's values. */
+  /**
+   * A relit renderer's material made ready for the day: DAY_GLSL in its shader, its uniforms at the night's values; a
+   * lightbake one also takes the reference's buildings' shadows by day (referenceShade.ts).
+   */
   private prepare(m: THREE.Material) {
     if (this.days.has(m)) return;
     const day: DayUniforms = { uDayEven: { value: 0 }, uDayRecolor: { value: RECOLOR.none } };
     this.days.set(m, day);
     const sm = m as THREE.ShaderMaterial;
     if (sm.isShaderMaterial) {
-      Object.assign(sm.uniforms, day);
-      sm.fragmentShader = patchLightbake(sm.fragmentShader);
+      Object.assign(sm.uniforms, day, RECEIVE);
+      sm.fragmentShader = receiveInLightbake(patchLightbake(sm.fragmentShader));
       sm.needsUpdate = true;
       return;
     }

@@ -47,6 +47,7 @@ import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from ".
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, roomDoors, type RoomDoor } from "./suiteLayout";
 import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom";
+import { SuiteStream, type Switch } from "./suiteStream";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
@@ -112,6 +113,11 @@ function camerasSideOnly(p: Place | null): boolean {
   return p.kind === "storySet" || p.id === "24";
 }
 
+/** What a reference room gets of the walk's own, loaded as the place or beside it (seamless): the 2F hallway the council room's plaque by its door. */
+function dressRoom(room: LoadedRoom) {
+  if (room.meta.id === "hallway_2f") room.group.add(councilPlaque());
+}
+
 /** Where the segment from `from` to `to` first enters `box` (m from `from`), or null; none from inside it (Unity's casts). */
 function entersBox(box: THREE.Box3, from: THREE.Vector3, to: THREE.Vector3, ray = new THREE.Ray(), at = new THREE.Vector3()): number | null {
   if (box.containsPoint(from)) return null;
@@ -153,6 +159,12 @@ const PATHS_AREA = { minX: MAP.x - MAP.size / 2, maxX: MAP.x + MAP.size / 2, min
 const LEAF_RAYS_R = 0.15;
 const LEAF_MIN_DISTANCE = 0.25;
 const LEAF_OUT_M_PER_S = 6;
+/**
+ * The paths built again over the reference's streamed floor this long after its last piece came or went (ms), but no
+ * later than PATHS_EVERY_MS after the first, and no sooner than that after the last build: a build takes a few seconds
+ * in its worker, and everyone walking plans her way again after it.
+ */
+const PATHS_SETTLE_MS = 4000, PATHS_EVERY_MS = 30000;
 /** A member's body for the talk camera's pull-in (the Unity walk's CharacterController: 1.5 m tall from 0.02 m, 0.25 m round). */
 const BODY = { height: 1.52, radius: 0.25 };
 /** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
@@ -345,6 +357,17 @@ export class CampusStage {
   private disposed = false;
   private resizeObserver: ResizeObserver;
   private lowMemory = isTouch();
+  /**
+   * Seamless doors between a building's rooms (`?seamless`, port plan item 26, suiteStream.ts): the rooms beside the one
+   * she's in stream in, and their doors open to walk through. Teleport doors without it, the reference's own default.
+   */
+  private seamless = (() => {
+    const q = new URLSearchParams(location.search);
+    return q.has("seamless") && q.get("seamless") !== "0";
+  })();
+  /** The building she's in, streamed (seamless doors), or null. */
+  private stream: SuiteStream | null = null;
+
   /** The way the camera looks (rad about y, as her facing: 0 looks along +z; set to hers at the start) and its pitch. */
   private camYaw = 0;
   private camPitch = FOLLOW.pitch;
@@ -400,11 +423,11 @@ export class CampusStage {
   private freeCam: { yaw: number; pitch: number } | null = null;
   private lastSlot: string | null = null;
   /**
-   * The reference's buildings where stage 38 has none (referenceOutdoor.ts: the club building and the dorm), once in,
-   * their own floor (joined to the walk's: useGround), the load under way, and when to try again after one failed.
+   * The reference's campus on stage 38's ground (referenceOutdoor.ts), once in; stage 38's own ground without the pieces
+   * it stands in for (built when first walked on with it); the load under way, and when to try again after one failed.
    */
   private outdoor: ReferenceOutdoor | null = null;
-  private outdoorGround: Ground | null = null;
+  private stage38Under: Ground | null = null;
   private outdoorLoading: { stop: AbortController; done: Promise<void> } | null = null;
   private outdoorRetryAt = 0;
   /**
@@ -418,6 +441,15 @@ export class CampusStage {
   /** Where whoever stood on the field stage was when it went (its reground). */
   private fieldBox: THREE.Box3 | null = null;
   private fieldSet: FieldSet = "Opening";
+  /**
+   * The members' paths built again over the floor once its streamed pieces have settled (PATHS_SETTLE_MS after the last
+   * came or went, within PATHS_EVERY_MS of the first and no sooner than that after the last build): when (0: not due),
+   * and when they were last built.
+   */
+  private pathsDue = 0;
+  private pathsBuiltAt = 0;
+  /** When the floor first changed since the paths were last built (0: it hasn't). */
+  private pathsStale = 0;
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -508,7 +540,7 @@ export class CampusStage {
         this.field.cycle();
         // (the Unity walk's NavMesh kept the set it was built with; her colliders follow the set: the same here; whoever
         // stood on the set that went is put on the floor under them)
-        this.useGround(false, true);
+        this.useGround({ paths: "none", regrounding: true });
         return true;
       },
     });
@@ -726,12 +758,17 @@ export class CampusStage {
     if (story && story.shown === this.walk.isHeld("performing")) this.showStoryGround(!story.shown);
   }
 
-  /** The members' paths over `g` (paths.ts), the last ones freed; once it's in, everyone's route planned again over it. */
-  private buildPaths(g: Ground) {
+  /**
+   * The members' paths over `g` (paths.ts), the last ones freed; once it's in, everyone's route planned again over it
+   * (`gently`: the floor's streamed pieces changed, so only those walking plan their way again, to the same goals).
+   */
+  private buildPaths(g: Ground, gently = false) {
     this.paths?.dispose();
     const paths = new CampusPaths(g, PATHS_AREA);
     this.paths = paths;
-    void paths.ready.then((ok) => ok && this.paths === paths && this.place === CAMPUS_PLACE && this.living.replanAll());
+    this.pathsDue = this.pathsStale = 0;
+    this.pathsBuiltAt = performance.now();
+    void paths.ready.then((ok) => ok && this.paths === paths && this.place === CAMPUS_PLACE && (gently ? this.living.reroute() : this.living.replanAll()));
   }
 
   /** The story ground up or stepped aside: the walk's ground follows (useGround), the day's sky and trees told. */
@@ -744,73 +781,107 @@ export class CampusStage {
   }
 
   /**
-   * The walk's ground now: the story ground's while it shows, else stage 38's, with the reference's buildings and the field
-   * stage on it once they're in (Ground.join); the members' paths planned over it (`paths`: not for the field stage's set
-   * changing) and everyone put on its floor.
+   * The walk's ground now: the story ground's while it shows, else stage 38's (without the pieces the reference's campus
+   * stands in for, while it stands), with the reference's streamed floors and the field stage on it once they're in
+   * (Ground.join); the members' paths planned over it (`paths`: "later" once only the reference's streamed pieces changed
+   * and they've settled, "none" for the field stage's set changing) and everyone put on its floor.
    */
-  private useGround(paths = true, regrounding = false) {
-    const story = this.story;
-    const base = (story?.shown ? story.walkable : null) ?? this.stage38Ground;
-    const extra = [...(this.outdoorGround ? [this.outdoorGround] : []), ...(this.field?.floors() ?? [])];
+  private useGround({ paths = "now", regrounding = false }: { paths?: "now" | "later" | "none"; regrounding?: boolean } = {}) {
+    const story = this.story, outdoor = this.outdoor, standing = outdoor?.standsOn ?? false, streamed = paths === "later";
+    // (stage 38 without what the reference stands in for, built when it's walked on: not while the story ground's up,
+    // whose hides it would take in)
+    if (story?.shown && this.stage38Under) {
+      this.stage38Under.dispose();
+      this.stage38Under = null;
+    }
+    const under = () => (this.stage38Under ??= this.venue ? new Ground(this.venue.meshes) : null);
+    const base = (story?.shown ? story.walkable : null) ?? (standing ? under() : this.stage38Ground);
+    const extra = [...(outdoor?.floorGrounds() ?? []), ...(this.field?.floors() ?? [])];
     this.walkable = base && extra.length ? Ground.join([base, ...extra]) : base;
     const g = this.walkable;
+    if (!g) return;
     // the members' paths over the floor that's walked now (the Unity walk's NavMesh takes the laid sets' colliders, and
     // was built again when the field stage came or went)
-    if (g && paths) this.buildPaths(g);
-    // (the courtyard's ground lies up to 0.8 m from stage 38's, and a building may now stand where someone was: on the
-    // floor under where each stands, or the nearest open floor)
-    if (g) {
-      for (const m of this.everyone()) {
-        const at = m.position;
-        // (the field stage come or gone under them: CampusBootstrap.Reground, from 6 m above, over its open staircase and
-        // under its trusses, down past it all to the field; only where the stage stands, or stood)
-        const near = regrounding && (this.fieldBox?.containsPoint(at) || this.field?.covers(at));
-        const y = near ? g.topUnder(at.x, at.z, at.y + 6, 13) : g.floorAt(at.x, at.z, at.y);
-        if (y !== null) at.y = y;
-        else {
-          const spot = g.openSpotNear(at.x, at.z, at.y);
-          if (spot) at.copy(spot);
-        }
-      }
-      for (const n of this.npcs) if (n.spot && !n.member) n.spot = g.openSpotNear(n.spot.x, n.spot.z, n.spot.y) ?? n.spot;
+    if (paths === "now") this.buildPaths(g);
+    else if (streamed) {
+      const now = performance.now();
+      this.pathsStale ||= now;
+      this.pathsDue = Math.max(this.pathsBuiltAt + PATHS_EVERY_MS, Math.min(now + PATHS_SETTLE_MS, this.pathsStale + PATHS_EVERY_MS));
     }
+    // (the courtyard's ground lies up to 0.8 m from stage 38's, and a building may now stand where someone was: on the
+    // floor under where each stands, or the nearest open floor; when only the reference's streamed pieces changed, only
+    // onto the floor under her, none sought: a piece far from you streams out from under one and back)
+    for (const m of this.everyone()) {
+      const at = m.position;
+      // (the field stage come or gone under them: CampusBootstrap.Reground, from 6 m above, over its open staircase and
+      // under its trusses, down past it all to the field; only where the stage stands, or stood)
+      const near = regrounding && (this.fieldBox?.containsPoint(at) || this.field?.covers(at));
+      const y = near ? g.topUnder(at.x, at.z, at.y + 6, 13) : g.floorAt(at.x, at.z, at.y);
+      if (y !== null) at.y = y;
+      else if (!streamed) {
+        const spot = g.openSpotNear(at.x, at.z, at.y);
+        if (spot) at.copy(spot);
+      }
+    }
+    if (streamed) return void this.refreshDoorHeights();
+    for (const n of this.npcs) if (n.spot && !n.member) n.spot = g.openSpotNear(n.spot.x, n.spot.z, n.spot.y) ?? n.spot;
   }
 
   /**
-   * The reference's club building and dorm (referenceOutdoor.ts), loaded once the walk is up on the campus (not with
-   * what it starts with: phones too, as the story ground), then drawn there, part of its floor, with the doors on their
-   * porches. A load that fails is tried again a minute on.
+   * The reference's campus (referenceOutdoor.ts), loaded once the walk is up on the campus (not with what it starts
+   * with: phones too, as the story ground), then streamed round her, part of its floor, with the doors on its porches;
+   * stepped aside while a show plays on stage 38 as it was. A load that fails is tried again a minute on.
    */
   private keepOutdoor() {
     if (this.walk.status === "ready" && performance.now() >= this.outdoorRetryAt) void this.loadOutdoor();
+    const out = this.outdoor, show = this.walk.isHeld("performing");
+    if (out && out.standsOn === show) {
+      out.standsOn = !show;
+      this.daylight?.referenceCampus(out.standsOn);
+      // (the story ground steps aside or back this frame too: its useGround then takes both)
+      if (!(this.story && this.story.shown === show)) this.useGround();
+    }
+    if (this.pathsDue && performance.now() >= this.pathsDue && this.walkable && this.place === CAMPUS_PLACE) this.buildPaths(this.walkable, true);
   }
 
   /**
-   * The reference's buildings onto the campus that's in (keepOutdoor), or the load under way; resolves once it's in or
-   * has failed (never rejects: they're the walk's extra).
+   * The reference's campus onto the campus that's in (keepOutdoor), round `at` (the walk's x, z; else where she is), or
+   * the load under way; resolves once it's in or has failed (never rejects: it's the walk's extra). Once it's in, what's
+   * round `at` (a door she comes out of) is waited for.
    */
-  private loadOutdoor(): Promise<void> {
+  private loadOutdoor(at?: { x: number; z: number }): Promise<void> {
     const venue = this.venue;
-    if (this.outdoor || !venue?.object || this.place !== CAMPUS_PLACE) return Promise.resolve();
+    if (!venue?.object || this.place !== CAMPUS_PLACE) return Promise.resolve();
+    if (this.outdoor) return at ? this.outdoor.ready(at).then(() => this.useGround()) : Promise.resolve();
     if (this.outdoorLoading) return this.outdoorLoading.done;
     const stop = new AbortController();
     const gone = () => this.disposed || this.venue !== venue || stop.signal.aborted;
+    const from = at ?? this.player?.position ?? this.campusSpawn ?? { x: 0, z: 0 };
     const done = (async () => {
       let out: ReferenceOutdoor | null = null;
       try {
-        out = await ReferenceOutdoor.load(this.lowMemory, stop.signal);
+        out = await ReferenceOutdoor.load(this.renderer, this.lowMemory, { x: from.x, z: from.z }, stop.signal);
         if (gone()) return;
         out.setMood(this.mood());
-        await Promise.all([warmUp(this.renderer, out.group, this.camera, this.scene, { stop: gone }), out.castShadows(this.renderer, this.camera, gone)]);
+        await Promise.all([out.warm(this.camera, this.scene, gone), out.castShadows(this.camera, gone)]);
+        // (round where she is now: she may have walked on meanwhile; a door's spot stays hers)
+        const here = at ?? this.player?.position ?? from;
+        await out.ready({ x: here.x, z: here.z });
         if (gone()) return;
-        const floor = out.floor();
         this.ground.add(out.group);
-        [this.outdoor, this.outdoorGround, out] = [out, floor, null]; // (the campus's now: unloadPlace frees them)
+        [this.outdoor, out] = [out, null]; // (the campus's now: unloadPlace frees it)
+        const t0 = performance.now();
+        this.outdoor.coverStage38(venue);
+        this.outdoor.standsOn = !this.walk.isHeld("performing");
+        this.daylight?.referenceCampus(this.outdoor.standsOn);
+        this.outdoor.onFloors = () => this.useGround({ paths: "later" });
+        this.story?.forgetGround(); // (it took stage 38's pieces the reference now stands in for)
         this.useGround();
+        console.info(`[campus] the reference's campus on the walk's ground in ${Math.round(performance.now() - t0)} ms`);
         void this.findDoors();
       } catch (e) {
         if (stop.signal.aborted) return;
-        console.warn("[campus] the reference's buildings:", e);
+        console.warn("[campus] the reference's campus:", e);
         this.outdoorRetryAt = performance.now() + STORY_RETRY_MS;
       } finally {
         out?.dispose();
@@ -890,7 +961,19 @@ export class CampusStage {
 
   /** The ground again with the field stage come or gone, everyone put on the floor under where they stood (useGround). */
   private reground() {
-    this.useGround(true, true);
+    this.useGround({ regrounding: true });
+  }
+
+  /** The campus's doors put on its floor as it is now (the reference's pieces streamed in or out under them). */
+  private async refreshDoorHeights() {
+    const load = this.placeLoads;
+    const m = await roomManifest().catch(() => null);
+    if (!m || this.disposed || this.placeLoads !== load || this.place !== CAMPUS_PLACE) return;
+    const fresh = new Map(campusDoors(m).map((d) => [d.id, d]));
+    for (const d of this.doors) {
+      const f = fresh.get(d.id);
+      if (f) d.at.y = this.campusFloor(f.at.x, f.at.z, f.at.y) ?? f.at.y;
+    }
   }
 
   /** The hour the campus is lit for: the game's own night during a show, else the clock's. */
@@ -1028,13 +1111,55 @@ export class CampusStage {
   /** The door she's at (doors.ts doorAt), or null (none, or in a minigame). */
   doorHere(): Door | null {
     const p = this.player;
-    return p && !this.minigames.active ? doorAt(this.doors, p.position.x, p.position.y, p.position.z) : null;
+    if (!p || this.minigames.active) return null;
+    // (a seamless doorway that stands open is walked through, not used)
+    const doors = this.stream ? this.doors.filter((d) => !this.stream!.isOpen(d.id)) : this.doors;
+    return doorAt(doors, p.position.x, p.position.y, p.position.z);
+  }
+
+  /**
+   * Seamless doors, each frame: the building's rooms streamed for where she is (and its doors opened), her floor theirs,
+   * the cameras stopped at its open doorways; walked into another room, she's there (switchRoom).
+   */
+  private stepStream(p: CampusMember, dt: number) {
+    const s = this.stream!;
+    const head = p.position.clone();
+    head.y += 1.4;
+    const sw = s.update(dt, { x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw },
+      (x, y, z) => s.walkable.sightline(head, new THREE.Vector3(x, y, z)) === null);
+    if (sw) this.switchRoom(sw);
+    this.walkable = s.walkable;
+  }
+
+  /**
+   * She's walked through a seamless doorway into another room of the building: it's her place now, with no loading
+   * (changePlace's work but the load): her and the camera turned onto its space, its doors, hosts, wardrobe and light.
+   */
+  private switchRoom(sw: Switch) {
+    const p = this.player!;
+    this.placeLoads++; // (what was under way for the last room is dropped)
+    this.setTalking(null);
+    this.freeHosts();
+    const to = sw.toNew(p.position.x, p.position.y, p.position.z, p.yaw);
+    this.camYaw += to.yaw - p.yaw;
+    p.placeAt(new THREE.Vector3(to.x, to.y, to.z), to.yaw);
+    this.indoor = sw.room;
+    this.scene.background = sw.room.background;
+    const place = placeOf(sw.room.meta.id)!;
+    this.place = place.id;
+    this.roomScene = sw.room.meta.id;
+    this.wardrobe = null;
+    this.findWardrobe(place, sw.room.group);
+    void this.findDoors();
+    campusLog(`walked into ${sw.room.meta.id}`);
   }
 
   /** Through a door (`CampusBootstrap.Interact`'s IntoRoom and Exit): to its place, arriving where it says. */
   private useDoor(d: Door): boolean {
     const place = placeOf(d.to);
     if (!place || this.walk.busy) return false;
+    // (seamless: a shut door between two rooms of the building loads the room behind it, then opens)
+    if (this.stream?.openDoor(d.id)) return true;
     const { x, y, z, yaw } = d.arrive;
     void this.changePlace(place, place.kind === "room" ? this.sceneFor(place, d.to) : null, { at: new THREE.Vector3(x, y, z), yaw, door: true });
     return true;
@@ -1062,7 +1187,7 @@ export class CampusStage {
     if (at !== CAMPUS_PLACE) {
       const outdoor = scene ? [...roomDoors(scene, m)].filter(([id]) => OUTDOOR_PORTALS.some((p) => p.id === id)).map(([, d]) => d) : [];
       const doors = placeOf(at)?.owner ? [...outdoor, DORM_ROOM_DOOR] : outdoor;
-      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w), cos: Math.cos(d.out), sin: Math.sin(d.out) }));
+      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w), cos: Math.cos(d.out), sin: Math.sin(d.out), member: d === DORM_ROOM_DOOR }));
     }
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
     this.makeHosts();
@@ -1132,7 +1257,7 @@ export class CampusStage {
       if (this.disposed) return;
       // (out of a door onto the campus with no floor at its spot yet: a porch of the reference's buildings, which come
       // after the campus)
-      if (arrive?.door && this.place === CAMPUS_PLACE && this.campusFloor(arrive.at.x, arrive.at.z, arrive.at.y) === null) await this.loadOutdoor();
+      if (arrive?.door && this.place === CAMPUS_PLACE && this.campusFloor(arrive.at.x, arrive.at.z, arrive.at.y) === null) await this.loadOutdoor(arrive.at);
       if (this.disposed) return;
       this.arrive(arrive);
       campusLog(`at ${this.place} (${Math.round(performance.now() - t0)} ms)`);
@@ -1184,8 +1309,15 @@ export class CampusStage {
     applyLight(DEFAULT_LIGHT);
     this.place = place.id;
     this.roomScene = id;
-    // (the 2F hallway: the council room's plaque by its door)
-    if (id === "hallway_2f") room.group.add(councilPlaque());
+    // (seamless doors: the rooms beside it stream in; her floor is theirs and hers, each on its own side of its doors)
+    dressRoom(room);
+    const ref = this.seamless ? SuiteStream.suiteOf(id!) : null;
+    if (ref) {
+      this.stream = new SuiteStream(this.renderer, this.loader, await roomManifest(), ref.suiteId, ref.slotId, room, this.walkable, this.lowMemory,
+        () => (this.player ? [this.player.stand, this.player.shadow] : []), dressRoom);
+      this.ground.add(this.stream.host);
+      this.walkable = this.stream.walkable;
+    }
     this.findWardrobe(place, room.group);
     void this.findDoors();
   }
@@ -1319,6 +1451,12 @@ export class CampusStage {
       this.room.removeFromParent();
       this.room = null;
     }
+    // (the building's other rooms and every room's surfaces, hers too, with the stream; her room below)
+    if (this.stream) {
+      this.stream.dispose();
+      this.stream = null;
+      this.walkable = null;
+    }
     if (this.indoor) {
       this.indoor.group.removeFromParent();
       disposeReferenceRoom(this.indoor.group);
@@ -1356,8 +1494,9 @@ export class CampusStage {
     this.stage38Ground = null;
     this.stage38Occluders?.dispose();
     this.stage38Occluders = null;
-    this.outdoorGround?.dispose();
-    this.outdoorGround = null;
+    this.stage38Under?.dispose();
+    this.stage38Under = null;
+    this.pathsDue = this.pathsStale = 0;
     roomGround?.dispose();
     this.walkable = null;
     this.roomScene = null;
@@ -1955,6 +2094,8 @@ export class CampusStage {
       this.storyDof ??= new StoryDof(this.renderer, InspixBloom.supported(this.renderer));
       this.storyDof.set({ enabled: true, focusDistance: dof[0], focalLength: dof[1], aperture: dof[2] }, 0, now);
     } else this.storyDof?.set(undefined, 0, now);
+    // (seamless: what's behind the open doorways in view, drawn for this camera just before the frame)
+    if (this.stream) this.stream.renderPortals(this.camera);
     if (!this.storyDof?.active) {
       this.setting.render(this.camera, true, v);
       // (the frame's target goes with the talk: a phone's memory; the blur's kept, its programs compiled, as the reader keeps it)
@@ -2625,6 +2766,7 @@ export class CampusStage {
     for (const m of this.members) this.moveMember(m, dt);
     // (a quest scene's cast play their motions where it stands them: no steps of their own)
     for (const m of this.sceneCast) m.step(dt);
+    if (this.stream && p && !this.walk.busy) this.stepStream(p, dt);
     perf.mark("walk");
     this.staging.update(dt);
     for (const m of this.everyone()) m.finish(dt);
@@ -2673,9 +2815,9 @@ export class CampusStage {
       // (the hour's light, or the game's night once a show holds the walk, before the venue's lighting reads it; the story
       // ground for the hour and month, or stage 38 as it was for a show)
       this.applyDaylight();
-      this.keepStoryGround();
       this.keepOutdoor();
-      this.outdoor?.update(this.camera, this.renderer.domElement.height);
+      this.keepStoryGround();
+      this.outdoor?.update(this.camera, this.place === CAMPUS_PLACE);
       this.keepFieldStage();
       this.field?.update(now / 1000);
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,
@@ -2819,7 +2961,7 @@ export class CampusStage {
   private doorRay = new THREE.Ray();
   private doorAt = new THREE.Vector3();
   /** The room's doors as the cameras meet them (findDoors; none on the campus or before the manifest's in). */
-  private cameraDoors: (RoomDoor & { box: THREE.Box3; cos: number; sin: number })[] = [];
+  private cameraDoors: (RoomDoor & { box: THREE.Box3; cos: number; sin: number; member: boolean })[] = [];
   private doorFrom = new THREE.Vector3();
   private doorTo = new THREE.Vector3();
 
@@ -2827,6 +2969,7 @@ export class CampusStage {
   private roomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
     let first: number | null = null;
     for (const d of this.cameraDoors) {
+      if (d.member && this.stream?.anyOpen) continue; // (seamless: her room's door stands open onto the corridor)
       const hit = entersBox(d.box, toDoorFrame(d, from, this.doorFrom), toDoorFrame(d, to, this.doorTo), this.doorRay, this.doorAt);
       if (hit !== null && (first === null || hit < first)) first = hit;
     }
@@ -2849,11 +2992,17 @@ export class CampusStage {
     // (in rooms only what's drawn towards the camera stops it: a room's wall behind her, seen from inside, lets it through;
     // in a room its doors too: past one the camera would stand outside the room)
     let hit = this.walkable?.sightline(target, eye, this.camerasSide) ?? null;
+    // (seamless: into another room of the building only through an open doorway, never through a wall: that room is
+    // drawn only through its doorways; there every surface stops it)
+    if (this.stream && !this.stream.cameraMay(target, target.clone().addScaledVector(back, hit === null ? d : Math.max(0, hit - 0.15)))) {
+      hit = this.walkable?.sightline(target, eye, false) ?? hit;
+    }
     const door = this.roomDoor(target, eye);
     if (door !== null && (hit == null || door < hit)) hit = door;
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     d = this.inFrontOfLeaves(target, back, d, dt);
     this.camera.position.copy(target).addScaledVector(back, d);
+    this.stream?.clearLeaves(target, this.camera.position); // (seamless: an open leaf between her and the camera)
     // (its own up and lens, which a show's camera may have tilted or zoomed)
     this.camera.up.set(0, 1, 0);
     if (this.camera.fov !== WALK_FOV) {

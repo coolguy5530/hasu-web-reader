@@ -34,6 +34,15 @@ Other sessions have these. Check before starting something that overlaps.
 
 ## Choreo viewer (`live.html`)
 
+- **MRS lives uploaded before 2026-12-31: the virtual camera's recorded fov** (#939) **(ask)** (2026-12-31, from the 13 MRS
+  Fes×LIVEs' switcher): `mrs_export.py` reads `ReceiveFoV` since then; fes-20231228 (60°), fes-20240131 (80°), wm-20231231
+  (38°) and the 2025 With×MEETS that cut to the virtual camera (41°) still have camera.json without `virtualFov`, so 40°.
+  Re-run `--camera-only` on each and upload.
+- **MRS Fes×LIVEs: the stream's cover stills in On air** (#940) (2026-12-31): the 13 lives' recordings state
+  `SyncCoverImage` and the archive shows waiting and AFTER cards, but their index.json has no `covers`; rebuild them
+  from the video as fes-20231228's and fes-20240131's were (`withmeets_tv_images.py --covers`).
+- **105期OPENING: Izumi's and Ceras' outfits in the AFTER** (#941) (2026-12-31): at 4965.6 s the archive shows grey and
+  black outfits, the viewer the costume their recording switches to at about 2897 s. Check the recording first.
 - **UTJ SpringBone on WASM** (#748) (2026-12-29, after the MagicaCloth went to WASM): the 209 UTJ costumes still run
   `utjSpringBone.ts`; kekeer717's Hasu-Web-Reader-Rust ports it too (1.5× in their benchmark). Measured 2026-12-29
   (`cloth_ab.mjs perf`, fes-20241028-2 at 700 s, nine members on stage, all UTJ, phone class): the springs take 2.7 ms
@@ -289,6 +298,14 @@ Other sessions have these. Check before starting something that overlaps.
   limb-level checks. What no dump has is in `docs/missing-archive-data.md`; asking on Discord for someone's
   old game cache (撫子祭's and A Day in Summer Light's stage timelines, the missing motion) was suggested and
   not decided.
+- **Song cameras from the archive video** (#945) (2026-12-31, needs the user's decision): the 15 MRS Fes×LIVEs, 撫子祭
+  and A Day in Summer Light hold the switcher's last shot through their songs. A pilot on Bloom Garden Party's
+  愛し愛しても (first 78 s; `screen_recon.py track`, graded every 10th frame by `scripts/recon_camera_grade.py` against
+  the viewer's own On air camera stepped frame by frame, which matched the broadcast in 5 of 6 sampled frames) solved
+  15% of the graded frames: 4% within 2% of the frame width (38 px at 1080p) of the true camera, 7% within 5%, 4%
+  further; the median error over all solved frames 47 px, and the "right" ones still visibly wider. The shot detector
+  found 65 of the song's 80 cuts (35 false); the limit is finding the camera at each ~2 s shot's start. Not tried:
+  keyframes from the live's own fixed cameras, a fit of the song cameras' rig per shot, per-member 2D keypoints.
 - **Fisheye lens in Photo Studio** (#152) (raised 2026-12-16 with #62, which took the lens slider to 8–400 mm; not decided as a
   priority). 8 mm is a very wide rectilinear lens (`THREE.PerspectiveCamera`: straight lines stay straight, the edges
   stretch), not a fisheye (shapes kept, straight lines bow). three.js has no fisheye camera. A remap pass over a wide
@@ -410,11 +427,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
-- **The rest of the reference's outdoor buildings and terrain, streamed by distance** (#857) (2026-12-31, after #853's club
-  building and dorm): its other buildings, terrain, trees, hedges and lake (the lake beta only, D5), `outdoor-stream.js`'s
-  streaming and the rest of its files in the bucket **(ask)**, stage 38's nodes it doesn't keep hidden, its `court_*`/`gate_*`
-  against the story ground. O3_5 stands on its 2nd hall, which it moved (+20.2, +1.46, +25.9 m) against stage 38's, the one
-  the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
 - **The reference's buildings' shadows on stage 38's ground and the members** (#887) (2026-12-31, #890): only its pieces
   cast into its shadow maps and read them, so the club building's shadow stops at its porch where stage 38's ground carries
   on in the sun. Stage 38 and the members are lit by the game's materials and the walk's light: reading its maps there
@@ -423,7 +435,17 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
-  streak pictures); likely with #857, whose pieces the lake's pick would then take too.
+  streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
+  which leaves them out; its shadow programs now build for the lake's materials (three defines HAS_NORMAL itself).
+- **The reference's trees for the cameras' leaves** (#927) (2026-12-31, #857): the follow and talk cameras keep in front
+  of the story ground's and the cherry trees' leaves (#850's occluders), not the reference's instanced trees, so the follow
+  camera can end up inside a crown.
+- **Spring's petals and the reference's cherries in bloom all year** (#928) (2026-12-31, #857): while the reference's campus
+  stands its 131 cherry trees stand in for the walk's blossom (29 on ours), so spring has no falling petals, and its
+  cherries bloom in every month: petals from its trees, out of bloom outside spring, or as it is **(ask)**.
+- **The streamed reference campus on real phones** (#929) (2026-12-31, #857): checked only in headless Chrome on an M5 Max
+  (390 × 844 with touch: 219 draws and 0.99 M triangles at the gate road against stage 38's 151 and 0.55 M); the frame rate,
+  GPU memory and the first frames after it comes in on an iPhone and an Android phone.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
@@ -434,6 +456,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (`SeatedCloth`).
 - **The talk camera's "where you stand" checks** (#910) (2026-12-30): `talkCamera.ts` checks where you can stand with
   the camera's one-sided rule; the Unity walk's `WalkMask` sees both sides.
+- **Seamless doors: her cloth starts again from rest at every doorway** (#938) (2026-12-31, #936's review): `switchRoom`
+  moves her into the next room's space with `placeAt`, which resets her cloth. Needs a rigid re-base in each solver (the
+  TS MagicaCloth port, the WASM one, UTJ spring bones).
 
 ## Story reader (`index.html`)
 
@@ -593,13 +618,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
-- **The beta at the edge: the next rebuild** (#912) (2026-12-31): `beta.hasu-archive.com` is live (Worker, Previews,
-  signer, admin invite links, Grand Prix origin; `docs/beta.md`, "At the edge"), but `rebuild.sh` stopped on a conflict
-  between `beta-slice/shared` and `main` in `src/live/LiveStage.ts` and `src/live/timelineCamera.ts` (other sessions'
-  live-viewer changes), so the live `beta` still has the Worker from before #924 (a tester's file request can fall back
-  to Cloud Run, whose build names files differently) and `wrangler.jsonc` from before #931/#933 (logs and preview URLs
-  were set through the API instead). The next successful rebuild deploys both; until then don't run the Beta edge
-  workflow by hand on `beta`.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:

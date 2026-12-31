@@ -89,6 +89,10 @@ months on the campus"). The game has no campus by day: stage 38 is its December 
   `sky.glb`, 0.06 MB, and `sakura.glb`, 2.1 MB, instead of the 13 MB set and the 21 MB stage; the user, 2026-12-30).
 - **With the story ground** (below): a laid courtyard's own day or evening sky stands in for the dome, and no cherry trees
   of ours stand under a laid set's own (the spring gate's).
+- **With the reference's campus** ("The reference's buildings", below; since 2026-12-31, #857): while it stands, its own
+  131 cherry trees (instanced, in bloom all year: it has no seasons) stand in for ours, 29 of which stand on ours (since
+  #860, to the centimetre): none of ours nor their petals, as where a laid set's cherries stand
+  (`CampusDaylight.referenceCampus`). A show steps it aside and ours come back.
 
 ## The story ground (`storyGround.ts`, `storyGroundLook.ts`; the port's item 27, since 2026-12-30)
 
@@ -531,13 +535,15 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   down, 6.30 m +z: `referenceSpace.ts`, "The reference's buildings" below; until 2026-12-30 they kept the reference's
   numbers, 1.5-2.6 m over stage 38's ground and 6.3 m off). Each then stands on the floor within a step of it (a reference
   building's porch, the school's roof), else on the ground under it (`Ground.groundUnder` within 4 m: the ground, not a
-  canopy). Coming out by a door where there's no floor yet (the club building's and the dorm's porches), the
-  reference's buildings are loaded before she arrives. The roof's door (O8) is on the school's roof and can't be walked to (Places reaches it, item 24; going out by
-  it she comes out where she last left the campus). The music hall's (O2a) moved 6.3 m along the wall it stands at (the
-  reference's own hall comes with the rest of its buildings). The 2nd hall's (O3_5) stands where the reference's 2nd hall
-  does, which it moved (+20.2, +1.46, +25.9 m in its space) against stage 38's, the one the walk draws: it couldn't be
-  walked to before the shift (no floor within 5 m of it from the hall's car park, 2026-12-30) and can't now (0.6 m);
-  placed by the hall's own move instead, on the hall that's drawn, it can (followed up).
+  canopy). Coming out by a door where there's no floor yet (a reference building's porch), what's
+  round it of the reference's campus is streamed in and its floor built before she arrives (`ReferenceOutdoor.ready`).
+  The roof's door (O8) is on the school's roof and can't be walked to (Places reaches it, item 24; going out by
+  it she comes out where she last left the campus). The music hall's (O2a) stands at the reference's own hall, drawn since
+  2026-12-31. The 2nd hall's (O3_5) stands where the reference's 2nd hall does, which it moved (+20.2, +1.46, +25.9 m in its
+  space, +20.2, +0.18, +32.2 in the walk's) against stage 38's: it couldn't be walked to on stage 38's hall (0.6 m short
+  after the shift, 2026-12-30). Since 2026-12-31 the walk draws the reference's moved hall instead of stage 38's (D1: the
+  reference wins; with its details and yard, which stand round it), so the door is at its doors: a 1 m flood fill with her
+  step rules reaches it from the hall's car park, and in by it and out again she stands at its door, on its yard (y 1.05).
 
 ### The game's places (`CampusStage.loadGamePlace`; the port's item 22, part 1, 2026-12-30)
 
@@ -624,6 +630,64 @@ blocks round the stairs, not the gap. Nothing puts her inside the box (she arriv
 restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
 closing the gap: the gap is the set's, and its cameras never look there.
 
+### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`; port item 26, part 1, 2026-12-31)
+
+D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
+`portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
+doors stay the default) until the campus's doors and the stairs come and phones are checked.
+
+- **Streaming**: in a room of one of the reference's buildings (its suites: the school, the club building with the 2F
+  hallway, the dorm's two floors), the rooms behind its doors load beside it, as far as the memory budget goes, those
+  first whose door she could be at soonest (`roomScheduler.ts`: seconds to the door at the reference's 4.5 m/s, 1.5 times
+  as far for one not in view, a room that's here counted nearer; the reference's `share`), two at a time, a room wanted no
+  longer kept till its memory's needed for another (the least wanted, then the least recently near, goes). E at a door
+  that's still shut asks for its room at once (the reference's `openDoor`) instead of teleporting.
+- **The budget** is the reference's (MEMORY_BUDGETS): on a phone (`isTouch`) 75 MB and every room's textures at most
+  512 px, else 170 MB and 1024 px; 11 rooms. A room's cost is the reference's estimate from the manifest's measured texels
+  (4 bytes a texel and a third more for mipmaps, plus 20 a triangle): the dorm corridor at 1024 px is 98 MB, more than a
+  phone's whole budget, so the rooms next door start with 256 px textures and grow (512, 1024) as she nears them and
+  there's room, the room she's in as large as it goes, and shrink when the memory's short (`sizeRoomTextures`: each
+  picture drawn down from its full size, which three.js keeps, so nothing loads again; made off the frame with
+  `createImageBitmap`, a canvas where it can't resize, and a room coming in is placed only once its pictures are small). Measured 2026-12-31: on a desktop
+  the dorm corridor and all nine of its rooms at 256–512 px, 163 MB; on a phone (390 × 844) the corridor at 512 px and all
+  nine, 73 MB (teleport doors load the corridor alone at 1024 px, 98 MB).
+- **Doors open** once the rooms on both their sides are here: the open leaf swings in (0.7 s, the reference's prism
+  leaves in the doors' measured sizes and colours, `DOOR_SPECS`), and the room behind is seen through the doorway from
+  the first moment: each other room is drawn in a scene of its own, into one shared target (its longer side 512 px on a
+  phone, 768 else) with the walk's camera, clipped 0.16 m behind its door plane (its own shut leaf and wall), framed by a
+  reveal, and laid over the shut door modelled in the wall by a mark that samples it in screen space and takes the depth
+  of a plane 0.2 m in front of the door (so people and the open leaf stand in front of it). Rooms that overlap in space
+  never show in each other.
+- **Walking through**: her floor and walls are every loaded room's own surfaces (`Ground`, placed where the suite puts
+  each room, `place`), each counted only on its own side of its open doorways, and in an open doorway the walls (the
+  shut leaf modelled there) don't stop her (`setAccept`), as the reference's `_support` and `clampMove` count its rooms.
+  She's in another room once she's 0.2 m past its door plane (past the shut leaf modelled in it), the smallest room whose
+  own floor carries her, as the reference decides; then it's her place, with no loading: the room she's in stays at the
+  origin as the walk keeps every room, so everything turns round onto the new one (her, the camera's yaw), and its doors,
+  hosts, wardrobe and light are found as after a teleport.
+- **Seen from behind her** (the reference is seen from her eyes): the room drawn is the one the camera is in, not
+  necessarily hers. Walking through a door she's in the next room before the camera behind her is: the room the camera's
+  still in stays drawn round it, and she's drawn into the doorway's picture of the next room with it, till the camera
+  follows her through. The camera comes into another room only through an open doorway (its line to her crossing the
+  opening 6 cm in from the jambs), never through a wall: a room that's here is drawn only through its doorways, so from
+  outside it would be void (first seen in the dorm corridor, the camera backing out through the wall into Rurino's room).
+  Which room a point is in is the smallest room whose box holds it, here or not: the dorm corridor's box holds all nine
+  members' rooms.
+- **Open leaves and the camera**: the dorm's doors swing 105° out into its corridor (`DORM_SWING`), across the line behind
+  her at the next door: a leaf between her and the camera is hidden for that picture (`clearLeaves`), as a wall drawn
+  towards her lets the camera through, and a member's room's door stops the camera only while it's shut.
+- **Checked** in headless Chrome (2026-12-31): the 2F hallway's club room and lesson room streamed and their doors open
+  with the rooms seen through them; into the lesson room through L12 and back, and into Kaho's room through door 23 and
+  back out on a phone (390 × 844, its budget), step by step, the camera following through the doorway.
+  While the camera's still in the room she's left, the next room's picture shows its other doors shut (their modelled
+  leaves: only the doorway's own open leaf goes into the picture).
+- **Not yet** (item 26's next parts): the open stairs (the club building's lobby up to the 2F hallway, the classroom
+  corridor up the school stairs), the dorm's stair hand-off between its two floors (the reference's guest suite), the
+  campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the
+  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips; her
+  cloth carried across a switch (#938: `placeAt` starts it again from rest).
+  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`.
+
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 
 Where the game has a room both as a With×MEETS stream set (`3d_stage_NN`) and a story set (`ppadv…`), the walk has the
@@ -645,24 +709,45 @@ and Megumi's (stages 11 and 12) were still stream sets. Now:
 - Checked in the page: in from the corridor's doors 24 and 10 and back out (her spot just inside, the wardrobe found,
   the camera 1.25 m back framed by the doorway), and each wardrobe looked at.
 
-### The reference's buildings (`referenceOutdoor.ts`, `referenceSpace.ts`, `packCodec.ts`; since 2026-12-31)
+### The reference's buildings (`referenceOutdoor.ts`, `referenceLook.ts`, `referenceData.ts`, `referenceStream.ts`, `referenceFlora.ts`, `referenceShadows.ts`, `referenceSpace.ts`, `packCodec.ts`; since 2026-12-31)
 
 Stage 38 has no club building and no dorm, so the club building's door (O7) and the dorm's (O6) stood on bare ground.
-The reference draws its own buildings there (D1: the reference wins), and since 2026-12-31 so does the walk: the first
-of its outdoor meshes, the club building and the dorm. The rest of them (the school's details, the chapel, gym, cafe,
-festival street, the 2nd hall's details, its terrain, trees, hedges and lake) are the next step, with streaming by
-distance.
+The reference draws its own campus on stage 38's ground (D1: the reference wins), and so does the walk: first its club
+building and dorm (#853), and since 2026-12-31 (#857) the whole of its outdoor scene, streamed by distance as its viewer
+streams it.
 
 - **Where from**: its `?seamless` preview's outdoor scene (`scene/campus/`: `index.json`, packs of models, placements
   and data pictures, and WebP pictures; the private backup's `site/preview/transitions/scene/campus/`), served from
-  `live/campus-mirror/campus/` (the beta only, D2), read as its viewer reads it: `packCodec.ts` is its `pack-codec.js`
-  ported line for line, `referenceOutdoor.ts` its `campus-data.js` and `campus.js` makeMaterial for what's loaded here.
-- **What**: `club-details` (the club building in the preview's nine pieces, split by region; the raw scene has one
-  geometry for it and the dorm together), every `dorm-*` piece (the dorm, its forecourt and fountain, pool, paving,
-  kerbs, walls and the road that leaves stage 38's outfield road at x −222, z 190), the two of its terrain's 220 m cells
-  (`land`) the dorm and that road stand in (x −440 to −220: stage 38 has only its far base plane there, about 6 m lower,
-  which isn't floor), and the two doors' frames, leaves and window panes (`door-fix-`, `door-leaf-`, the pane in place
-  of the dark `door-back-`, as `campus.js` does). 58 pieces and 2 panes, 15 programs, 11 pictures: 26 files, 3.7 MB.
+  `live/campus-mirror/campus/` (the beta only, D2; its lake with it, D5), read as its viewer reads it, ported: its
+  `pack-codec.js` (`packCodec.ts`), `campus-data.js` (`referenceData.ts`: a model there once for all who use it, its
+  numbers and pixels gone from the page once on the GPU), `image-worker.js` (`referenceUnpack.ts`, run in workers by
+  `referenceJobs.ts`: the packs unpacked and the leaf pictures' smaller versions made off the page's thread),
+  `outdoor-stream.js` (`referenceStream.ts`), `campus.js` (`referenceOutdoor.ts`: makeMaterial, the models that are
+  always there, the windows, the draw order; `referenceFlora.ts`: its trees, props, flower beds and placed rows) and
+  `outdoor-optimize.js` (its grass blades, in `referenceFlora.ts`). 168 of its 289 files are read (24.6 MB), with the
+  lake's: not its high quality's picture sizes, its third part of grass, its ground's heights, its sky, its copies of the
+  story's sets, nor its festival's (the field stage's own file). The bucket holds 200 of them (2026-12-31).
+- **What** (`referenceLook.ts`): every outdoor mesh of its scene (the school's details, roof and bell tower, the chapel,
+  gym, cafe and the halls' details, its terrain to ±1 km and its painted hills, its lake, streams and reeds, hedges, its
+  26 kinds of tree in 4 levels, the cars, flower beds, every outdoor door's frame, leaves and window pane; the garden down
+  the gate avenue, a hedge in its middle), but:
+  - its Bloom Garden Party (the field stage on the track and its three sets, the festival's stalls, wares, signs, banners,
+    lanterns and arches, its lit hatches and fairy lights at night, and the flowers on the field stage): the field stage
+    draws them under the walk's switch, from its own file (`fieldStage.ts`, "The field stage" below), with its sets by E;
+    the flowers on the festival's urns and stalls stay in its flower beds, which mix them with the campus's;
+  - its sky (the walk keeps its own day and night skies);
+  - its copies of the story's courtyard and gate sets (`court_*`, `gate_*`): the walk lays the story's own by month and
+    hour (the story ground, above; its gate frame is the reference's origin to 12 cm), and stage 38's pieces under them
+    stay the story ground's to hide;
+  - of its 22 copies of stage 38's meshes (`campus_*`) all but its 2nd hall: stage 38's own are drawn (the game's, in the
+    walk's light and seasons). Their tops are ours to the millimetre less the shift; 17 of them have an edge 0.52-0.6 m
+    deeper where its terrain meets them (most with more triangles), and its `campus_Ground_outfield_grass_bank` is a piece of its own.
+    Its 2nd hall it moved (+20.2, +0.18, +32.2 m in the walk's space), so its copy is drawn and stage 38's hidden ("Doors").
+- **Stage 38 under it**: while it stands, stage 38's renderers it stands in for are hidden (`Hides`; 558 of them): every
+  piece of its campus but the 19 ground pieces and the cafeteria the reference keeps, and the show's stage at the school's
+  front (its moving lights, curtains and shadow walls). Left as they are: its night sky and the December dressing on the
+  gate road (the day and the story ground hide them by the hour and month), the crowd, the story ground's pieces and the
+  school's shadow cards. A show on the campus steps it all aside: stage 38 as it was, the reference hidden, none of its floor.
 - **In the walk's space**: the reference draws stage 38 as glTF, x as ours, but 1.28 m higher and 6.30 m further −z than
   our export (`3d_stage_38.glb`, which the walk draws as it is): its own copies of stage 38's meshes
   (`campus_05_syokudo`, `campus_Ground_outfield_bukatutou`) have our bounds to the millimetre less that
@@ -686,27 +771,75 @@ distance.
   not see-through, writing depth; its small details, under 8 m in radius, cast none, as `outdoor-stream.js` has it); the
   programs keep FEW, its four taps before the other eight below its high quality. Its programs take positions in its own
   space and move them into the walk's, so the maps' cameras stand in the walk's space at its centres moved by the shift,
-  and their matrices take its points (projection × view × the shift). Only its pieces cast and receive: stage 38 and the
-  members neither cast into them nor read them, so the club building's shadow stops at its porch where stage 38's ground
-  carries on in the sun (#887). Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
+  and their matrices take its points (projection × view × the shift). Only its pieces cast into them. Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
   above and the dorm's portico, at Lunch and After school, and at 390 × 844 with touch (both maps 1024 px): 51 pieces cast,
   through 14 depth programs; a pass took 0.1–0.2 ms on the page. Its far camera at its day is the one its index.json
   carries (`uFarM`, its day's far map) to 6e-16.
-- **When**: after the walk is up on the campus (phones too), as the story ground; and before she arrives when she comes
-  out of a door onto the campus with no floor at her spot yet (their porches). It goes with the campus (a room frees it; back out, it comes
-  from the HTTP cache). Small pieces (`detail`) are hidden from 53 m (phones) or 100 m off, or under 6 px on the screen
-  (`outdoor-stream.js` cull()). No streaming yet: the 58 pieces load at once.
-- **Floor and paths**: its pieces but the dorm's grass tufts (`dorm-tufts`, upright blades she walks through) are a
-  `Ground` of their own, built on the page as they come in, joined to the walk's (`Ground.join`: stage 38's, or the
-  story ground's while it shows; nothing copied, it frees nothing), so she climbs their steps, their walls stop her,
-  the camera stays in front of them and the members' paths (built again over the joined floor) go round them.
-- **Checked** in headless Chrome (2026-12-31): pushed forward from 9 m out on the club grounds she walks up the club
-  building's steps onto its porch (y −13.43) and gets "Enter Club Building 1F Lobby"; in by O7 to `club_1f` and out
-  again she stands on the porch facing the track; a member's path from the club building's west side to its east side
-  goes round its front (z ≈ 98) instead of through it; walking at its front wall stops 7.8 m on, at the wall; a 1 m
-  flood fill with her step rules reaches O6's porch from stage 38's outfield road at (−200, 170) (30,897 m²).
-- Where the reference's terrain meets stage 38's flat grass west of the club building, the edge is uneven (the
-  reference blends the two over the whole campus; the rest of its terrain comes with the next step).
+  Since its pieces stream (#857), the casters follow them: those that come are drawn over the far map as they come (its
+  `pipeline.js` addFar) and the near one is drawn again when one of them stands in it (its refresh, castsNear); its trees
+  and props are chosen for each map's camera before it's drawn (`campus.js` flora.choose: the far map takes every tree's
+  third level, the near one its first three, no props too small or far left out), its details all shown for the far map.
+  At After school round the courtyard (2026-12-31): 470 casters.
+- **Its shadows on the campus and the members** (`referenceShade.ts`, since 2026-12-31, #887, the user's call: its light
+  mixed into the game's): by day (not the walk's Night or a show's, the game's own; not in a minigame) what's left of
+  stage 38 the day relights (mostly its ground, where the reference stands in for the rest) and the members read the same
+  maps, as its programs do (its tap() with FEW, its shadowAt()). Stage 38's lightbake shader is unlit, so its colour is
+  multiplied by what a shadow does in its `light()` on that normal (light(shadowed) / light(lit): the sun's share gone,
+  the sky's cooled by (.71, .76, .91), the dusk's side light dropped), raised to 1 / 2.2 as its tone() does (the walk's
+  picture is gamma); on the ground at Lunch that is (0.48, 0.55, 0.68). The members' toon shader reads URP's main light
+  shadow (into the game's own first and second shade steps, by `_ReceiveShadowMappingAmount`; a light's shadow strength
+  1, Unity's default), which the port had stubbed as lit: in the walk that lookup is the reference's maps. Only fragments
+  in boxes on the ground where its shadows can fall look (its streamed pieces' spheres, an instanced one's placements,
+  taken down the sun 2r + 10 m, boxed and joined to at most 4, each hour and as pieces come; its terrain left out: at
+  After school over the west outfield and the dorm road it changed 0.5% and 0.2% of the picture, no edges). Stage 38 and
+  the members still cast nothing into the maps.
+- **Streaming** (`outdoor-stream.js`): a piece comes when she's within its range of its sphere and goes, with its GPU
+  memory, once she's well past it; a heavy one shows its simplified version from afar. Its ranges are its quality's:
+  phones take its 'mobile' (load 75 m, unload 105, details 48 and 72, in full within 30 m), computers its 'mid' (145 and
+  190, details 95 and 130, in full within 55 m; its own default on computers is 'low', 95 and 130, details 58 and 84,
+  drawn at 0.85 of the resolution, where the walk draws at full). At most 4 (phones) or 8 files at a time, what the
+  camera sees first, then what isn't there at all, then the nearest. Its buildings are all details there: from beyond
+  the detail range they aren't drawn (seen from 200 m away over the gate road, the gym and the chapel), as in its viewer. Small pieces are
+  hidden under 6 px on the screen. Its trees are drawn to 200 m (phones) or 280, its props to 95 or 155.
+- **Loading**: once the walk is up on the campus (phones too), as the story ground: its index, its 69 programs
+  (compiled on stand-ins for every material, singly, as instances and coloured instances, and their depth copies), what's
+  round her (on a computer 77 of its 272 streamed pieces, 382k triangles), everything that's always there, then their
+  vertex data moved to the GPU a batch per task (its viewer skips that behind its loading screen; the walk's campus is up
+  meanwhile) before it's added. Out of a door where there's no floor yet, what's round her spot comes first (`ready`; the
+  streaming held there until the camera arrives). It goes with the campus (a room frees it; back out, its files come
+  from the HTTP cache). In headless Chrome on this Mac (2026-12-31): putting it on the walk's ground took 17-72 ms; the
+  first frames after it showed took up to 87 ms, and in two of five runs one frame of 567-867 ms came right after it,
+  with 3 ms of it on the page (the GPU's: ANGLE's Metal builds its pipelines at a program's first draw, which compiling
+  ahead doesn't; not seen on the beta before it, with the Mac shared with other sessions' captures); running round the
+  campus no frame took over 50 ms. At the gate road with the field stage up: 395 draws and 2.9 M triangles, 0.42 M of
+  them its streamed pieces (16.7 ms frames, 33 ms at the 95th percentile); before the festival was the field stage's,
+  219 draws and 0.99 M triangles at 390 × 844 with touch, against stage 38's 151 and 0.55 M (#929: real phones).
+- **Floor and paths**: each streamed piece that's floor (not see-through, written with depth, not drawn as instances;
+  not `NOT_FLOOR`'s grass tufts, weeds, vines, the stage's blossom, reeds or water, under which she wades) gets a `Ground`
+  of its own when it first comes in full, built in a worker (its triangles in the walk's space and their tree, three-mesh-
+  bvh's serialized) and kept until the piece goes; the doors' frames and leaves are walls. They're joined to the walk's
+  ground (`Ground.join`: stage 38's without the pieces it hides, or the story ground's, whose stage 38 part is built again
+  without them), so she climbs its steps, its walls stop her and the camera stays in front of them. The members' paths
+  are built again over the joined floor 4 s after its last piece came or went, but no later than 30 s after the first and
+  no sooner than 30 s after the last build, the floor's triangles copied a part at a time (`Ground.trianglesInSlices`),
+  and everyone walking plans her way to the same goal again (chats and goals kept: `CampusLiving.reroute`); the doors'
+  heights follow the floor, and whoever stands where a piece came in is put on its floor (no new spot sought then: a
+  piece far off streams out from under one and back). The 2nd hall's eighteen doors, drawn as rows, are walls too.
+- **Its cherry trees** stand in for the walk's spring blossom (above).
+- **A minigame's place** (`ReferenceOutdoor.loadPick`, `OutdoorPick`): the lake for fishing (`minigames/lake/`) takes its
+  pieces round the lake, its copies of stage 38's ground there too, streamed the same way round the minigame's camera,
+  without its trees, props, grass, doors, floor or stage 38; their models keep their numbers in the page, for its rays.
+- **Checked** in headless Chrome (2026-12-31): 1 m flood fills with her step rules reach O1a from the school's front
+  (446 m²), O2a from the chapel's lawn (6,964 m²), O3_5 from the 2nd hall's car park (9,112 m²) and O6 from stage 38's
+  outfield road at (−200, 170) (31,717 m²); run up the club building's steps from 9 m out she stands on its porch
+  (y −13.43) and gets "Enter Club Building 1F Lobby"; a member's path from the club building's west side to its east
+  goes round its front (z ≥ 98.3); walking at its front wall stops 7.78 m on; in by O3_5 and out again she stands on the
+  2nd hall's yard; a show steps it aside and back (77 floors after, none during); the Bloom Garden Party switch takes the
+  field stage and the festival away and brings them back over it; the lake's fishing loads; with only the files read,
+  computer and phone, nothing's missing.
+- Not yet: its trees aren't among the leaves the follow and talk cameras keep in front of (#850's occluders: #927); while
+  it stands spring's petals are gone with our cherry trees and its cherries bloom all year (#928); not checked on a
+  real phone (#929).
 
 ### The field stage (`fieldStage.ts`, `scripts/make_campus_bgp.py`; the port's item 28b, 2026-12-31)
 
@@ -732,8 +865,32 @@ the game's (the game has no outdoor Bloom Garden Party stage), kept by D8, serve
   walk's clock; not changed while a show holds the walk).
 - **When**: loaded once the walk is up on the campus with the switch on (phones too, as the reference's buildings), in
   the background; it goes with the campus. The switch turned off takes it away, on brings it back. The Unity walk reloads
-  the campus for the switch; here only the stage comes or goes. On a computer it's about 70 MB of pictures with their
-  mipmaps and 25 MB of models on the GPU (not yet measured on a phone).
+  the campus for the switch; here only the stage comes or goes.
+- **What it costs on a phone** (measured 2026-12-31, #948; `scripts/campus_memory.mjs`: headless Chrome on this Mac, an
+  iPhone's 390×844 at DPR 3 as a touch screen, so the walk's phone limits are on; canvas 780×1688; the start spot, the
+  clock pinned to Morning; the same page with the switch on and off, and a page that never loaded it; three runs):
+
+  | at the start spot (over the festival) | switch off | switch on | added |
+  | --- | --- | --- | --- |
+  | JS heap + ArrayBuffers | 474 MB | 506 MB | +32 MB (its geometry arrays and floor) |
+  | GPU (textures) | 371–376 MB (327–332) | 462–467 MB (406–411) | +91 MB (+79 of textures, +12 of buffers) |
+  | triangles a frame | 629k (433k) | 2.04M (1.73M) | +1.41M (+1.30M) |
+  | draw calls | 172 (153) | 184 (160) | +12 (+7) |
+  | GPU ms a frame on this Mac | 1.1–1.2 (2.6–2.7) | 1.8–1.9 (3.0–3.1) | +0.7 (+0.4) |
+
+  "Over the festival" is a free camera 60 m from the middle of the stage's pieces and 12 m up: the festival spreads over
+  the campus (its box ~430 × 310 m), so that view takes in much of it. Its 8 pictures are 79 MB as RGBA with mipmaps:
+  the walk's 512 px phone cap (`TEXTURE_CAP_PX`) isn't applied to them. The 61 stalls, 16,384 triangles each, are one
+  `InstancedMesh` (1.0M of the stage's 1.78M triangles), culled as one, so all are drawn whenever any is in view.
+  Turned off, it's all freed: the same numbers as the page that never loaded it, three rounds of off and on (each
+  `FieldStage` and its arrays collected, checked with a `FinalizationRegistry`). Loading it from the switch with the CPU
+  throttled 4× took 1.6–4.7 s (as busy as the Mac was), the longest long task 450–910 ms: its floor's BVH, each time
+  ~30 ms over the floor's own time in the walk's log (435–874 ms at 4×, 57 ms unthrottled). At the walk's start it loads
+  in the middle of the walk's own start-up. Not checked on a real iPhone (Safari's memory limit, its GPU). Whether that's too much
+  for phones, and what to do about it (phones skip it, the stalls culled one by one, smaller pictures, the festival
+  only near it, the floor built off the main thread), is #948's.
+  A harness that waits on the stage with Playwright's `waitForFunction(() => …field)` holds it through the returned
+  handle (+23 MB of JS every round, under "DevTools console" in a heap snapshot): wait on `!!…field`.
 - **Floor and paths**: the stage's colliding pieces (`live-set` and each set's) are `Ground`s of their own, joined to the
   walk's (the set up now's only: E swaps it without planning the members' paths again, as the Unity walk's NavMesh kept
   the set it was built with); the paths are planned again when the stage comes or goes (the Unity walk's NavMesh was
@@ -1438,9 +1595,6 @@ lists its parts and a part's steps; the tracker under the clock chip shows the s
     voices), as a 2D step does.
   - Checked on the page in the classroom, the club room, a corridor, the music hall, by the gym and at the gate (all
     lines clear but the club room's 2 of 41, whose 8 m shots the room can't hold, and 1 of the gate's 11).
-  - `Ground.near` (the talk camera's "a camera's near clip in a wall") was true almost everywhere on the campus:
-    three-mesh-bvh's `closestPointToPoint` returns the nearest triangle of any box within reach, however far; it's a sphere
-    test now, which the talks' turn choice on the campus gets too.
 
 Tests: `node --test src/campus/quests/quests.test.mjs src/campus/quests/route.test.mjs src/campus/quests/scene.test.mjs`
 (route's door paths and the room scenes' poses against the reference's manifest in the private backup, skipped without
