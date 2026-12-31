@@ -673,9 +673,14 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   outside it would be void (first seen in the dorm corridor, the camera backing out through the wall into Rurino's room).
   Which room a point is in is the smallest room whose box holds it, here or not: the dorm corridor's box holds all nine
   members' rooms.
+- **Open leaves and the camera**: the dorm's doors swing 105° out into its corridor (`DORM_SWING`), across the line behind
+  her at the next door: a leaf between her and the camera is hidden for that picture (`clearLeaves`), as a wall drawn
+  towards her lets the camera through, and a member's room's door stops the camera only while it's shut.
 - **Checked** in headless Chrome (2026-12-31): the 2F hallway's club room and lesson room streamed and their doors open
-  with the rooms seen through them; into the lesson room through L12 and back, and into Kaho's room through door 23, the
-  room behind seen from inside; the dorm corridor on a phone's budget.
+  with the rooms seen through them; into the lesson room through L12 and back, and into Kaho's room through door 23 and
+  back out on a phone (390 × 844, its budget), step by step, the camera following through the doorway.
+  While the camera's still in the room she's left, the next room's picture shows its other doors shut (their modelled
+  leaves: only the doorway's own open leaf goes into the picture).
 - **Not yet** (item 26's next parts): the open stairs (the club building's lobby up to the 2F hallway, the classroom
   corridor up the school stairs), the dorm's stair hand-off between its two floors (the reference's guest suite), the
   campus's doors (the room behind seen from outside and walking in without loading), Kozue's and Megumi's rooms (the

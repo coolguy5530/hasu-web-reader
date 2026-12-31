@@ -303,6 +303,10 @@ export class SuiteStream {
     const d = this.doorOf(id);
     return !!d && this.passable(d);
   }
+  /** Whether any door of the room she's in stands open to walk through. */
+  get anyOpen(): boolean {
+    return this.doors.some((d) => (d.aSlot === this.active || d.bSlot === this.active) && this.passable(d));
+  }
   /** E at a shut door: its rooms asked for, now, before any other (the reference's openDoor). Resolves to whether it opened. */
   openDoor(id: string): boolean {
     const d = this.doorOf(id);
@@ -328,6 +332,20 @@ export class SuiteStream {
       return Math.abs(t) <= d.world.w / 2 - JAMB && y > a.y && y < a.y + d.spec.h - JAMB;
     });
   }
+  /**
+   * Hides the open leaves of the room the camera's in that stand between `from` and `to` (her head and the camera), for
+   * the next picture: the dorm's swing 105° out into its corridor, across the line behind her, and a camera stopped in
+   * front of one would be in her hair. A wall drawn towards her lets the camera through the same way (Ground.sightline).
+   */
+  clearLeaves(from: THREE.Vector3, to: THREE.Vector3) {
+    const leaves = this.doors.filter((d) => d.leaf?.visible && d.leaf.parent === this.doorGroup).map((d) => d.leaf!);
+    if (!leaves.length) return;
+    const dir = to.clone().sub(from), far = dir.length();
+    this.caster.set(from, dir.normalize());
+    this.caster.far = far;
+    for (const leaf of leaves) if (this.caster.intersectObject(leaf, false).length) leaf.visible = false;
+  }
+  private caster = new THREE.Raycaster();
   /**
    * The room a point is in (its slot, here or not): of the rooms whose box holds it the smallest (a box may hold others:
    * the dorm corridor's holds every member's room), or null.

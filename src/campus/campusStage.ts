@@ -1186,7 +1186,7 @@ export class CampusStage {
     if (at !== CAMPUS_PLACE) {
       const outdoor = scene ? [...roomDoors(scene, m)].filter(([id]) => OUTDOOR_PORTALS.some((p) => p.id === id)).map(([, d]) => d) : [];
       const doors = placeOf(at)?.owner ? [...outdoor, DORM_ROOM_DOOR] : outdoor;
-      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w), cos: Math.cos(d.out), sin: Math.sin(d.out) }));
+      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w), cos: Math.cos(d.out), sin: Math.sin(d.out), member: d === DORM_ROOM_DOOR }));
     }
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
     this.makeHosts();
@@ -2928,7 +2928,7 @@ export class CampusStage {
   private doorRay = new THREE.Ray();
   private doorAt = new THREE.Vector3();
   /** The room's doors as the cameras meet them (findDoors; none on the campus or before the manifest's in). */
-  private cameraDoors: (RoomDoor & { box: THREE.Box3; cos: number; sin: number })[] = [];
+  private cameraDoors: (RoomDoor & { box: THREE.Box3; cos: number; sin: number; member: boolean })[] = [];
   private doorFrom = new THREE.Vector3();
   private doorTo = new THREE.Vector3();
 
@@ -2936,6 +2936,7 @@ export class CampusStage {
   private roomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
     let first: number | null = null;
     for (const d of this.cameraDoors) {
+      if (d.member && this.stream?.anyOpen) continue; // (seamless: her room's door stands open onto the corridor)
       const hit = entersBox(d.box, toDoorFrame(d, from, this.doorFrom), toDoorFrame(d, to, this.doorTo), this.doorRay, this.doorAt);
       if (hit !== null && (first === null || hit < first)) first = hit;
     }
@@ -2968,6 +2969,7 @@ export class CampusStage {
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     d = this.inFrontOfLeaves(target, back, d, dt);
     this.camera.position.copy(target).addScaledVector(back, d);
+    this.stream?.clearLeaves(target, this.camera.position); // (seamless: an open leaf between her and the camera)
     // (its own up and lens, which a show's camera may have tilted or zoomed)
     this.camera.up.set(0, 1, 0);
     if (this.camera.fov !== WALK_FOV) {
