@@ -283,6 +283,8 @@ live/
                            characters' rigs, LOD meshes and clips, the seats per area, the penlight meshes and
                            materials, the body atlas; the 8 concert venues (26, 30, 33, 35–39). Their own folder,
                            so uploading them doesn't re-version stage/'s GLBs
+  crowd/3d_stage_NN_figures.glb + .json + _*.webp    the scene's own audience figures (export_live_audience.py
+                           --figures, #818, uploaded 2026-12-30): 01, 02, 04, 18, 19, 21, 22, 23, 25, 1.2 MB in all
   ui/<sprite>.png          the game's live-screen UI sprites the viewer reuses (the camera menu's ic_dynamic,
                            ic_arena, ic_sky, ic_focus, ic_view, ic_close, ic_not_allowed, sellect), from the APK's built-in
                            data (data.unity3d resources.assets); 8 files, ~6 KB
@@ -1254,7 +1256,8 @@ browser ──────┘ direct links (/sign-prefixes names the domain with
 ```
 
 **Cloudflare side** (account and the `hasu-archive.com` domain are the user's; zone on the Free plan). Set with the API
-token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone settings, DNS, Cache Rules, Transform Rules, WAF):
+token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone settings, DNS, Cache Rules, Transform Rules, WAF);
+since 2026-12-30 described in `services/cloudflare/` ("Cloudflare as code" below), which is where to change it:
 - Bucket `hasu-archive-assets`, Standard, location hint **APAC**: on Dec 26–29 about 80% of the CDN's bytes went to Asian
   edges (Hong Kong 42%, Osaka 16%, Tokyo 14%, then Singapore, Bangkok, Taipei). A bucket's location can't change.
 - Custom domain `assets.hasu-archive.com` (min TLS 1.2); `r2.dev` access stays off.
@@ -1300,6 +1303,37 @@ token in `~/.config/hasu/cloudflare-api-token` (account-level R2 edit, zone sett
   - Left out: a Referer rule (the crawlers already fake `Origin`, so it stops nothing, and it risks the installed app
     and embeds), and Bot Fight Mode (it can challenge asset fetches, and no rule can skip it).
 
+**Cloudflare as code** (since 2026-12-30, #757). `services/cloudflare/` describes everything above in Terraform
+(1.17.3, the cloudflare provider 5.30.0): the bucket and its custom domain, CORS, the four rulesets, Smart Tiered Cache,
+the zone settings, DNSSEC and the three mail records. Not in it: the custom domain's CNAME (Cloudflare's, read-only)
+and the bucket's r2.dev address (off, R2's default; the provider can neither import nor read it).
+- **Applied only from GitHub Actions** (`.github/workflows/cloudflare.yml`). A plan runs on every PR that touches the
+  folder (the job summary shows it) and every morning at 06:23 UTC, which fails, and so emails the user, when Cloudflare
+  and the repo differ. Apply: Actions → Cloudflare → Run workflow on `main` with "apply" ticked, **only with the user's
+  OK**; the apply job waits in the `cloudflare` environment for an approval, plans again, and applies only if that plan
+  is the one its plan job showed (else it stops: run it again). `.terraform.lock.hcl` pins the provider's hashes, and CI
+  runs `init -lockfile=readonly`: after changing the provider version, run `terraform providers lock
+  -platform=linux_amd64 -platform=darwin_arm64` and commit the file.
+- **Plans on the Mac**: Santa allows the HashiCorp-signed `terraform` (the user, 2026-12-30; kept in
+  `~/.cache/hasu-tools/terraform-1.17.3/`), but the provider is only ad-hoc signed and Santa kills it (exit 137) until
+  its SHA-256 is allowed too, again for each provider version. Then, in `services/cloudflare/`: `terraform init`, and
+  `CLOUDFLARE_API_TOKEN=$(cat ~/.config/hasu/cloudflare-api-token) terraform plan -lock=false`. Never `apply` locally.
+- **No state is kept** (the user's choice): every run imports everything from `imports.tf`, so nothing is stored,
+  locked or left stale by another session's run. Removing a whole resource from the config doesn't delete it in
+  Cloudflare (remove it there too); a new one is created by its first apply and then needs an import block. A rule
+  removed from a ruleset is deleted normally, since the whole ruleset is one resource. Rules keep their ids through `ref`.
+- **The bucket's CORS can't be imported**: a `check` compares the live CORS with `r2.tf` on every plan (a failing check
+  fails the daily run), and only the apply job writes it (`-var apply=true`, the same PUT each time).
+- **Tokens**: the repo secret `CLOUDFLARE_PLAN_TOKEN` is read-only; `CLOUDFLARE_APPLY_TOKEN`, the edit one, is a
+  secret of the `cloudflare` environment, which only `main` can deploy to, so a PR's workflow never sees it. Both are
+  custom tokens with the same six permissions, Read for the plan token and Edit for the apply token (dashboard names;
+  checked against Cloudflare's OpenAPI `x-api-token-group` per endpoint, 2026-12-30): Account › Workers R2 Storage (the
+  bucket, its CORS and custom domain); Zone › Zone Settings (the three settings, Smart Tiered Cache), DNS (records,
+  DNSSEC), Cache Rules, Transform Rules, Zone WAF (custom and rate-limit rules), the zone `hasu-archive.com` only.
+- **Don't change the zone with curl any more**: a ruleset write replaces its whole list, and the next apply would undo
+  a hand edit. If something has to change by hand in a hurry, put it in `services/cloudflare/` straight after; the
+  morning plan fails until then.
+
 **The mirror** (transitional, above; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as the Cloud Run job `hasu-r2-sync`,
 2 vCPU / 4 GiB, its own account `hasu-r2-sync` with `storage.objectViewer` on this bucket and the secrets
 `hasu-r2-access-key-id` / `hasu-r2-secret-access-key`: an R2 Object Read & Write token on the bucket, also in
@@ -1333,8 +1367,9 @@ live's `audio.m4a` playing. iPhone Safari wasn't checked before the switch (the 
 
 The steps, for a rollback and the record:
 1. Make sure the mirror is current (`--check-headers` once) and the hourly trigger is on.
-2. Enable the two WAF rules (their ids: `GET /zones/<zone>/rulesets/phases/http_request_firewall_custom/entrypoint` and
-   `…/http_ratelimit/entrypoint`; `PATCH …/rulesets/<ruleset>/rules/<rule>` with `{"enabled": true}`, or the dashboard).
+2. Enable the two WAF rules (done 2026-12-29 with a curl `PATCH`; since 2026-12-30 set `enabled` on them in
+   `services/cloudflare/rules.tf` and apply, "Cloudflare as code" above. They stay on through a rollback to `cdn`, which
+   doesn't use this domain).
 3. Move the signer:
 ```sh
 gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-central1 --update-env-vars=SIGNING_MODE=r2

@@ -391,10 +391,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
   other recordings on campus spots **(ask)** per case.
-- **The stages' own audience figures have no bodies** (#818) (2026-12-30, from the port's item 23, PR #819): the stage
-  GLBs keep the figures' nodes (`audience_001_Lod3_OneAnimator`, `Mob001`: the 1st hall's start area comes from them) but
-  only their penlight meshes, so the 436 the Unity walk leaves standing round her in the 1st hall (hasu-campus D10) don't
-  show, nor the off-campus venues'. A re-export with their bodies and a bucket write **(ask)**.
+- **Venue figures left out** (#855) (2026-12-30, from #818): the scenes' own figures are drawn since #818, only those on
+  `Mob001_AnimationController`. 104期OPENING!'s (04) two others (`Mob_Speaking`, `Mob_Woman001`) and the station plaza's
+  (02) 13 passers-by (`Body_Mdl`, URP Lit, walking controllers) aren't: read their controllers (and root motion), export
+  them as figures, check them against the broadcasts.
 - **The follow camera in small rooms** (#798) (2026-12-30, from the port's item 20, PR #789): in a reference room's
   tight spot the wall behind her pulls the camera in to 0.4 m, into her hair (Kaho's room at its spawn). Port the Unity
   walk's room camera (`CampusBootstrap.Go`'s follow pitch per room, `Follow.castMask`) rather than tuning by eye.
@@ -575,12 +575,12 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
-- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: after #755 settles. The
-  Cloudflare side (R2 bucket, domain, CORS, cache / transform / WAF rules) exists only as prose in `docs/asset-server.md`,
-  "Cloudflare R2"; put it in Terraform (or an idempotent script like `services/monitoring/setup.sh`), `apply` only with
-  the user's OK. GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN and alert
-  settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand flips like
-  `SIGNING_MODE`, and a replace could release the CDN's IP.
+- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: the Cloudflare half started
+  2026-12-30 at the user's word: `services/cloudflare/` (Terraform, applied from Actions, no stored state;
+  `docs/asset-server.md`, "Cloudflare as code"). Left: the user makes the two tokens, then a clean plan on `main`. The GCP
+  half (still to decide): GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN
+  and alert settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand
+  flips like `SIGNING_MODE`, and a replace could release the CDN's IP.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.

@@ -53,6 +53,7 @@ The dump is untrusted input: always run with `python -I`.
 from __future__ import annotations
 
 import argparse
+import collections
 import functools
 import json
 import math
@@ -66,8 +67,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # python -I leaves the script dir off sys.path
 import alst_decode as A  # noqa: E402
 import unity_assets as UA  # noqa: E402
-from export_costume import CostumeExporter, Glb  # noqa: E402
-from unity_gltf import load_closure  # noqa: E402
+from export_costume import CostumeExporter, Glb, vec  # noqa: E402
+from unity_gltf import load_closure, trs_mat  # noqa: E402
 from export_live_dmx import find_main  # noqa: E402
 from export_live_effects import mesh_data  # noqa: E402
 from export_live_lighting import STAND_IN_HELP, TimelineReader, stand_in, stand_in_stages  # noqa: E402
@@ -345,6 +346,194 @@ class StageAudience:
         print(f"{stage}: {len(areas)} areas, {n_seats} seats, {len(bases)} base characters, {len(clips)} clips "
               f"(default state {data['controller']['default']}) -> {glb_path} ({glb_path.stat().st_size / 1e3:.0f} kB), {len(self.textures)} textures")
         return data
+
+    # -- the scene's own figures ---------------------------------------------------------------
+    def world(self, tr) -> np.ndarray:
+        """A transform's world matrix (Unity space)."""
+        m = np.eye(4)
+        while tr is not None:
+            tt = tr.read_typetree()
+            m = trs_mat(*(vec(tt[k], "xyzw" if k == "m_LocalRotation" else "xyz")
+                          for k in ("m_LocalPosition", "m_LocalRotation", "m_LocalScale"))) @ m
+            tr = self.resolve(tr, tt["m_Father"])
+        return m
+
+    def active(self, tr) -> bool:
+        while tr is not None:
+            tt = tr.read_typetree()
+            if not self.resolve(tr, tt["m_GameObject"]).read_typetree().get("m_IsActive", True):
+                return False
+            tr = self.resolve(tr, tt["m_Father"])
+        return True
+
+    def under(self, root) -> list:
+        """The transforms under root (root included), depth first."""
+        out, stack = [], [root]
+        while stack:
+            t = stack.pop()
+            out.append(t)
+            stack += [c for c in (self.resolve(t, p) for p in reversed(t.read_typetree()["m_Children"])) if c is not None]
+        return out
+
+    def run_figures(self, out_dir: Path, stage: str) -> dict:
+        """The scene's own audience figures (the 1st music hall's 436 under audience_All, the off-campus venues' Mob001):
+        plain scene objects, not the AudienceRenderingAreaManager crowd. Each is an Animator on Mob001_AnimationController
+        (or its _15FPS copy) over a skinned body (URP Unlit: _BaseMap × _BaseColor) and two penlight MeshRenderers
+        (Effect/rs_penlight) under its hands. No timeline in the dump drives them (no AudienceAnimationTrack, body colour
+        or penlight track for these venues), so every Animator plays the controller's default state (Wait) from the
+        scene's start, all in step, and the materials keep their own values. Written as a crowd (audience.ts) with
+        "figures": true: a base per kind of figure (the first one's hierarchy, its root at the origin), a seat per figure
+        (its root's world position, euler and uniform scale: 14 at 04 and 02 aren't 1), LOD0 only (as export_live_stage.py, which skips
+        renderers in LOD 1+), and handL / handR naming the penlight objects themselves, which the scene draws where they
+        hang under the hands. "hide" names the stage GLB's nodes the figures replace (the penlights, exported there under
+        the scene's unposed hands)."""
+        figures = []  # (root transform, skinned renderer, penlight renderers, controller)
+        others = collections.Counter()
+        for o in self.scene:
+            if o.type.name != "Animator":
+                continue
+            tt = o.read_typetree()
+            ctrl = self.resolve(o, tt["m_Controller"])
+            root = self.transform_of(o)
+            if not self.active(root):
+                continue
+            if not tt.get("m_Enabled", 1):
+                raise SystemExit(f"{stage}: {self.name_of(o)}'s Animator is disabled (it would stand unposed: not handled)")
+            name = ctrl.read_typetree()["m_Name"] if ctrl is not None else ""
+            trs = self.under(root)
+            comps = [self.resolve(t, c["component"]) for t in trs
+                     for c in self.resolve(t, t.read_typetree()["m_GameObject"]).read_typetree()["m_Component"]]
+            skinned = [c for c in comps if c is not None and c.type.name == "SkinnedMeshRenderer"]
+            if not name.startswith("Mob001_AnimationController"):
+                if skinned:
+                    others[name or "(no controller)"] += 1
+                continue
+            lod0 = None
+            for c in comps:
+                if c is not None and c.type.name == "LODGroup":
+                    lods = c.read_typetree()["m_LODs"]
+                    ids = {r["renderer"]["m_PathID"] for r in lods[0]["renderers"]} if lods else set()
+                    lod0 = next((s for s in skinned if s.path_id in ids), None)
+            body = lod0 or (skinned[0] if len(skinned) == 1 else None)
+            if body is None:
+                raise SystemExit(f"{stage}: figure {self.name_of(o)} has {len(skinned)} skinned meshes and no LOD 0 to pick")
+            pens = [c for c in comps if c is not None and c.type.name == "MeshRenderer" and "Penlight" in self.name_of(c)]
+            if any(not r.read_typetree().get("m_Enabled", 1) for r in (body, *pens)):
+                raise SystemExit(f"{stage}: figure {self.name_of(o)} has a disabled renderer (not handled)")
+            figures.append((root, body, pens, ctrl))
+        if not figures:
+            raise SystemExit(f"{stage}: no audience figures (no Animator on Mob001_AnimationController)")
+        if len({f[3].path_id for f in figures}) > 1:
+            raise SystemExit(f"{stage}: figures on more than one controller")
+        for name, n in others.items():
+            print(f"  note: {n} other animated figures left out ({name})")
+        # a base per kind of figure: body mesh and material, penlight meshes
+        def kind(f):
+            root, body, pens, _ = f
+            bt = body.read_typetree()
+            return (self.resolve(body, bt["m_Mesh"]).path_id, tuple(m["m_PathID"] for m in bt["m_Materials"]),
+                    tuple(sorted((self.name_of(p), self.resolve(p, self.mesh_filter(p)["m_Mesh"]).path_id) for p in pens)))
+        kinds: dict[tuple, int] = {}
+        templates, bases, seats, penlight_meshes = [], [], [], []
+        pen_mat = None
+        for f in figures:
+            k = kind(f)
+            if k not in kinds:
+                kinds[k] = len(templates)
+                templates.append(f)
+            m = self.world(f[0])
+            scale = np.linalg.norm(m[:3, :3], axis=0)
+            if np.ptp(scale) > 1e-4:
+                raise SystemExit(f"{stage}: figure {self.name_of(f[0])} has scale {scale} (only a uniform one is written)")
+            r = m[:3, :3] / scale
+            # Unity's euler (Quaternion.Euler: z, then x, then y: R = Ry Rx Rz)
+            rx = math.degrees(math.asin(max(-1.0, min(1.0, -r[1, 2]))))
+            ry = math.degrees(math.atan2(r[0, 2], r[2, 2]))
+            rz = math.degrees(math.atan2(r[1, 0], r[1, 1]))
+            s = {"position": dict(zip("xyz", m[:3, 3])), "rotation": {"x": rx, "y": ry, "z": rz}, "baseAudienceId": kinds[k]}
+            row = seat(s)
+            if abs(scale[0] - 1) > 1e-4:  # 104期OPENING!'s and the station plaza's figures are 0.96 and 0.947
+                row += [0, 0][len(row) - 5:] + [r5(scale[0])]
+            seats.append(row)
+        # one body and one penlight material go into the JSON: every kind must share them
+        mats = {k[1] for k in kinds}
+        pen_mats = {tuple(p.read_typetree()["m_Materials"][0]["m_PathID"] for p in f[2]) for f in templates}
+        if len(mats) > 1 or len({m for t in pen_mats for m in t}) > 1:
+            raise SystemExit(f"{stage}: the figures' bodies or penlights have more than one material (one of each is written)")
+        roots, renderers = [], []
+        for root, body, pens, _ in templates:
+            roots.append(root)
+            renderers.append(body)
+            entry = {"root": self.name_of(root), "lod0": self.name_of(body)}
+            for p in pens:
+                side = "L" if self.name_of(p).endswith("_L") else "R" if self.name_of(p).endswith("_R") else None
+                if side is None:
+                    continue
+                md = mesh_data(self.resolve(p, self.mesh_filter(p)["m_Mesh"]))
+                if md not in penlight_meshes:
+                    penlight_meshes.append(md)
+                entry[f"hand{side}"] = self.name_of(p)
+                entry[f"penlight{side}"] = penlight_meshes.index(md)
+                mats = p.read_typetree()["m_Materials"]
+                if pen_mat is None and mats:
+                    pen_mat = (p, mats[0])
+            bases.append(entry)
+        self.ex._roots, self.ex._renderers = roots, renderers
+        self.ex.run()
+        # the bases at the origin: the seats place them
+        for n in self.ex.glb.gltf["scenes"][0]["nodes"]:
+            node = self.ex.glb.gltf["nodes"][n]
+            node.pop("translation", None)
+            node.pop("rotation", None)
+        glb_path = out_dir / f"{stage}_figures.glb"
+        self.ex.glb.write(glb_path)
+        prefix = f"{stage}_figures"
+        body_mat = self.material_values(templates[0][1], templates[0][1].read_typetree()["m_Materials"][0], prefix)
+        pen = self.material_values(pen_mat[0], pen_mat[1], prefix) if pen_mat else None
+        pen_tex = None
+        if pen_mat:
+            # a Shader Graph's texture set on a node (not a property) is the shader's own (m_NonModifiableTextures),
+            # bound whatever the material holds: rs_penlight's AudiencePenlight_Emit, which 21's and 23's materials lack
+            m_obj = self.resolve(pen_mat[0], pen_mat[1])
+            sh = self.resolve(m_obj, m_obj.read_typetree()["m_Shader"])
+            for slot, t in (sh.read_typetree().get("m_NonModifiableTextures", []) if sh is not None else []):
+                tex = self.resolve(sh, t)
+                if tex is not None and tex.type.name == "Texture2D":
+                    name = f"{prefix}_{tex.read().m_Name}"
+                    self.textures[name] = tex
+                    pen["textures"][slot] = name
+                    pen_tex = slot
+        ctrl_obj = templates[0][3]
+        clip_objs = [self.resolve(ctrl_obj, p) for p in ctrl_obj.read_typetree()["m_AnimationClips"]]
+        names = [c.read().m_Name if c is not None else None for c in clip_objs]
+        paths = self.rel_paths(roots[0])
+        ctrl = self.controller(ctrl_obj, names)
+        # only the default state's clip: nothing fires the controller's triggers here
+        default = ctrl["states"][ctrl["default"]]["clip"]
+        clips = {n: self.clip(c, paths) for n, c in zip(names, clip_objs) if c is not None and n == default}
+        for name, tex in self.textures.items():
+            save_webp(tex.read().image, out_dir / f"{name}.webp")
+        hide = sorted({b[k] for b in bases for k in ("handL", "handR") if k in b})
+        data = {"format": "live-audience-stage/1", "stage": stage, "figures": True,
+                "areas": [{"area": 0, "name": "figures", "seats": seats, "axisOffset": [[0, 0], [0, 0], [0, 0]],
+                           "penlightColors": [], "lookAt": False}],
+                "lod": [0, 0], "bases": bases, "body": body_mat, "card": body_mat,
+                "penlightL": pen, "penlightR": pen, "penlightMeshes": penlight_meshes,
+                "clips": clips, "controller": ctrl, "hide": hide,
+                **({"penlightTexture": pen_tex} if pen_tex else {})}
+        (out_dir / f"{stage}_figures.json").write_text(json.dumps(data, separators=(",", ":"), ensure_ascii=False))
+        print(f"{stage}: {len(seats)} figures, {len(bases)} kinds, {len(clips)} clips (default state "
+              f"{data['controller']['default']}, {ctrl_obj.read_typetree()['m_Name']}) -> {glb_path} "
+              f"({glb_path.stat().st_size / 1e3:.0f} kB), {len(self.textures)} textures; hides {hide}")
+        return data
+
+    def mesh_filter(self, renderer) -> dict:
+        go_obj = self.resolve(renderer, renderer.read_typetree()["m_GameObject"])
+        for c in go_obj.read_typetree()["m_Component"]:
+            co = self.resolve(go_obj, c["component"])
+            if co is not None and co.type.name == "MeshFilter":
+                return co.read_typetree()
+        raise ValueError(f"{self.name_of(renderer)}: no MeshFilter")
 
 
 # ---------------------------------------------------------------------------------------------
@@ -747,6 +936,8 @@ def main() -> None:
     ap.add_argument("stage", nargs="?", help="venue, e.g. 3d_stage_37")
     ap.add_argument("--out", type=Path, default=Path("public/assets/live/crowd"))
     ap.add_argument("--live", type=Path, help="live folder: export its timelines' audience tracks instead")
+    ap.add_argument("--figures", action="store_true", help="export the scene's own audience figures (<stage>_figures.*: "
+                    "the 1st music hall's, the off-campus venues'), not the crowd")
     ap.add_argument("--stand-in-stages", type=stand_in_stages, default=[], metavar="NN,NN", help=STAND_IN_HELP)
     a = ap.parse_args()
     main_dir = find_main(Path(__file__).resolve().parent)
@@ -761,7 +952,8 @@ def main() -> None:
     if missing:
         print(f"  missing deps: {missing}")
     a.out.mkdir(parents=True, exist_ok=True)
-    StageAudience(env, scene).run(a.out, a.stage)
+    sa = StageAudience(env, scene)
+    sa.run_figures(a.out, a.stage) if a.figures else sa.run(a.out, a.stage)
 
 
 if __name__ == "__main__":

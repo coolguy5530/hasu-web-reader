@@ -1999,7 +1999,8 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
     はじまりの羽音 (`3d_timeline_0050158371`) lights them. Bloom Garden Party's, 撫子祭's and fes-20241028-2's
     `dmx.json` (exported before lasers were drawn) still list theirs as `other`: every cue entry on them sets the
     dimmer to 0 (3010, 2904 and 22 entries) and no effect or track touches them, so re-exporting (checked 2026-12-28)
-    would draw nothing and only cost a 256 KB noise texture and 24 materials; left as they are (the user, 2026-12-28). Each is a `FixturePropertySetter` whose beam renderer is a
+    would draw nothing and only cost a 256 KB noise texture and 24 materials; left as they are (the user, 2026-12-28; #823,
+    which asked for Bloom Garden Party's, closed 2026-12-30: its 21 timelines' 3,010 entries on them all set the dimmer to 0). Each is a `FixturePropertySetter` whose beam renderer is a
     `LaserLightQuad` (Unity's Quad lying in x-z, z 0..1, scaled 50 under the tilt transform: a 50 m canvas from
     the head) with no beam transform, so the cues only reach it through pan/tilt, `_Zoom` (= the beam zoom in
     degrees, `InternalSetBeamScale` 0x4FC1EF8) and `_BaseColor` = (r, g, b, dim) through Color32 (`SetColor`
@@ -2231,6 +2232,24 @@ rest of the quality). RVAs are 5.1.0.
   lean back about 2.3° (x ≈ 357.6°); 51 seats of the 1,819-seat halls (26, 33, 35, 37, 39) tilt by under 0.2°, and
   36 and 38 are level. The JSON writes x and z after the base index only where either isn't 0 (exports before
   2026-12-14 have y only).
+- **The scenes' own figures** (#818, 2026-12-30; `export_live_audience.py 3d_stage_NN --figures` →
+  `live/crowd/<stage>_figures.{glb,json}` + two textures, 67–78 kB GLBs): the venues without a crowd manager have
+  audience figures as plain scene objects instead: the 1st music hall's 436 under `audience_All` (01, 18, 19, 22, 25),
+  11月度's 331 (21), 1月度's 501 (23), 104期OPENING!'s and the station plaza's 350 (04, 02, `UT_audience_All`). Each is
+  an Animator on `Mob001_AnimationController` (04 and 02: `_15FPS`; 8 looping states, default **Wait**, a 2.97 s clip)
+  over one skinned body (`audience_001`, URP Unlit: its texture × `_BaseColor` 0.2, alpha clip 0.5) and two penlight
+  MeshRenderers under the hands (`Effect/rs_penlight`, opaque: the graph's linear-to-sRGB of `_Color` × the shader's own
+  `AudiencePenlight_Emit`; green in the 1st hall, white at 21, 23, 04 and 02, whose materials keep the white default).
+  `AudienceReferenceRoot` lists them for the timelines' audience tracks, but no timeline in the dump has those for
+  these venues, so every Animator plays Wait from the scene's start, all in step, and the materials keep their own
+  values. The stage GLBs had only the penlights, under the scene's unposed (T-pose) hands, drawn as a white additive
+  material. `audience.ts` draws them as a crowd with `figures: true`: one base (the first figure, its root at the
+  origin), a seat per figure (its world position, euler and, at 04 and 02, where 14 are 0.947–1.1, a uniform scale),
+  LOD0 only (as the stage export), the penlights placed where they hang under the animated hands, and the stage GLB's
+  penlights hidden (`hide`). The Crowd switch turns them off with the rest. `liveVenue.ts` loads them for a stage
+  whose GLB has `Audience_Penlight_have_L`. Left out: 04's two other animated figures (`Mob_Speaking`, `Mob_Woman001`)
+  and 02's 13 passers-by (`Body_Mdl`, walking controllers) (#855). The 2023 broadcasts of the 1st hall's concerts show a
+  fuller crowd with members' colours (12月度 at 960 and 1050 s), which the dump doesn't have.
 - **Which texture** (#45, checked 2026-12-15): the 5.1.0 code draws every base with copies of the config's two LOD
   materials (`InstantiateLODMaterials` 0x501C518: `new Material(lodData[i].material)`; `SetMaterialBuffers`
   0x5020D90 and `RenderLOD0`/`RenderLOD1` set buffers only, never a texture), and the dump has one pair of them
