@@ -671,16 +671,19 @@ story's.
   2026-12-31): a member by each minigame's way in asks you along: Kozue in the club room for the tea, Kaho beside her
   door in the dorm corridor for the boxes (Rurino and Kosuzu by the lake come with the fishing and the rafting: a host
   stands only for a minigame the walk has). Walking as the host, another takes her place (Kaho: Sayaka; Rurino: Hime;
-  Kosuzu: Sayaka; Kozue has none). Each is a member of her own in her uniform and standing motion, built when the place
-  loads and freed with it, never one of the members met on the campus (the living campus and the minimap leave her be);
+  Kosuzu: Sayaka; Kozue has none, so walking as her nobody stands for the tea: the Places list still goes there). Each
+  is a member of her own in her uniform and standing motion, built near her as the members are (keepMembers.ts, their
+  builds counted together, one that didn't load tried again) and freed with her place, never one of the members met on
+  the campus (the living campus and the minimap leave her be; a show's hiding of its performers hides her too);
   she faces where you come in and turns to you as you talk. Her lines are the Unity walk's, Japanese and English, with
   her EmotionData's expressions, unvoiced, in the message window: her three the first time in a walk (met once her
   last line shows), her one-line invitation after; the last line offers the minigame (Make tea, Help Kaho move in) or
   Not now. Out of a minigame she offered, you come back out in front of her, facing her (1.4 m, or the nearest open floor
   to it). Where they stand in the reference's rooms is ours (the Unity walk's were in its own rooms): out from a door
   towards the room's spawn, Kozue 2.8 m from the club room's door to the 2F hallway, Kaho 1.6 m from hers (door 23),
-  then the nearest floor level with that, 0.4 m clear (`Ground.openSpotNear`'s `level`: within a step, a chair's seat
-  counted as floor), so each stands, and you come back out, clear of every door's reach. Checked in headless Chrome in
+  then the nearest floor in a room level with that (within 0.1 m), 0.4 m clear (`Ground.openSpotNear`'s `level`: within a
+  step, a chair's seat counted as floor), so each stands, and you come back out, clear of every door's reach. E goes to
+  the nearest member with something to say (someone silent nearer doesn't hide a host). Checked in headless Chrome in
   both places, desktop and a phone held upright: E at the door with her in talking range goes through it, in front of
   her it talks; Start plays the minigame and Esc comes back out in front of her; the second talk is her invitation; as
   Kaho (the walk's default) Sayaka hosts the boxes. Tests: `node --experimental-strip-types --test

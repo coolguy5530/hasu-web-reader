@@ -56,10 +56,13 @@ test("a talk gives way to a door in its reach (hasu-campus #196)", () => {
   let atDoor = true;
   w.setAct("talk", { ...act("Talk to Kozue · Make tea", log, "talk"), yields: ["door", "exit"] });
   w.setAct("door", { prompt: () => (atDoor ? "Enter 2F hallway" : null), run: () => (log.push("door"), true) });
+  // (the door it gives way to, not the next act in the order)
+  w.setAct("perform", act("Start performance", log, "perform"));
   assert.deepEqual(w.here(), { act: "door", prompt: "Enter 2F hallway" });
   assert.ok(w.interact());
   // (out of the door's reach, still in hers: the talk)
   atDoor = false;
+  w.setAct("perform", null);
   assert.deepEqual(w.here(), { act: "talk", prompt: "Talk to Kozue · Make tea" });
   assert.ok(w.interact());
   assert.deepEqual(log, ["door", "talk"]);

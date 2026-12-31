@@ -160,8 +160,8 @@ export class WalkState {
   }
 
   /**
-   * What E does here and its button's words, the first act that's here (`CampusBootstrap.Here`, `Prompt`) and doesn't
-   * give way to another that's here too (its `yields`), or null.
+   * What E does here and its button's words, the first act that's here (`CampusBootstrap.Here`, `Prompt`), or the act it
+   * gives way to where that's here too (its `yields`), or null.
    */
   here(): { act: Act; prompt: string } | null {
     if (this.taken) return null;
@@ -169,7 +169,11 @@ export class WalkState {
       const h = this.acts.get(act);
       const prompt = h?.prompt() ?? null;
       if (prompt == null) continue;
-      if (h!.yields?.some((y) => (this.acts.get(y)?.prompt() ?? null) != null)) continue;
+      // (giving way: E is the act it gives way to, not whatever comes next in the order)
+      for (const y of h!.yields ?? []) {
+        const over = this.acts.get(y)?.prompt() ?? null;
+        if (over != null) return { act: y, prompt: over };
+      }
       return { act, prompt };
     }
     return null;

@@ -1580,22 +1580,27 @@ export class CampusStage {
     }
   }
 
-  /** The member near enough to talk to, the nearest (null: nobody). */
+  /**
+   * The member near enough to talk to, the nearest with something to say (a host, or one with talks: someone silent
+   * nearer doesn't hide her), or null.
+   */
   nearestNpc(): Npc | null {
     const p = this.player;
     if (!p) return null;
     let best: Npc | null = null, bestD = TALK_DISTANCE;
-    for (const n of [...this.npcs, ...this.hosts]) {
-      if (!n.member) continue;
+    const consider = (n: Npc) => {
+      if (!n.member || this.talkPrompt(n) === null) return;
       const d = n.member.position.distanceTo(p.position);
       if (d < bestD) [best, bestD] = [n, d];
-    }
+    };
+    for (const n of this.npcs) consider(n);
+    for (const h of this.hosts) consider(h);
     return best;
   }
 
   /** The host a member is (null: a member met on the campus, or nobody). */
   hostOf(n: Npc | null): HostSlot | null {
-    return n ? this.hosts.find((h) => h === n) ?? null : null;
+    return n && "host" in n ? (n as HostSlot) : null;
   }
 
   /** E's words by her: a host's who and what (hosts.ts), else "Talk to <her>" where she has something to say. */
@@ -1623,8 +1628,9 @@ export class CampusStage {
       ? { x: this.indoor.meta.spawn.pos[0], y: this.indoor.meta.spawn.pos[1] - EYE, z: this.indoor.meta.spawn.pos[2] }
       : this.place === CAMPUS_PLACE ? this.campusSpawn : null;
     if (!g || !spawn) return;
-    // (on her own floor, a person's room round her: a room's open floor near its furniture, not a seat within a step of it)
-    const openSpot = (q: { x: number; y: number; z: number }) => g.openSpotNear(q.x, q.z, q.y, 3, 0.4, 0.1) ?? g.openSpotNear(q.x, q.z, q.y) ?? q;
+    // (a person's room round her; in a room on its own floor, near its furniture but not on a seat within a step of it)
+    const level = this.place === CAMPUS_PLACE ? Infinity : 0.1;
+    const openSpot = (q: { x: number; y: number; z: number }) => g.openSpotNear(q.x, q.z, q.y, 8, 0.4, level) ?? q;
     for (const host of hostsIn(this.place, isMinigame)) {
       const s = hostSpot(host.at, this.doors, spawn, openSpot);
       if (!s) {
@@ -1658,22 +1664,25 @@ export class CampusStage {
     h.member = null;
   }
 
-  /** Build the hosts near her and free those far off (CampusBootstrap.KeepHosts), with the members' check. */
+  /**
+   * Build the hosts near her and free those far off (CampusBootstrap.KeepHosts: keepMembers.ts, with the members' builds
+   * counted together), with the members' check; none stands where she'd be you (walking as Kozue, who has no backup).
+   */
   private keepHosts() {
     const p = this.player;
     if (!p || this.walk.isHeld("switching") || this.walk.isHeld("moving")) return;
     const near = this.lowMemory ? NEAR.phone : NEAR.desktop;
     const far = this.lowMemory ? FAR.phone : FAR.desktop;
-    for (const h of this.hosts) {
-      const d = h.spot!.distanceTo(p.position);
-      if (h.member && h !== this.talking && d > far) this.freeHost(h);
-      else if (!h.member && !h.building && !h.failed && d < near) void this.buildHost(h);
-    }
+    for (const h of toFree<HostSlot>(this.hosts, PLACING, p.position, far, this.hostOf(this.talking))) this.freeHost(h);
+    for (const h of this.hosts) if (h.cast.cid === p.cid) this.freeHost(h);
+    const standing = this.hosts.filter((h) => h.cast.cid !== p.cid);
+    for (const h of toBuild<HostSlot>(standing, PLACING, p.position, near, performance.now() / 1000, this.builds)) void this.buildHost(h);
   }
 
   /** A host in her uniform and standing motion at her spot, facing where you come in (CampusBootstrap.BuildingHost). */
   private async buildHost(h: HostSlot) {
     h.building = true;
+    this.builds++;
     const load = this.placeLoads, cast = h.cast;
     // (her place went, or someone else hosts for you now)
     const gone = () => this.disposed || this.placeLoads !== load || !this.hosts.includes(h) || h.cast !== cast;
@@ -1681,11 +1690,17 @@ export class CampusStage {
     try {
       m = await CampusMember.build(this.kit, campusCostume(cast.cid));
       if (gone()) return;
-      const standing = m && ((await m.setIdle(cast.idle)) || (await m.setIdle("mot_00_00010")));
+      // (a costume that didn't load is tried again; one that loaded but can't stand isn't: buildNpc's)
+      if (!m) {
+        const again = buildFailed(h, performance.now() / 1000);
+        console.warn(`[campus] ${cast.name} didn't load; ${again ? "tried again in 20 s" : `she doesn't host ${h.host.place}`}`);
+        return;
+      }
+      const standing = (await m.setIdle(cast.idle)) || (await m.setIdle("mot_00_00010"));
       if (gone()) return;
-      if (!m || !standing) {
+      if (!standing) {
         h.failed = true;
-        console.warn(`[campus] ${cast.name} didn't ${m ? "stand" : "load"}; she doesn't host ${h.host.place}`);
+        console.warn(`[campus] ${cast.name} didn't stand; she doesn't host ${h.host.place}`);
         return;
       }
       m.placeAt(h.spot!, h.yaw);
@@ -1695,13 +1710,15 @@ export class CampusStage {
       h.member = m;
       this.members.push(m);
       m = null;
+      buildDone(h);
       campusLog(`${cast.name} built, host of ${h.host.place}`);
     } catch (e) {
-      console.warn(`[campus] ${cast.name}, host of ${h.host.place}:`, e);
-      h.failed = true;
+      const again = buildFailed(h, performance.now() / 1000);
+      console.warn(`[campus] ${cast.name}, host of ${h.host.place}${again ? " (tried again in 20 s)" : ""}:`, e);
     } finally {
       m?.dispose();
       h.building = false;
+      this.builds--;
     }
   }
 
@@ -1713,7 +1730,7 @@ export class CampusStage {
       this.freeHost(h);
       h.cast = cast;
       h.data = hostMember(cast, h.spot!, h.yaw);
-      h.failed = false;
+      [h.failed, h.tries, h.retryAt] = [false, 0, 0];
     }
   }
 
@@ -1821,6 +1838,9 @@ export class CampusStage {
     this.hiddenCids = new Set(cids);
     for (const n of this.npcs) {
       if (n.member) n.member.stand.visible = n.member.shadow.visible = !this.hiddenCids.has(n.data.cid);
+    }
+    for (const h of this.hosts) {
+      if (h.member) h.member.stand.visible = h.member.shadow.visible = !this.hiddenCids.has(h.cast.cid);
     }
   }
 
