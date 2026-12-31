@@ -37,10 +37,10 @@ test("every room's doors lead to places, arriving inside them", { skip }, () => 
   }
   const foyer = roomDoorsIn(m, "school_foyer");
   assert.deepEqual(foyer.map((d) => [d.id, d.to]), [["M1", "school_lobby"], ["O1a", CAMPUS], ["O1b", CAMPUS]]);
-  // out by O1a: 1.2 m out from the door on the campus (z −16.98), facing out (+z)
+  // out by O1a: 1.2 m out from the door on the campus (the reference's z −16.98, the walk's −10.68), facing out (+z)
   const out = foyer[1];
   assert.equal(doorPrompt(out), "Back to the campus");
-  near(out.arrive.z, -16.98 + 1.2); near(out.arrive.y, 0.61); near(Math.cos(out.arrive.yaw), 1);
+  near(out.arrive.z, -16.98 + 6.3 + 1.2); near(out.arrive.y, 0.61 - 1.28); near(Math.cos(out.arrive.yaw), 1);
   // the stairs up from the dorm's ground floor: to its corridor, by its own eye height (the floor found on arrival)
   const stair = roomDoorsIn(m, "dorm_stair").find((d) => d.id === "L14_stair");
   assert.equal(stair.to, "dorm_corridor_day");
@@ -75,6 +75,9 @@ test("doors from a manifest: room to room at its arrive pose, out at its outdoor
     }],
   };
   assert.deepEqual(campusDoors(fixture).map((d) => [d.id, d.to, d.sign]), [["O1a", "school_foyer", "School Foyer"]]);
+  // (on the campus in the walk's space: the reference's less its 1.28 m up and 6.30 m back, referenceSpace.ts)
+  const { at } = campusDoors(fixture)[0];
+  near(at.x, -1.46); near(at.y, 0.61 - 1.28); near(at.z, -16.98 + 6.3);
   const [m1, o1a] = roomDoorsIn(fixture, "school_foyer");
   assert.deepEqual([m1.to, m1.sign, m1.arrive.y, m1.arrive.z], ["school_lobby", "School Hall 1F", 0, -28.6]);
   assert.equal(Math.cos(m1.arrive.yaw), -1); // (camera yaw 0 looks −z: she faces −z)

@@ -1,5 +1,6 @@
 import { CAMPUS, PLACES, placeOf, type Place } from "../places.ts";
 import { OUTDOOR_PORTALS } from "../suiteLayout.ts";
+import { toWalk } from "../referenceSpace.ts";
 import type { AtlasNode, AtlasSheet, DoorKind } from "./atlas.ts";
 
 /**
@@ -48,9 +49,13 @@ export function campusSheets(host: SheetHost, picture: { url: string; width: num
   });
   const nodes: AtlasNode[] = [];
   if (!onCampus) nodes.push(node(placeOf(CAMPUS)!, { kind: "Exit", sub: "Back to where you left it", here: false }));
-  // the outdoor doors, one node a place they lead to, where they stand (on the school's roof: its stairs' door)
+  // the outdoor doors, one node a place they lead to, where they stand in the walk's space (on the school's roof: its
+  // stairs' door)
   const doors = new Map<string, [number, number][]>();
-  for (const d of OUTDOOR_PORTALS) doors.set(d.targetScene, [...(doors.get(d.targetScene) ?? []), d.outdoor.at]);
+  for (const d of OUTDOOR_PORTALS) {
+    const w = toWalk(d.outdoor.at[0], d.outdoor.y, d.outdoor.at[1]);
+    doors.set(d.targetScene, [...(doors.get(d.targetScene) ?? []), [w.x, w.z]]);
+  }
   const entered = new Set<string>();
   for (const [scene, at] of doors) {
     const p = placeOf(scene);

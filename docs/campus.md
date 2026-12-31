@@ -135,10 +135,10 @@ laid on the campus walk"): one campus, no separate story areas.
   grown 4 m round).
 - **Checked against the reference** (D1; 2026-12-30, the campus from above with the reference's outdoor doors on it, and
   rays from the gate road): the laid courtyard's school stands where stage 38's does (the Unity walk's fit), and the
-  roof-stairs door (O8) is on both schools' roof. The school entrance disagrees with both: the reference's O1a/O1b (x
-  ±1.46, z −16.98, floor y 0.61) are under the front arcade, about 12 m in front of the ground floor's wall (z −29.4 on
-  stage 38) and 1.9 m above the floor there (−1.27; the reference's heights may be its own terrain's). The sets follow the
-  game; where those doors go on the game's school is item 21's (the doors).
+  roof-stairs door (O8) is on both schools' roof. That check took the reference's doors at its own coordinates, which
+  are 1.28 m higher and 6.30 m further −z than the walk's ("The reference's buildings", below): in the walk's space
+  O1a/O1b (x ±1.46, z −10.68) stand at the back of the school's front arcade, by its entrance wall (z −11.0 on stage 38),
+  on the floor there (−0.77), not 6 m inside the building as the reference's own numbers put them.
 
 ## Walking (`ground.ts`, `gait.ts`, `member.ts`)
 
@@ -466,12 +466,17 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   the campus" (the Unity walk's words) or "Enter 2F hallway". Every room door arrives inside its room's bounds
   (`doors.test.mjs`, against the backup's manifest).
 - **Door names** over them are the manifest's labels in English (the HUD's names, 10 m on the campus, 8 m in a room).
-- **On stage 38's floor**: the reference's outdoor ground is its own, 1.5-2.6 m over stage 38's at its doors (measured
-  2026-12-30: O1 1.88, O2a 2.11, O3_5 1.54, O7 2.64, O8 1.48 m), so a campus door and her arrival outside it go down onto
-  stage 38's ground under them (`Ground.groundUnder` within 4 m: the ground, not a canopy), keeping the reference's x, z
-  and heading. The dorm's door (O6) has no floor under it on stage 38, and the rooftop's (O8) is on the school's roof:
-  neither can be walked to until the reference's outdoor buildings come (port plan D2); Places reaches them (item 24),
-  and going out by them she comes out where she last left the campus.
+- **In the walk's space**: the campus doors and her arrival outside them are the reference's less its shift (1.28 m
+  down, 6.30 m +z: `referenceSpace.ts`, "The reference's buildings" below; until 2026-12-30 they kept the reference's
+  numbers, 1.5-2.6 m over stage 38's ground and 6.3 m off). Each then stands on the floor within a step of it (a reference
+  building's porch, the school's roof), else on the ground under it (`Ground.groundUnder` within 4 m: the ground, not a
+  canopy). Coming out by a door where there's no floor yet (the club building's and the dorm's porches), the
+  reference's buildings are loaded before she arrives. The roof's door (O8) is on the school's roof and can't be walked to (Places reaches it, item 24; going out by
+  it she comes out where she last left the campus). The music hall's (O2a) moved 6.3 m along the wall it stands at (the
+  reference's own hall comes with the rest of its buildings). The 2nd hall's (O3_5) stands where the reference's 2nd hall
+  does, which it moved (+20.2, +1.46, +25.9 m in its space) against stage 38's, the one the walk draws: it couldn't be
+  walked to before the shift (no floor within 5 m of it from the hall's car park, 2026-12-30) and can't now (0.6 m);
+  placed by the hall's own move instead, on the hall that's drawn, it can (followed up).
 
 ### The game's places (`CampusStage.loadGamePlace`; the port's item 22, part 1, 2026-12-30)
 
@@ -497,6 +502,56 @@ goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out 
   it batches). As in Unity, only in her own room: someone walked as who has none (outside the eleven) has no wardrobe.
   Checked in headless Chrome: all eleven found; as Kaho, E by hers opened the list; in Sayaka's room, no
   button and F did nothing.
+
+### The reference's buildings (`referenceOutdoor.ts`, `referenceSpace.ts`, `packCodec.ts`; since 2026-12-31)
+
+Stage 38 has no club building and no dorm, so the club building's door (O7) and the dorm's (O6) stood on bare ground.
+The reference draws its own buildings there (D1: the reference wins), and since 2026-12-31 so does the walk: the first
+of its outdoor meshes, the club building and the dorm. The rest of them (the school's details, the chapel, gym, cafe,
+festival street, the 2nd hall's details, its terrain, trees, hedges and lake) are the next step, with streaming by
+distance.
+
+- **Where from**: its `?seamless` preview's outdoor scene (`scene/campus/`: `index.json`, packs of models, placements
+  and data pictures, and WebP pictures; the private backup's `site/preview/transitions/scene/campus/`), served from
+  `live/campus-mirror/campus/` (the beta only, D2), read as its viewer reads it: `packCodec.ts` is its `pack-codec.js`
+  ported line for line, `referenceOutdoor.ts` its `campus-data.js` and `campus.js` makeMaterial for what's loaded here.
+- **What**: `club-details` (the club building in the preview's nine pieces, split by region; the raw scene has one
+  geometry for it and the dorm together), every `dorm-*` piece (the dorm, its forecourt and fountain, pool, paving,
+  kerbs, walls and the road that leaves stage 38's outfield road at x −222, z 190), the two of its terrain's 220 m cells
+  (`land`) the dorm and that road stand in (x −440 to −220: stage 38 has only its far base plane there, about 6 m lower,
+  which isn't floor), and the two doors' frames, leaves and window panes (`door-fix-`, `door-leaf-`, the pane in place
+  of the dark `door-back-`, as `campus.js` does). 58 pieces and 2 panes, 15 programs, 11 pictures: 26 files, 3.7 MB.
+- **In the walk's space**: the reference draws stage 38 as glTF, x as ours, but 1.28 m higher and 6.30 m further −z than
+  our export (`3d_stage_38.glb`, which the walk draws as it is): its own copies of stage 38's meshes
+  (`campus_05_syokudo`, `campus_Ground_outfield_bukatutou`) have our bounds to the millimetre less that
+  (`referenceSpace.test.mjs`; its outfield grass's top and extent too; its track is 0.68 m higher still and its 2nd hall
+  moved, its own changes). The pieces hang under a group at the shift; the programs take positions as the reference's
+  world, so the view is moved instead (`viewMatrix` looks into the reference's space from the camera's place in it,
+  `modelMatrix` is its own placement, `cameraPosition` its), and their shading (its lamp map, fog, its touches by place,
+  like the club facade's fill light) stays in its own space. The doors take the same shift ("Doors", above).
+- **Its light**: its own programs (`ShaderMaterial`s, GLSL 3; the facades are coloured from per-vertex attributes and
+  its noise, NOISE_TABLE as below its high quality) and its own moods, by the walk's hour: Morning, Lunch and After
+  school are its morning (walking, its `dawnWalk` colours), day and dusk, as the walk's day already takes its presets;
+  Night is its night (its lamp map). A show is Night. Its lens pass keeps only its tone curve (exposure, the soft
+  shoulder, gamma), as the walk's picture holds gamma-space colour, kept to 1 so the walk's bloom leaves it; its AO,
+  bloom, veil, grading and vignette aren't drawn. **No shadows**: its programs read two shadow maps its `pipeline.js`
+  draws; theirs are set so every point is outside both (in the sun), as its 8-bit path does with the near one. Its night
+  is brighter than the game's, which lights stage 38 round it.
+- **When**: after the walk is up on the campus (phones too), as the story ground; and before she arrives when she comes
+  out of a door onto the campus with no floor at her spot yet (their porches). It goes with the campus (a room frees it; back out, it comes
+  from the HTTP cache). Small pieces (`detail`) are hidden from 53 m (phones) or 100 m off, or under 6 px on the screen
+  (`outdoor-stream.js` cull()). No streaming yet: the 58 pieces load at once.
+- **Floor and paths**: its pieces but the dorm's grass tufts (`dorm-tufts`, upright blades she walks through) are a
+  `Ground` of their own, built on the page as they come in, joined to the walk's (`Ground.join`: stage 38's, or the
+  story ground's while it shows; nothing copied, it frees nothing), so she climbs their steps, their walls stop her,
+  the camera stays in front of them and the members' paths (built again over the joined floor) go round them.
+- **Checked** in headless Chrome (2026-12-31): pushed forward from 9 m out on the club grounds she walks up the club
+  building's steps onto its porch (y −13.43) and gets "Enter Club Building 1F Lobby"; in by O7 to `club_1f` and out
+  again she stands on the porch facing the track; a member's path from the club building's west side to its east side
+  goes round its front (z ≈ 98) instead of through it; walking at its front wall stops 7.8 m on, at the wall; a 1 m
+  flood fill with her step rules reaches O6's porch from stage 38's outfield road at (−200, 170) (30,897 m²).
+- Where the reference's terrain meets stage 38's flat grass west of the club building, the edge is uneven (the
+  reference blends the two over the whole campus; the rest of its terrain comes with the next step).
 
 ## Minigames (`src/campus/minigames/`, since 2026-12-30)
 

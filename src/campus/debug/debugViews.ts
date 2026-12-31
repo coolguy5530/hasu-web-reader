@@ -47,7 +47,7 @@ const PATHS_EVERY = 0.25;
 
 export class DebugViews {
   private collisionMat = collisionMaterial();
-  private collision: { ground: Ground; mesh: THREE.Mesh } | null = null;
+  private collision: { ground: Ground; mesh: THREE.Group; off: () => void } | null = null;
   private paths: THREE.LineSegments;
   private pathsIn = 0;
   collisionOn = false;
@@ -71,19 +71,29 @@ export class DebugViews {
     const g = this.collisionOn ? this.ground() : null;
     if (this.collision && this.collision.ground !== g) {
       this.layer.remove(this.collision.mesh);
+      this.collision.off();
       this.collision = null;
     }
     if (g && !this.collision) {
       const mesh = g.drawn(this.collisionMat);
-      mesh.renderOrder = 5;
       this.layer.add(mesh);
-      const shown = { ground: g, mesh };
-      this.collision = shown;
-      // (its floor freed between frames, a draw in between, the map's or a warm-up's, mustn't upload it again)
-      mesh.geometry.addEventListener("dispose", () => {
+      // (its floor freed between frames, a draw in between, the map's or a warm-up's, mustn't upload it again; a joined
+      // floor's parts are freed one by one, and outlive it: its listeners go with it)
+      const parts = mesh.children as THREE.Mesh[];
+      const gone = () => {
         this.layer.remove(mesh);
         if (this.collision === shown) this.collision = null;
-      });
+        off();
+      };
+      const off = () => {
+        for (const part of parts) part.geometry.removeEventListener("dispose", gone);
+      };
+      const shown = { ground: g, mesh, off };
+      this.collision = shown;
+      for (const part of parts) {
+        part.renderOrder = 5;
+        part.geometry.addEventListener("dispose", gone);
+      }
     }
     this.paths.visible = this.pathsOn;
     if (this.pathsOn && (this.pathsIn -= dt) <= 0) {
