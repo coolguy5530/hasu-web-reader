@@ -22,8 +22,8 @@ test("the campus's seven doors, each into its room just inside, facing in", { sk
   const o1a = doors[0];
   assert.equal(o1a.to, "school_foyer");
   assert.equal(doorPrompt(o1a), "Enter School Foyer");
-  // the foyer's door at z 5 leads out (+z): 0.7 m in, facing −z
-  near(o1a.arrive.x, -1.525); near(o1a.arrive.z, 4.3); near(Math.cos(o1a.arrive.yaw), -1);
+  // the foyer's door at z 5 leads out (+z): 1.1 m in (the Unity walk's room entry), facing −z
+  near(o1a.arrive.x, -1.525); near(o1a.arrive.z, 3.9); near(Math.cos(o1a.arrive.yaw), -1);
   for (const d of doors) assert.ok(inside(d.to, d.arrive), `${d.id} arrives inside ${d.to}`);
 });
 

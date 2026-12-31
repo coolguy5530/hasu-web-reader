@@ -41,7 +41,7 @@ import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS, WARDROBE_REACH, placeOf, sceneOf, type Place } from "./places";
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
-import { DORM_ROOM_DOOR } from "./suiteLayout";
+import { DORM_ROOM_DOOR, roomDoors, type RoomDoor } from "./suiteLayout";
 import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom } from "./referenceRoom";
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround, notAborted } from "./storyGround";
@@ -78,17 +78,14 @@ const CAMPUS_PARTS: VenueParts = {
 /** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
 const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
 /**
- * A member's room's door as the cameras meet it (the Unity walk's box across its With×MEETS rooms' door, `CampusColliders.Load`:
- * at `CampusBootstrap.RoomDoor` + (0.05, 1.3, 0), 0.1 × 2.6 × 1.1 m; here at the reference's dorm rooms' door,
- * `DORM_ROOM_DOOR` (−3.77, 0.475), 0.05 m outside it): the room's walls let a camera through from behind (sightline), but
- * the entrance passage before the door is narrow and its end wall drawn from one side only, so a camera past it shows the
- * void beside the passage. The reference's nine rooms and Kozue's and Megumi's story sets have the With×MEETS rooms' shell,
- * passage and door (the Unity walk's story sets never stood in for a member's room).
+ * A room's door as the cameras meet it, in the door's own frame (t along it, y up from its floor, n out through it): the
+ * Unity walk's box across a room's door (`CampusColliders.Load`: at `CampusBootstrap.RoomDoor` + (0.05, 1.3, 0), 0.1 m
+ * thick, 2.6 m high, 1.1 m across its 0.95 m door), here across each door of the room she's in, its width and 0.15 m.
+ * The room's walls let a camera through from behind (sightline), so without it a camera behind her at a door leaves the
+ * room: past a member's room's door the narrow entrance passage's one-sided end wall shows the void, past the club
+ * building's glass front the porch's frame stands against the lens.
  */
-const ROOM_DOOR_FOR_CAMERA = new THREE.Box3().setFromCenterAndSize(
-  new THREE.Vector3(DORM_ROOM_DOOR.at[0] - 0.05, 1.3, DORM_ROOM_DOOR.at[1]),
-  new THREE.Vector3(0.1, 2.6, 1.1),
-);
+const doorBox = (w: number) => new THREE.Box3(new THREE.Vector3(-(w + 0.15) / 2, 0, 0), new THREE.Vector3((w + 0.15) / 2, 2.6, 0.1));
 
 /**
  * Where a camera is stopped only by what's drawn towards it (the Unity walk's `forCamera` places, `CampusPlaces`: its
@@ -918,6 +915,7 @@ export class CampusStage {
    */
   private async findDoors() {
     this.doors = [];
+    this.cameraDoors = [];
     this.signs.splice(0);
     const at = this.place, scene = this.roomScene, load = this.placeLoads;
     const m = await roomManifest().catch(() => null);
@@ -928,6 +926,11 @@ export class CampusStage {
     this.doors = at === CAMPUS_PLACE
       ? campusDoors(m).map((d) => ({ ...d, at: { ...d.at, y: this.campusFloor(d.at.x, d.at.z, d.at.y) ?? d.at.y } }))
       : roomDoorsIn(m, scene ?? at);
+    // (the cameras' stops: every way out of a reference room, a member's story-set room's door as the reference's rooms')
+    if (at !== CAMPUS_PLACE) {
+      const doors = scene ? [...roomDoors(scene, m).values()] : placeOf(at)?.owner ? [DORM_ROOM_DOOR] : [];
+      this.cameraDoors = doors.map((d) => ({ ...d, box: doorBox(d.w) }));
+    }
     this.signs.push(...this.doors.map((d) => ({ at: d.at, name: d.sign })));
     this.makeHosts();
   }
@@ -1561,7 +1564,7 @@ export class CampusStage {
       // drawn towards b stops it, and a member's room's door; sightline's camerasSide is what's drawn towards its eye)
       blocked: (a, b) => {
         const from = toUnity(a), to = toUnity(b);
-        return this.walkable?.sightline(from, to, this.camerasSide) != null || this.memberRoomDoor(from, to) !== null;
+        return this.walkable?.sightline(from, to, this.camerasSide) != null || this.roomDoor(from, to) !== null;
       },
       crowded: (p, r) => !!this.walkable?.near(toUnity(p), r) || this.occluders().some((o) => o.near(toUnity(p), r)),
       occluded: (face, eye, r) => {
@@ -1581,7 +1584,7 @@ export class CampusStage {
       firstHit: (head, cam, pair) => {
         const h = toUnity(head), c = toUnity(cam);
         let first = this.walkable?.sightline(h, c, this.camerasSide) ?? null;
-        const door = this.memberRoomDoor(h, c);
+        const door = this.roomDoor(h, c);
         if (door !== null && (first === null || door < first)) first = door;
         // (another member in the way: her body, as Unity's CharacterController)
         const skip = new Set(pair.map((a) => this.actors.get(a)));
@@ -2431,11 +2434,26 @@ export class CampusStage {
   private cameraRule = { place: "", sides: false };
   private doorRay = new THREE.Ray();
   private doorAt = new THREE.Vector3();
+  /** The room's doors as the cameras meet them (findDoors; none on the campus or before the manifest's in). */
+  private cameraDoors: (RoomDoor & { box: THREE.Box3 })[] = [];
+  private doorFrom = new THREE.Vector3();
+  private doorTo = new THREE.Vector3();
 
-  /** In a member's room, where a camera's line from `from` to `to` meets its door (m from `from`), or null. */
-  private memberRoomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
-    if (!(this.indoor || this.gameRoom) || !placeOf(this.place)?.owner) return null;
-    return entersBox(ROOM_DOOR_FOR_CAMERA, from, to, this.doorRay, this.doorAt);
+  /** Where a camera's line from `from` to `to` first meets one of the room's doors (m from `from`), or null. */
+  private roomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
+    if (!(this.indoor || this.gameRoom)) return null;
+    let first: number | null = null;
+    for (const d of this.cameraDoors) {
+      // (into the door's frame: t = (cos out, −sin out), n = (sin out, cos out), from its floor; distances kept)
+      const c = Math.cos(d.out), s = Math.sin(d.out);
+      const local = (p: THREE.Vector3, v: THREE.Vector3) => {
+        const x = p.x - d.at[0], z = p.z - d.at[1];
+        return v.set(x * c - z * s, p.y - d.y, x * s + z * c);
+      };
+      const hit = entersBox(d.box, local(from, this.doorFrom), local(to, this.doorTo), this.doorRay, this.doorAt);
+      if (hit !== null && (first === null || hit < first)) first = hit;
+    }
+    return first;
   }
 
   /** The camera behind her (camYaw, camPitch), pulled in where something stands between it and her. */
@@ -2452,9 +2470,9 @@ export class CampusStage {
     let d = this.camDistance;
     const eye = target.clone().addScaledVector(back, d);
     // (in rooms only what's drawn towards the camera stops it: a room's wall behind her, seen from inside, lets it through;
-    // in a member's room its door too: past it the entrance passage's end wall shows the void)
+    // in a room its doors too: past one the camera would stand outside the room)
     let hit = this.walkable?.sightline(target, eye, this.camerasSide) ?? null;
-    const door = this.memberRoomDoor(target, eye);
+    const door = this.roomDoor(target, eye);
     if (door !== null && (hit == null || door < hit)) hit = door;
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     this.camera.position.copy(target).addScaledVector(back, d);
