@@ -117,15 +117,16 @@ const faceUrls = (cards: LibraryCard[], lib: Library, sheet: Sheet | null) => ne
   ...(sheet?.pages ?? []).map(([page]) => assetUrl(`${CARDS}/${page}.webp`)),
 ]);
 
-/** whether every picture of these cards' faces is held (the sheet's pages too, so it has to have come) */
-export const facesReady = (cards: LibraryCard[], lib: Library) => !!sheetHere && [...faceUrls(cards, lib, sheetHere)].every((u) => held.has(u));
+/** whether every picture of these cards' faces is held (the sheet's pages too, so it has to have come), and the `extra` ones */
+export const facesReady = (cards: LibraryCard[], lib: Library, extra: string[] = []) =>
+  !!sheetHere && [...faceUrls(cards, lib, sheetHere), ...extra].every((u) => held.has(u));
 
 /**
- * fetches and decodes every picture of these cards' faces, so they show at once; once all are in, holds them instead of the last
+ * fetches and decodes every picture of these cards' faces and the `extra` ones, so they show at once; once all are in, holds them instead of the last
  * ones. `step` after each; `wanted` false (another deck picked meanwhile, the page left) stops it, holding nothing
  */
-export async function loadFaces(cards: LibraryCard[], lib: Library, step: (done: number, of: number) => void, wanted: () => boolean): Promise<void> {
-  const urls = [...faceUrls(cards, lib, await loadSheet().catch(() => null))];
+export async function loadFaces(cards: LibraryCard[], lib: Library, extra: string[], step: (done: number, of: number) => void, wanted: () => boolean): Promise<void> {
+  const urls = [...new Set([...faceUrls(cards, lib, await loadSheet().catch(() => null)), ...extra])];
   const mine = new Map(urls.filter((u) => held.has(u)).map((u) => [u, held.get(u)!]));
   const left = urls.filter((u) => !mine.has(u));
   let done = urls.length - left.length;

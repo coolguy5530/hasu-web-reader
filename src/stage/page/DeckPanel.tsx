@@ -1,7 +1,7 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { MemberBadge } from "../../components/MemberBadge";
-import { FOCUS } from "../../components/readerFocus";
+import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
 import { CardPicker } from "./CardPicker";
@@ -20,23 +20,22 @@ const button = `flex h-10 items-center gap-1.5 rounded-md bg-surface px-3 text-x
  * figure (CharaImage: its bottom right corner 107 from the right and 154 up, charaImageScale 0.82). Our panel, names and cards.
  */
 const CELL = { w: 262, h: 400, name: 36 };
-const MAIN = [10, 36, 148] as const;
-const SIDES = [10, 10, 108, 8] as const;
+const MAIN = { right: 10, top: 36, w: 148, h: 201 };
+const SIDES = { right: 10, bottom: 10, w: 108, h: 146, gap: 8 };
 const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
-/** the first card drawn's mark at a card's top right corner (ImageAceMark, 36 across) */
-const ACE = 36;
+/** the first card drawn's mark (ImageAceMark: 36 across, its top right corner 5 past the card's) */
+const ACE = { size: 36, out: 5 };
 const pct = (v: number) => `${v * 100}%`;
 
 /** the cut-out of a main card's member (`image_deck_frame_chara_<series>`); a card without one shows none */
 function Figure({ series }: { series: number }) {
-  const [size, setSize] = useState<{ series: number; w: number; h: number } | null>(null);
-  const [failed, setFailed] = useState(0);
-  if (failed === series) return null;
-  const shown = size?.series === series ? size : null;
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null);
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
   return (
-    <img src={figureUrl(series)} alt="" loading="lazy" decoding="async" className={`absolute max-w-none ${shown ? "" : "invisible"}`}
-      onLoad={(e) => setSize({ series, w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={() => setFailed(series)}
-      style={shown ? { right: pct(FIGURE.right / CELL.w), bottom: pct(FIGURE.bottom / CELL.h), width: pct((shown.w * FIGURE.scale) / CELL.w), height: pct((shown.h * FIGURE.scale) / CELL.h) } : undefined} />
+    <img src={figureUrl(series)} alt="" draggable={false} decoding="async" className={`pointer-events-none absolute max-w-none select-none ${size ? "" : "invisible"}`}
+      onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={() => setFailed(true)}
+      style={size ? { right: pct(FIGURE.right / CELL.w), bottom: pct(FIGURE.bottom / CELL.h), width: pct((size.w * FIGURE.scale) / CELL.w), height: pct((size.h * FIGURE.scale) / CELL.h) } : undefined} />
   );
 }
 
@@ -88,8 +87,11 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
     // the cards on show already have their pictures
     const shown = new Set(deck.slots.flatMap((s) => s.slice(1)));
     const cards = slots.flatMap((s) => s.slice(1)).filter((c) => !shown.has(c)).map((c) => byId.get(c)).filter((c) => c !== undefined);
+    // and the main cards' figures
+    const figures = new Set(deck.slots.map((s) => byId.get(s[1])?.series));
+    const extra = slots.map((s) => byId.get(s[1])?.series).filter((f): f is number => f !== undefined && !figures.has(f)).map(figureUrl);
     cancel();
-    if (!cards.length || facesReady(cards, lib)) return then();
+    if ((!cards.length && !extra.length) || facesReady(cards, lib, extra)) return then();
     const ticket = {};
     asked.current = ticket;
     setComing({ id, pct: 0 });
@@ -100,7 +102,7 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
     };
     // a slow connection is waited for while pictures keep coming; one where none has come for 15 s doesn't keep the deck from changing
     stalled.current = window.setTimeout(go, 15_000);
-    void loadFaces(cards, lib, (done, of) => {
+    void loadFaces(cards, lib, extra, (done, of) => {
       if (asked.current !== ticket) return;
       clearTimeout(stalled.current);
       stalled.current = window.setTimeout(go, 15_000);
@@ -184,15 +186,17 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
             const n = sideSlots(term, chara);
             const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
             const figure = byId.get(main)?.series;
-            const face = (id: number, place: 1 | 2 | 3, width: number, style: CSSProperties) => {
+            const face = (id: number, place: 1 | 2 | 3, [w, h]: [number, number], style: CSSProperties) => {
               const c = byId.get(id);
+              const ace = !!c && id === deck.ace;
               return (
-                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`absolute block rounded-md ${FOCUS}`} style={{ ...style, width: pct(width / CELL.w) }}
-                  aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}` : "empty"}`}>
+                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`absolute block rounded-md ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
+                  aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}${ace ? ", first card drawn" : ""}` : "empty"}`}>
                   {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
                     : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
-                  {c && id === deck.ace && (
-                    <span className="absolute -right-1 -top-1 flex aspect-square items-center justify-center rounded-full bg-action text-ink" style={{ width: pct(ACE / width) }}>
+                  {ace && (
+                    <span className="absolute flex aspect-square items-center justify-center rounded-full bg-action text-ink"
+                      style={{ width: pct(ACE.size / w), right: pct(-ACE.out / w), top: pct(-ACE.out / h) }}>
                       <Star size="60%" fill="currentColor" aria-hidden />
                     </span>
                   )}
@@ -202,15 +206,16 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
             return (
               <li key={chara} className="relative aspect-[262/400] overflow-hidden rounded-lg bg-surface">
                 {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale) */}
-                {figure && <Figure series={figure} />}
-                <p className="absolute inset-x-0 top-0 flex items-center gap-1.5 bg-surface/80 px-[5%] text-xs text-muted" style={{ height: pct(CELL.name / CELL.h) }}>
-                  {!isFree(chara) && <MemberBadge characterId={chara} size={14} decorative />}
+                {figure !== undefined && <Figure key={figure} series={figure} />}
+                {/* leading-none and a 12 px badge: the band is 12 px tall in a 320 px phone's cell */}
+                <p className="absolute inset-x-0 top-0 flex items-center gap-1 bg-surface/80 px-[5%] text-[11px] leading-none text-muted sm:text-xs" style={{ height: pct(CELL.name / CELL.h) }}>
+                  {!isFree(chara) && <MemberBadge characterId={chara} size={12} decorative />}
                   <span className="truncate">{name}</span>
                 </p>
-                {!isFree(chara) && face(main, 1, MAIN[2], { right: pct(MAIN[0] / CELL.w), top: pct(MAIN[1] / CELL.h) })}
+                {!isFree(chara) && face(main, 1, [MAIN.w, MAIN.h], { right: pct(MAIN.right / CELL.w), top: pct(MAIN.top / CELL.h) })}
                 {/* the side cards in a row under it, from the right (grid: UpperRight); a free slot has only them */}
-                {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, SIDES[2], {
-                  right: pct((SIDES[0] + (n - 1 - i) * (SIDES[2] + SIDES[3])) / CELL.w), bottom: pct(SIDES[1] / CELL.h),
+                {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, [SIDES.w, SIDES.h], {
+                  right: pct((SIDES.right + (n - 1 - i) * (SIDES.w + SIDES.gap)) / CELL.w), bottom: pct(SIDES.bottom / CELL.h),
                 }))}
               </li>
             );
