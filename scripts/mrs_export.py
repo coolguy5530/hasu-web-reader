@@ -485,7 +485,9 @@ def new_room() -> dict:
     """A With×MEETS room or a concert's broadcast (the same objects as alst_export.py's): its fixed cameras by Index, the
     switcher's [t, camera type, id] and the cover stills' [t, name] (on video time, earlier ones kept for the state at 0),
     the moving cameras' poses, room props {object id: entry} and foot shadows {object id: character id} / {character id:
-    changes}."""
+    changes}. The virtual camera's fov comes in one of two forms, as its poses do: "vfov", sampled with each
+    Prefabs/Camera/VirtualCamera packet (the 2023-11 With×MEETS), or "vfov_state", VirtualCameraContainer's ReceiveFoV
+    (2023-12 on); write_camera takes the samples where there are any (no recording has both)."""
     return {"cameras": {}, "switch": [], "covers": [], "props": {}, "shadow_owner": {}, "shadow": {},
             "man": [], "virtual": [], "vfov": [], "vfov_state": []}
 
@@ -541,8 +543,9 @@ def virtual_transform(room: dict, prefab: str, name: str, vals: list, t: float) 
 def virtual_fov(room: dict, prefab: str, name: str, vals: list, t: float) -> bool:
     """VirtualCameraContainer's ReceiveFoV (byte, vertical degrees; FOV_STATE), from a segment's init lists or the
     timeline. True if it was one."""
-    if name != "ReceiveFoV" or prefab != "VirtualCameraContainer" or not vals or isinstance(vals[0], (bool, str, bytes, list)) \
-            or not 1 <= vals[0] < 180:
+    # (tagged() reads a byte and a bool alike as an int: a 0 or 1 is no fov)
+    if name != "ReceiveFoV" or prefab != "VirtualCameraContainer" or not vals or not isinstance(vals[0], int) \
+            or not 1 < vals[0] < 180:
         return False
     room["vfov_state"].append([round(t, 3), vals[0]])
     return True
@@ -572,9 +575,11 @@ def write_camera(out_dir: Path, room: dict) -> bool:
                 out.append(r)
         return from_zero(out) if out else []
     cameraman, virtual, vfov = on_air(room["man"], 4), on_air(room["virtual"], 3), on_air(room["vfov"], 3)
-    if virtual and not vfov:
-        # ReceiveFoV is a state, stated every 10 s rather than streamed: its changes, not only those while on air
+    if virtual and not vfov and room["vfov_state"]:
+        # ReceiveFoV is a state, stated every 10 s rather than streamed: its changes, not only those while on air, the
+        # first from 0 (it holds from the recording's start; the first segment can start a moment after the video)
         vfov = from_zero(room["vfov_state"])
+        vfov[0][0] = 0.0
     (out_dir / "camera.json").write_text(json.dumps(
         {"format": "live-camera/1", "switch": switch, "cameraman": cameraman, "virtual": virtual, "virtualFov": vfov},
         separators=(",", ":")))
@@ -638,8 +643,9 @@ def camera_only(mrs_dir: Path, out_dir: Path) -> None:
                 uid, name, vals, sent = rpc(body)
                 if name in ("SyncDynamicCamera", "SyncCoverImage"):
                     room_scene_state(room, name, vals, clock.at(t_ms, sent))
-                elif not virtual_transform(room, objects.get(uid, ""), name, vals, clock.at(t_ms, sent)):
-                    virtual_fov(room, objects.get(uid, ""), name, vals, clock.at(t_ms, sent))
+                else:
+                    prefab, t = objects.get(uid, ""), clock.at(t_ms, sent)
+                    virtual_transform(room, prefab, name, vals, t) or virtual_fov(room, prefab, name, vals, t)
     # as the full export leaves them: cameras and camera only where the recording has them, no camera.json otherwise
     before = json.dumps(index, sort_keys=True)
     if room["cameras"]:
@@ -1204,9 +1210,10 @@ def main() -> None:
                     if pos := as_vector3(vals[0]):
                         set_offset(offsets, objects[uid][1], pos)
                     continue
-                if virtual_transform(room, objects.get(uid, ("",))[0], name, vals, clock.at(t_ms, sent)) or \
-                        virtual_fov(room, objects.get(uid, ("",))[0], name, vals, clock.at(t_ms, sent)):
-                    continue
+                if name in ("ReceiveTransform", "ReceiveFoV"):
+                    prefab, t = objects.get(uid, ("",))[0], clock.at(t_ms, sent)
+                    if virtual_transform(room, prefab, name, vals, t) or virtual_fov(room, prefab, name, vals, t):
+                        continue
                 prefab, cid = objects.get(uid, ("", None))
                 if not cid or not vals:
                     continue
