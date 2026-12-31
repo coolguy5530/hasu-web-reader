@@ -133,6 +133,8 @@ export interface LivingHost {
   overhearing(): boolean;
   /** Whether the story's cameras hold the talk (talkCamera.ts): its turns are theirs, not the walk's. */
   storyCamerasHold?(): boolean;
+  /** The chat watched through the story's cameras (#164; null: none): its turns are theirs, it's the one heard, at full loudness, and it stays staged. */
+  watched?(): Chat | null;
   /** What plays the chats near you (absent: they pass silently, a line every CHAT_LINE_S), and how near is near (m). */
   stager?: ChatStager;
   nearLod?(): number;
@@ -324,11 +326,12 @@ export class CampusLiving {
         this.approach(c, c.closing, dt);
         continue;
       }
-      // facing each other, standing
+      // facing each other, standing (unless you watch it through the story's cameras: its turns are theirs)
+      const watched = this.host.watched?.() === c;
       for (const [s, o] of [[c.a, c.b], [c.b, c.a]] as const) {
         const m = s.member!, p = o.member!.position;
         m.wantSpeed = 0;
-        m.wantYaw = Math.atan2(p.x - m.position.x, p.z - m.position.z);
+        if (!watched) m.wantYaw = Math.atan2(p.x - m.position.x, p.z - m.position.z);
         syncSpot(s, m);
       }
       // (a staged chat's clock waits for its line's motions and heard voice to load, as the reader waits for its stage;
@@ -458,8 +461,11 @@ export class CampusLiving {
     this.overheard = null;
     const you = this.host.player();
     if (!you || !this.host.overhearing()) return;
-    let best = AMBIENT_RANGE;
+    // (the chat you watch through the story's cameras is the one overheard, wherever the others are)
+    const watched = this.host.watched?.() ?? null;
+    let best = watched ? Infinity : AMBIENT_RANGE;
     for (const c of this.chats()) {
+      if (watched && c !== watched) continue;
       const pa = c.a.member?.position ?? c.a.spot, pb = c.b.member?.position ?? c.b.spot;
       // (nothing's said yet while they close to their story's gap)
       if (!pa || !pb || c.closing || c.line >= c.talk.lines.length) continue;
@@ -488,6 +494,7 @@ export class CampusLiving {
     // (one whose chat is over however it ended let go)
     for (const c of stager.stagedChats()) if (!chats.includes(c)) stager.end(c);
     const you = this.host.player(), near = this.host.nearLod?.() ?? 18;
+    const watched = this.host.watched?.() ?? null;
     for (const c of chats) {
       // (staged once they've closed to their story's gap: a story motion and a stride never show together)
       if (c.closing) continue;
@@ -498,11 +505,13 @@ export class CampusLiving {
         continue;
       }
       const d = Math.hypot((pa.x + pb.x) / 2 - you.x, (pa.y + pb.y) / 2 - you.y, (pa.z + pb.z) / 2 - you.z);
-      if (!staged && d <= near) stager.begin(c);
-      else if (staged && d > near + LOD_BAND) stager.end(c);
+      // (the one you watch stays staged however far aside you stepped)
+      if (!staged && (d <= near || c === watched)) stager.begin(c);
+      else if (staged && d > near + LOD_BAND && c !== watched) stager.end(c);
     }
+    // (watched through the story's cameras, heard as the story plays it: at full loudness)
     const o = this.overheard;
-    stager.hear(o?.chat ?? null, o ? 1 - o.distance / AMBIENT_RANGE : 0);
+    stager.hear(o?.chat ?? null, o ? (o.chat === watched ? 1 : 1 - o.distance / AMBIENT_RANGE) : 0);
   }
 
   /** Off the campus's clock (a list open, a show, a room): built members stand where they are, not counted as stuck. */

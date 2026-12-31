@@ -338,3 +338,21 @@ test("closing, she stops after a second getting no nearer (something in her way)
   for (let i = 0; i < 12; i++) living.tick(0.1); // (she doesn't move: blocked)
   assert.equal(chat.closing, null);
 });
+
+test("a watched chat stays staged however far you step, heard at full loudness, its turns not the walk's", () => {
+  const { residents, living, host } = meeting();
+  const st = stager();
+  Object.assign(host, { stager: st, nearLod: () => 18 });
+  host.you = { x: 4.9, y: -1.2, z: 40.5 };
+  living.tick(0.01);
+  const chat = residents[0].agent.chat;
+  host.watched = () => chat;
+  residents[0].member.wantYaw = 1.234;
+  host.you = { x: 4.9, y: -1.2, z: 45.5 - 30 };
+  living.tick(0.01);
+  assert.ok(st.staged(chat));
+  assert.equal(st.heard, chat);
+  assert.equal(st.volume, 1);
+  assert.equal(living.overheard?.chat, chat, "overheard from 30 m");
+  assert.equal(residents[0].member.wantYaw, 1.234, "the camera's turns");
+});

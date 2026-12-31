@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import {
-  BLEND_S, DOF_DEFAULT, HEAD, StoryCamera, TalkCamera, arc, segmentHitsBody, cameraFromThree, cameraToThree, euler, fovBetween, inFrame, toCampus, toUnity,
+  BLEND_S, DOF_DEFAULT, HEAD, StoryCamera, TalkCamera, arc, canWatch, segmentHitsBody, cameraFromThree, cameraToThree, euler, fovBetween, inFrame, toCampus, toUnity,
   turnTowardYou, turnsFrom,
 } from "./talkCamera.ts";
 
@@ -97,7 +97,7 @@ test("the story camera: a cut, a move sought into, eases, a zoom, a turn and the
 
 /** One of the talk, in Unity's space. */
 function actor(at, yaw) {
-  const a = { p: at.clone(), y: yaw, want: yaw, at: () => a.p.clone(), yaw: () => a.y, face: (w) => { a.want = w; }, put: (p, w) => { a.p.copy(p); a.y = w; }, head: () => a.p.clone().add(V(0, HEAD, 0)) };
+  const a = { p: at.clone(), y: yaw, want: yaw, go: false, at: () => a.p.clone(), yaw: () => a.y, face: (w) => { a.want = w; }, put: (p, w) => { a.p.copy(p); a.y = w; }, head: () => a.p.clone().add(V(0, HEAD, 0)), moving: () => a.go };
   return a;
 }
 
@@ -253,4 +253,51 @@ test("the depth of field fades in with the blend from URP's defaults, and out wi
   assert.ok(Math.abs(cam.dofWeight - 0.5) < 1e-9);
   cam.frame(0.6, pose());
   assert.equal(cam.dofWeight, 0);
+});
+
+test("a chat watched: the nearer holds her place, the other steps to her story place, you out of every shot, on the chat's clock", () => {
+  // the chat between 1032 (at 10, 10) and 1031 (2 m to her −x); you (1041) 1 m behind 1031, in the way of the first shot
+  const a = actor(V(10, 0, 10), 90), b = actor(V(8, 0, 10), 90), you = actor(V(7, 0, 10), 90);
+  const t = talk();
+  const chat = { talk: t, line: 0, timer: 0, on: true };
+  const cam = new TalkCamera(openHost());
+  assert.equal(canWatch(t, 0, 1032, 1031), true);
+  assert.equal(canWatch(t, 0, 1040, 1041), false, "neither shown");
+  assert.ok(cam.watch(a, 1032, b, 1031, you, chat, pose()));
+  assert.ok(cam.watching);
+  const p = pose();
+  for (let i = 0; i < 11; i++) cam.frame(0.1, p);
+  // 1031 is nearer you: she holds her place, 1032 steps to her story place 1 m from her
+  near(b.p, V(8, 0, 10));
+  assert.ok(Math.abs(Math.hypot(a.p.x - 8, a.p.z - 10) - 1) < 1e-6, "1032 1 m from 1031");
+  // you're in none of the shots now (stepped aside, or the turn keeps you out)
+  assert.equal(cam.watcherSeen, false);
+  // the chat's clock, not the frame's: its line moves on, its shot cut to
+  chat.line = 1;
+  chat.timer = 0.2;
+  cam.frame(0.016, p);
+  assert.ok(Math.abs(cam.story.clock - 0.2) < 1e-9);
+  // over: back, you stepping back to where you stood
+  chat.on = false;
+  const was = you.at();
+  cam.frame(0.016, p);
+  assert.equal(cam.watching, false);
+  assert.notEqual(cam.followYaw, null);
+  for (let i = 0; i < 12; i++) cam.frame(0.1, pose());
+  near(you.p, V(7, 0, 10), 1e-5, "home");
+  void was;
+});
+
+test("watching, walking off ends the step back where you are", () => {
+  const a = actor(V(10, 0, 10), 90), b = actor(V(8, 0, 10), 90), you = actor(V(8.5, 0, 9.6), 90);
+  const chat = { talk: talk(), line: 0, timer: 0, on: true };
+  const cam = new TalkCamera(openHost());
+  assert.ok(cam.watch(a, 1032, b, 1031, you, chat, pose()));
+  const p = pose();
+  for (let i = 0; i < 11; i++) cam.frame(0.1, p);
+  const aside = you.at();
+  cam.end(p, false);
+  you.go = true;
+  for (let i = 0; i < 12; i++) cam.frame(0.1, pose());
+  near(you.p, aside, 1e-6, "left where she was");
 });
