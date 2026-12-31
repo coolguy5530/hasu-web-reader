@@ -1,33 +1,28 @@
 #!/usr/bin/env python3
-"""Forced-align all card voice lines (4,216 cues across 538 cards) into timed JA+EN subtitle phrases.
+"""Card voice subtitles (4,216 cues across 538 cards): the Japanese timed to the voice, the English cut to fit it.
 
-Reuses the Fes×LIVE karaoke forced aligner (`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn` +
-vectorized Viterbi CTC alignment from `scripts/karaoke_align.py`), without Demucs since card voices
-are clean, dry speech with no baked-in BGM.
+`--ja-only` forced-aligns the Japanese transcript to each voice file with the Fes×LIVE karaoke aligner
+(`NextFire/mms-300m-ForcedAligner-karaoke-ja-Latn` + the vectorized Viterbi CTC alignment from
+`scripts/karaoke_align.py`), without Demucs since card voices are dry. It writes `data_cache/card_voice_subs_ja.json`
+(per-card checkpoints in `.inspect-tmp/card-voices-cache/voice_subs_ja/`): `[start, end, ja]` or
+`[start, end, ja, speaker_cid]` per phrase, `[[start, end]]` / `[[start, end, speaker_cid]]` for a one-phrase cue
+(the page shows the whole line). It's what main's build uses.
 
-Outputs:
-  - Per-card checkpoint cache: `.inspect-tmp/card-voices-cache/voice_subs/<series>.json`
-  - Merged cache committed to repo: `data_cache/card_voice_subs.json`
-
-`--ja-only` aligns the Japanese alone (`voice_subs_ja/`, `data_cache/card_voice_subs_ja.json`): every Japanese phrase
-keeps its own timing (pairing with English merges phrases to match its sentences), and rows carry no English:
-`[start, end, ja]` or `[start, end, ja, speaker_cid]`. It's what the site's own build uses while the English is held
-for LLLL Voices' permission (beta only).
-
-Format per cue in `card_voice_subs.json`:
-  - Single-phrase cue: `[[start, end]]` (uses full `voiceText[cue]` / `voiceEn[cue]`; optional 3rd
-    element `speaker_cid` only when a multi-speaker card has a single named speaker)
-  - Multi-phrase cue:  `[[start, end, ja, en], ...]` or `[[start, end, ja, en, speaker_cid], ...]`
-    where `start`/`end` are seconds rounded to 2 decimal places.
+Without it, the script writes the beta's `data_cache/card_voice_subs.json` from that file, no audio needed: the same
+phrases and timings, each with its own piece of the English line (`data_cache/card_voices_en.json`) as a 4th element,
+`[start, end, ja, en(, speaker_cid)]`. The Japanese phrasing is the source of truth (no phrase is merged or moved);
+the English is cut at its word boundaries to match (`_split_en_to_phrases`), helped by a multilingual sentence
+embedding (`sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2`) that scores what each piece means against
+its phrase. Lines with several speakers pair speaker turns first.
 
 Usage:
-  uv run --group karaoke scripts/align_card_voices.py --cards 1022527 1020501 1011501
-  uv run --group karaoke scripts/align_card_voices.py               # align all 538 voiced cards
-  uv run --group karaoke scripts/align_card_voices.py --ja-only     # Japanese alone
+  uv run --group karaoke scripts/align_card_voices.py --ja-only [--cards 1022527 …]   # Japanese timing (GPU, ~14 min)
+  uv run --group karaoke scripts/align_card_voices.py [--cards …]                     # English onto it (~minutes)
 """
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import math
 import re
@@ -57,7 +52,8 @@ CARDS_DIR = ROOT / "public" / "data" / "cards"
 VOICES_JA = ROOT / "data_cache" / "card_voices_ja.json"
 VOICES_EN = ROOT / "data_cache" / "card_voices_en.json"
 OUT_PATH = ROOT / "data_cache" / "card_voice_subs.json"
-CACHE_DIR = DATA / ".inspect-tmp" / "card-voices-cache" / "voice_subs"
+VOICE_SUBS_JA = ROOT / "data_cache" / "card_voice_subs_ja.json"
+CACHE_DIR = DATA / ".inspect-tmp" / "card-voices-cache" / "voice_subs_ja"
 STORE_GACHA = DATA / "public" / "assets" / "gacha"
 
 # Subtitle timing hygiene (seconds)
@@ -273,32 +269,6 @@ def _split_ja_sentences(text: str) -> list[str]:
     return merged
 
 
-def _split_en_sentences(text: str) -> list[str]:
-    """Split an English voice block into natural sentences, preserving abbreviations and ellipses."""
-    text = text.strip()
-    if not text:
-        return []
-    # Normalize internal newlines to spaces inside a single-speaker block
-    flat = re.sub(r"\s*\n+\s*", " ", text)
-    # Protect common abbreviations and ellipses from breaking mid-sentence
-    protected = re.sub(r"\b(Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof|vs|etc)\.", r"\1<DOT>", flat)
-    protected = protected.replace("...", "<ELLIP>")
-    protected = protected.replace("…", "<ELLIP2>")
-    # Split on sentence-ending punctuation followed by whitespace (optionally after quotes)
-    parts = re.split(r'(?<=[.!?])(?:["”’\'])?\s+(?=[A-Z0-9"“‘\'(\[]|\*|[a-z])', protected)
-    # Also allow breaking after ellipses when a capitalized new sentence follows
-    refined: list[str] = []
-    for p in parts:
-        sub = re.split(r'(?<=<ELLIP>)\s+(?=[A-Z"“])|(?<=<ELLIP2>)\s+(?=[A-Z"“])', p)
-        refined.extend(sub)
-    out = [
-        p.replace("<DOT>", ".").replace("<ELLIP>", "...").replace("<ELLIP2>", "…").strip()
-        for p in refined
-        if p.strip()
-    ]
-    return out or [text]
-
-
 # Bilingual anchor pairs for monotonic JA<->EN sentence alignment (no external ML needed)
 BILINGUAL_ANCHORS: list[tuple[re.Pattern[str], re.Pattern[str]]] = [
     (re.compile(r"沙知|さち"), re.compile(r"\bsachi\b", re.I)),
@@ -343,22 +313,6 @@ BILINGUAL_ANCHORS: list[tuple[re.Pattern[str], re.Pattern[str]]] = [
 ]
 
 
-def _anchor_cost(ja: str, en: str) -> float:
-    """Negative bonus for shared bilingual anchors; positive penalty when a strong anchor is one-sided."""
-    score = 0.0
-    for idx, (ja_re, en_re) in enumerate(BILINGUAL_ANCHORS):
-        h_ja = bool(ja_re.search(ja))
-        h_en = bool(en_re.search(en))
-        # Member names & proper nouns (first 34 entries) are strong anchors; punctuation (last 2) are soft
-        w = 0.25 if idx >= len(BILINGUAL_ANCHORS) - 2 else (1.2 if idx < 12 else 0.7)
-        if h_ja and h_en:
-            score -= w
-        elif h_ja != h_en and idx < 12:
-            # One-sided member name is a strong sign of misalignment
-            score += 0.9
-    return score
-
-
 def _extract_en_speaker_cid(line: str) -> int | None:
     m = EN_SPEAKER_TAG_RE.match(line)
     if not m:
@@ -395,96 +349,261 @@ def _split_en_speaker_turns(en_text: str) -> list[tuple[int | None, str]]:
     return turns
 
 
+JA_SENT_END_RE = re.compile(r"[。！？!?♪♡～〜ー]+[」』）)]*$|[」』]$")
+JA_ASK_RE = re.compile(r"[？?][」』）)]*$")
+EN_SENT_END_RE = re.compile(r"(?:[.!?]|\.\.\.|…)[\"”’'»)\]*]*$")
+EN_CLAUSE_END_RE = re.compile(r"[,;:—–\-][\"”’')\]]*$|(?:\.\.\.|…|‥)$")
+# not ’: it's an apostrophe far more often (givin’, girls’); a quote closed after . ! ? is a sentence end anyway
+EN_QUOTE_END_RE = re.compile(r"[\"”»]$")
+EN_ABBREV_RE = re.compile(r"^[\"“‘(]*(?:Mr|Mrs|Ms|Dr|St|Jr|Sr|Prof|vs|etc)\.$")
+EN_CONJ_RE = re.compile(
+    r"^(?:and|but|so|because|since|when|while|if|or|though|although|even|until|before|after|then|that|which|who|"
+    r"where|as)$",
+    re.I,
+)
+# words that lead into the next one: a cut after them leaves half a phrase ("make this the" | "best show")
+EN_LEADS_ON_RE = re.compile(
+    r"^(?:the|a|an|my|your|his|her|our|their|its|this|these|those|of|to|in|on|at|for|with|from|by|into|about|"
+    r"i|i[’']ll|i[’']m|i[’']d|i[’']ve|we|you|they|he|she|it|is|are|was|were|be|been|am|will|would|can|could|"
+    r"should|must|have|has|had|do|does|did|not|very|so|such|more|most|keep|kept|really|just|even)$|[’']s$",
+    re.I,
+)
+
+# A piece's share of the English against its phrase's share of the Japanese (both by characters), at every cut
+EN_DRIFT_W = 2.5
+EN_RATIO_W = 1.5
+EMPTY_PIECE_COST = 4.0
+# how much a piece's meaning matching its phrase counts (cosine similarity, `_similarities`)
+EN_SEM_W = 4.0
+
+
+def _split_en_to_phrases(ja_texts: list[str], en_text: str) -> list[str]:
+    """Cut one English translation into len(ja_texts) pieces, in order, one per Japanese phrase.
+
+    The Japanese phrasing is the source of truth: no phrase is merged or moved, the English is re-broken to match.
+    A monotonic DP over the English word boundaries: each cut is scored by how good a break it is (a sentence end
+    best, then a clause mark, then before a conjunction, then any word), whether it agrees with how its phrase ends
+    (。 / ？ against . / ?, 、 against a comma), how far the English has drifted from the Japanese by length, and
+    the bilingual anchors (names, quotes, ?/!) a piece shares with its phrase.
+    """
+    n = len(ja_texts)
+    flat = re.sub(r"\s+", " ", en_text).strip()
+    # a speaker's name (`Kaho : `) isn't something said: it goes in front of the first piece
+    tag = EN_SPEAKER_TAG_RE.match(flat)
+    prefix = tag.group(0) if tag else ""
+    # words keep what follows them (a space, or nothing after a dash: "it—thought" can be cut after the dash)
+    words = re.findall(r".+?(?:\s+|—+|$)", flat[len(prefix):])
+    if n == 1 or not words:
+        return [prefix + "".join(words).strip()] + [""] * (n - 1)
+    pieces = _cut_words(ja_texts, words)
+    return [prefix + pieces[0]] + pieces[1:]
+
+
+def _cut_words(ja_texts: list[str], words: list[str]) -> list[str]:
+    n = len(ja_texts)
+    w_count = len(words)
+
+    ja_core = [SPEAKER_TAG_RE.sub("", t) for t in ja_texts]
+    ja_lens = [max(1.0, len(re.sub(r"[\s。、！？!?…‥「」『』（）()・]", "", t))) for t in ja_core]
+    ja_tot = sum(ja_lens)
+    ja_cum = [0.0]
+    for ln in ja_lens:
+        ja_cum.append(ja_cum[-1] + ln / ja_tot)
+    en_lens = [len(w) for w in words]
+    en_tot = sum(en_lens)
+    en_cum = [0.0]
+    for ln in en_lens:
+        en_cum.append(en_cum[-1] + ln / en_tot)
+
+    # Break quality after word k-1 (cut at k, 1 <= k < w_count); the line's end is a perfect break
+    def break_cost(k: int) -> tuple[float, str]:
+        if k >= w_count:
+            return 0.0, "sent"
+        prev, nxt = words[k - 1].rstrip(), words[k].strip()
+        if EN_ABBREV_RE.match(prev):
+            return 1.8, "word"
+        if EN_SENT_END_RE.search(prev):
+            return 0.0, "sent"
+        if EN_QUOTE_END_RE.search(prev):
+            return 0.2, "sent"
+        if EN_CLAUSE_END_RE.search(prev):
+            return 0.45, "clause"
+        if EN_LEADS_ON_RE.search(prev.strip("\"“‘(")):
+            return 3.0, "word"
+        if EN_CONJ_RE.match(re.sub(r"[^A-Za-z]", "", nxt)) or nxt[:1] in "“\"‘(":
+            return 1.1, "word"
+        return 1.8, "word"
+
+    breaks = [(0.0, "sent")] + [break_cost(k) for k in range(1, w_count + 1)]
+
+    # Anchor hits per word (prefix counts), matched on the whole line so multi-word patterns count
+    starts: list[int] = []
+    pos = 0
+    flat = "".join(words)
+    for w in words:
+        starts.append(pos)
+        pos += len(w)
+    n_anc = len(BILINGUAL_ANCHORS)
+    # only the anchors this line has on either side (most of the list never shows up)
+    used = [
+        a for a, (ja_re, en_re) in enumerate(BILINGUAL_ANCHORS)
+        if en_re.search(flat) or any(ja_re.search(t) for t in ja_core)
+    ]
+    en_hits: dict[int, list[int]] = {}
+    for a in used:
+        marks = [0] * w_count
+        for m in BILINGUAL_ANCHORS[a][1].finditer(flat):
+            marks[max(0, bisect.bisect_right(starts, m.start()) - 1)] = 1
+        acc = [0]
+        for mk in marks:
+            acc.append(acc[-1] + mk)
+        en_hits[a] = acc
+    ja_hits = [{a: bool(BILINGUAL_ANCHORS[a][0].search(t)) for a in used} for t in ja_core]
+
+    def anchor_cost(i: int, j: int, k: int) -> float:
+        score = 0.0
+        for a in used:
+            h_en = en_hits[a][k] > en_hits[a][j]
+            h_ja = ja_hits[i][a]
+            w = 0.25 if a >= n_anc - 2 else (0.8 if a < 12 else 0.45)
+            if h_ja and h_en:
+                score -= w
+            elif h_ja != h_en and a < 12:
+                score += 0.35
+        return score
+
+    def end_agreement(i: int, kind: str, k: int) -> float:
+        ja = ja_core[i].rstrip()
+        if i == n - 1:
+            return 0.0
+        ja_sent = bool(JA_SENT_END_RE.search(ja))
+        cost = 0.0
+        if ja_sent and kind != "sent":
+            cost += 0.8 if kind == "clause" else 1.2
+        elif not ja_sent and kind == "sent":
+            cost += 0.15
+        if JA_ASK_RE.search(ja) and k > 0 and words[k - 1].strip().rstrip("\"”’')").endswith("?"):
+            cost -= 0.3
+        return cost
+
+    # Cuts go at punctuation or before a conjunction; any word boundary only when those are too few for the phrases
+    # (also allowing them inside long runs, 2026-12-29: 46 fewer empty phrases but 243 more mid-clause cuts, 5x slower)
+    cands = [k for k in range(w_count + 1) if k in (0, w_count) or breaks[k][0] <= 1.1]
+    if len(cands) < n + 1:
+        cands = list(range(w_count + 1))
+    pos_of = {k: ci for ci, k in enumerate(cands)}
+
+    def max_span(i: int) -> int:
+        # a piece runs to at most four times its phrase's share of the line (plus a few words)
+        return int(w_count * 4 * ja_lens[i] / ja_tot) + 4
+
+    spans = {
+        (j, k) for ci, j in enumerate(cands) for k in cands[ci + 1:]
+        if k - j <= max(max_span(i) for i in range(n)) or k == w_count
+    }
+    sim = _similarities(ja_core, {jk: "".join(words[jk[0]:jk[1]]).strip() for jk in spans})
+
+    INF = float("inf")
+    m = len(cands)
+    dp = [[INF] * m for _ in range(n + 1)]
+    back = [[-1] * m for _ in range(n + 1)]
+    dp[0][0] = 0.0
+    for i in range(n):
+        last = i == n - 1
+        for cj in range(m):
+            base = dp[i][cj]
+            if base == INF:
+                continue
+            j = cands[cj]
+            lim = j + max_span(i)
+            k_range = [w_count] if last else [k for k in cands[cj:] if k <= lim]
+            for k in k_range:
+                if k == j:
+                    cost = EMPTY_PIECE_COST + EN_DRIFT_W * abs(en_cum[k] - ja_cum[i + 1])
+                else:
+                    piece = en_cum[k] - en_cum[j]
+                    share = ja_lens[i] / ja_tot
+                    ratio = abs(math.log(max(piece, 1e-3) / share))
+                    bc, kind = breaks[k]
+                    cost = (
+                        bc
+                        + EN_DRIFT_W * abs(en_cum[k] - ja_cum[i + 1])
+                        + EN_RATIO_W * ratio
+                        + end_agreement(i, kind, k)
+                        + anchor_cost(i, j, k)
+                        - EN_SEM_W * sim[i].get((j, k), 0.0)
+                    )
+                ck = pos_of[k]
+                if base + cost < dp[i + 1][ck]:
+                    dp[i + 1][ck] = base + cost
+                    back[i + 1][ck] = cj
+
+    cuts = [m - 1]
+    for i in range(n, 0, -1):
+        cuts.append(back[i][cuts[-1]])
+    cuts = [cands[c] for c in reversed(cuts)]
+    return ["".join(words[cuts[i]:cuts[i + 1]]).strip() for i in range(n)]
+
+
+EMBED_MODEL_ID = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+# pinned, and loaded from the local Hugging Face cache only (fetch it once with `huggingface_hub.snapshot_download`)
+EMBED_REVISION = "e8f8c211226b894fcb81acc59f3b34ba3efd5f42"
+_EMBEDDER = None
+
+
+class _Embedder:
+    """Multilingual sentence embeddings (mean-pooled MiniLM, trained on parallel text)."""
+
+    def __init__(self) -> None:
+        import torch
+        from transformers import AutoModel, AutoTokenizer
+
+        self.torch = torch
+        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
+        kw = {"revision": EMBED_REVISION, "local_files_only": True}
+        self.tok = AutoTokenizer.from_pretrained(EMBED_MODEL_ID, **kw)
+        self.model = AutoModel.from_pretrained(EMBED_MODEL_ID, **kw).to(self.device).eval()
+
+    def embed(self, texts: list[str]) -> dict[str, np.ndarray]:
+        todo = sorted(set(texts), key=len)
+        torch = self.torch
+        vecs: dict[str, np.ndarray] = {}
+        for b in range(0, len(todo), 128):
+            batch = todo[b:b + 128]
+            enc = self.tok(batch, padding=True, truncation=True, max_length=128, return_tensors="pt").to(self.device)
+            with torch.no_grad():
+                out = self.model(**enc).last_hidden_state
+            mask = enc["attention_mask"].unsqueeze(-1).float()
+            vec = (out * mask).sum(1) / mask.sum(1).clamp(min=1e-9)
+            vec = torch.nn.functional.normalize(vec, dim=-1).cpu().numpy()
+            vecs.update(zip(batch, vec))
+        return vecs
+
+
+def _similarities(ja_texts: list[str], pieces: dict[tuple[int, int], str]) -> list[dict[tuple[int, int], float]]:
+    """Cosine similarity of every Japanese phrase with every candidate English piece."""
+    global _EMBEDDER
+    if _EMBEDDER is None:
+        _EMBEDDER = _Embedder()
+    vecs = _EMBEDDER.embed([*ja_texts, *pieces.values()])
+    keys = list(pieces)
+    if not keys:
+        return [{} for _ in ja_texts]
+    en_mat = np.stack([vecs[pieces[k]] for k in keys])
+    out = []
+    for t in ja_texts:
+        sims = en_mat @ vecs[t]
+        out.append(dict(zip(keys, sims.tolist())))
+    return out
+
+
 def _pair_solo_dp(
     ja_timed: list[tuple[float, float, str, int | None]],
     en_text: str,
 ) -> list[tuple[float, float, str, str, int | None]]:
-    """Many-to-many (1:1, 2:1, 1:2, 3:1, 1:3, 2:2) monotonic DP pairing JA phrases with EN sentences."""
-    en_sents = _split_en_sentences(en_text)
-    N = len(ja_timed)
-    M = len(en_sents)
-    if N == 1:
-        s, e, ja, cid = ja_timed[0]
-        return [(s, e, ja, en_text.strip(), cid)]
-    if M == 1:
-        s0 = ja_timed[0][0]
-        e1 = ja_timed[-1][1]
-        ja_all = "".join(x[2] for x in ja_timed)
-        return [(s0, e1, ja_all, en_sents[0], ja_timed[0][3])]
-
-    ja_texts = [SPEAKER_TAG_RE.sub("", x[2]) for x in ja_timed]
-    ja_lens = [max(1, len(t)) for t in ja_texts]
-    en_lens = [max(1, len(s)) for s in en_sents]
-    ja_tot = sum(ja_lens)
-    en_tot = sum(en_lens)
-    ja_cum = [0.0]
-    for l in ja_lens:
-        ja_cum.append(ja_cum[-1] + l / ja_tot)
-    en_cum = [0.0]
-    for l in en_lens:
-        en_cum.append(en_cum[-1] + l / en_tot)
-
-    # Allowed (di, dj) block moves: 1:1 preferred, then 2:1 / 1:2, then 3:1 / 1:3 / 2:2
-    MOVES = [
-        (1, 1, 0.0),
-        (2, 1, 0.14),
-        (1, 2, 0.14),
-        (2, 2, 0.35),
-        (3, 1, 0.36),
-        (1, 3, 0.36),
-        (4, 1, 0.70),
-        (1, 4, 0.70),
-    ]
-
-    INF = 1e18
-    dp = [[INF] * (M + 1) for _ in range(N + 1)]
-    back: list[list[tuple[int, int] | None]] = [[None] * (M + 1) for _ in range(N + 1)]
-    dp[0][0] = 0.0
-
-    for i in range(N):
-        for j in range(M):
-            base = dp[i][j]
-            if base >= INF * 0.5:
-                continue
-            for di, dj, move_pen in MOVES:
-                ni, nj = i + di, j + dj
-                if ni > N or nj > M:
-                    continue
-                ja_sub = "".join(ja_texts[i:ni])
-                en_sub = " ".join(en_sents[j:nj])
-                ja_span = ja_cum[ni] - ja_cum[i]
-                en_span = en_cum[nj] - en_cum[j]
-                # Length ratio + cumulative position alignment + bilingual anchors
-                len_cost = abs(ja_span - en_span) * 3.5 + abs(ja_cum[ni] - en_cum[nj]) * 1.2
-                # Slight penalty if a merged block gets overly long for a subtitle (> 72 JP chars or > 170 EN chars)
-                long_pen = 0.25 if (di > 1 and len(ja_sub) > 65) or (dj > 1 and len(en_sub) > 160) else 0.0
-                anc_cost = _anchor_cost(ja_sub, en_sub)
-                cost = base + move_pen + len_cost + long_pen + anc_cost
-                if cost < dp[ni][nj]:
-                    dp[ni][nj] = cost
-                    back[ni][nj] = (i, j)
-
-    if back[N][M] is None:
-        # Rare extreme ratio fallback: group into min(N, M) proportional buckets
-        s0, e1 = ja_timed[0][0], ja_timed[-1][1]
-        return [(s0, e1, "".join(x[2] for x in ja_timed), en_text.strip(), ja_timed[0][3])]
-
-    blocks: list[tuple[int, int, int, int]] = []
-    ci, cj = N, M
-    while ci > 0 or cj > 0:
-        pi, pj = back[ci][cj]  # type: ignore[misc]
-        blocks.append((pi, ci, pj, cj))
-        ci, cj = pi, pj
-    blocks.reverse()
-
-    out: list[tuple[float, float, str, str, int | None]] = []
-    for i0, i1, j0, j1 in blocks:
-        s0 = ja_timed[i0][0]
-        e1 = ja_timed[i1 - 1][1]
-        ja_join = "".join(x[2] for x in ja_timed[i0:i1])
-        en_join = " ".join(en_sents[j0:j1])
-        out.append((s0, e1, ja_join, en_join, ja_timed[i0][3]))
-    return out
+    """Each Japanese phrase keeps its timing and gets its own piece of the English (`_split_en_to_phrases`)."""
+    pieces = _split_en_to_phrases([x[2] for x in ja_timed], en_text)
+    return [(s, e, ja, en, cid) for (s, e, ja, cid), en in zip(ja_timed, pieces)]
 
 
 def pair_ja_en_segments(
@@ -583,6 +702,10 @@ def pair_ja_en_segments(
                 turn_en = " ".join([*pending_en, en_turns[j0][1]]).strip()
                 pending_en.clear()
                 out.extend(_pair_solo_dp(ja_turns[i0][1], turn_en))
+        if pending_en:
+            # English turns before any Japanese one was matched, and none matched after: keep them on the first phrase
+            s, e, ja, en, cid = out[0]
+            out[0] = (s, e, ja, " ".join([*pending_en, en]).strip(), cid)
         return out
 
     return _pair_solo_dp(ja_timed, en_text)
@@ -647,7 +770,7 @@ class MMSAligner:
         frame_dur = (total_samples / SAMPLE_RATE) / max(1, full_lp.shape[0])
         return full_lp, frame_dur
 
-    def align_cue(self, audio_path: Path, ja_text: str, en_text: str | None) -> list[list[Any]]:
+    def align_cue(self, audio_path: Path, ja_text: str) -> list[list[Any]]:
         waveform = decode_audio_16k(audio_path)
         dur = len(waveform) / SAMPLE_RATE
 
@@ -711,12 +834,11 @@ class MMSAligner:
                 ja_timed.append((cur, nxt, p_text, cid))
                 cur = nxt
 
-        # Pair with English spans (merging JA phrases cleanly when EN has fewer clauses)
-        paired = pair_ja_en_segments(ja_timed, en_text)
+        paired = ja_timed
 
         # Apply clean subtitle timing hygiene (non-overlapping, slight lead-in/out, min duration)
-        cleaned: list[tuple[float, float, str, str, int | None]] = []
-        for i, (s, e, ja, en, cid) in enumerate(paired):
+        cleaned: list[tuple[float, float, str, int | None]] = []
+        for i, (s, e, ja, cid) in enumerate(paired):
             prev_e = cleaned[-1][1] if cleaned else 0.0
             nxt_s = paired[i + 1][0] if i + 1 < len(paired) else dur
             s2 = max(prev_e, s - LEAD_IN_S)
@@ -731,16 +853,16 @@ class MMSAligner:
             if cleaned and s_r < cleaned[-1][1]:
                 s_r = cleaned[-1][1]
                 e_r = max(e_r, round(min(dur, s_r + 0.1), 2))
-            cleaned.append((s_r, e_r, ja, en, cid))
+            cleaned.append((s_r, e_r, ja, cid))
 
         # Compact encoding: single-phrase cue omits redundant text unless multi-speaker cid needed
         if len(cleaned) == 1:
-            s_r, e_r, _, _, cid = cleaned[0]
+            s_r, e_r, _, cid = cleaned[0]
             return [[s_r, e_r, cid]] if cid is not None else [[s_r, e_r]]
 
         result: list[list[Any]] = []
-        for s_r, e_r, ja, en, cid in cleaned:
-            row: list[Any] = [s_r, e_r, ja] if en_text is None else [s_r, e_r, ja, en]
+        for s_r, e_r, ja, cid in cleaned:
+            row: list[Any] = [s_r, e_r, ja]
             if cid is not None:
                 row.append(cid)
             result.append(row)
@@ -758,18 +880,61 @@ def resolve_audio_path(series: int, voice_entry: list[Any]) -> Path | None:
     return p if p.exists() else None
 
 
+def pair_english(cards: list[int] | None) -> None:
+    """Write card_voice_subs.json: the Japanese alignment as it is, each phrase given its piece of the English."""
+    ja_doc = json.loads(VOICE_SUBS_JA.read_text(encoding="utf-8"))
+    en_all = json.loads(VOICES_EN.read_text(encoding="utf-8"))["cards"]
+    old = json.loads(OUT_PATH.read_text(encoding="utf-8"))["cards"] if OUT_PATH.exists() else {}
+    merged: dict[str, Any] = {}
+    t0 = time.time()
+    n_cues = n_rows = n_empty = 0
+    for s_str, cues in ja_doc["cards"].items():
+        if cards and int(s_str) not in cards:
+            if s_str in old:
+                merged[s_str] = old[s_str]
+            continue
+        en_map = en_all.get(s_str, {}).get("t", {})
+        out: dict[str, list[list[Any]]] = {}
+        for cue, rows in cues.items():
+            if len(rows) == 1:
+                out[cue] = rows  # one phrase: the page shows the whole line (voiceText / voiceEn)
+                continue
+            timed = [(r[0], r[1], r[2], r[3] if len(r) > 3 else None) for r in rows]
+            paired = pair_ja_en_segments(timed, en_map.get(cue))
+            assert [p[2] for p in paired] == [t[2] for t in timed], (s_str, cue)
+            out[cue] = [[s, e, ja, en, *([cid] if cid is not None else [])] for s, e, ja, en, cid in paired]
+            n_cues += 1
+            n_rows += len(paired)
+            n_empty += sum(1 for p in paired if not p[3])
+        merged[s_str] = out
+    OUT_PATH.write_text(
+        json.dumps({"aligner": ja_doc["aligner"], "cards": merged}, ensure_ascii=False, separators=(",", ":")) + "\n",
+        encoding="utf-8",
+    )
+    print(
+        f"[pair] wrote {OUT_PATH.relative_to(ROOT)}: {n_cues} lines of several phrases, {n_rows} phrases "
+        f"({n_empty} without English) in {time.time() - t0:.0f} s",
+        flush=True,
+    )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--cards", nargs="*", type=int, help="Specific card series IDs to align")
-    ap.add_argument("--force", action="store_true", help="Re-align even if per-card cache exists")
-    ap.add_argument("--no-write-merged", action="store_true", help="Skip writing data_cache/card_voice_subs.json")
-    ap.add_argument("--ja-only", action="store_true", help="Japanese alone, each phrase timed on its own (card_voice_subs_ja.json)")
+    ap.add_argument("--cards", nargs="*", type=int, help="Specific card series IDs")
+    ap.add_argument("--force", action="store_true", help="With --ja-only: re-align even if per-card cache exists")
+    ap.add_argument("--no-write-merged", action="store_true", help="With --ja-only: skip writing card_voice_subs_ja.json")
+    ap.add_argument("--ja-only", action="store_true", help="Align the Japanese to the audio (card_voice_subs_ja.json)")
     args = ap.parse_args()
 
+    if not args.ja_only:
+        if args.force or args.no_write_merged:
+            ap.error("--force and --no-write-merged are for --ja-only (the English pairing reads no audio)")
+        pair_english(args.cards)
+        return
+
     ja_all = json.loads(VOICES_JA.read_text(encoding="utf-8"))["cards"]
-    en_all = {} if args.ja_only else json.loads(VOICES_EN.read_text(encoding="utf-8"))["cards"]
-    cache_dir = CACHE_DIR.with_name("voice_subs_ja") if args.ja_only else CACHE_DIR
-    out_path = OUT_PATH.with_name("card_voice_subs_ja.json") if args.ja_only else OUT_PATH
+    cache_dir = CACHE_DIR
+    out_path = VOICE_SUBS_JA
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     card_files = sorted(CARDS_DIR.glob("*.json"))
@@ -801,7 +966,6 @@ def main() -> None:
         for idx, (series, d) in enumerate(todo, 1):
             s_str = str(series)
             ja_map = ja_all.get(s_str, {})
-            en_map = en_all.get(s_str, {}).get("t", {})
             vlen_map = d.get("voiceLen", {})
             card_out: dict[str, list[list[Any]]] = {}
             for v in d["voices"]:
@@ -812,7 +976,7 @@ def main() -> None:
                 audio_p = resolve_audio_path(series, v)
                 if not audio_p:
                     continue
-                card_out[cue] = aligner.align_cue(audio_p, ja_txt, None if args.ja_only else en_map.get(cue))
+                card_out[cue] = aligner.align_cue(audio_p, ja_txt)
                 cues_done += 1
                 audio_sec_done += float(vlen_map.get(cue, 0.0))
 
@@ -834,7 +998,7 @@ def main() -> None:
     if args.no_write_merged:
         return
 
-    # Merge all cached cards into data_cache/card_voice_subs.json
+    # Merge all cached cards into data_cache/card_voice_subs_ja.json
     merged: dict[str, Any] = {}
     total_cues = 0
     total_segs = 0
