@@ -2,7 +2,10 @@
 //   node --experimental-strip-types --test src/campus/living.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ARRIVE_RADIUS, CHAT_COOLDOWN_S, CHAT_LINE_S, CampusLiving, STUCK_S, TALK_COOLDOWN_S, VIRTUAL_WALK_SPEED, newAgent } from "./living.ts";
+import {
+  AMBIENT_RANGE, ARRIVE_RADIUS, AUTO_DELAY_S, CHAT_COOLDOWN_S, CHAT_LINE_S, CampusLiving, LOD_BAND, STUCK_S, TALK_COOLDOWN_S, VIRTUAL_WALK_SPEED,
+  lineSeconds, newAgent,
+} from "./living.ts";
 import { CampusSchedule, SLOT_S } from "./schedule.ts";
 
 /** A stage with no navmesh (straight lines), its members where `at` says, and a hand-moved player. */
@@ -175,4 +178,103 @@ test("a new slot ends a chat, and they set off rather than start another", () =>
   assert.equal(residents[0].agent.state, "walking");
   living.tick(0.01);
   assert.equal(residents[0].agent.chat, null, "not straight into another");
+});
+
+test("a chat's line stays up for its voice and 0.8 s, as the reader's auto mode moves on", () => {
+  const len = { a: 2.5, b: 4 };
+  const seconds = (id) => len[id] ?? -1;
+  const talk = (lines) => ({ p: 0, l: 1, lines });
+  // its own clip; a part of a shared recording the next line goes on in (no wait); the recording's last part
+  const t = talk([
+    ["一", null, null, 1031, {}, "a"],
+    ["二", null, null, 1032, {}, ["b", 0, 1.5]],
+    ["三", null, null, 1032, {}, ["b", 1.5, null]],
+  ]);
+  assert.equal(lineSeconds(t, 0, seconds), 2.5 + AUTO_DELAY_S);
+  assert.equal(lineSeconds(t, 1, seconds), 1.5);
+  assert.equal(lineSeconds(t, 2, seconds), 2.5 + AUTO_DELAY_S);
+  // no voice, or its length not known yet: 3.2 s; never before its last command (a voiceless flap: to its end)
+  assert.equal(lineSeconds(talk([["一", null, null, 1031, {}, null]]), 0, seconds), CHAT_LINE_S);
+  assert.equal(lineSeconds(talk([["一", null, null, 1031, {}, "c"]]), 0, seconds), CHAT_LINE_S);
+  const late = talk([["一", null, null, 1031, { 1031: { ev: [[3, "e", "X", -1], [2, "l", 2, 0.1]] } }, "a"]]);
+  assert.equal(lineSeconds(late, 0, seconds), 4);
+});
+
+/** A stager that records what it's asked (talkStaging.ts's part, in the living campus's terms). */
+function stager() {
+  const st = {
+    on: new Map(), heard: null, volume: 0, hold: false, log: [],
+    staged: (c) => st.on.has(c),
+    stagedChats: () => [...st.on.keys()],
+    begin: (c) => { st.on.set(c, [c.line, c.timer]); st.log.push(["begin", c.line, c.timer]); },
+    at: (c) => st.on.set(c, [c.line, c.timer]),
+    holding: () => st.hold,
+    hear: (c, v) => { st.heard = c; st.volume = v; },
+    end: (c) => { st.on.delete(c); st.log.push(["end"]); },
+  };
+  return st;
+}
+
+test("a chat near you is staged, held while it loads, heard louder as you near it, and let go past the band", () => {
+  const { residents, living, host } = meeting();
+  const st = stager();
+  Object.assign(host, { stager: st, nearLod: () => 18, voiceSeconds: () => -1 });
+  // you 5 m from their middle (4.9, −1.2, 45.5)
+  host.you = { x: 4.9, y: -1.2, z: 40.5 };
+  living.tick(0.01);
+  const chat = residents[0].agent.chat;
+  assert.ok(st.staged(chat));
+  assert.deepEqual(st.log[0], ["begin", 0, 0]);
+  assert.equal(st.heard, chat);
+  assert.ok(Math.abs(st.volume - (1 - 5 / AMBIENT_RANGE)) < 1e-6);
+  // its clock waits while its line loads
+  st.hold = true;
+  for (let i = 0; i < 50; i++) living.tick(0.1);
+  assert.equal(chat.line, 0);
+  assert.equal(chat.timer, 0);
+  st.hold = false;
+  living.tick(0.1);
+  assert.deepEqual(st.on.get(chat), [0, 0.1]);
+  // out of hearing (past 10 m): staged, silent; past 18 m it stays until the band
+  host.you = { x: 4.9, y: -1.2, z: 45.5 - 18 - LOD_BAND / 2 };
+  living.tick(0.01);
+  assert.ok(st.staged(chat));
+  assert.equal(st.heard, null);
+  host.you = { x: 4.9, y: -1.2, z: 45.5 - 18 - LOD_BAND - 0.1 };
+  living.tick(0.01);
+  assert.ok(!st.staged(chat), "let go past the band");
+  host.you = { x: 4.9, y: -1.2, z: 40.5 };
+  living.tick(0.01);
+  assert.ok(st.staged(chat), "staged again, partway");
+  assert.equal(st.log.at(-1)[1], 0);
+  assert.ok(st.log.at(-1)[2] > 0.1);
+});
+
+test("a staged chat's lines go at their voices' pace, and its end lets it go", () => {
+  const { residents, living, host, talk } = meeting();
+  talk.lines = talk.lines.map((l, i) => [...l, {}, `v${i}`]);
+  const st = stager();
+  Object.assign(host, { stager: st, nearLod: () => 18, voiceSeconds: () => 1 });
+  host.you = { x: 4.9, y: -1.2, z: 40.5 };
+  living.tick(0.01);
+  const chat = residents[0].agent.chat;
+  assert.equal(chat.lineSeconds, 1 + AUTO_DELAY_S);
+  for (let i = 0; i < 19; i++) living.tick(0.1);
+  assert.equal(chat.line, 1);
+  for (let i = 0; i < 40; i++) living.tick(0.1);
+  assert.equal(residents[0].agent.chat, null);
+  assert.equal(st.on.size, 0);
+  assert.deepEqual(st.log.at(-1), ["end"]);
+});
+
+test("talked to mid-chat: its staging ends before the talk starts", () => {
+  const { residents, living, host } = meeting();
+  const st = stager();
+  Object.assign(host, { stager: st, nearLod: () => 18 });
+  host.you = { x: 4.9, y: -1.2, z: 40.5 };
+  living.tick(0.01);
+  assert.equal(st.on.size, 1);
+  living.startTalk(residents[1]);
+  assert.equal(st.on.size, 0);
+  assert.equal(residents[0].agent.chatCooldownUntil, host.clock + TALK_COOLDOWN_S);
 });
