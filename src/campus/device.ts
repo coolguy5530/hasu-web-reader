@@ -2,10 +2,11 @@ import { isTouch } from "../live/touch";
 import { isIOS } from "../app/pwa";
 
 /**
- * Whether this device plays the full campus (campus-full.html, the Unity WebGL build; docs/campus.md, "The full
- * campus"): a computer. Touch screens and phones get the three.js walk (campus.html) instead: the build needs a
- * computer's memory, and its textures are ASTC. (An iPad's Safari says it's a Mac: isIOS tells it by its touch points,
- * which a keyboard's trackpad doesn't hide, as `pointer: coarse` can.) The two pages send each other's visitors across on
- * this one test, so they can't bounce.
+ * Whether this device can run the campus walk's Unity version (campus-full.html, the Unity WebGL build; docs/campus.md,
+ * "The Unity version"): a computer. The three.js walk (campus.html) is everyone's campus since 2026-12-31; on a computer
+ * it links to the Unity version, kept for a while to compare. A touch screen or a phone doesn't get the link, and the
+ * Unity page sends it to the three.js walk: the build needs a computer's memory, and its textures are ASTC. (An iPad's
+ * Safari says it's a Mac: isIOS tells it by its touch points, which a keyboard's trackpad doesn't hide, as
+ * `pointer: coarse` can.)
  */
-export const playsFullCampus = () => !isTouch() && !isIOS() && !/Android/i.test(navigator.userAgent);
+export const runsUnityCampus = () => !isTouch() && !isIOS() && !/Android/i.test(navigator.userAgent);

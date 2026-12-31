@@ -1,7 +1,8 @@
 /**
- * The full campus (docs/campus.md, "The full campus"): the campus walk's Unity version (coolguy5530/hasu-campus), built
- * for WebGL and uploaded to the bucket's `campus-web/` (docs/asset-server.md, "The campus walk's web build"), played from
- * the CDN. The beta's campus, on computers; phones and touch screens go to the three.js walk (campus.html).
+ * The campus walk's Unity version (docs/campus.md, "The Unity version"; coolguy5530/hasu-campus), built for WebGL and
+ * uploaded to the bucket's `campus-web/` (docs/asset-server.md, "The campus walk's web build"), played from the CDN.
+ * The beta's campus on computers from 2026-12-27 to 2026-12-31, when the three.js walk (campus.html) took over; kept
+ * for a while, linked from the walk on computers, so testers can compare. Phones and touch screens go to the walk.
  *
  * Every file is a direct CDN request on the signer's prefix signature for `campus-web/`: the loader, data, framework and
  * wasm URLs carry it here, and the player appends `window.hasuAssetQuery` to each StreamingAssets URL it fetches
@@ -26,7 +27,7 @@ import "../../index.css";
 import { betaEarly } from "../../beta/early";
 import { versioned } from "../../assetPaths";
 import { encodeAssetPath, parseSignatures, usable, type Signatures } from "../../assetSigningCore";
-import { playsFullCampus } from "../device";
+import { runsUnityCampus } from "../device";
 
 if (__BETA__) {
   betaEarly();
@@ -192,7 +193,7 @@ const CREEP_MS = 45_000;
 const START_GRACE_MS = 15_000;
 
 /**
- * The loading bar and its label (docs/campus.md, "The full campus"). It only moves forward, no stage fills while work
+ * The loading bar and its label (docs/campus.md, "The Unity version"). It only moves forward, no stage fills while work
  * remains in it, and with no news for a while it says how long it's been, so it never looks frozen.
  */
 function loadingBar() {
@@ -270,8 +271,8 @@ function loadingBar() {
 }
 
 async function start() {
-  // a phone or a touch screen: the three.js walk instead (it says why)
-  if (!playsFullCampus()) {
+  // a phone or a touch screen: the three.js walk instead
+  if (!runsUnityCampus()) {
     location.replace(`${import.meta.env.BASE_URL}campus.html`);
     return;
   }
