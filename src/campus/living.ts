@@ -252,10 +252,11 @@ export class CampusLiving {
     // the one you talk to: out of her chat (both wait a little before chatting again), stopped, facing you
     const talking = this.host.talking(), you = this.host.player();
     if (talking) this.startTalk(talking);
-    if (talking?.member && you && !this.host.storyCamerasHold?.()) {
+    if (talking?.member && you) {
       const m = talking.member;
       m.wantSpeed = 0;
-      m.wantYaw = Math.atan2(you.x - m.position.x, you.z - m.position.z);
+      // (unless the story's cameras hold the talk: its turns are theirs)
+      if (!this.host.storyCamerasHold?.()) m.wantYaw = Math.atan2(you.x - m.position.x, you.z - m.position.z);
     }
     this.updateChats(dt, talking);
     for (const s of this.host.residents()) {

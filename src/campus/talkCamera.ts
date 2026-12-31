@@ -381,8 +381,10 @@ export class TalkCamera {
       this.campusAnchor = youNow.clone();
       this.turn = repeat360(yawOf(flat(herAt.clone().sub(youNow))) - first.get(youCid)!.yaw);
     }
+    const t0 = performance.now();
     this.choose();
     this.placeYou(onHer);
+    const ms = performance.now() - t0;
     // the blend in, from where the follow camera is (or, coming back in as it blends out, where it's got to)
     this.fromPos.copy(camera.position);
     this.fromRot.copy(camera.rotation);
@@ -393,7 +395,7 @@ export class TalkCamera {
     this.phase = "in";
     this.cut(talk.lines[0][6]!);
     console.info(`[campus] the talk through the story's cameras: turn ${this.turn.toFixed(0)}°${this.turned ? " (turned: you on your side was blocked)" : ""}, ` +
-      `${this.clearLines} of ${talk.lines.length} lines see you both${this.moveYou ? `, you ${youNow.distanceTo(this.youTo).toFixed(2)} m to your place` : ""}`);
+      `${this.clearLines} of ${talk.lines.length} lines see you both${this.moveYou ? `, you ${youNow.distanceTo(this.youTo).toFixed(2)} m to your place` : ""} (${ms.toFixed(0)} ms)`);
     return true;
   }
 

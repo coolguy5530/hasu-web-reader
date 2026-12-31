@@ -749,7 +749,8 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   the skies) and the cherry trees as they stand (`CampusBlossom.occluders`, a BatchedMesh's visible instances). Over a
   face, a ball of 0.12 m swept along the cone to the camera, as Unity's `Before` does (the gate's light strings are
   ribbons 7.6 cm wide that a ray to the face's middle slips past), each of its 8 pieces first tested by one ball round all
-  of it.
+  of it. Stage 38's are as it loads, as the Unity walk's are one set per place: a see-through piece hidden
+  later (under the story ground's sets, by the hour) still counts, which can only turn a talk further than it needed.
 - **In Unity's space**: the story's shots are in it, and the module reckons as TalkCamera does; the walk's space is
   glTF's (x negated), converted at the stage's edge (`toUnity`, `cameraToThree`: a Unity camera looks down its +z, three's
   down its −z). Unity's rotations are three's YXZ Euler, number for number.

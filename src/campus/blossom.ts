@@ -24,7 +24,7 @@ export class CampusBlossom {
   /** Each planted tree: where it stands (the page's x, z) and its sprays' instances in the batch. */
   private planting: { x: number; z: number; ids: number[] }[] = [];
   /** The trees for the story's cameras, made when first asked for (again after `take`). */
-  private occluding: Occluders | null = null;
+  private occluding: Occluders | null | undefined = undefined;
 
   constructor() {
     this.group.name = "Cherry trees (stage 33's blossom)";
@@ -93,7 +93,7 @@ export class CampusBlossom {
       for (const id of t.ids) this.trees?.setVisibleAt(id, !inside);
     });
     this.occluding?.dispose();
-    this.occluding = null;
+    this.occluding = undefined;
     if (this.petals) this.petals.hidden = taken.size ? (path) => taken.has(Number(path.split("/")[1])) : null;
   }
 
@@ -108,7 +108,7 @@ export class CampusBlossom {
   /** The trees as they stand (not those taken), for the story's cameras (occluders.ts); null while they're down. */
   get occluders(): Occluders | null {
     if (!this.group.visible || !this.trees) return null;
-    this.occluding ??= Occluders.fromMeshes([this.trees], () => true);
+    if (this.occluding === undefined) this.occluding = Occluders.fromMeshes([this.trees], () => true);
     return this.occluding;
   }
 

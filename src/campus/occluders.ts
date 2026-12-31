@@ -53,7 +53,9 @@ export class Occluders {
       const positions = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         v.fromBufferAttribute(pos, index ? index.getX(start + i) : start + i).applyMatrix4(world);
-        positions.set([v.x, v.y, v.z], i * 3);
+        positions[i * 3] = v.x;
+        positions[i * 3 + 1] = v.y;
+        positions[i * 3 + 2] = v.z;
       }
       parts.push({ positions, indices: null });
     };
@@ -65,12 +67,12 @@ export class Occluders {
         const batch = mesh as unknown as THREE.BatchedMesh;
         if (!batch.isBatchedMesh) return soup(mesh.geometry, mesh.matrixWorld);
         // (each instance's geometry, as the batch draws it: its range of the batch's shared buffers)
-        for (let id = 0; id < batch.instanceCount; id++) {
+        for (let id = 0; id < batch.maxInstanceCount; id++) {
           let g: number;
           try {
             g = batch.getGeometryIdAt(id);
           } catch {
-            continue; // (a deleted instance)
+            continue; // (a deleted or unused instance)
           }
           const r = batch.getGeometryRangeAt(g);
           if (!r || !batch.getVisibleAt(id)) continue;

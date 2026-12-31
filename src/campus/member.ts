@@ -605,13 +605,6 @@ export class CampusMember {
   }
 
   /** Set her down somewhere new (her cloth settles from rest there). */
-  /** Moved a little and turned at once (a talk's story camera stepping her to her place): her cloth follows as it would a step. */
-  standAt(p: THREE.Vector3, yaw: number) {
-    this.stand.position.copy(p);
-    this.yaw = this.wantYaw = yaw;
-    this.stand.rotation.y = yaw;
-  }
-
   placeAt(p: THREE.Vector3, yaw: number) {
     this.stand.position.copy(p);
     this.yaw = this.wantYaw = yaw;
@@ -619,6 +612,13 @@ export class CampusMember {
     this.stand.updateMatrixWorld(true);
     this.cloth?.reset();
   }
+  /** Moved a little and turned at once (a talk's story camera stepping her to her place): her cloth follows as it would a step. */
+  standAt(p: THREE.Vector3, yaw: number) {
+    this.stand.position.copy(p);
+    this.yaw = this.wantYaw = yaw;
+    this.stand.rotation.y = yaw;
+  }
+
 
   dispose() {
     this.mixer.stopAllAction();

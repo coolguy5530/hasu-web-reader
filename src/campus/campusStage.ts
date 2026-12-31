@@ -968,6 +968,7 @@ export class CampusStage {
 
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
   private unloadPlace() {
+    this.talkCam.stop();
     this.placeLoads++;
     // (the day goes with the campus: the toon shaders' light is the page's again)
     this.daylight?.dispose();
@@ -1334,9 +1335,10 @@ export class CampusStage {
       blocked: (a, b) => this.walkable?.sightline(toUnity(b), toUnity(a), this.place !== CAMPUS_PLACE) != null,
       crowded: (p, r) => !!this.walkable?.near(toUnity(p), r) || this.occluders().some((o) => o.near(toUnity(p), r)),
       occluded: (face, eye, r) => {
+        const f = toUnity(face), e = toUnity(eye);
         let first: number | null = null;
         for (const o of this.occluders()) {
-          const d = o.before(toUnity(face), toUnity(eye), r);
+          const d = o.before(f, e, r);
           if (d !== null && (first === null || d < first)) first = d;
         }
         return first;
@@ -1352,8 +1354,14 @@ export class CampusStage {
   /** What the story's cameras see that the walk doesn't walk into, on the campus: stage 38's, the story ground's leaves, the cherry trees. */
   private occluders(): Occluders[] {
     if (this.place !== CAMPUS_PLACE) return [];
-    return [this.stage38Occluders, this.story?.occluders ?? null, this.daylight?.blossomOccluders ?? null].filter((o): o is Occluders => o !== null);
+    const now = performance.now();
+    // (the same through a talk's start: its turn tests ask thousands of times)
+    if (this.occluding && now - this.occluding.at < 200) return this.occluding.list;
+    const list = [this.stage38Occluders, this.story?.occluders ?? null, this.daylight?.blossomOccluders ?? null].filter((o): o is Occluders => o !== null);
+    this.occluding = { at: now, list };
+    return list;
   }
+  private occluding: { at: number; list: Occluders[] } | null = null;
 
   /** A member as the talk camera moves her (Unity's space). */
   private actor(m: CampusMember): Actor {
@@ -1788,7 +1796,8 @@ export class CampusStage {
     if (this.freeCam && !this.followEnabled) this.setFreeCam(false);
     if (this.freeCam) this.flyCamera(dt);
     else if (this.followEnabled) {
-      this.placeCamera(dt);
+      // (not while the story's cameras hold a talk: the blend back starts from where the follow camera puts it)
+      if (!this.talkCam.holds) this.placeCamera(dt);
       // (a talk through the story's cameras, or the blend back from one, over the follow camera)
       if (this.talkCam.active) {
         const pose = this.cameraPose();
@@ -1796,6 +1805,8 @@ export class CampusStage {
         this.setCameraPose(pose);
       }
     }
+    // (a show took the camera, or the minigame's: the talk's camera let go)
+    if (!this.followEnabled && this.talkCam.active) this.talkCam.stop();
     this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
     this.daylight?.frame(now / 1000, this.camera);
@@ -1988,6 +1999,7 @@ export class CampusStage {
     window.removeEventListener("blur", this.blur);
     this.minigames.leave();
     this.staging.dispose();
+    this.talkCam.stop();
     this.walk.onChange = this.walk.onLeaveWalk = undefined;
     for (const m of this.everyone()) m.dispose();
     this.members = [];
