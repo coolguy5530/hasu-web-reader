@@ -8,6 +8,7 @@ import type { LiveVenue } from "../live/liveVenue";
 import { assetUrl } from "../remoteAssets";
 import { scenePath } from "./daylight";
 import { Ground } from "./ground";
+import { Occluders } from "./occluders";
 import { Hides } from "./hides";
 import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
@@ -109,6 +110,8 @@ export class CampusStoryGround {
   readonly daySky: boolean;
   /** The walk's ground with the sets laid (stage 38's pieces under them left out), built the first time they show. */
   private ground: Ground | null = null;
+  /** The sets' leaves for the story's cameras, made when first asked for. */
+  private leaves: Occluders | null | undefined = undefined;
   private sets: THREE.Group[] = [];
   private cut: THREE.Mesh[] = [];
   /** Each laid mesh's path under its set's scene root (what's walked into goes by it). */
@@ -276,6 +279,19 @@ export class CampusStoryGround {
     });
   }
 
+  /** The sets' leaves (and the snow on them) as they're up, which the walk's ground leaves out but the story's cameras see (occluders.ts). */
+  get occluders(): Occluders | null {
+    if (!this.on) return null;
+    if (this.leaves === undefined) {
+      this.leaves = Occluders.fromMeshes([this.group], (mesh) => {
+        const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
+        // (not the sky domes round them)
+        return path !== undefined && !/(^|\/)sky(\/|$)/.test(path) && unwalked(path, (mesh.material as THREE.Material)?.name ?? "");
+      });
+    }
+    return this.leaves;
+  }
+
   /** Whether the sets are up, or stage 38 as it was (its pieces and night back): a show on the campus steps them aside. */
   get shown(): boolean {
     return this.on;
@@ -301,5 +317,7 @@ export class CampusStoryGround {
     for (const c of this.cut) c.geometry.dispose();
     this.ground?.dispose();
     this.ground = null;
+    this.leaves?.dispose();
+    this.leaves = undefined;
   }
 }

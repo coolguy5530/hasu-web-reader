@@ -64,7 +64,8 @@ MAX_JA_PHRASE = 42
 
 # Speaker tag detection for multi-speaker cards (e.g. "(沙知) ...", "(花帆) ...", "(梢・綴理) ...")
 SPEAKER_TAG_RE = re.compile(r"^\s*[（(]([^)）]{1,16})[)）]\s*")
-EN_SPEAKER_TAG_RE = re.compile(r"^\s*([A-Za-z][A-Za-z\s&・/]{1,24}?)\s*:\s*")
+# LLLLVoices' "Kozue: …" and the AI translations' "(Kozue) …" / "(Kozue, Tsuzuri & Megumi) …" / "(Everyone) …"
+EN_SPEAKER_TAG_RE = re.compile(r"^\s*(?:[（(]([A-Za-z][A-Za-z\s&・/,'\-]{1,60}?)[)）]|([A-Za-z][A-Za-z\s&・/]{1,24}?)\s*:)\s*")
 
 NAME_TO_CID: dict[str, int] = {
     "沙知": 1011, "sachi": 1011,
@@ -317,7 +318,7 @@ def _extract_en_speaker_cid(line: str) -> int | None:
     m = EN_SPEAKER_TAG_RE.match(line)
     if not m:
         return None
-    raw = m.group(1).strip().lower()
+    raw = (m.group(1) or m.group(2)).strip().lower()
     if raw in NAME_TO_CID:
         return NAME_TO_CID[raw]
     # Try first token (e.g. "Megu-chan" or "Sachi-senpai")
@@ -329,7 +330,7 @@ def _split_en_speaker_turns(en_text: str) -> list[tuple[int | None, str]]:
     """Split multi-speaker English text into (speaker_cid, text) turns, including inline `Name :` breaks."""
     # First split on newlines, then also split if another known `Name :` appears mid-line
     known = "|".join(sorted({k for k in NAME_TO_CID if k.isascii()}, key=len, reverse=True))
-    inline_re = re.compile(rf"(?<=\S)\s+(?=(?:{known})\s*:)", re.I)
+    inline_re = re.compile(rf"(?<=\S)\s+(?=(?:{known})\s*:|\((?:{known})\b)", re.I)
     turns: list[tuple[int | None, str]] = []
     for raw_ln in en_text.strip().splitlines():
         ln = raw_ln.strip()
@@ -340,7 +341,8 @@ def _split_en_speaker_turns(en_text: str) -> list[tuple[int | None, str]]:
             if not piece:
                 continue
             cid = _extract_en_speaker_cid(piece)
-            if cid is not None or not turns:
+            # a tag starts a turn even when it names no one member ("(Everyone)"), as (全員) does in the Japanese
+            if cid is not None or EN_SPEAKER_TAG_RE.match(piece) or not turns:
                 turns.append((cid, piece))
             else:
                 # Continuation line of previous speaker
