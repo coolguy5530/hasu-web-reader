@@ -107,7 +107,10 @@ export class CampusShows {
     const active = this.session.active;
     if (active && !this.closeLayer) {
       this.letGo = this.stage.walk.hold("performing");
-      this.closeLayer = this.stage.walk.openLayer("show", (e) => this.session.key(e) || (this.session.walking && !this.stage.held && this.stage.moveKey(e)));
+      // (the show's list of songs open: its Esc, the show's keys and her steps wait; the show's layer is above the menu's)
+      this.closeLayer = this.stage.walk.openLayer("show", (e) =>
+        this.picker ? this.pickerKey(e) : this.session.key(e) || (this.session.walking && !this.stage.held && this.stage.moveKey(e)),
+      );
     } else if (!active && this.closeLayer) {
       this.closeLayer();
       this.closeLayer = null;
@@ -121,14 +124,15 @@ export class CampusShows {
     this.closePicker = null;
     this.picker = p;
     // open, the list has the keys (Esc closes it)
-    if (p) {
-      this.closePicker = this.stage.walk.openLayer("menu", (e) => {
-        if (e.repeat || e.code !== "Escape") return false;
-        this.openPicker(null);
-        return true;
-      });
-    }
+    if (p) this.closePicker = this.stage.walk.openLayer("menu", (e) => this.pickerKey(e));
     this.onPicker?.(p);
+  }
+
+  /** A key while a list is open: Esc closes it. */
+  private pickerKey(e: { code: string; repeat?: boolean }): boolean {
+    if (e.repeat || e.code !== "Escape") return false;
+    this.openPicker(null);
+    return true;
   }
 
   /** The Buds after Snowmelt at its stage (liveShow.ts), started from the gate road's front block of the crowd. */

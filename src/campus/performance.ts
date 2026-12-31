@@ -447,7 +447,7 @@ export class PerformanceSession<P = unknown> {
 
   /** The show's songs to pick from while it plays (L, the bar's Songs): the one picked plays from its start. */
   openSongs(): boolean {
-    if (!this.offersSongs) return false;
+    if (!this.offersSongs || this.confirmingLeave) return false;
     const show = this.show!;
     this.host.showPicker(show.title, this.songItems(show, this.songIndex, (i) => this.show === show && this.play(i)));
     return true;
