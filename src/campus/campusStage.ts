@@ -15,11 +15,13 @@ import { LiveVenue, type VenueHost, type VenueParts } from "../live/liveVenue";
 import type { CastHost, LiveCast } from "../live/liveCast";
 import type { LiveIndex } from "../live/motion";
 import { warmUp } from "../engine/gpuWarmup";
-import { Ground, STEP_UP } from "./ground";
+import { Ground, SKIP, STEP_UP } from "./ground";
 import { loadEmotionData } from "../live/storyBlink";
 import { CampusMember, lodLevel, nearLod } from "./member";
 import { campusCostume, type CampusData, type CampusNpc, type CampusTalk, type TalkOffer } from "./npcs";
 import { TalkStaging } from "./talkStaging";
+import { Occluders, seeThrough } from "./occluders";
+import { TalkCamera, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
 import { CampusPaths } from "./paths";
@@ -191,6 +193,8 @@ export class CampusStage {
   paths: CampusPaths | null = null;
   /** Stage 38's own ground (the walk's from the start, and while a show steps the story ground aside). */
   private stage38Ground: Ground | null = null;
+  /** Stage 38's drawn things its ground leaves out (occluders.ts), for the story's cameras. */
+  private stage38Occluders: Occluders | null = null;
   /** The story's courtyard and gate laid on the campus (port plan item 27), and the versions being laid now. */
   private story: CampusStoryGround | null = null;
   private storyLaying: string | null = null;
@@ -250,6 +254,8 @@ export class CampusStage {
   private placeBefore = CAMPUS_PLACE;
   /** The talk's lines played as the story plays them (motions, faces, voices). */
   private staging = new TalkStaging<Chat>();
+  /** Talks with you through the story's own cameras (talkCamera.ts), where their lines have shots. */
+  private talkCam = new TalkCamera(this.talkCameraHost());
   /** Builds of members under way (counted here: one goes on for someone no longer met, after a switch of who you walk as). */
   private builds = 0;
   private npcCheck = 0;
@@ -419,6 +425,9 @@ export class CampusStage {
     const venue = this.makeVenue(index, base, CAMPUS_PARTS, this.room, {
       loaded: (scene) => {
         this.walkable = this.stage38Ground = new Ground(scene);
+        // (what it leaves out that's drawn: the light strings, glows, for the story's cameras; now, before the venue batches it)
+        const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
+        this.stage38Occluders = Occluders.fromMeshes([scene], (m) => seeThrough(m) && !SKIP.test(path(m)));
         // the schedule's Lunch anchor on this campus (the cafeteria's front; Night's is the dorm door's step as it is)
         const t0 = performance.now();
         this.schedule.cafeteria = cafeteriaFront(scene, this.walkable) ?? this.schedule.cafeteria;
@@ -1000,6 +1009,8 @@ export class CampusStage {
     this.story = null;
     this.stage38Ground?.dispose();
     this.stage38Ground = null;
+    this.stage38Occluders?.dispose();
+    this.stage38Occluders = null;
     roomGround?.dispose();
     this.walkable = null;
     this.roomScene = null;
@@ -1170,6 +1181,7 @@ export class CampusStage {
       wantPair: (a, b) => this.pairTalks.want(a, b),
       placeAt: (at) => this.schedule.placeAt(at.x, at.z),
       overhearing: () => this.walk.top === "walk",
+      storyCamerasHold: () => this.talkCam.holds,
       stager: this.chatStager(),
       nearLod: () => nearLod(this.lowMemory),
       voiceSeconds,
@@ -1291,14 +1303,19 @@ export class CampusStage {
       this.staging.line(0);
     }
     if (!n) {
-      // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked)
+      // the follow camera as it was before the talk (the yaw stays: behind her, now facing where she looked; after the
+      // story's cameras, behind you facing her, where they blend back to)
       if (this.beforeTalk) [this.camPitch, this.camDistance] = this.beforeTalk;
       this.beforeTalk = null;
+      const yaw = this.talkCam.end(this.cameraPose());
+      if (yaw !== null) this.camYaw = yawFromUnity(yaw);
       return;
     }
     const p = this.player, m = n.member;
     if (!p || !m) return;
     this.beforeTalk ??= [this.camPitch, this.camDistance];
+    // the story's cameras where the talk's lines have them, else the walk's talk view
+    if (talk && this.talkCam.begin(this.actor(m), n.data.cid, this.actor(p), p.cid, talk, this.cameraPose())) return;
     this.camYaw = Math.atan2(m.position.x - p.position.x, m.position.z - p.position.z) + TALK_VIEW.turn;
     this.camPitch = TALK_VIEW.pitch;
     this.camDistance = TALK_VIEW.distance;
@@ -1307,6 +1324,58 @@ export class CampusStage {
   /** The talk's line `index` is shown (from the tap or key that shows it). */
   talkLine(index: number) {
     this.staging.line(index);
+    this.talkCam.line(index);
+  }
+
+  /** What the talk camera asks of the walk, in Unity's space (talkCamera.ts: the walk's is x negated). */
+  private talkCameraHost(): TalkCameraHost {
+    return {
+      // (indoors only what faces the head stops it, as the follow camera's sightline)
+      blocked: (a, b) => this.walkable?.sightline(toUnity(b), toUnity(a), this.place !== CAMPUS_PLACE) != null,
+      crowded: (p, r) => !!this.walkable?.near(toUnity(p), r) || this.occluders().some((o) => o.near(toUnity(p), r)),
+      occluded: (face, eye, r) => {
+        let first: number | null = null;
+        for (const o of this.occluders()) {
+          const d = o.before(toUnity(face), toUnity(eye), r);
+          if (d !== null && (first === null || d < first)) first = d;
+        }
+        return first;
+      },
+      floor: (at) => {
+        const y = this.walkable?.floorsUnder(-at.x, at.z, at.y + 0.6, at.y - 0.6)[0];
+        return y === undefined ? null : new THREE.Vector3(at.x, y, at.z);
+      },
+      aspect: () => this.camera.aspect,
+    };
+  }
+
+  /** What the story's cameras see that the walk doesn't walk into, on the campus: stage 38's, the story ground's leaves, the cherry trees. */
+  private occluders(): Occluders[] {
+    if (this.place !== CAMPUS_PLACE) return [];
+    return [this.stage38Occluders, this.story?.occluders ?? null, this.daylight?.blossomOccluders ?? null].filter((o): o is Occluders => o !== null);
+  }
+
+  /** A member as the talk camera moves her (Unity's space). */
+  private actor(m: CampusMember): Actor {
+    return {
+      at: () => toUnity(m.position),
+      yaw: () => yawToUnity(m.yaw),
+      face: (yaw) => (m.wantYaw = yawFromUnity(yaw)),
+      put: (at, yaw) => m.standAt(toUnity(at), yawFromUnity(yaw)),
+    };
+  }
+
+  /** The camera's pose in Unity's space (the talk camera's), and back. */
+  private cameraPose(): CameraPose {
+    return { position: toUnity(this.camera.position), rotation: cameraFromThree(this.camera.quaternion), fov: this.camera.fov };
+  }
+  private setCameraPose(c: CameraPose) {
+    this.camera.position.copy(toUnity(c.position));
+    this.camera.quaternion.copy(cameraToThree(c.rotation));
+    if (this.camera.fov !== c.fov) {
+      this.camera.fov = c.fov;
+      this.camera.updateProjectionMatrix();
+    }
   }
 
   /** The member near enough to talk to, the nearest (null: nobody). */
@@ -1718,7 +1787,15 @@ export class CampusStage {
     // (a show took the camera meanwhile: its view, not the free camera's)
     if (this.freeCam && !this.followEnabled) this.setFreeCam(false);
     if (this.freeCam) this.flyCamera(dt);
-    else if (this.followEnabled) this.placeCamera(dt);
+    else if (this.followEnabled) {
+      this.placeCamera(dt);
+      // (a talk through the story's cameras, or the blend back from one, over the follow camera)
+      if (this.talkCam.active) {
+        const pose = this.cameraPose();
+        this.talkCam.frame(dt, pose);
+        this.setCameraPose(pose);
+      }
+    }
     this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
     this.daylight?.frame(now / 1000, this.camera);

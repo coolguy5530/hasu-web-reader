@@ -10,7 +10,7 @@ import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
  * see-through surfaces (light cones, glows, whatever their names), and the far campus's base plane under everything
  * (y −23, Ground_outfield_base): none of it is something to stand on or bump into.
  */
-const SKIP = /fixture|movingspot|beam|effect|skyeffect|flare|laser|outfield_base/i;
+export const SKIP = /fixture|movingspot|beam|effect|skyeffect|flare|laser|outfield_base/i;
 
 /** How high a step she climbs and how far down one she steps (m); her body's radius (m). */
 export const STEP_UP = 0.45;
@@ -222,6 +222,11 @@ export class Ground {
       return hit.distance;
     }
     return null;
+  }
+
+  /** Whether a surface comes within `r` of `p` (m): a camera's near clip in a wall (the talk camera's). */
+  near(p: THREE.Vector3, r: number): boolean {
+    return this.bvh.closestPointToPoint(p, { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r) !== null;
   }
 
   /** The first surface along the ray from `from` along `dir` (unit) within `far` (m), as a point (the debug mode's teleport). */

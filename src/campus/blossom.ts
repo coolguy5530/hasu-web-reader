@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Occluders } from "./occluders";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createLightbakeMaterial } from "../live/stageLighting";
 import { VenueEffects, type EffectsTimelineJson } from "../live/timelineEffects";
@@ -22,6 +23,8 @@ export class CampusBlossom {
   planted = 0;
   /** Each planted tree: where it stands (the page's x, z) and its sprays' instances in the batch. */
   private planting: { x: number; z: number; ids: number[] }[] = [];
+  /** The trees for the story's cameras, made when first asked for (again after `take`). */
+  private occluding: Occluders | null = null;
 
   constructor() {
     this.group.name = "Cherry trees (stage 33's blossom)";
@@ -89,6 +92,8 @@ export class CampusBlossom {
       if (inside) taken.add(i);
       for (const id of t.ids) this.trees?.setVisibleAt(id, !inside);
     });
+    this.occluding?.dispose();
+    this.occluding = null;
     if (this.petals) this.petals.hidden = taken.size ? (path) => taken.has(Number(path.split("/")[1])) : null;
   }
 
@@ -100,6 +105,13 @@ export class CampusBlossom {
     this.group.visible = on;
   }
 
+  /** The trees as they stand (not those taken), for the story's cameras (occluders.ts); null while they're down. */
+  get occluders(): Occluders | null {
+    if (!this.group.visible || !this.trees) return null;
+    this.occluding ??= Occluders.fromMeshes([this.trees], () => true);
+    return this.occluding;
+  }
+
   /** The petals at the walk's time `t` (s), facing this frame's camera. */
   frame(t: number, camera: THREE.Camera) {
     if (!this.group.visible || !this.petals) return;
@@ -108,6 +120,7 @@ export class CampusBlossom {
   }
 
   dispose() {
+    this.occluding?.dispose();
     this.petals?.dispose();
     this.trees?.dispose();
     (this.trees?.material as THREE.Material | undefined)?.dispose();

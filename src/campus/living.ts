@@ -117,6 +117,8 @@ export interface LivingHost {
   placeAt(at: Point): CampusPlace | null;
   /** Whether an overheard chat may show (on the walk, no talk, list or map open). */
   overhearing(): boolean;
+  /** Whether the story's cameras hold the talk (talkCamera.ts): its turns are theirs, not the walk's. */
+  storyCamerasHold?(): boolean;
   /** What plays the chats near you (absent: they pass silently, a line every CHAT_LINE_S), and how near is near (m). */
   stager?: ChatStager;
   nearLod?(): number;
@@ -250,7 +252,7 @@ export class CampusLiving {
     // the one you talk to: out of her chat (both wait a little before chatting again), stopped, facing you
     const talking = this.host.talking(), you = this.host.player();
     if (talking) this.startTalk(talking);
-    if (talking?.member && you) {
+    if (talking?.member && you && !this.host.storyCamerasHold?.()) {
       const m = talking.member;
       m.wantSpeed = 0;
       m.wantYaw = Math.atan2(you.x - m.position.x, you.z - m.position.z);
