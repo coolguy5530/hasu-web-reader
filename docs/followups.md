@@ -389,16 +389,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   track B's item 9 part 2 (the Unity walk's `TalkStaging.BeginChat` / `ChatAt` / `HearChat` / `EndChat`: both members'
   motions and story faces on the chat's own clock, no tears, the heard chat's voice from its speaker and louder as you
   near). Part 1 (tears, blush, seated motions left out: #770) and part 2 (#846, 2026-12-30) are in.
-- **hasu-campus: the seated and walking words** (#781) (2026-12-30, the user: "in hasu campus too"): the site's are in
-  `src/campus/standingWords.ts` (#780: 着座, 座る, 座り, 座ったまま, に座って but not に座っている人; 歩 but not 一歩 or 二歩;
-  走, 駆け; 寝, 仰向け, うつぶせ). hasu-campus's Unity `TalkStaging.Standing`, `make_campus_npcs.py`'s `NOT_STANDING` and
-  its row still have 着座, 歩, 走, 座る, 寝; a hasu-campus session changes them (and regenerates the data). Since #878
-  (2026-12-30, the user's OK, hasu-campus #208) the site also has 倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕 and 膝上: hasu-campus
-  needs those too (a note for its session went with #878). Since #881 (2026-12-30, the user's words) also 転倒, 転ぶ,
-  転ん, 大の字, 上半身を起こ, 肩に頭を乗せ, 膝立ち and 膝をつ (thirteen motions), but Kosuzu's 小鈴アイドルステップから転ぶ
-  (mot_00_90180, 90181) plays anyway, Sayaka catching her (#898, by id); for hasu-campus too. Not decided: 尻もち
-  (04571, 04652, 07163), the plank (50220–50228), squats (しゃがみ), and motions that follow a left-out one (06831, 50226,
-  07333); none is cued in today's talks.
 - **Performances on the campus** (#409) (2026-12-22, phase 4): The Buds in place on stage 38 is in (2026-12-30, the
   three.js port's items 10–14: #763, #772, #773, #776, #778), and the twenty hall and off-campus concerts (item 23:
   #819, #824, #826); left: With×MEETS streams in their rooms;
