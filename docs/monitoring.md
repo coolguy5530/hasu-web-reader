@@ -394,5 +394,5 @@ page. Keep IPs out of issues and the repo (they're public).
 - **After the move off GCS** (2026-12-30/31, #753, #755), measured from usage on 2026-12-31: the CDN fell to under 1 GB
   per 6 h (old tabs), the bucket's remaining reads were the mirror's, in-region and free. What GCP still costs: Cloud
   Run, the source material in Coldline (~557 GB, about $4 a month), `campus-web/` (a few GB, Standard) and
-  `gs://hasu-archive-docs`'s public downloads (2–4 GB a day of docs images, about $10 a month; not moved). Roughly
-  $15–20 a month, inside the $50 budget; R2 bills separately (storage ~$1 a month, reads and writes within the free tier).
+  `gs://hasu-archive-docs`'s public downloads (2–4 GB a day of docs images, about $10 a month; moved to R2 the same day,
+  #962, so only links from outside the repo and GitHub still reach it). Roughly $5–10 a month, inside the $50 budget; R2 bills separately (storage ~$1 a month, reads and writes within the free tier).

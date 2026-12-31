@@ -362,9 +362,9 @@ owned card's page and the card popup have a 解放 section, and its button opens
 **The look.** Built first on 2026-12-21 (draft PR #379) as the game's own `TPopupTrainingLimitBreak`, its sprites at
 its prefab's rects; the user held it back ("it looks a little weird, the game menu UI against our UI", #381). On
 2026-12-25 the user picked from three mock-ups in the site's look
-([A](https://storage.googleapis.com/hasu-archive-docs/docs/media/issue381-sheet-a.png): a section and a dialog laid out
-as the game's popup; [B](https://storage.googleapis.com/hasu-archive-docs/docs/media/issue381-sheet-b.png): the breaks
-as steps picked in place, no popup; [C](https://storage.googleapis.com/hasu-archive-docs/docs/media/issue381-sheet-c.png):
+([A](https://assets.hasu-archive.com/docs/media/issue381-sheet-a.png): a section and a dialog laid out
+as the game's popup; [B](https://assets.hasu-archive.com/docs/media/issue381-sheet-b.png): the breaks
+as steps picked in place, no popup; [C](https://assets.hasu-archive.com/docs/media/issue381-sheet-c.png):
 one line and a sheet with a slider): **A**. So the game's functions and numbers, in the site's tokens (docs/ui.md): the
 `surface` dialog (a sheet from the bottom on a phone), `action-gradient` on the filled 解放, the warning in amber. Of the
 game's pictures only the gauge's notes stay.

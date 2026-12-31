@@ -491,7 +491,7 @@ Measured the same way after the change, over ±5 s skips, Play after 1–30 s pa
 the picture was ahead of the audio by 0 ms and stepped back 0 times in every case. It started 119–206 ms after the key
 with the default buffer, 520–660 ms with the large one, and 45–628 ms with the CPU slowed 4× (two default-buffer skips
 fell back to the 300 ms rule there). Steady playback is unchanged: 300 frames, none still or backwards, 9 ms behind the
-audio, as on `main`. [Video, before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/seek-stutter-before-after.mp4)
+audio, as on `main`. [Video, before and after](https://assets.hasu-archive.com/docs/media/seek-stutter-before-after.mp4)
 (the large buffer, 48:20). Safari, iOS browsers and Firefox weren't measured (Playwright's WebKit is killed at launch
 on this Mac): there the hold ends once `currentTime` has moved 20 ms at a steady pace. `--mute-audio` runs can't show
 any of this: muted, the audio's clock runs at once.
@@ -1847,7 +1847,7 @@ at the ±0.35 rad clamp and the eyes looked to one side). The live timelines fro
   partial one lacks, and the plain floor view (where tracks don't apply) look as the rest; where a track exists it
   writes the same values. An inference for the lives the dump lacks, approved on seeing it: without it, Kozue in Trick &
   Cute (fes-20231030, 905–907 s, arms raised over a tipped-back head) had a hard painted shadow across her mouth and
-  under her bangs ([before and after](https://storage.googleapis.com/hasu-archive-docs/docs/media/live-concert-face-shadow-2026-12-19.png);
+  under her bangs ([before and after](https://assets.hasu-archive.com/docs/media/live-concert-face-shadow-2026-12-19.png);
   the broadcast has the curtain closed there, and no close-ups once it opens). Body,
   skin and hair tracks vary by song and aren't inferred. With×MEETS rooms (no timelines) keep the materials' values.
 - **Avatar tracks** (CharacterLighting): `AvatarRendererTrack.useAvatarPartsSelector` picks either
@@ -3260,10 +3260,10 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
     (`MeshClothSim.captureBuildPose`, a second rotation fit for draped particles). Kept whole, that relief still stood
     the panel up (its layers sit several centimetres over the skirt under them); the user picked a quarter of it
     (`DRAPE_RELIEF`) from renders at 1, ½, ¼ and 0
-    ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-relief.jpg)). With nothing draped
+    ([sheet](https://assets.hasu-archive.com/docs/media/skirt-pleats-relief.jpg)). With nothing draped
     the drawing takes the game's path unchanged (Tsuzuri standing: 0 of 810,000 pixels differ). Before and after,
     Tsuzuri's link and Sayaka's `3001103209` seated:
-    [sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/skirt-pleats-before-after.jpg). Bone
+    [sheet](https://assets.hasu-archive.com/docs/media/skirt-pleats-before-after.jpg). Bone
     cloth isn't draped: laid down, a bone skirt's skin between its chains cut into the thighs (`3019102201` seated: render
     vertices inside a leg collider 159 → 257, up to 8 cm deep; Ceras `3024105201` 0 → 37), and `3019102201`'s skirt
     already collides by its links (MagicaCloth's edge mode, between chains too), so no setting is left to keep that skin
@@ -3276,7 +3276,7 @@ beta-slice fixes (seated drape, shared GLBs, LiveVenue rooms, shots following da
       none of its moving particles is ahead of the hips between the knees and the lap. Each was rendered seated
       (`mot_00_20940`, `mot_00_20440`, held at 5 s) with the drape on and off (dev `?drape=0`) and measured on its own
       leg colliders. Draped, the cardigan's front stood out flat over the lap like a lid
-      ([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
+      ([sheet](https://assets.hasu-archive.com/docs/media/drape403-cardigan.jpg)); `2004104305`'s shirt
       moved at most 3.4 cm (clearance over the thighs median 1.1 → 1.2 cm) and `2007901101`'s not at all; the tailcoat's
       front flaps lifted off the lap (up to 5.7 cm; vertices inside a leg collider 13 → 20). So a cloth's front has to
       reach a tenth of the way down the thighs (`DRAPE_HEM`); the shortest skirt's reaches 13% (`3021102203`). Its

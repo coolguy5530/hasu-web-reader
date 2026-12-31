@@ -50,8 +50,10 @@ from pathlib import Path
 GCS_BUCKET = os.environ.get("GCS_BUCKET", "hasu-archive-assets")
 R2_BUCKET = os.environ.get("R2_BUCKET", "hasu-archive-assets")
 R2_ACCOUNT_ID = os.environ.get("R2_ACCOUNT_ID", "657159fc022e92ebe71bbdd3cb483b8c")
-# the only served folder still uploaded to GCS (#755)
-PREFIXES = ("campus-web/",)
+# the only served folder still uploaded to GCS (#755); MIRROR_PREFIXES overrides it for a one-off copy from another bucket
+# (GCS_BUCKET), e.g. the docs media's move (#962): `gcloud run jobs execute hasu-campus-sync
+# --update-env-vars=GCS_BUCKET=hasu-archive-docs,MIRROR_PREFIXES=docs/`
+PREFIXES = tuple(p for p in os.environ.get("MIRROR_PREFIXES", "campus-web/").split(",") if p)
 HEADERS = ("ContentType", "ContentEncoding", "CacheControl", "ContentDisposition", "ContentLanguage")
 BIG = 64 << 20  # files above this are copied two at a time at most (held in memory while uploaded)
 # written last in a run: pointers other files are found through (the campus walk's build id), so a page never reads one

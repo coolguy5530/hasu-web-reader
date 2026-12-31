@@ -97,7 +97,7 @@ The live viewer's karaoke keeps **Inter**, at weight 600, for romaji (and draws 
 not the site's Poppins. #260 had moved it to Poppins Black (900), whose counters (a, e, o) close up under the karaoke's
 thick outline; before #260 it drew Inter 700 (it asked for 900, but `live.html` loaded Inter only to 700). The user
 picked Inter 600 from a comparison of Poppins 900 and Inter 700/600/500 in the viewer on 2026-12-19
-([sheet](https://storage.googleapis.com/hasu-archive-docs/docs/media/karaoke-font-sheet-zoom.png)). `live.html`
+([sheet](https://assets.hasu-archive.com/docs/media/karaoke-font-sheet-zoom.png)). `live.html`
 loads Inter 600 only, and Noto Sans JP 600 for the kana (the site uses 400 and 500). Nothing in the DOM uses Inter 600 or Noto Sans JP 600, so the canvas asks for its mode's face on
 its first draw, drops its cached line bitmaps when a web font finishes loading and repaints, paused too, so lines drawn
 in the fallback are redrawn; the MP4 export waits for the face (and kana's glyph slices) before its first frame
