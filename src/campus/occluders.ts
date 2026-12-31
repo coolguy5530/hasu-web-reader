@@ -13,6 +13,7 @@ export class Occluders {
   private geometry: THREE.BufferGeometry;
   private sphere = new THREE.Sphere();
   private ray = new THREE.Ray();
+  private scratch = new THREE.Vector3();
   readonly triangles: number;
 
   /** From triangle soups in world space (each its positions, and its indices, or none: three vertices a triangle). */
@@ -44,7 +45,8 @@ export class Occluders {
    */
   static fromMeshes(roots: THREE.Object3D[], pick: (mesh: THREE.Mesh) => boolean): Occluders | null {
     const parts: { positions: Float32Array; indices: Uint32Array | null }[] = [];
-    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && shown(o.parent));
+    // (shown under its root: whether the root's own parents show is the caller's, which may ask while they're hidden)
+    const shown = (o: THREE.Object3D | null): boolean => !o || (o.visible && (roots.includes(o) || shown(o.parent)));
     const v = new THREE.Vector3(), m = new THREE.Matrix4();
     const soup = (g: THREE.BufferGeometry, world: THREE.Matrix4, start = 0, count = Infinity) => {
       const pos = g.getAttribute("position");
@@ -86,7 +88,7 @@ export class Occluders {
 
   /** The first one on the line from `from` to `to`: its distance from `from`, or null (the follow camera's, in front of the leaves). */
   hit(from: THREE.Vector3, to: THREE.Vector3): number | null {
-    const d = to.clone().sub(from);
+    const d = this.scratch.copy(to).sub(from);
     const far = d.length();
     if (far < 1e-6) return null;
     this.ray.set(from, d.divideScalar(far));

@@ -13,7 +13,7 @@ test("seated, walking, running and lying are left out", () => {
     // (#208: falling or lying down, a lap)
     "ベッドに倒れ込む", "ベッドに倒れ込んだまま顔を上げる", "床に倒れる", "ゴールして倒れこむ", "横に倒れたところからゴロゴロする",
     "膝枕を受け入れる体勢", "タブレットを膝上に下ろす／22521の続き",
-    // (falls, spread-eagle, a head on the next one's shoulder, kneeling: the user, 2026-12-31)
+    // (falls, spread-eagle, a head on the next one's shoulder, kneeling: the user, 2026-12-30)
     "バランスを崩して転倒", "ジャンプから転倒", "回転ジャンプを試みて転ぶ1", "特殊転ぶ", "小鈴アイドルステップから転ぶ",
     "横から大の字になる", "大の字から上半身を起こす", "上半身を起こした姿勢のまま手を顎下に持ってくる", "隣の人の肩に頭を乗せる",
     "覗き込む膝立ち慈", "膝をついて床を叩く",
