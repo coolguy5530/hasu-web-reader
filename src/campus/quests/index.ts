@@ -48,6 +48,8 @@ export {
 } from "./progress.ts";
 
 export {
+  applyQuestEnvironment,
+  questEnvironmentTarget,
   questPartListItems,
   questStepListItems,
   readerStepLink,
@@ -59,6 +61,8 @@ export {
   turnBackgroundAssetPath,
   turnEnglishText,
   turnVoiceAssetPath,
+  type QuestEnvironmentController,
+  type QuestEnvironmentTarget,
   type QuestPartListOptions,
   type QuestStepActionState,
   type QuestStepListOptions,

@@ -7,7 +7,6 @@ import type { KeyLike, WalkState } from "../walkState";
 import type { QuestPart, QuestStep } from "./model";
 import {
   readerStepLink,
-  stepPlaceLabel,
   turnBackgroundAssetPath,
   turnEnglishText,
   turnVoiceAssetPath,
@@ -154,14 +153,14 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
   const bgSrc = bgPath ? assetUrl(bgPath) : null;
   const showBg = bgSrc && bgFailed !== bgSrc;
   const enText = turnEnglishText(turn);
-  const placeLabel = stepPlaceLabel(step);
+  const stepTitle = `${part.partTitleJp || part.partTitleEn}  ·  Step ${step.index + 1} / ${part.steps.length}`;
   const textBox: CSSProperties = { maxWidth: u(WINDOW.width) };
 
   return (
     <div
       className={`fixed inset-0 z-20 bg-ink [container-type:size] ${last ? "" : "cursor-pointer"}`}
       role="dialog"
-      aria-label={placeLabel || part.partTitleJp || part.partTitleEn}
+      aria-label={stepTitle}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={() => next()}
     >
@@ -177,8 +176,7 @@ export function QuestScene2D({ part, scenario, step, walk, touch, onComplete, on
       <div className="pointer-events-none absolute inset-x-0 top-0 flex items-center justify-between gap-3 bg-gradient-to-b from-black/60 to-transparent px-[max(0.75rem,env(safe-area-inset-left))] py-[max(0.75rem,env(safe-area-inset-top))] pr-[max(0.75rem,env(safe-area-inset-right))]">
         <div className="min-w-0 truncate rounded-full bg-black/55 px-3.5 py-1.5 text-xs text-white/90 backdrop-blur-sm">
           <span className="font-jp" lang="ja">
-            {part.partTitleJp || part.partTitleEn}
-            {placeLabel ? `  ·  ${placeLabel}` : ""}
+            {stepTitle}
           </span>
         </div>
         <button

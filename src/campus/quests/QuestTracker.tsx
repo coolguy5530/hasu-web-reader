@@ -67,10 +67,10 @@ export function QuestTracker({
           </div>
 
           <div className="min-w-0">
-            <p className="truncate font-jp text-sm font-medium text-white" lang="ja">
+            <p className="truncate text-sm font-medium text-white">
               {stepObjectiveText(step)}
             </p>
-            {subPlace && <p className="truncate text-xs text-white/70">{subPlace}</p>}
+            {subPlace && <p className="truncate font-jp text-xs text-white/70" lang="ja">{subPlace}</p>}
           </div>
 
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">

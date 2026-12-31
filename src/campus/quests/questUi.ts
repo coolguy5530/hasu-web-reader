@@ -1,12 +1,14 @@
 import { placeOf } from "../places.ts";
 import type { ListItem } from "../lists/CampusList.tsx";
+import type { DaySlot } from "../schedule.ts";
+import type { Season } from "../season.ts";
 import type { DialogueTurn } from "../../types/scenario.ts";
 import type { StoryIndexSeries } from "../../types/storyIndex.ts";
 import type { QuestChapterDescriptor, QuestPart, QuestPlaceReach, QuestStep } from "./model.ts";
 import { completedStepCount, isPartCompleted, isStepCompleted, type QuestProgress } from "./progress.ts";
 
 /**
- * Pure formatting, action-state, reader-link and `CampusList` item builders for M8 story quests.
+ * Pure formatting, action-state, environment-target, reader-link and `CampusList` item builders for M8 story quests.
  * Zero DOM/React/Three.js runtime imports so `quests.test.mjs` exercises everything directly in Node.
  */
 
@@ -14,24 +16,22 @@ const EN_TRANSLATION_ORDER = ["en_curated", "en_riimuda", "en_idolst", "en_hasuk
 const BLANK_BG_ID = "story_bg_image_000";
 
 /**
- * Verbatim place label for a step, strictly from the game's data:
- * 1. `step.bgNote` (verbatim script comment from the scenario), if present.
- * 2. `placeOf(step.placeId)?.ja ?? placeOf(step.placeId)?.en` for mapped Track E places.
- * 3. `""` for unmapped 2D steps without a `bgNote` (never invents a name).
+ * Player-facing place label for a step (English-primary, matching `CampusList` / `places.ts`).
+ * Never exposes internal scenario-writer `bgNote` comments:
+ * - Mapped 3D steps (`step.placeId != null`): `placeOf(step.placeId)?.en`.
+ * - Unmapped 2D steps (`step.mode === "2d"`): `""` (never invents a place name).
  */
 export function stepPlaceLabel(step: QuestStep): string {
-  if (step.bgNote) return step.bgNote;
-  const place = placeOf(step.placeId);
-  if (place) return place.ja ?? place.en;
-  return "";
+  if (step.mode === "2d" || !step.placeId) return "";
+  return placeOf(step.placeId)?.en ?? "";
 }
 
-/** Secondary English place name from `places.ts` when distinct from `stepPlaceLabel(step)`, else null. */
+/** Secondary Japanese place name from `places.ts` for mapped 3D steps when distinct from `.en`, else null. */
 export function stepPlaceSubLabel(step: QuestStep): string | null {
+  if (step.mode === "2d" || !step.placeId) return null;
   const place = placeOf(step.placeId);
-  if (!place) return null;
-  const primary = stepPlaceLabel(step);
-  return place.en && place.en !== primary ? place.en : null;
+  if (!place?.ja || place.ja === place.en) return null;
+  return place.ja;
 }
 
 /** Display name for a step, falling back to a caller-provided neutral label (e.g. part label) without inventing names. */
@@ -41,12 +41,8 @@ export function stepDisplayName(step: QuestStep, fallbackLabel = ""): string {
 
 /** Concise objective text shown in `QuestTracker`: "Go to <place>" for 3D steps or "Play scene" for 2D steps. */
 export function stepObjectiveText(step: QuestStep): string {
-  const label = stepPlaceLabel(step);
-  if (step.mode === "2d") {
-    return label ? `Play scene · ${label}` : "Play scene";
-  }
-  const place = placeOf(step.placeId);
-  const name = label || place?.en || "";
+  if (step.mode === "2d") return "Play scene";
+  const name = stepPlaceLabel(step);
   if (step.placeReach === "list") {
     return name ? `Go to ${name} (Places)` : "Go to place (Places)";
   }
@@ -66,6 +62,70 @@ export function stepActionState(step: QuestStep): QuestStepActionState {
     return { kind: "play2d", buttonLabel: "Play scene", canPlayNow: true, reach: null };
   }
   return { kind: "walk3d", buttonLabel: "Read in Story Reader", canPlayNow: false, reach: step.placeReach };
+}
+
+export interface QuestEnvironmentTarget {
+  readonly playerCid: number;
+  readonly season: Season;
+  readonly daySlot: DaySlot;
+}
+
+/**
+ * Target walk player, campus month, and daytime slot when starting a quest chapter (user-approved autoswitch):
+ * Chapter 1 (103期 April) switches to Kaho (`1031`), April (`"Spring"` — cherry blossom, no snow),
+ * and daytime (`"Lunch"`, whose `moodOf("Lunch")` is `"Day"` in `daylightLook.ts`).
+ */
+export function questEnvironmentTarget(
+  chapter: Pick<QuestChapterDescriptor, "month" | "playerCid">,
+): QuestEnvironmentTarget {
+  const season: Season =
+    chapter.month === "April"
+      ? "Spring"
+      : chapter.month === "March"
+        ? "SpringMar"
+        : chapter.month === "June"
+          ? "EarlySummer"
+          : chapter.month === "October"
+            ? "Autumn"
+            : chapter.month === "February"
+              ? "WinterFeb"
+              : "WinterDec";
+  return {
+    playerCid: chapter.playerCid,
+    season,
+    daySlot: "Lunch",
+  };
+}
+
+export interface QuestEnvironmentController {
+  busy?: boolean;
+  playingCid?: number;
+  setSeason?: (season: Season) => void;
+  setPinnedSlot?: (slot: DaySlot | null) => void;
+  walkAs?: (cid: number) => void;
+}
+
+/** Apply a quest's target season, daytime slot, and player character safely (respecting `busy` and current player). */
+export function applyQuestEnvironment(
+  target: QuestEnvironmentTarget,
+  env: QuestEnvironmentController,
+): { switchedSeason: boolean; switchedClock: boolean; switchedPlayer: boolean } {
+  let switchedSeason = false;
+  let switchedClock = false;
+  let switchedPlayer = false;
+  if (!env.busy && env.setSeason) {
+    env.setSeason(target.season);
+    switchedSeason = true;
+  }
+  if (env.setPinnedSlot) {
+    env.setPinnedSlot(target.daySlot);
+    switchedClock = true;
+  }
+  if (!env.busy && env.walkAs && env.playingCid !== target.playerCid) {
+    env.walkAs(target.playerCid);
+    switchedPlayer = true;
+  }
+  return { switchedSeason, switchedClock, switchedPlayer };
 }
 
 /**

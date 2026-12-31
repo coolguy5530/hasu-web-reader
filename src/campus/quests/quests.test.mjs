@@ -4,6 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { CAMPUS, placeOf } from "../places.ts";
+import { CampusCalendar, dressingOf } from "../season.ts";
+import { CampusSchedule } from "../schedule.ts";
+import { moodOf } from "../daylightLook.ts";
 import {
   BG_TO_PLACE,
   CHAPTER_1_PLAYER_CID,
@@ -14,6 +17,7 @@ import {
   SET_TO_PLACE,
   abandonQuest,
   advanceStep,
+  applyQuestEnvironment,
   buildQuestPart,
   clearQuestProgress,
   completePart,
@@ -30,6 +34,7 @@ import {
   jumpToStep,
   loadQuestProgress,
   parseScenarioToQuestSteps,
+  questEnvironmentTarget,
   questPartListItems,
   questStepListItems,
   readChapterMetadataFromIndex,
@@ -936,16 +941,18 @@ test("synthetic cutaway folding: sandwich <=3t folds, >=4t stays separate, tiny 
 
 // ---------------------------------------------------------------- questUi.ts pure helpers
 
-test("questUi: verbatim step labels, objectives, action states, and reader links (zero invented names)", () => {
+test("questUi: player-facing labels use places.ts (English primary / Japanese sub) and never leak internal bgNote", () => {
   const part1 = chapter1Parts[0].folded;
   const part2 = chapter1Parts[1].folded;
   const part3 = chapter1Parts[2].folded;
 
-  // 2D step with verbatim bgNote (bus)
+  // 2D step whose raw QuestStep carries an internal bgNote ("市内バス車内（朝）") -> NEVER exposed in UI!
   const busStep = part1.steps[3];
-  assert.equal(stepPlaceLabel(busStep), "市内バス車内（朝）");
+  assert.equal(busStep.bgNote, "市内バス車内（朝）", "raw metadata remains on QuestStep");
+  assert.equal(stepPlaceLabel(busStep), "");
   assert.equal(stepPlaceSubLabel(busStep), null);
-  assert.equal(stepObjectiveText(busStep), "Play scene · 市内バス車内（朝）");
+  assert.equal(stepDisplayName(busStep, "PART 1"), "PART 1");
+  assert.equal(stepObjectiveText(busStep), "Play scene");
   assert.deepEqual(stepActionState(busStep), {
     kind: "play2d",
     buttonLabel: "Play scene",
@@ -953,17 +960,18 @@ test("questUi: verbatim step labels, objectives, action states, and reader links
     reach: null,
   });
 
-  // Unmapped 2D step without bgNote (Part 1 step 5, story_bg_image_048) -> empty label, never invented!
+  // Unmapped 2D step without bgNote (Part 1 step 5, story_bg_image_048) -> empty label, "Play scene"
   const unlabelled2d = part1.steps[5];
   assert.equal(stepPlaceLabel(unlabelled2d), "");
   assert.equal(stepDisplayName(unlabelled2d, "PART 1"), "PART 1");
   assert.equal(stepObjectiveText(unlabelled2d), "Play scene");
 
-  // Mapped 3D door step with bgNote (classroom_day)
+  // Mapped 3D door step with raw bgNote ("教室朝") -> uses places.ts English primary + Japanese sub, NOT bgNote!
   const classStep = part1.steps[11];
-  assert.equal(stepPlaceLabel(classStep), "教室朝");
-  assert.equal(stepPlaceSubLabel(classStep), "Classroom");
-  assert.equal(stepObjectiveText(classStep), "Go to 教室朝");
+  assert.equal(classStep.bgNote, "教室朝", "raw metadata remains on QuestStep");
+  assert.equal(stepPlaceLabel(classStep), "Classroom");
+  assert.equal(stepPlaceSubLabel(classStep), "教室");
+  assert.equal(stepObjectiveText(classStep), "Go to Classroom");
   assert.deepEqual(stepActionState(classStep), {
     kind: "walk3d",
     buttonLabel: "Read in Story Reader",
@@ -971,7 +979,13 @@ test("questUi: verbatim step labels, objectives, action states, and reader links
     reach: "door",
   });
 
-  // Mapped 3D Places-list step without bgNote (ppadv111_bath -> places.ts en "Bath", reach "list")
+  // Mapped 3D door step with raw bgNote ("背景　寮エントランス") -> uses places.ts ("Dormitory entrance" / "寮玄関")
+  const dormStep = part1.steps[10];
+  assert.equal(stepPlaceLabel(dormStep), "Dormitory entrance");
+  assert.equal(stepPlaceSubLabel(dormStep), "寮玄関");
+  assert.equal(stepObjectiveText(dormStep), "Go to Dormitory entrance");
+
+  // Mapped 3D Places-list step without bgNote (ppadv111_bath -> places.ts en "Bath", no ja, reach "list")
   const bathStep = part3.steps[8];
   assert.equal(stepPlaceLabel(bathStep), "Bath");
   assert.equal(stepPlaceSubLabel(bathStep), null);
@@ -983,11 +997,11 @@ test("questUi: verbatim step labels, objectives, action states, and reader links
     reach: "list",
   });
 
-  // Mapped 3D door step without bgNote (Part 2 Kaho's room -> places.ts ja/en)
+  // Mapped 3D door step without bgNote (Part 2 Kaho's room -> places.ts English primary / Japanese sub)
   const kahoRoom = part2.steps[7];
-  assert.equal(stepPlaceLabel(kahoRoom), "花帆の部屋");
-  assert.equal(stepPlaceSubLabel(kahoRoom), "Kaho's room");
-  assert.equal(stepObjectiveText(kahoRoom), "Go to 花帆の部屋");
+  assert.equal(stepPlaceLabel(kahoRoom), "Kaho's room");
+  assert.equal(stepPlaceSubLabel(kahoRoom), "花帆の部屋");
+  assert.equal(stepObjectiveText(kahoRoom), "Go to Kaho's room");
 
   // readerStepLink matches npcs.ts ?story=<slug>&line=<1-based>
   assert.equal(readerStepLink("103-ep1-part1", 0, { baseUrl: "/" }), "/?story=103-ep1-part1&line=1");
@@ -1053,12 +1067,67 @@ test("questUi: turn English text, background URL, voice URL, and CampusList buil
   assert.equal(stepItems[0].chip, "Done");
   assert.equal(stepItems[3].on, true);
   assert.equal(stepItems[3].chip, "Current");
-  assert.match(stepItems[3].label, /市内バス車内（朝）/);
+  // 2D bus step never leaks internal bgNote ("市内バス車内（朝）"); uses neutral "Step 4"
+  assert.equal(stepItems[3].label, "Step 4");
   assert.match(stepItems[3].sub, /2D scene/);
-  // Unlabelled step 5 has neutral "Step 6" label without inventing a place name
   assert.equal(stepItems[5].label, "Step 6");
+  // 3D classroom step shows English primary + Japanese sub from places.ts
+  assert.equal(stepItems[11].label, "12. Classroom");
+  assert.match(stepItems[11].sub, /教室/);
   stepItems[7].pick();
   assert.equal(jumped, 7);
   stepItems[stepItems.length - 1].pick();
   assert.equal(wentBack, true);
 });
+
+test("questUi: Chapter 1 autoswitch targets Kaho (1031), April (Spring), and daytime (Lunch -> Day mood)", () => {
+  const target = questEnvironmentTarget(CHAPTER_1_QUESTS);
+  assert.deepEqual(target, { playerCid: 1031, season: "Spring", daySlot: "Lunch" });
+  assert.equal(dressingOf(target.season), "Spring");
+  assert.equal(moodOf(target.daySlot), "Day");
+
+  // Applies cleanly to real CampusCalendar + CampusSchedule and calls walkAs when playing someone else
+  const calendar = new CampusCalendar();
+  const schedule = new CampusSchedule();
+  schedule.setPinned("Night");
+  assert.equal(calendar.season, "WinterDec");
+  assert.equal(schedule.slot, "Night");
+
+  const switchedTo = [];
+  const res1 = applyQuestEnvironment(target, {
+    busy: false,
+    playingCid: 1032, // Sayaka
+    setSeason: (s) => calendar.setSeason(s),
+    setPinnedSlot: (slot) => schedule.setPinned(slot),
+    walkAs: (cid) => switchedTo.push(cid),
+  });
+  assert.deepEqual(res1, { switchedSeason: true, switchedClock: true, switchedPlayer: true });
+  assert.equal(calendar.season, "Spring");
+  assert.equal(schedule.slot, "Lunch");
+  assert.deepEqual(switchedTo, [1031]);
+
+  // Already walking as Kaho (1031) -> skips redundant walkAs
+  const res2 = applyQuestEnvironment(target, {
+    busy: false,
+    playingCid: 1031,
+    setSeason: (s) => calendar.setSeason(s),
+    setPinnedSlot: (slot) => schedule.setPinned(slot),
+    walkAs: (cid) => switchedTo.push(cid),
+  });
+  assert.deepEqual(res2, { switchedSeason: true, switchedClock: true, switchedPlayer: false });
+  assert.deepEqual(switchedTo, [1031]);
+
+  // While walk.busy -> skips season & walkAs cleanly without throwing
+  const calendarBusy = new CampusCalendar();
+  const res3 = applyQuestEnvironment(target, {
+    busy: true,
+    playingCid: 1032,
+    setSeason: (s) => calendarBusy.setSeason(s),
+    setPinnedSlot: (slot) => schedule.setPinned(slot),
+    walkAs: (cid) => switchedTo.push(cid),
+  });
+  assert.deepEqual(res3, { switchedSeason: false, switchedClock: true, switchedPlayer: false });
+  assert.equal(calendarBusy.season, "WinterDec");
+  assert.deepEqual(switchedTo, [1031]);
+});
+

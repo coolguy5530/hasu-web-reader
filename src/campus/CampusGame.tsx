@@ -22,7 +22,7 @@ import { BookOpen, Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
 import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
 import { useQuest } from "./quests/useQuest";
-import { questPartListItems, questStepListItems } from "./quests/questUi";
+import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, questStepListItems } from "./quests/questUi";
 import { QuestTracker } from "./quests/QuestTracker";
 import { QuestScene2D } from "./quests/QuestScene2D";
 
@@ -281,6 +281,18 @@ export default function CampusGame() {
           loadedParts: quest.loadedParts,
           onSelectPart: (slug) => {
             setScene2d(false);
+            applyQuestEnvironment(questEnvironmentTarget(quest.chapter), {
+              busy: s.walk.busy,
+              playingCid: playing,
+              setSeason: (season) => s.calendar.setSeason(season),
+              setPinnedSlot: s.clock
+                ? (slot) => {
+                    s.clock?.setPinned(slot);
+                    setClockText(s.schedule.chipText);
+                  }
+                : undefined,
+              walkAs: (cid) => void walkAs(cid),
+            });
             void quest.startQuest(slug);
             setList(null);
           },
