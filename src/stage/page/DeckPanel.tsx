@@ -1,12 +1,12 @@
 import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
+import { Check, ChevronRight, Copy, Pencil, Plus, Star, Trash2, Wand2 } from "lucide-react";
 import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, CLOSED, isFree, sideSlots } from "../library";
 import { CardPicker } from "./CardPicker";
 import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
-import { CardFace, Words, facesReady, figureUrl, loadFaces, rarityName } from "./parts";
+import { CardFace, Sheet, Words, facesReady, figureUrl, loadFaces, rarityName } from "./parts";
 import { PillView } from "../../components/LoadingPill";
 import { en } from "../english";
 
@@ -49,6 +49,108 @@ function Figure({ series }: { series: number }) {
   );
 }
 
+/**
+ * The deck's members as the game's deck screens lay them out (above). `onTap` a card or an empty place; `chosen` is the card the
+ * ace popup has picked (DeckCharaView's ImageChoice), and an empty place can't be tapped there.
+ */
+function DeckGrid({ lib, term, slots, ace, chosen, disabled = false, className = "", onTap }: {
+  lib: Library;
+  term: number;
+  slots: DeckSlot[];
+  ace: number;
+  chosen?: number;
+  disabled?: boolean;
+  className?: string;
+  onTap: (chara: number, place: 1 | 2 | 3, id: number) => void;
+}) {
+  const byId = useMemo(() => new Map(lib.cards.cards.map((c) => [c.id, c])), [lib]);
+  const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
+  const slot = (chara: number): DeckSlot => slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
+  const cost = (id: number) => {
+    const c = byId.get(id);
+    return c?.skill ? lib.cards.skills[c.skill].cost : undefined;
+  };
+  const picking = chosen !== undefined;
+  return (
+    <ul className={`grid grid-cols-3 ${className}`}
+      style={{ columnGap: pct(GRID.across / ROW), paddingTop: pct(GRID.up / ROW), paddingLeft: `max(0px, calc(${pct(GRID.left / ROW)} - 1rem))` }}>
+      {places.map((chara, k) => {
+        const [, main, ...sides] = slot(chara);
+        const n = sideSlots(term, chara);
+        const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
+        const figure = byId.get(main)?.series;
+        const face = (id: number, place: 1 | 2 | 3, [w, h]: [number, number], style: CSSProperties) => {
+          const c = byId.get(id);
+          const isAce = !!c && id === ace;
+          const picked = picking && !!c && id === chosen;
+          return (
+            <button disabled={disabled || (picking && !c)} key={place} type="button" onClick={() => onTap(chara, place, id)} aria-pressed={picking && c ? picked : undefined}
+              className={`absolute block rounded-md ${picked ? "outline outline-[3px] outline-offset-0 outline-action" : ""} ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
+              aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}${isAce ? ", first card drawn" : ""}` : "empty"}`}>
+              {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
+                : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted">{!picking && <Plus size={16} aria-hidden />}</span>}
+              {isAce && (
+                <span className="absolute flex aspect-square items-center justify-center rounded-full bg-action text-ink"
+                  style={{ width: pct(ACE.size / w), right: pct(-ACE.out / w), top: pct(-ACE.out / h) }}>
+                  <Star size="60%" fill="currentColor" aria-hidden />
+                </span>
+              )}
+            </button>
+          );
+        };
+        return (
+          <li key={chara} className="relative aspect-[262/400] rounded-lg bg-surface" style={k >= 3 ? { marginTop: pct(GRID.down / CELL.w) } : undefined}>
+            {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale). Nothing in
+                the cell masks it, so it reaches past the panel's left and top edges as in the game: up to 46 and 64 of its 262 × 400 */}
+            {figure !== undefined && <Figure key={figure} series={figure} />}
+            {/* right-aligned in frameName's box, as the game's name picture sits; leading-none: the box is 13 px tall in a 320 px
+                phone's cell */}
+            <p className="absolute flex items-center justify-end text-[11px] leading-none text-fg sm:text-xs"
+              style={{ top: pct((NAME.middle - NAME.h / 2) / CELL.h), height: pct(NAME.h / CELL.h), right: pct(NAME.right / CELL.w), width: pct(NAME.w / CELL.w) }}>
+              <span className="truncate">{name}</span>
+            </p>
+            {!isFree(chara) && face(main, 1, [MAIN.w, MAIN.h], { right: pct(MAIN.right / CELL.w), top: pct(MAIN.top / CELL.h) })}
+            {/* the side cards in a row under it, from the right (grid: UpperRight); a free slot has only them */}
+            {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, [SIDES.w, SIDES.h], {
+              right: pct((SIDES.right + (n - 1 - i) * (SIDES.w + SIDES.gap)) / CELL.w), bottom: pct(SIDES.bottom / CELL.h),
+            }))}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * The first card drawn, as the game sets it (TPopupAceCard): the deck's grid, a tap picks a card (OnGridCellCardTap; an empty place
+ * does nothing), and the button sets it, or clears it when the card picked is the one set already (UpdateOkButton: 決定 / 解除).
+ */
+function AcePicker({ lib, term, slots, ace, onSet, onClose }: {
+  lib: Library;
+  term: number;
+  slots: DeckSlot[];
+  ace: number;
+  onSet: (id: number) => void;
+  onClose: () => void;
+}) {
+  const [chosen, setChosen] = useState(ace);
+  const clears = chosen !== 0 && chosen === ace;
+  return (
+    <Sheet title="First card drawn" onClose={onClose} foot={(
+      <div className="flex gap-2">
+        <button type="button" onClick={onClose} className={`h-11 flex-1 rounded-md bg-surface px-4 text-sm text-muted hover:text-fg ${FOCUS}`}>Cancel</button>
+        <button type="button" disabled={!chosen} onClick={() => onSet(clears ? 0 : chosen)}
+          className={`h-11 flex-1 rounded-md bg-action-gradient px-4 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>{clears ? "Clear" : "Set"}</button>
+      </div>
+    )}>
+      <div className="px-4 pb-4">
+        <p className="pt-3 text-sm text-muted">Drawn first whenever a live starts.</p>
+        <DeckGrid lib={lib} term={term} slots={slots} ace={ace} chosen={chosen} onTap={(_, __, id) => id && setChosen(id)} />
+      </div>
+    </Sheet>
+  );
+}
+
 /** The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first) */
 export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onSave, onDelete, onSupport, onLoading }: {
   lib: Library;
@@ -68,6 +170,7 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
 }) {
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
   const [lending, setLending] = useState(false);
+  const [pickingAce, setPickingAce] = useState(false);
   /** the name being typed, while renaming */
   const [naming, setNaming] = useState<string | null>(null);
   // Escape leaves the old name: the field's blur as it goes mustn't save it
@@ -124,6 +227,7 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
   const places = lib.cards.places[term].map((p) => p[1]).filter((c) => c !== CLOSED);
   const slot = (chara: number): DeckSlot => deck.slots.find((s) => s[0] === chara) ?? [chara, 0, 0, 0];
   const lent = byId.get(support);
+  const ace = byId.get(deck.ace);
   const cost = (id: number) => {
     const c = byId.get(id);
     return c?.skill ? lib.cards.skills[c.skill].cost : undefined;
@@ -190,59 +294,15 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
       </div>
       <div className="relative mt-3">
         <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
-        <ul className={`grid grid-cols-3 transition-opacity ${coming ? "opacity-50" : ""}`}
-          style={{ columnGap: pct(GRID.across / ROW), paddingTop: pct(GRID.up / ROW), paddingLeft: `max(0px, calc(${pct(GRID.left / ROW)} - 1rem))` }}>
-          {places.map((chara, k) => {
-            const [, main, ...sides] = slot(chara);
-            const n = sideSlots(term, chara);
-            const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
-            const figure = byId.get(main)?.series;
-            const face = (id: number, place: 1 | 2 | 3, [w, h]: [number, number], style: CSSProperties) => {
-              const c = byId.get(id);
-              const ace = !!c && id === deck.ace;
-              return (
-                <button disabled={!!coming} key={place} type="button" onClick={() => setOpen({ chara, place })} className={`absolute block rounded-md ${FOCUS_INSET}`} style={{ ...style, width: pct(w / CELL.w) }}
-                  aria-label={`${name}, ${place === 1 ? "main card" : "side card"}: ${c ? `${en(c.name)}, ${rarityName(c)}${cost(id) !== undefined ? `, ${cost(id)} AP` : ""}${ace ? ", first card drawn" : ""}` : "empty"}`}>
-                  {c ? <CardFace card={c} lib={lib} cost={cost(id)} />
-                    : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
-                  {ace && (
-                    <span className="absolute flex aspect-square items-center justify-center rounded-full bg-action text-ink"
-                      style={{ width: pct(ACE.size / w), right: pct(-ACE.out / w), top: pct(-ACE.out / h) }}>
-                      <Star size="60%" fill="currentColor" aria-hidden />
-                    </span>
-                  )}
-                </button>
-              );
-            };
-            return (
-              <li key={chara} className="relative aspect-[262/400] rounded-lg bg-surface" style={k >= 3 ? { marginTop: pct(GRID.down / CELL.w) } : undefined}>
-                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale). Nothing in
-                    the cell masks it, so it reaches past the panel's left and top edges as in the game: up to 46 and 64 of its 262 × 400 */}
-                {figure !== undefined && <Figure key={figure} series={figure} />}
-                {/* right-aligned in frameName's box, as the game's name picture sits; leading-none: the box is 13 px tall in a 320 px
-                    phone's cell */}
-                <p className="absolute flex items-center justify-end text-[11px] leading-none text-fg sm:text-xs"
-                  style={{ top: pct((NAME.middle - NAME.h / 2) / CELL.h), height: pct(NAME.h / CELL.h), right: pct(NAME.right / CELL.w), width: pct(NAME.w / CELL.w) }}>
-                  <span className="truncate">{name}</span>
-                </p>
-                {!isFree(chara) && face(main, 1, [MAIN.w, MAIN.h], { right: pct(MAIN.right / CELL.w), top: pct(MAIN.top / CELL.h) })}
-                {/* the side cards in a row under it, from the right (grid: UpperRight); a free slot has only them */}
-                {Array.from({ length: n }, (_, i) => face(sides[i] ?? 0, (2 + i) as 2 | 3, [SIDES.w, SIDES.h], {
-                  right: pct((SIDES.right + (n - 1 - i) * (SIDES.w + SIDES.gap)) / CELL.w), bottom: pct(SIDES.bottom / CELL.h),
-                }))}
-              </li>
-            );
-          })}
-        </ul>
+        <DeckGrid lib={lib} term={term} slots={deck.slots} ace={deck.ace} disabled={!!coming} className={`transition-opacity ${coming ? "opacity-50" : ""}`}
+          onTap={(chara, place) => setOpen({ chara, place })} />
       </div>
-      <label className="mt-4 flex items-center gap-2 text-xs text-muted">
-        <Star size={14} aria-hidden /> First card drawn
-        <select disabled={!!coming} value={deck.ace} onChange={(e) => onSave(mine(places.map(slot), Number(e.target.value)))} className={`h-10 min-w-0 flex-1 rounded-md border border-line bg-surface px-2 font-jp text-xs text-fg ${FOCUS}`}>
-          <option value={0}>Any</option>
-          {places.flatMap((c) => slot(c).slice(1)).map((id) => byId.get(id)).filter((c) => c !== undefined)
-            .map((c) => <option key={c.id} value={c.id}>{en(c.name)} ({CAST_NAMES_EN[c.chara]})</option>)}
-        </select>
-      </label>
+      <button type="button" disabled={!!coming} onClick={() => setPickingAce(true)}
+        className={`mt-4 flex h-11 w-full items-center gap-2 rounded-md bg-surface px-3 text-left text-xs text-muted hover:text-fg disabled:opacity-40 ${FOCUS}`}>
+        <Star size={14} aria-hidden className="shrink-0" /> First card drawn
+        <span className="min-w-0 flex-1 truncate text-right text-sm text-fg">{ace ? <><Words ja={ace.name} /> ({CAST_NAMES_EN[ace.chara]})</> : "Not set"}</span>
+        <ChevronRight size={16} aria-hidden className="shrink-0" />
+      </button>
       <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
         <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent ? en(lent.name) : "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
           {lent ? <CardFace card={lent} lib={lib} cost={cost(support)} />
@@ -253,6 +313,10 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
           <p className="truncate">{lent ? <><Words ja={lent.name} /> ({CAST_NAMES_EN[lent.chara]})</> : "One more card for the deck, from any member"}</p>
         </div>
       </div>
+      {pickingAce && (
+        <AcePicker lib={lib} term={term} slots={deck.slots} ace={deck.ace} onClose={() => setPickingAce(false)}
+          onSet={(id) => (onSave(mine(places.map(slot), id)), setPickingAce(false))} />
+      )}
       {lending && (
         <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
           onPick={(c) => (onSupport(c?.id ?? 0), setLending(false))} />

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, Play as PlayIcon, Search } from "lucide-react";
 import { HomeLink } from "../../components/HomeLink";
+import { useMedia } from "../../useMedia";
 import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import type { StageSet } from "../engine/data";
@@ -83,6 +84,10 @@ export function App() {
   const stage = group?.stages.find((s) => s.id === at.stage) ?? null;
   const leaveStage = () => (history.state?.stage ? history.back() : go({ ...at, stage: 0, song: 0 }));
   const leaveMode = () => (history.state?.mode ? history.back() : go({ mode: null, group: 0, stage: 0, song: 0 }));
+  // a wide screen shows the list beside the open set's stages (Stages, md:grid-cols-2), so back leaves the mode; a phone shows one
+  // at a time, so back goes to the list first
+  const besideList = useMedia("(min-width: 768px)");
+  const toList = !stage && !!at.group && !besideList;
 
   if (live) return (
     <>
@@ -95,7 +100,7 @@ export function App() {
       <header className="sticky top-0 z-20 border-b border-line bg-ink">
         <div className="mx-auto flex max-w-5xl items-center gap-1 px-2 py-1">
           {stage || at.mode ? (
-            <button type="button" onClick={stage ? leaveStage : at.group ? () => go({ ...at, group: 0 }) : leaveMode} aria-label={stage ? "Back to the stages" : at.group ? "Back to the list" : "Back to the modes"} className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
+            <button type="button" onClick={stage ? leaveStage : toList ? () => go({ ...at, group: 0 }) : leaveMode} aria-label={stage ? "Back to the stages" : toList ? "Back to the list" : "Back to the modes"} className={`flex h-11 w-11 items-center justify-center rounded-md text-muted hover:text-fg ${FOCUS}`}><ChevronLeft size={20} aria-hidden /></button>
           ) : <HomeLink size={18} className={`h-11 w-11 rounded-md text-muted hover:text-fg ${FOCUS}`} />}
           <h1 className="min-w-0 truncate text-base font-medium">{stage && group ? <Words ja={stage.name} /> : at.mode ? MODES.find((m) => m.id === at.mode)!.label : "School Idol Stage"}</h1>
         </div>
