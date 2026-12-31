@@ -581,12 +581,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   mirror goes, and (the user's call) the GCS copies and the Cloud CDN load balancer. Until then nothing may write a served
   folder straight to R2: the mirror deletes objects missing from GCS and copies `current.json` pointers over from GCS.
   Optional: `archive/` and `dump/` to a private R2 bucket.
-- **Cloudflare config as code; a drift check for GCP** (#757) (2026-12-30) **(ask)**: the Cloudflare half started
-  2026-12-30 at the user's word: `services/cloudflare/` (Terraform, applied from Actions, no stored state;
-  `docs/asset-server.md`, "Cloudflare as code"). Left: the user makes the two tokens, then a clean plan on `main`. The GCP
-  half (still to decide): GCP stays on `deploy.sh` / `setup.sh`, plus a script that lists where the live Cloud Run, CDN
-  and alert settings differ from the repo. Not Terraform for GCP: it would fight `gcloud run deploy --source` and hand
-  flips like `SIGNING_MODE`, and a replace could release the CDN's IP.
+- **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
+  by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
+  plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:
+  a GCP IAM change, the user's call.
 - **Lock screen controls** (#737) (2026-12-28, from #735): the lock screen shows what's playing (`src/nowPlaying.ts`), but
   no Media Session action handlers or `playbackState` are set, so its play / pause is the browser's guess at an <audio>
   element. Check on an iPhone, then wire each viewer's play / pause (and seek / next) to it.
