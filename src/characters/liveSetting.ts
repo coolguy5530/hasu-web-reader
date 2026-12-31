@@ -259,9 +259,11 @@ export class LiveSetting {
 
   /**
    * Draw the scene with the venue's particles, moving lights and bloom (LiveStage.render's order). `bloom` false: a
-   * picture drawn in tiles, whose edges the bloom would seam (LiveStage's suppressBloom).
+   * picture drawn in tiles, whose edges the bloom would seam (LiveStage's suppressBloom). `into`: a target to draw into
+   * instead of the canvas (the campus walk's depth of field after it: drawn into, it returns the scene pass's depth, the
+   * target's own or the bloom's).
    */
-  render(camera: THREE.PerspectiveCamera, bloom: boolean, still: LiveVenue | null = null) {
+  render(camera: THREE.PerspectiveCamera, bloom: boolean, still: LiveVenue | null = null, into: THREE.WebGLRenderTarget | null = null): THREE.DepthTexture | null {
     const { renderer, scene } = this.host;
     const v = this.venue ?? still;
     const size = renderer.getSize(new THREE.Vector2());
@@ -274,14 +276,22 @@ export class LiveSetting {
     scene.updateMatrixWorld(true); // forced: the matrixAutoUpdate-off holders (VLB, items) too, whatever the scene's own flag
     const matrixAuto = scene.matrixWorldAutoUpdate;
     scene.matrixWorldAutoUpdate = false;
+    const before = renderer.getRenderTarget();
     try {
       v?.beforeRender(renderer, scene, camera, this.viewport);
+      if (into) renderer.setRenderTarget(into);
       if (bloom && QUALITY.bloom && this.bloomSupported && v?.bloom) {
         this.bloomTarget ??= InspixBloom.target(renderer);
         this.bloomPass ??= new InspixBloom(this.bloomTarget);
+        // (kept once asked for, till the bloom's freed: a talk turns its depth of field on and off line by line)
+        if (into) this.bloomPass.useDepth(true);
         this.bloomPass.render(renderer, scene, camera, size.x, size.y);
-      } else renderer.render(scene, camera);
+        return into ? this.bloomPass.depthTexture : null;
+      }
+      renderer.render(scene, camera);
+      return into ? into.depthTexture : null;
     } finally {
+      if (into) renderer.setRenderTarget(before);
       scene.matrixWorldAutoUpdate = matrixAuto;
     }
   }
