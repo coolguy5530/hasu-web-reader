@@ -116,15 +116,23 @@ const roomPlace = ([id, ja, en, owner, wardrobe]: (typeof REFERENCE_ROOMS)[numbe
 const stage = (n: string, ja: string, en: string, more: Partial<Place>): Place =>
   ({ id: n, ja, en, kind: "stage", stage: n, reach: "list", parent: CAMPUS, ...more });
 
+/** A member's room the walk adds to the reference's: a story set of hers behind a dorm corridor door (doors.ts GAME_ROOM_DOORS). */
+const memberRoom = (id: string, set: string, ja: string, en: string, owner: number, wardrobe: Place["wardrobe"]): Place =>
+  ({ id, ja, en, kind: "storySet", set, owner, reach: "door", parent: "dorm_corridor_day", wardrobe });
+
 export const PLACES: readonly Place[] = [
   { id: CAMPUS, ja: "学校前2512", en: "Campus", kind: "campus", reach: "door" },
   ...REFERENCE_ROOMS.map(roomPlace),
-  // Kozue's and Megumi's rooms: the game's With×MEETS rooms (livelocations names), behind two more doors of the reference's
-  // dorm corridor (D1; which two is a composed pick, item 22)
-  // (their wardrobes as the Unity walk's, picked in these rooms with the user, 2026-12-23: Kozue's chest of drawers by her
-  // bed, x mirrored, a chair and the bed's foot before it; Megumi's clothes stand, named)
-  stage("11", "梢自室", "Kozue's room", { owner: 1021, reach: "door", parent: "dorm_corridor_day", wardrobe: { spot: [1.08, -1.16], reach: 1.1 } }),
-  stage("12", "慈自室", "Megumi's room", { owner: 1023, reach: "door", parent: "dorm_corridor_day", wardrobe: { named: ["cloth_stand"] } }),
+  // Kozue's and Megumi's rooms, behind two more doors of the reference's dorm corridor (D1; which two is a composed pick,
+  // item 22): the story's sets of their rooms, not the game's With×MEETS rooms 11 and 12 (hasu-campus #206, #212: where
+  // the game has a room as both, the walk has the story set, as the stream sets leave out the sides their camera films
+  // from), each its most complete version (Kozue's 221, the same as 223; Megumi's 241, which 242 and 244 are without her
+  // chair), in its own space: laid out as the reference's own rooms (theirs are these sets too), their doors the same.
+  // Their ids stay the With×MEETS rooms' (links, the doors) and their names livelocations'.
+  // (their wardrobes: Megumi's clothes stand, named, as the Unity walk's; Kozue's chest of drawers by her bed's foot,
+  // as the Unity walk's, which is `main` in her story set)
+  memberRoom("11", "ppadv221_kozueroom", "梢自室", "Kozue's room", 1021, { named: ["main"], reach: 1.1 }),
+  memberRoom("12", "ppadv241_megumiroom", "慈自室", "Megumi's room", 1023, { named: ["cloth_stand"] }),
   // on the Places list only (the user, 2026-12-30); the story sets have no names in the dump but their ids (the Unity
   // walk's names)
   { id: "ppadv141_hall", en: "Hall", kind: "storySet", set: "ppadv141_hall", reach: "list", parent: CAMPUS },

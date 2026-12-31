@@ -38,7 +38,7 @@ test("the list: the 2nd hall's With×MEETS version after the 2nd hall, the venue
   assert.ok(rest.includes("ppadv141_hall") && rest.includes("11") && rest.includes("dorm_room_kaho"), "the list's places and the rooms inside buildings");
   assert.ok(!rest.includes("tea") && !rest.includes("campus") && !rest.includes("school_foyer"));
   assert.equal(campus.nodes.find((n) => n.id === "dorm_room_kaho").cid, 1031, "a member's room by her face");
-  assert.equal(campus.nodes.find((n) => n.id === "11").picture, "/thumbs/11.webp");
+  assert.equal(campus.nodes.find((n) => n.id === "11").picture, "/thumbs/221_kozueroom.webp", "Kozue's room: her story set's tile");
   assert.equal(campus.nodes.find((n) => n.id === "ppadv111_bath").picture, "/thumbs/111_bath.webp");
 });
 
