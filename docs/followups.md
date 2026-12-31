@@ -16,9 +16,6 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
-- **School Idol Stage's result, against the game** (2026-12-25, checked with #580; the stars' re-export #583 and the voice and music
-  #584 landed): its own background, the center's card art when cleared and the stage's picture when failed, where ours leaves
-  the live behind its filter (#582). Each mode's own layout landed 2026-12-25 (#592).
 - **Grade Challenge and the stage setup in the game's pictures** (#716) (2026-12-28, after #692; Dream Live done 2026-12-29, #751): the rest
   of the stage pages as the game's screens (`GradeChallengeSceneView`, the LIVE準備 standby screen), and Dream Live's member popup
   (`TPopupDreamLiveDetail`: the card, its missions and stage button).
@@ -427,10 +424,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
-- **The reference's buildings' shadows on stage 38's ground and the members** (#887) (2026-12-31, #890): only its pieces
-  cast into its shadow maps and read them, so the club building's shadow stops at its porch where stage 38's ground carries
-  on in the sun. Stage 38 and the members are lit by the game's materials and the walk's light: reading its maps there
-  mixes the two **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served

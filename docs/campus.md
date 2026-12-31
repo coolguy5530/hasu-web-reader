@@ -111,6 +111,15 @@ laid on the campus walk"): one campus, no separate story areas.
   (`loadSetGltf`: ASTC and its half-size first on phones, the top mips after; `prepareRawProp`'s materials), once the walk
   is up (phones too, after the walk starts: the user, 2026-12-30), and again when the clock or the month changes the
   versions (the old one goes once the new one is in).
+- **The walk's copies** (`3d/ppadv-campus/<id>/`, scripts/make_campus_story_sets.py; 2026-12-31): the two sets model the
+  same school front, each in detail around its own scenes and roughly beyond (the gate set has its own school where the
+  courtyard's stands; the courtyard's grass runs on under the whole gate road), so each set's files are cut without what
+  the walk never draws: `FRAMES`' `hide`, the gate sets' sky and the night courtyard's. Every variant (WebP, ASTC, the
+  phones' lo pairs with their top levels renumbered) is cut the same way; what stays is byte for byte the story's. A
+  gate set loses 59% of its triangles; a spring day (139 and 164, as the bucket serves them) downloads 56.2 → 42.7 MB on
+  a phone (lo and top levels) and 45.1 → 25.6 MB on a desktop (part of that: the story's WebP GLBs are still gzip, the
+  copies Brotli). Checked in headless Chrome against the full sets in the same views (identical but for the members
+  and petals). The ground pieces stay whole: the walk cuts them where they lie on each other.
 - **Stage 38 under them** is hidden by name (`UNDER_COURTYARD`, `UNDER_GATE`: whole pieces, as the game's meshes can't be
   cut), with the gate road's December dressing under a gate set and the night sky (its moon, clouds and snow: the venue
   particles under `pt_Snow` and `SkyEffectSet2512`) and far scenery under a day or evening courtyard, whose own sky dome

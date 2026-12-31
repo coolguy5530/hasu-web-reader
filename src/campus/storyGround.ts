@@ -75,9 +75,12 @@ function pieceOfMesh(mesh: THREE.Mesh): Piece {
   return out;
 }
 
-/** A story set as the story reader loads one (its materials, ASTC on phones, its top mip levels after), without placing it. */
+/**
+ * A story set as the story reader loads one (its materials, ASTC on phones, its top mip levels after), without placing it:
+ * the campus walk's copy, without the pieces it never draws (`3d/ppadv-campus/`, scripts/make_campus_story_sets.py).
+ */
 async function loadSet(loader: GLTFLoader, id: string): Promise<THREE.Group> {
-  const { gltf, loUrl } = await loadSetGltf(loader, assetUrl(`/assets/3d/ppadv/${id}/${id}.glb`));
+  const { gltf, loUrl } = await loadSetGltf(loader, assetUrl(`/assets/3d/ppadv-campus/${id}/${id}.glb`));
   const lightbake = (m: THREE.Material) => import("../live/stageLighting")
     .then((l) => l.propLightbakeMaterial(m, gltf.parser, loadStoryPropLighting), () => null);
   await prepareRawProp(gltf.scene, gltf.parser, lightbake, gltf.scene.userData.textureRows === "unity");
@@ -166,10 +169,10 @@ export class CampusStoryGround {
         root.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), THREE.MathUtils.degToRad(frame.yaw));
         ground.group.add(set);
         const scene = root.children[0] ?? root;
+        // (none in the campus copies, which leave them out: make_campus_story_sets.py)
         for (const path of frame.hide) {
           const piece = pieceAt(scene, path);
           if (piece) piece.visible = false;
-          else console.warn(`[campus] story ground: ${set.name} has no ${path} to hide`);
         }
         scene.traverse((o) => {
           const names: string[] = [];
