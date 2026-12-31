@@ -19,6 +19,8 @@ export interface OnAirEnv {
 export class OnAirCamera {
   /** The switcher's track (camera.json), once loaded. */
   private track: CameraJson | null = null;
+  /** camera.json answered 404: nothing to wait for. */
+  private trackMissing = false;
   /** The song timelines' cameras (index.json timelineCameras), shown while the switcher is on Timeline. */
   private timelines: TimelineCameraPlayer | null = null;
   /** The broadcast switcher's Target cameras by camera id, started when one comes on air. */
@@ -28,7 +30,10 @@ export class OnAirCamera {
     if (index.timelineCameras?.length) this.timelines = new TimelineCameraPlayer(liveBase, changed);
     if (index.camera) {
       fetch(`${liveBase}/camera.json`)
-        .then((r) => (r.ok ? (r.json() as Promise<CameraJson>) : null))
+        .then((r) => {
+          if (r.status === 404) this.trackMissing = true;
+          return r.ok ? (r.json() as Promise<CameraJson>) : null;
+        })
         .then((j) => {
           this.track = j;
           changed();
@@ -74,11 +79,11 @@ export class OnAirCamera {
 
   /**
    * Whether the files the camera at t needs have arrived: the switcher's track, and the song's camera file while
-   * the switcher is on it (a 404 counts as arrived). For the headless captures (scripts/headless_live.mjs), which
-   * wait for it before reading the canvas.
+   * the switcher is on it (a 404 counts as arrived; the stage's own pose asks for that file). For
+   * LiveStage.cameraReady.
    */
   loaded(t: number): boolean {
-    if (this.index.camera && !this.track) return false;
+    if (this.index.camera && !this.track) return this.trackMissing;
     const type = this.track ? (programCamera(this.track, t)?.[0] ?? 0) : 10;
     if (type !== 10 || !this.timelines) return true;
     const { current } = this.songAt(t);

@@ -36,8 +36,8 @@ export async function openLiveAt({ send, evaluate }, url, t, { extraWaitMs = 300
         "full-size textures": !s.topMipsOnStage?.(),
         // a paused landing's cloth run in (LiveStage.clothSettling, #538)
         cloth: !s.clothSettling?.(),
-        // the stream's camera files at t (OnAirCamera.loaded; onAirCam is TypeScript-private, as topMipsOnStage)
-        camera: !s.onAir || !s.onAirCam || s.onAirCam.loaded(${t}),
+        // the stream's camera files at t, once a view=onair link has turned On air on (onAir is TypeScript-private)
+        camera: (${JSON.stringify(u.searchParams.get("view") !== "onair")} || s.onAir) && s.cameraReady(${t}),
       };
     })()`, 10000).catch(() => null);
     const late = state ? ["venue", "lips", "full-size textures", "camera", "cloth"].filter((k) => !state[k]) : [];
