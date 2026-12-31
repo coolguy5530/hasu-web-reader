@@ -2,7 +2,9 @@
 # Build the `beta` branch and upload it to the beta bucket's site/, which hasu-beta serves (docs/beta.md). Run it
 # from a checkout of `beta` (or a detached one at origin/beta: services/beta/rebuild.sh's) with nothing uncommitted and
 # in step with origin/beta, after every push to `beta`.
-# Testers get the new build on their next page load (pages aren't cached; the hashed JS is).
+# Testers get the new build on their next page load (pages aren't cached; the hashed JS is). The edge's copy at
+# beta.hasu-archive.com (services/beta/edge/) is built and deployed from the same commit by .github/workflows/beta-edge.yml
+# on the push to `beta`; this one serves Cloud Run's address, its signed-out pages' link previews, and the edge's fallback.
 set -euo pipefail
 
 PROJECT="${GCP_PROJECT:-hasu-archive}"

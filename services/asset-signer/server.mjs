@@ -13,6 +13,7 @@ import {
   createReportLimit,
   createStageReportHandler,
   createViewerReportHandler,
+  hostMatcher,
 } from "./loadReport.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { createStorage } from "../shared/gcp.mjs";
@@ -191,20 +192,15 @@ function extractHostname(headerVal) {
 }
 
 /**
- * Enforce that browser requests originate from an allowed host via Origin or Referer.
+ * Enforce that browser requests originate from an allowed host via Origin or Referer (loadReport.mjs hostMatcher: "*"
+ * entries match a suffix).
  */
 export function checkRequestOrigin(headers, allowedHosts = DEFAULT_HOSTS) {
-  const hostSet = new Set(allowedHosts.map((h) => h.toLowerCase()));
+  const allowed = hostMatcher(allowedHosts);
   const origin = headers.origin;
-  if (origin) {
-    const h = extractHostname(origin);
-    return Boolean(h && hostSet.has(h));
-  }
+  if (origin) return allowed(extractHostname(origin));
   const referer = headers.referer;
-  if (referer) {
-    const h = extractHostname(referer);
-    return Boolean(h && hostSet.has(h));
-  }
+  if (referer) return allowed(extractHostname(referer));
   return false;
 }
 
