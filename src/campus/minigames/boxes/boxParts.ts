@@ -1,5 +1,5 @@
 /**
- * The boxes' place, its pieces that need nothing of the page (rules.test.mjs checks them): where she stands, the two
+ * The boxes' place, its pieces that need nothing of the page (boxes.test.mjs checks them): where she stands, the two
  * stacks and the next box (the Unity walk's BoxParty, composed there: docs/data-not-from-the-dump.md), and the game's
  * camera. All in the story's (Unity's) frame, metres: x across her room, y up (its floor at -1.25), z from her desk
  * (-1.45 to -0.95) towards her bed (from 0.62).

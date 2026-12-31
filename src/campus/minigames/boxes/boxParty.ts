@@ -178,9 +178,10 @@ export class BoxParty extends CampusMinigame {
     }
     this.items = { single: carried, double };
     this.scale = carried.scale;
-    // where each motion takes up and lays down its load, from the story's own cues (2.0 s and 2.5 s)
-    this.liftAt = (liftScene?.soundAt(LIFT_TURN, LIFT_SOUND) ?? 4.5) - (liftScene?.motionAt(LIFT_TURN, KOZUE, LIFT) ?? 2.5);
-    this.putAt = (putScene?.soundAt(PUT_TURN, PUT_SOUND, true) ?? 6.5) - (putScene?.motionAt(PUT_TURN, KOZUE, PUT, true) ?? 4);
+    // where each motion takes up and lays down its load, from the story's own cues (2.0 s and 2.5 s; both cues or neither)
+    const gap = (sound: number | null | undefined, motion: number | null | undefined, or: number) => (sound != null && motion != null ? sound - motion : or);
+    this.liftAt = gap(liftScene?.soundAt(LIFT_TURN, LIFT_SOUND), liftScene?.motionAt(LIFT_TURN, KOZUE, LIFT), 2);
+    this.putAt = gap(putScene?.soundAt(PUT_TURN, PUT_SOUND, true), putScene?.motionAt(PUT_TURN, KOZUE, PUT, true), 2.5);
     // (Sayaka and Rurino come in at turn 9, where the scene shows her room again a little further forward: their places
     // taken into turn 0's room, which is the one built)
     const roomAt = (turn: number) => scene.props(turn, 999).find((p) => p.id === ROOM)?.position ?? [0, 0, 0];
@@ -191,7 +192,7 @@ export class BoxParty extends CampusMinigame {
 
     this.props = new StoryProps(this.host.loader);
     const host = this.host;
-    const [placed, , clips] = await Promise.all([
+    const [placed, boxes, clips] = await Promise.all([
       Promise.all(set.map(async (p) => {
         const copy = await this.props.copy(p);
         if (copy) placeAsStory(copy, p);
@@ -202,7 +203,7 @@ export class BoxParty extends CampusMinigame {
       Promise.all([LIFT, PUT, HOLD_BOX, STAND].map((m) => host.player.talkMotion(m))),
     ]);
     for (const p of placed) if (p) this.scene.add(p);
-    if (!(await this.props.load(this.items.single)) || !(await this.props.load(this.items.double))) {
+    if (boxes.some((b) => !b)) {
       console.warn("[campus] the boxes didn't load");
       return false;
     }

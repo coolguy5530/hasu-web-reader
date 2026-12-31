@@ -106,15 +106,16 @@ test("boxes: the Unity walk's camera lost the marker behind her (#205)", () => {
 
 test("boxes: nothing of hers is ever in front of the marker", () => {
   for (const s of [0, 1]) {
-    // (every height on that stack, with the other stack as tall as it gets: the camera rises with the taller)
-    for (const other of [0, 4]) {
+    // (every height on that stack, with the other stack at every height it can stand at: the camera rises with the taller)
+    const otherHeight = s === 0 ? SIZE.double[1] : SIZE.single[1];
+    for (let other = 0; other < fits(otherHeight); other++) {
       const n = hidden(s, (h) => {
         const tops = [0, 0];
         tops[s] = h * (s === 0 ? SIZE.single[1] : SIZE.double[1]);
-        tops[1 - s] = other * 0.28;
+        tops[1 - s] = other * otherHeight;
         return v(boxView(s, tops).eye);
       });
-      assert.equal(n, 0, `stack ${s}`);
+      assert.equal(n, 0, `stack ${s}, the other ${other} high`);
     }
   }
 });
