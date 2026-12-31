@@ -17,6 +17,7 @@ import { createMetadataAuth, createStorage } from "../shared/gcp.mjs";
 import { SITE_PREFIX, createBetaStore } from "../shared/betaStore.mjs";
 import { isLocal, log, readJsonBody, sameOriginJson, send } from "../shared/http.mjs";
 import { createIssueFiler, parseParents } from "./feedbackIssue.mjs";
+import { PUBLIC_FILE, cacheControlFor } from "./siteRules.mjs";
 
 const PUBLIC_DIR = join(dirname(fileURLToPath(import.meta.url)), "public");
 export const BETA_COOKIE = "hasu_beta";
@@ -33,11 +34,6 @@ const FEEDBACK_MAX_BODY = 4_000_000; // JSON with a base64 JPEG (the page sends 
 const SCREENSHOT_MAX_BYTES = 2_500_000;
 const PER_TESTER_PER_DAY = 30;
 const ALL_PER_DAY = 300;
-/**
- * Files at the site's root a browser fetches without cookies (a web app manifest is requested with credentials
- * "omit"), served signed out: the manifests and icons, which say nothing a tester's page doesn't.
- */
-const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
 const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 /** The signed-out page: our stylesheet and nothing else. */
 const INVITE_PAGE_HEADERS = {
@@ -152,12 +148,8 @@ export function previewable(object) {
   return PREVIEW_PAGES.has(rel) || /^card\/\d{7}\.html$/.test(rel) || /^gacha\/\d{1,10}\.html$/.test(rel);
 }
 
-/** Vite's content-hashed files (its assetsDir, static/) never change; the rest can, at the next deploy-site.sh. */
-export function cacheControl(object) {
-  if (object.endsWith(".html")) return "no-cache";
-  if (object.startsWith(`${SITE_PREFIX}static/`)) return "private, max-age=31536000, immutable";
-  return "private, max-age=300";
-}
+/** A bucket object's Cache-Control (siteRules.mjs, shared with the edge Worker). */
+export const cacheControl = (object) => cacheControlFor(`/${object.slice(SITE_PREFIX.length)}`);
 
 /**
  * Feedback caps per UTC day, in memory (one instance: deploy.sh sets --max-instances=1; a restart starts the day's

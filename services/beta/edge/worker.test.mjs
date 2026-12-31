@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { signSession } from "../../shared/auth.mjs";
 import { edgeKey as serverEdgeKey } from "../server.mjs";
-import { BETA_COOKIE, cacheControl, cookie, createHandler, createTesterIds, edgeKey, servedHere, sessionId, TESTERS_FRESH_MS, TESTERS_STALE_MS } from "./worker.mjs";
+import { cacheControl as serverCacheControl } from "../server.mjs";
+import { cacheControlFor } from "../siteRules.mjs";
+import {
+  BETA_COOKIE, cookie, createHandler, createTesterIds, edgeKey, servedHere, sessionId,
+  TESTERS_FRESH_MS, TESTERS_REFRESH_MS, TESTERS_RETRY_MS, TESTERS_STALE_MS,
+} from "./worker.mjs";
 
 const SECRET = "s".repeat(40);
 const ORIGIN = "https://hasu-beta-example.a.run.app";
@@ -22,10 +27,11 @@ const ORIGIN = "https://hasu-beta-example.a.run.app";
 // ---- helpers ----
 assert.equal(cookie("a=1; hasu_beta=v%2E1; b=2", BETA_COOKIE), "v.1");
 assert.equal(cookie("a=1", BETA_COOKIE), null);
-assert.equal(cacheControl("/live.html"), "no-cache");
-assert.equal(cacheControl("/index.html"), "no-cache");
-assert.equal(cacheControl("/static/app-abc123.js"), "private, max-age=31536000, immutable");
-assert.equal(cacheControl("/data/catalog.json"), "private, max-age=300");
+assert.equal(cookie("hasu_beta=old; hasu_beta=new", BETA_COOKIE), "new", "the last, as parseCookies");
+// one cache policy at both addresses (siteRules.mjs)
+for (const path of ["/live.html", "/index.html", "/static/app-abc123.js", "/data/catalog.json"]) {
+  assert.equal(serverCacheControl(`site${path}`), cacheControlFor(path));
+}
 {
   const at = (u, method = "GET") => servedHere(new Request(u, { method }), new URL(u));
   assert.equal(at("https://b.test/live.html"), true);
@@ -37,25 +43,42 @@ assert.equal(cacheControl("/data/catalog.json"), "private, max-age=300");
   assert.equal(at("https://b.test/live.html", "POST"), false);
 }
 
-// ---- the tester ids: fresh for a minute, then refreshed behind a stale list, then fetched before answering ----
+// ---- the tester ids: fresh for a minute, refreshed behind the list up to 3, then waited for; old ones only if Cloud Run
+// can't answer ----
 {
   let now = 0;
   let calls = 0;
   let ids = ["a"];
   let fail = false;
   const waits = [];
-  const testerIds = createTesterIds({ fetchIds: async () => (calls++, fail ? Promise.reject(new Error("down")) : ids), clock: () => now });
-  assert.deepEqual([...(await testerIds())], ["a"]);
+  const failingCache = { match: async () => null, put: async () => Promise.reject(new Error("cache full")) };
+  const testerIds = createTesterIds({
+    fetchIds: async () => (calls++, fail ? Promise.reject(new Error("down")) : ids),
+    cache: failingCache,
+    clock: () => now,
+  });
+  assert.deepEqual([...(await testerIds())], ["a"], "a failed cache write keeps the ids");
   assert.equal(calls, 1);
   now += TESTERS_FRESH_MS - 1;
   await testerIds();
   assert.equal(calls, 1, "still fresh");
   ids = ["b"];
   now += 2;
-  assert.deepEqual([...(await testerIds((p) => waits.push(p)))], ["a"], "stale list while it refreshes");
+  assert.deepEqual([...(await testerIds((p) => waits.push(p)))], ["a"], "the list while new ones come");
   await Promise.all(waits);
   assert.deepEqual([...(await testerIds())], ["b"]);
+  ids = ["c"];
+  now += TESTERS_REFRESH_MS;
+  assert.deepEqual([...(await testerIds())], ["c"], "over 3 minutes: waited for");
   fail = true;
+  now += TESTERS_REFRESH_MS;
+  const before = calls;
+  assert.deepEqual([...(await testerIds())], ["c"], "Cloud Run down: the old list, up to 10 minutes");
+  await testerIds();
+  assert.equal(calls, before + 1, "a failed fetch isn't tried again straight away");
+  now += TESTERS_RETRY_MS;
+  await testerIds();
+  assert.equal(calls, before + 2);
   now += TESTERS_STALE_MS;
   assert.equal(await testerIds(), null, "too old and Cloud Run down: no list");
 }

@@ -336,6 +336,18 @@ export function createReportLimit(maxPerMin = 120, clock = () => Date.now()) {
   };
 }
 
+/**
+ * A test for the hosts in ALLOWED_HOSTS: exact, except that an entry starting with "*" matches every host ending in the
+ * rest (the beta's Previews, `*-hasu-beta.hasu-archive.workers.dev`, whose first label only our Cloudflare account can
+ * name: docs/beta.md, "At the edge"). A bare "*" matches nothing.
+ */
+export function hostMatcher(allowedHosts) {
+  const hosts = allowedHosts.map((h) => h.toLowerCase());
+  const exact = new Set(hosts.filter((h) => !h.startsWith("*")));
+  const suffixes = hosts.filter((h) => h.startsWith("*") && h.includes(".")).map((h) => h.slice(1));
+  return (host) => Boolean(host && (exact.has(host) || suffixes.some((s) => host.endsWith(s) && host.length > s.length)));
+}
+
 /** The request's Origin host, lower case, or null (none, or not a URL). */
 export function originHost(headers) {
   try {
@@ -383,7 +395,7 @@ export function createReportHandler({
 }) {
   const { sanitize, message, severity = () => "INFO", split = (r) => ({ report: r, extra: [] }) } = REPORTS[event];
   const warnAllow = createReportLimit(maxWarnPerMin, clock);
-  const allowed = new Set(allowedHosts.map((h) => h.toLowerCase()));
+  const allowed = hostMatcher(allowedHosts);
   const ignored = new Set(ignoredHosts.map((h) => h.toLowerCase()));
   return async function handleReport(req, res) {
     const done = (status) => {
@@ -392,7 +404,7 @@ export function createReportHandler({
     };
     // sendBeacon always sends Origin with a POST; Referer isn't needed
     const host = originHost(req.headers);
-    if (!host || !allowed.has(host)) return done(403);
+    if (!allowed(host)) return done(403);
     const body = await readCappedBody(req, MAX_BODY);
     if (body === "too big") return done(413);
     if (!body) return;

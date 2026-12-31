@@ -20,7 +20,8 @@ env:
 
 jobs:
   build:
-    if: github.event.action != 'closed'
+    # a fork's PR has no token (and never deploys)
+    if: github.event.action != 'closed' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -56,8 +57,9 @@ jobs:
         run: |
           VITE_BETA_SHA="$(git rev-parse --short HEAD)" npm run build
           test -f dist/index.html && test -f dist/data/catalog.json
+      # production only from `beta` (a hand run on another branch builds and stops here)
       - name: Deploy
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/beta'
         run: npx --yes "$WRANGLER" deploy --config "$CONFIG"
       - name: Preview
         if: github.event_name == 'pull_request'
@@ -73,11 +75,18 @@ jobs:
             "Preview of $(git rev-parse --short HEAD): $url — testers open it with their invite link once (\`$url/?invite=…\`)."
 
   delete-preview:
-    if: github.event_name == 'pull_request' && github.event.action == 'closed'
+    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    # the PR's build group: a Preview build still running is cancelled first, so it can't come back after this
+    concurrency:
+      group: beta-edge-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_TOKEN }}
     steps:
       - uses: actions/checkout@v4
-      - run: npx --yes "$WRANGLER" preview delete --config "$CONFIG" --name "pr-${{ github.event.pull_request.number }}" || true
+      # a PR that never got a Preview has nothing to delete: a warning, not a red check
+      - run: |
+          npx --yes "$WRANGLER" preview delete --config "$CONFIG" --name "pr-${{ github.event.pull_request.number }}" ||
+            echo "::warning::couldn't delete Preview pr-${{ github.event.pull_request.number }}: check Workers & Pages → hasu-beta → Previews"

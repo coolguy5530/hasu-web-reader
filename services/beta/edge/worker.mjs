@@ -4,26 +4,34 @@
 // ?invite= (which sets the cookie, on this host), the signed-out page with its link previews, /api/* (feedback, crash
 // reports, /api/me), robots.txt. So the invite logging, the feedback caps and the GitHub issues stay in one place.
 //
-// Taking a tester off still ends their access within about a minute: the tester ids come from Cloud Run
-// (/api/edge/testers) and are kept 60 s. If they can't be had, or SESSION_SECRET isn't set, every request goes on to
-// Cloud Run, which serves the same build from the bucket (deploy-site.sh), as before the edge.
+// Taking a tester off still ends their access within a minute or so (at most about three): the tester ids come from
+// Cloud Run (/api/edge/testers) and are kept 60 s. If they can't be had, or SESSION_SECRET isn't set, every request goes
+// on to Cloud Run, which serves the same build from the bucket (deploy-site.sh), as before the edge.
+import { PUBLIC_FILE, cacheControlFor } from "../siteRules.mjs";
 
 export const BETA_COOKIE = "hasu_beta";
-/** How long the tester ids count as current, and how long a stale list may still be used while a fresh one is fetched. */
+/**
+ * The tester ids count as current for a minute; up to TESTERS_REFRESH_MS a request still uses them while new ones are
+ * fetched behind it (no wait for a cold Cloud Run); after that it waits for them. A list up to TESTERS_STALE_MS old is
+ * used only when Cloud Run can't give one, and a failed fetch isn't tried again for TESTERS_RETRY_MS.
+ */
 export const TESTERS_FRESH_MS = 60_000;
+export const TESTERS_REFRESH_MS = 3 * 60_000;
 export const TESTERS_STALE_MS = 10 * 60_000;
+export const TESTERS_RETRY_MS = 10_000;
 /** The edge key's message: Cloud Run checks HMAC-SHA256(SESSION_SECRET, this) on /api/edge/testers (server.mjs). */
 export const EDGE_KEY_MESSAGE = "hasu-beta-edge-testers";
-/** Files a browser fetches without cookies (server.mjs PUBLIC_FILE): served to anyone, as Cloud Run does. */
-const PUBLIC_FILE = /^\/[\w.-]+\.(webmanifest|ico|png)$/;
 const COMMON = { "X-Robots-Tag": "noindex, nofollow" };
 
 const enc = new TextEncoder();
 const b64urlToBytes = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 const bytesToB64url = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
-async function hmacKey(secret) {
-  return crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+// the secret is the same for an isolate's life: import its key once
+const keys = new Map();
+function hmacKey(secret) {
+  if (!keys.has(secret)) keys.set(secret, crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]));
+  return keys.get(secret);
 }
 
 /** The key Cloud Run asks for on /api/edge/testers: base64url HMAC-SHA256(secret, EDGE_KEY_MESSAGE). */
@@ -44,25 +52,20 @@ export async function sessionId(value, secret, now = Date.now()) {
   }
 }
 
+/** A cookie's value; the last one of that name, as auth.mjs parseCookies reads it on Cloud Run. */
 export function cookie(header, name) {
+  let value = null;
   for (const part of String(header || "").split(";")) {
     const i = part.indexOf("=");
     if (i > 0 && part.slice(0, i).trim() === name) {
       try {
-        return decodeURIComponent(part.slice(i + 1).trim());
+        value = decodeURIComponent(part.slice(i + 1).trim());
       } catch {
-        return null;
+        value = null;
       }
     }
   }
-  return null;
-}
-
-/** Vite's content-hashed files (static/) never change; pages are checked every time; the rest for 5 minutes (server.mjs). */
-export function cacheControl(path) {
-  if (path.endsWith(".html") || path.endsWith("/")) return "no-cache";
-  if (path.startsWith("/static/")) return "private, max-age=31536000, immutable";
-  return "private, max-age=300";
+  return value;
 }
 
 /** The requests the edge serves itself from the build; the rest go on to Cloud Run. */
@@ -77,14 +80,19 @@ export function servedHere(request, url) {
 export function createTesterIds({ fetchIds, cache = null, clock = () => Date.now() }) {
   let memo = null; // { at, ids: Set }
   let inflight = null;
+  let failedAt = -Infinity;
   const KEY = "https://hasu-beta-edge.invalid/testers";
+  /** New ids, or null when the fetch failed (not tried again for TESTERS_RETRY_MS). */
   function refresh() {
+    if (clock() - failedAt < TESTERS_RETRY_MS) return Promise.resolve(null);
     inflight ??= fetchIds()
-      .then(async (ids) => {
+      .then((ids) => {
         memo = { at: clock(), ids: new Set(ids) };
-        await cache?.put(KEY, new Response(JSON.stringify({ at: memo.at, ids }), { headers: { "Cache-Control": "max-age=3600" } }));
+        // the colo's copy, for this colo's other isolates: losing it loses nothing here
+        cache?.put(KEY, new Response(JSON.stringify({ at: memo.at, ids }), { headers: { "Cache-Control": "max-age=3600" } })).catch(() => {});
         return memo.ids;
       })
+      .catch(() => ((failedAt = clock()), null))
       .finally(() => (inflight = null));
     return inflight;
   }
@@ -92,18 +100,18 @@ export function createTesterIds({ fetchIds, cache = null, clock = () => Date.now
   return async function testerIds(waitUntil = () => {}) {
     if (!memo && cache) {
       const hit = await cache.match(KEY).catch(() => null);
-      if (hit) {
-        const { at, ids } = await hit.json();
-        memo = { at, ids: new Set(ids) };
-      }
+      const got = hit && (await hit.json().catch(() => null));
+      if (got) memo = { at: got.at, ids: new Set(got.ids) };
     }
     const age = memo ? clock() - memo.at : Infinity;
     if (age < TESTERS_FRESH_MS) return memo.ids;
-    if (age < TESTERS_STALE_MS) {
-      waitUntil(refresh().catch(() => {}));
+    if (age < TESTERS_REFRESH_MS) {
+      waitUntil(refresh());
       return memo.ids;
     }
-    return refresh().catch(() => null);
+    const fresh = await refresh();
+    if (fresh) return fresh;
+    return age < TESTERS_STALE_MS ? memo.ids : null;
   };
 }
 
@@ -156,7 +164,7 @@ export function createHandler({ testerIdsFor = new Map() } = {}) {
     const asset = await env.ASSETS.fetch(new Request(new URL(path, url), request));
     if (asset.status === 404) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8", ...COMMON } });
     const res = new Response(asset.body, asset);
-    res.headers.set("Cache-Control", cacheControl(path));
+    res.headers.set("Cache-Control", cacheControlFor(path));
     res.headers.set("X-Content-Type-Options", "nosniff");
     for (const [k, v] of Object.entries(COMMON)) res.headers.set(k, v);
     return res;

@@ -13,6 +13,7 @@ import {
   createReportLimit,
   createStageReportHandler,
   createViewerReportHandler,
+  hostMatcher,
 } from "./loadReport.mjs";
 import { createFixStore } from "../shared/fixStore.mjs";
 import { createStorage } from "../shared/gcp.mjs";
@@ -191,15 +192,11 @@ function extractHostname(headerVal) {
 }
 
 /**
- * Enforce that browser requests originate from an allowed host via Origin or Referer. An entry starting with "*" matches
- * every host ending in the rest: the beta's Previews, `*-hasu-beta.<subdomain>.workers.dev` (docs/beta.md, "At the
- * edge"), whose first label only our own Cloudflare account can name.
+ * Enforce that browser requests originate from an allowed host via Origin or Referer (loadReport.mjs hostMatcher: "*"
+ * entries match a suffix).
  */
 export function checkRequestOrigin(headers, allowedHosts = DEFAULT_HOSTS) {
-  const hosts = allowedHosts.map((h) => h.toLowerCase());
-  const hostSet = new Set(hosts.filter((h) => !h.startsWith("*")));
-  const suffixes = hosts.filter((h) => h.startsWith("*") && h.length > 1 && h.includes(".")).map((h) => h.slice(1));
-  const allowed = (h) => Boolean(h && (hostSet.has(h) || suffixes.some((s) => h.endsWith(s) && h.length > s.length)));
+  const allowed = hostMatcher(allowedHosts);
   const origin = headers.origin;
   if (origin) return allowed(extractHostname(origin));
   const referer = headers.referer;

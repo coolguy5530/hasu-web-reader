@@ -58,10 +58,12 @@ second or two), server time p50 123 ms and p95 549 ms, and every page and script
 - **What it sends on to Cloud Run**, unchanged, with `X-Forwarded-Host` (so a POST's `Origin` checks out): `?invite=`
   (the cookie it sets is this host's), a signed-out page and its link previews, the 401s, `/api/*`, `/_beta/`,
   `robots.txt`. The invite logging, the feedback caps and the GitHub issues stay in `server.mjs`.
-- **Taking a tester off** still ends their access within about a minute: the Worker gets the tester ids from Cloud
-  Run's `GET /api/edge/testers` (ids only; it answers only to `Bearer` HMAC-SHA256(`SESSION_SECRET`,
-  "hasu-beta-edge-testers")) and keeps them 60 s, then up to 10 minutes while it fetches new ones. With no list it can
-  use, or no `SESSION_SECRET`, every request goes on to Cloud Run, which serves the same build from the bucket.
+- **Taking a tester off** ends their access within a minute or so, at most about three: the Worker gets the tester ids
+  from Cloud Run's `GET /api/edge/testers` (ids only; it answers only to `Bearer` HMAC-SHA256(`SESSION_SECRET`,
+  "hasu-beta-edge-testers")). It uses them for a minute, fetches new ones behind requests up to 3 minutes, and after
+  that waits for them. A list up to 10 minutes old is used only while Cloud Run can't answer (a failed fetch isn't
+  tried again for 10 s). With no list it can use, or no `SESSION_SECRET`, every request goes on to Cloud Run, which
+  serves the same build from the bucket. Its cache and public-file rules are Cloud Run's (`services/beta/siteRules.mjs`).
 - **Deploying:** `.github/workflows/beta-edge.yml` builds and deploys the Worker on every push to `beta` (`rebuild.sh`),
   from the same commit `deploy-site.sh` uploads to the bucket. The token is the repo secret `CLOUDFLARE_WORKERS_TOKEN`
   (the user's; Workers Scripts and Workers Routes, Edit). Nothing to run by hand.

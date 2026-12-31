@@ -689,6 +689,13 @@ assert.equal(stageLogged[4].severity, "INFO");
 await postStage({ ...stage, outcome: "killed", phase: "loading", t: undefined });
 assert.equal(stageLogged[5].message, "stage-report killed while loading stage 103010101 song 103102");
 assert.equal(sanitizeStageReport({ ...stage, phase: "paused" }).phase, undefined);
+// a beta Preview's reports pass the "*" entry too (loadReport.mjs hostMatcher)
+{
+  const previewStage = createStageReportHandler({ allowedHosts: ["*-hasu-beta.hasu-archive.workers.dev"], log: () => {} });
+  const post = (origin) => invoke(previewStage, { method: "POST", url: "/stage-report", headers: { origin }, body: JSON.stringify(stage) });
+  assert.equal((await post("https://pr-7-hasu-beta.hasu-archive.workers.dev")).status, 204);
+  assert.equal((await post("https://pr-7-hasu-beta.elsewhere.workers.dev")).status, 403);
+}
 // the route is on the signer
 const routed = [];
 const stageSigner = createSignerHandler({
