@@ -5,7 +5,7 @@
  * 歩, but not 一歩 or 二歩 (a step or two: she stays standing, maybe a step off her spot). Running: 走, 駆け. Lying: 寝,
  * 仰向け, うつぶせ; falling or lying down (hasu-campus #208, the user's OK 2026-12-30): 倒れ込, 倒れこ, 倒れる, ゴロゴロ, 膝枕
  * (her head on someone's lap); seated with something on her lap: 膝上 (not 膝に手を当ててかがむ, a crouch she stands in). Then
- * (the user, 2026-12-31): falls, 転倒, 転ぶ, 転ん (not 転びそうになる, she only nearly falls); spread-eagle on the floor, 大の字,
+ * (the user, 2026-12-30): falls, 転倒, 転ぶ, 転ん (not 転びそうになる, she only nearly falls); spread-eagle on the floor, 大の字,
  * 上半身を起こ (sitting up from it); seated against the next one, 肩に頭を乗せ; kneeling, 膝立ち, 膝をつ. (No lookbehind: Safari
  * before 16.4 can't parse one, and the walk is for phones.)
  */

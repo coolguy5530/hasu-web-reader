@@ -837,7 +837,7 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   49 kB compressed) describes as seated, walking, running or lying. On the walk everyone stands, and a seated motion sat
   her on air. She stays in the motion she's in, or standing; her expression, voice, blush and tears go on. Until the
   list is in, every motion plays (as the Unity walk without its file). 734 of the list's 2,522 motions; in the site's
-  talk files (2026-12-31) 1,363 of the 7,488 cued motions, in 398 of 1,530 talks.
+  talk files (2026-12-30) 1,363 of the 7,488 cued motions, in 398 of 1,530 talks.
   The words were the Unity walk's (着座, 歩, 走, 座る, 寝, 720 motions) until the user's change on 2026-12-30, for
   hasu-campus too: they missed 体育座り, 女の子座り and 座席に座って, and left out 25 gestures with a step (一歩近づいて抱き着く,
   一歩踏み出す…). Now seated is 着座, 座る, 座り, 座ったまま or に座って (not 座っている人に…, where someone else sits), walking 歩
@@ -846,7 +846,7 @@ The rest of the Unity walk's `TalkStaging.cs` for talks with you (hasu-campus #1
   Then (hasu-campus #208, the user's OK 2026-12-30) falling or lying down, 倒れ込, 倒れこ (ゴールして倒れこむ), 倒れる,
   ゴロゴロ and 膝枕 (her head on someone's lap), and seated with something on her lap, 膝上: seven more motions (50330, 50331, 07220, 50305, 50231, 22420, 22523),
   none cued in today's talks. 膝に手を当ててかがむ (a crouch) and 机に倒れた人を心配する (someone else fell) still play.
-  Then (the user, 2026-12-31) falls, 転倒, 転ぶ and 転ん (04321, 07132, 50240, 07110–07112, 90180, 90181; not
+  Then (the user, 2026-12-30) falls, 転倒, 転ぶ and 転ん (04321, 07132, 50240, 07110–07112, 90180, 90181; not
   バランスを崩して転びそうになる, she only nearly falls), spread-eagle on the floor, 大の字 and 上半身を起こ (50232–50234),
   seated against the next one, 肩に頭を乗せ (07450), and kneeling, 膝立ち and 膝をつ (04441, 06830): fifteen more. Two
   are cued today, Kosuzu's 小鈴アイドルステップから転ぶ (90180, 90181, once each): there she now stays standing.
@@ -925,6 +925,12 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   hold the talk, she isn't turned to you by the living campus (`storyCamerasHold`).
 - **The blends**: 1 s, smoothstep, swinging round the point between your heads (`arc`), the rotation by Unity's Slerp
   (`subBoneController.ts`), the FOV even in tan(FOV/2); Bye blends back to the follow camera behind you, facing her.
+- **The follow camera and the leaves** (#850, 2026-12-30): the walk's own follow camera pulls in front of the cherry
+  trees' crowns and the story ground's trees too (`CampusStage.foliage`: their occluders, a ray from her head to the
+  camera, 0.15 m short as for the ground), not only the walk's ground: after a talk or a watch under the trees by the gate
+  it had ended inside a crown, the picture all pink. Not stage 38's see-through set: it would hop in and out under the
+  gate's light strings. The Unity walk's FollowCamera casts against colliders only (its trees have none). Checked in
+  headless Chrome on the Ginko talk by the gate: the blend back ends in front of the crown, Kaho in view.
 - **Occluders** (`occluders.ts`, the Unity walk's `CampusOccluders`): what the walk's ground leaves out that's drawn,
   seen by the story's cameras alone: stage 38's additive and see-through meshes (the light strings, glows; taken as the
   venue comes in, before it batches them), the story ground's leaves (`CampusStoryGround.occluders`: `unwalked` but not

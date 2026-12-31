@@ -143,6 +143,10 @@ const WALK_PUSH = 0.6;
 const MAP = { x: 0, z: 40, size: 420, height: 120 };
 /** Where the members' paths are built (paths.ts): the minimap's square. */
 const PATHS_AREA = { minX: MAP.x - MAP.size / 2, maxX: MAP.x + MAP.size / 2, minZ: MAP.z - MAP.size / 2, maxZ: MAP.z + MAP.size / 2 };
+/** The follow camera's rays round her head's line to it against the leaves (m), its nearest for them, and how fast it goes back out (m/s). */
+const LEAF_RAYS_R = 0.15;
+const LEAF_MIN_DISTANCE = 0.25;
+const LEAF_OUT_M_PER_S = 6;
 /** A member's body for the talk camera's pull-in (the Unity walk's CharacterController: 1.5 m tall from 0.02 m, 0.25 m round). */
 const BODY = { height: 1.52, radius: 0.25 };
 /** The camera while talking: turned off the line between you (rad), its pitch (rad) and distance (m). */
@@ -1666,6 +1670,35 @@ export class CampusStage {
   }
   private occluding: { at: number; list: Occluders[] } | null = null;
 
+  /**
+   * The follow camera's distance `d` from her head along `back`, kept in front of the leaves the walk doesn't walk into
+   * (#850): the cherry trees' crowns and the story ground's trees (their occluders, not stage 38's light strings, which it
+   * would hop in and out of walking under them). Five rays, the middle and four 0.15 m off it (as the Unity walk's camera
+   * sweeps a 0.15 m ball), since a crown's sprays have gaps a line slips through; nearer at once, back out over about half
+   * a second, so it doesn't flicker as a ray slips between them.
+   */
+  private inFrontOfLeaves(head: THREE.Vector3, back: THREE.Vector3, d: number, dt: number): number {
+    const leaves = this.occluders().filter((o) => o !== this.stage38Occluders);
+    let to = Infinity;
+    if (leaves.length) {
+      const side = new THREE.Vector3(-back.z, 0, back.x).normalize().multiplyScalar(LEAF_RAYS_R);
+      const up = new THREE.Vector3().crossVectors(back, side).normalize().multiplyScalar(LEAF_RAYS_R);
+      const eye = head.clone().addScaledVector(back, d);
+      for (const off of [null, side, side.clone().negate(), up, up.clone().negate()]) {
+        const from = off ? head.clone().add(off) : head, at = off ? eye.clone().add(off) : eye;
+        for (const o of leaves) {
+          const f = o.hit(from, at);
+          if (f !== null) to = Math.min(to, Math.max(LEAF_MIN_DISTANCE, f - 0.15));
+        }
+      }
+    }
+    // (the leaves' limit in at once, out at its own pace from where it was; the ground's pull-in as it was)
+    const was = this.leafLimit;
+    this.leafLimit = to < was ? to : Math.min(to, was + LEAF_OUT_M_PER_S * dt);
+    return Math.min(d, this.leafLimit);
+  }
+  private leafLimit = Infinity;
+
   /** A member as the talk camera moves her (Unity's space). */
   private actor(m: CampusMember): Actor {
     // (one per member: the talk camera knows you, watching again while stepping back, by it)
@@ -2481,6 +2514,7 @@ export class CampusStage {
     const door = this.roomDoor(target, eye);
     if (door !== null && (hit == null || door < hit)) hit = door;
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
+    d = this.inFrontOfLeaves(target, back, d, dt);
     this.camera.position.copy(target).addScaledVector(back, d);
     // (its own up and lens, which a show's camera may have tilted or zoomed)
     this.camera.up.set(0, 1, 0);
@@ -2489,7 +2523,6 @@ export class CampusStage {
       this.camera.updateProjectionMatrix();
     }
     this.camera.lookAt(target);
-    void dt;
   }
 
   resize() {

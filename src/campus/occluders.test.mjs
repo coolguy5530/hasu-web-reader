@@ -51,3 +51,10 @@ test("from meshes: a batch's instances where it draws them, not the hidden ones"
   hidden.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial()));
   assert.equal(Occluders.fromMeshes([hidden], () => true), null);
 });
+
+test("the first one on a line (the follow camera stays in front of the leaves)", () => {
+  const o = new Occluders([ribbon(1.42, 2)]);
+  assert.ok(Math.abs(o.hit(V(0, 1.42, 0), V(0, 1.42, 4)) - 2) < 1e-6);
+  assert.equal(o.hit(V(0, 1.42, 0), V(0, 1.42, 1.5)), null, "short of it");
+  assert.equal(o.hit(V(0, 1.42, 0), V(0, 3, 4)), null, "over it");
+});
