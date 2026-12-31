@@ -77,6 +77,14 @@ const CAMPUS_PARTS: VenueParts = {
 /** The camera behind her: distance (m), its height over her head's, and the limits of a drag's pitch (rad). */
 const FOLLOW = { distance: 3.4, minDistance: 0.8, pitch: 0.18, minPitch: -0.35, maxPitch: 1.1 };
 /**
+ * A member's With×MEETS room's door as the follow camera meets it (the Unity walk's box across it, `CampusColliders.Load`
+ * at `CampusBootstrap.RoomDoor` (3.734, 0, 0.5), x mirrored here): the room's walls let the camera through from behind
+ * (sightline), but the entrance passage beyond the door is narrow and its end wall is drawn from one side only.
+ */
+const ROOM_DOOR_FOR_CAMERA = new THREE.Box3().setFromCenterAndSize(new THREE.Vector3(-3.784, 1.3, 0.5), new THREE.Vector3(0.1, 2.6, 1.1));
+/** The follow camera's pitch on arriving through a door or in a room (rad: the Unity walk's 6°, `CampusBootstrap.Go`). */
+const ROOM_PITCH = (6 * Math.PI) / 180;
+/**
  * The crowd on the walk plays The Buds' first timeline, kyakuden_2512 (the house lights, −364 to 645 s), from the walk's
  * time (0 s) on, looped over this many seconds (up to 600 s, inside it).
  */
@@ -1166,7 +1174,8 @@ export class CampusStage {
     const spot = y != null ? new THREE.Vector3(to.at.x, y, to.at.z) : g?.openSpotNear(to.at.x, to.at.z, to.at.y) ?? to.at;
     p.placeAt(spot, to.yaw);
     this.camYaw = to.yaw;
-    this.camPitch = FOLLOW.pitch;
+    // (through a door, or into a room: the Unity walk's 6° there, `CampusBootstrap.Go`; elsewhere the walk's own)
+    this.camPitch = to.door || this.indoor || this.gameRoom ? ROOM_PITCH : FOLLOW.pitch;
   }
 
   /**
@@ -1468,7 +1477,7 @@ export class CampusStage {
   /** What the talk camera asks of the walk, in Unity's space (talkCamera.ts: the walk's is x negated). */
   private talkCameraHost(): TalkCameraHost {
     return {
-      // (indoors only what faces the head stops it, as the follow camera's sightline)
+      // (indoors only what's drawn towards the camera stops it, as the follow camera's sightline)
       blocked: (a, b) => this.walkable?.sightline(toUnity(b), toUnity(a), this.place !== CAMPUS_PLACE) != null,
       crowded: (p, r) => !!this.walkable?.near(toUnity(p), r) || this.occluders().some((o) => o.near(toUnity(p), r)),
       occluded: (face, eye, r) => {
@@ -2317,8 +2326,15 @@ export class CampusStage {
     );
     let d = this.camDistance;
     const eye = target.clone().addScaledVector(back, d);
-    // (indoors only what faces her stops it: a shell seen from behind, a room's open side, lets it through)
-    const hit = this.walkable?.sightline(target, eye, this.place !== CAMPUS_PLACE);
+    // (indoors only what's drawn towards the camera stops it: a room's wall behind her, seen from inside, lets it through)
+    let hit = this.walkable?.sightline(target, eye, this.place !== CAMPUS_PLACE) ?? null;
+    // (in a member's With×MEETS room, its door too: past it the entrance passage's end wall shows the void)
+    const place = placeOf(this.place);
+    if (this.gameRoom && place?.kind === "stage" && place.owner) {
+      const at = new THREE.Ray(target, back).intersectBox(ROOM_DOOR_FOR_CAMERA, new THREE.Vector3());
+      const far = at?.distanceTo(target);
+      if (far !== undefined && far < d && (hit == null || far < hit)) hit = far;
+    }
     if (hit != null) d = Math.max(FOLLOW.minDistance * 0.5, hit - 0.15);
     this.camera.position.copy(target).addScaledVector(back, d);
     // (its own up and lens, which a show's camera may have tilted or zoomed)
