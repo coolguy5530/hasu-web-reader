@@ -68,7 +68,7 @@ BETA_PREFIXES: tuple[str, ...] = ()
 # the gacha's own table (OUT_GACHA): every gacha/ folder but those the shared table keeps (the front page's)
 GACHA_PREFIX = "gacha"
 GACHA_SHARED = ("gacha/launcher", "gacha/icon/skill")
-BETA_FOLDERS = ("live/idol-stage/", "live/sifas-", "live/campus-hud/", "live/campus-mirror/", "live/campus-day/")
+BETA_FOLDERS = ("live/idol-stage/", "live/sifas-", "live/campus-hud/", "live/campus-mirror/", "live/campus-day/", "3d/ppadv-campus/")
 # the MV player's own table (OUT_MV)
 MV_FOLDERS = ("pjsk/mv/", "pjsk/ui/")
 
