@@ -18,7 +18,9 @@ import { BREATHING, contactShadow, loadMotion } from "../live/costumePreview";
 import { characterOf } from "../live/wardrobe";
 import { lightPreset, shadeMaterials, DEFAULT_LIGHT } from "../characters/lightPresets";
 import type { AvatarJson } from "../live/humanoid";
+import { smoothDamp } from "../live/unityMath";
 import { RUN, WALK, measureStride, perCycle, strideAt, swayAt, type GaitSpec, type Point, type Stride } from "./gait";
+import { STEP_DOWN } from "./ground";
 
 // The choreo viewer's former blink schedule (src/live/face.ts until #460, which moved live costumes away from a stream
 // to story mode's blink): the campus walk keeps it for now (docs/data-not-from-the-dump.md).
@@ -49,6 +51,13 @@ const BLEND_S = 0.4;
 const TURN_RATE = 10;
 /** A stride is sampled this many times a second (CampusMember.Sample), and at least 32 times. */
 const SAMPLE_HZ = 120;
+/**
+ * A step up or down eased in her drawn height (s: SmoothDamp's smooth time). The floor under her (Ground.floorAt) rises
+ * a stair at a time, in one frame; her costume, and the camera looking at her hips, follow it over about this long, as
+ * games ease a character over steps. Ours alone: the game has no walk, and the Unity walk's FollowCamera doesn't ease.
+ */
+const STEP_EASE_S = 0.1;
+const LIFT_REST = [0];
 
 /**
  * A member's level of detail by how far she is from you (CampusLiving.UpdateLod; never the player): 0 within 18 m (12 on
@@ -157,6 +166,9 @@ export class CampusMember {
   private idleHips: [number, number] = [0, 0];
   /** Where her costume sits on her stand at rest (KeepOverFeet sets it back from there). */
   private modelRest: THREE.Vector3;
+  /** Her costume's height off her stand (m) while it eases onto a step (moveTo), and how fast it's going (m/s). */
+  private lift = [0];
+  private liftVel = [0];
   private hips: THREE.Object3D | null = null;
   private feet: [THREE.Object3D, THREE.Object3D] | null = null;
   private bones: THREE.Object3D[] = [];
@@ -343,7 +355,7 @@ export class CampusMember {
     return this.stand.position;
   }
 
-  /** Her head's height over her feet now (m), for the camera to look at. */
+  /** Her head's height over her stand now (m), for the camera to look at: as drawn, so it eases over a step with her. */
   headHeight(): number {
     return this.hips ? this.hips.getWorldPosition(new THREE.Vector3()).y - this.stand.position.y + 0.65 : 1.4;
   }
@@ -533,6 +545,7 @@ export class CampusMember {
    */
   private keepOverFeet() {
     this.model.position.copy(this.modelRest);
+    this.model.position.y += this.lift[0];
     const w = this.weights;
     if (this.acting || !this.walk || w.idle >= 0.999) return;
     const h = this.inBody(this.hips);
@@ -550,7 +563,7 @@ export class CampusMember {
       z -= w.run * sway[1];
     }
     // (her costume is a child of her stand: its position is in her body's space)
-    this.model.position.set(this.modelRest.x - x, this.modelRest.y, this.modelRest.z - z);
+    this.model.position.set(this.modelRest.x - x, this.modelRest.y + this.lift[0], this.modelRest.z - z);
   }
 
   /** Her level of detail (lodLevel; the members you meet, never the player): her cloth off past the first, her rig thinned out. */
@@ -588,6 +601,11 @@ export class CampusMember {
       }
     }
     if (faceNow && !this.story) this.drawLiveFace(blinkAt(this.cid, this.clock));
+    if (this.lift[0] !== 0) {
+      smoothDamp(this.lift, this.liftVel, LIFT_REST, STEP_EASE_S, dt);
+      if (Math.abs(this.lift[0]) < 1e-4) this.lift[0] = this.liftVel[0] = 0;
+    }
+    this.model.position.y = this.modelRest.y + this.lift[0];
     this.stand.updateMatrixWorld(true);
     if (this.lod === 0) this.cloth?.update(dt);
     if (this.hips) {
@@ -604,8 +622,17 @@ export class CampusMember {
     this.face.apply({ next: index, last: index, w: 1 }, REST_MOUTH, blink);
   }
 
-  /** Set her down somewhere new (her cloth settles from rest there). */
+  /** Walk her to (x, y, z): a step up or down to `y` eases in her drawn height (STEP_EASE_S) instead of jumping. */
+  moveTo(x: number, y: number, z: number) {
+    this.lift[0] = THREE.MathUtils.clamp(this.lift[0] + this.stand.position.y - y, -STEP_DOWN, STEP_DOWN);
+    this.stand.position.set(x, y, z);
+    this.model.position.y = this.modelRest.y + this.lift[0]; // (drawn where she was till finish eases it)
+  }
+
+  /** Set her down somewhere new (her cloth settles from rest there; no step to ease). */
   placeAt(p: THREE.Vector3, yaw: number) {
+    this.lift[0] = this.liftVel[0] = 0;
+    this.model.position.y = this.modelRest.y;
     this.stand.position.copy(p);
     this.yaw = this.wantYaw = yaw;
     this.stand.rotation.y = yaw;

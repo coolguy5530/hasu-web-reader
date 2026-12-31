@@ -1804,7 +1804,7 @@ export class CampusStage {
       const x = from.x + dir.x * go, z = from.z + dir.z * go;
       const y = g.floorAt(x, z, from.y);
       if (y === null) continue; // no floor there within a step: a drop or a wall's top
-      from.set(x, y, z);
+      m.moveTo(x, y, z); // (a stair's step up or down eased in how she's drawn, and so in the camera)
       return;
     }
   }
