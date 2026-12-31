@@ -45,15 +45,17 @@ export interface Chat {
   /** How long the line has been up, and how long it stays (s). */
   timer: number;
   lineSeconds: number;
-  /**
-   * Before its first line, the one of the two who closes to the gap the story first stands them at (null: none, or done),
-   * that gap (m), how long she's walked (s), how far she has left (m) and how long she's got no nearer (s).
-   */
-  walker: Resident | null;
-  walkGap: number;
-  walkTime: number;
-  walkLeft: number;
-  walkStall: number;
+  /** Before its first line, the two closing to the gap the story first stands them at (null: they don't, or have). */
+  closing: Closing | null;
+}
+
+/** One of a chat's two walking to the story's gap: that gap (m), how long she's walked (s), how far she has left (m), how long she's got no nearer (s). */
+export interface Closing {
+  walker: Resident;
+  gap: number;
+  time: number;
+  left: number;
+  stall: number;
 }
 
 /** A member's plan (CampusBootstrap.Slot's M6 fields). */
@@ -223,6 +225,11 @@ const put = (into: Point, p: Point) => {
   into.z = p.z;
 };
 const toRad = (deg: number) => (deg * Math.PI) / 180;
+/** A chatting member's spot and facing kept live from her body (the minimap and building follow her). */
+const syncSpot = (s: Resident, m: Walker) => {
+  if (s.spot) put(s.spot, m.position);
+  s.yaw = m.wantYaw;
+};
 
 export class CampusLiving {
   /** The nearest chat within AMBIENT_RANGE of you, its line now (the overheard chip), or null. */
@@ -313,8 +320,8 @@ export class CampusLiving {
         continue;
       }
       // (nothing's said yet while they close to their story's gap)
-      if (c.walker) {
-        this.approach(c, dt);
+      if (c.closing) {
+        this.approach(c, c.closing, dt);
         continue;
       }
       // facing each other, standing
@@ -322,8 +329,7 @@ export class CampusLiving {
         const m = s.member!, p = o.member!.position;
         m.wantSpeed = 0;
         m.wantYaw = Math.atan2(p.x - m.position.x, p.z - m.position.z);
-        if (s.spot) put(s.spot, m.position);
-        s.yaw = m.wantYaw;
+        syncSpot(s, m);
       }
       // (a staged chat's clock waits for its line's motions and heard voice to load, as the reader waits for its stage;
       // its length again each frame, as its voice's comes in)
@@ -369,7 +375,7 @@ export class CampusLiving {
     const [a, b] = x.data.cid < y.data.cid ? [x, y] : [y, x];
     const chat: Chat = {
       a, b, talk: exchange.talk, exchange, place, atPlace: exchange.atPlace, line: 0, timer: 0, lineSeconds: this.lineLength(exchange.talk, 0),
-      walker: null, walkGap: 0, walkTime: 0, walkLeft: 0, walkStall: 0,
+      closing: null,
     };
     const closing = this.beginApproach(chat);
     this.host.wantVoices?.(exchange.talk);
@@ -400,34 +406,32 @@ export class CampusLiving {
     const gap = Math.max(MIN_GAP, story);
     const d = flat(wm.position, stayer.member!.position);
     if (d <= gap + Math.max(GAP_SLACK, wm.stopDistance)) return null;
-    Object.assign(c, { walker, walkGap: gap, walkTime: 0, walkLeft: d - gap, walkStall: 0 });
+    c.closing = { walker, gap, time: 0, left: d - gap, stall: 0 };
     return `${walker.data.cid} closes ${(d - gap).toFixed(2)} m to ${stayer.data.cid}, to the ${gap.toFixed(2)} m their story stands them at`;
   }
 
   /** The two closing (CampusLiving.Approach): the walker on toward the other, the other turned to her, till she stands there. */
-  private approach(c: Chat, dt: number) {
-    const walker = c.walker!, stayer = walker === c.a ? c.b : c.a;
+  private approach(c: Chat, k: Closing, dt: number) {
+    const walker = k.walker, stayer = walker === c.a ? c.b : c.a;
     const wm = walker.member!, sm = stayer.member!;
-    c.walkTime += dt;
+    k.time += dt;
     const dx = sm.position.x - wm.position.x, dz = sm.position.z - wm.position.z;
-    const left = Math.hypot(dx, dz) - c.walkGap;
-    if (left < c.walkLeft - 0.05) [c.walkLeft, c.walkStall] = [left, 0];
-    else c.walkStall += dt;
+    const left = flat(wm.position, sm.position) - k.gap;
+    if (left < k.left - 0.05) [k.left, k.stall] = [left, 0];
+    else k.stall += dt;
     sm.wantSpeed = 0;
     sm.wantYaw = Math.atan2(-dx, -dz);
-    const walking = left > wm.stopDistance && c.walkTime < APPROACH_S && c.walkStall < STALL_S;
+    const walking = left > wm.stopDistance && k.time < APPROACH_S && k.stall < STALL_S;
     if (walking) {
       wm.wantYaw = Math.atan2(dx, dz);
       wm.wantSpeed = wm.walkSpeed;
     } else wm.wantSpeed = 0;
     // (the minimap and building follow them)
-    for (const [s, m] of [[walker, wm], [stayer, sm]] as const) {
-      if (s.spot) put(s.spot, m.position);
-      s.yaw = m.wantYaw;
-    }
-    if (walking || (!wm.standing && c.walkTime < APPROACH_S + 1)) return;
-    c.walker = null;
-    console.info(`[campus] ${walker.data.cid} closed to ${stayer.data.cid} in ${c.walkTime.toFixed(1)} s, ${flat(wm.position, sm.position).toFixed(2)} m apart` +
+    syncSpot(walker, wm);
+    syncSpot(stayer, sm);
+    if (walking || (!wm.standing && k.time < APPROACH_S + 1)) return;
+    c.closing = null;
+    console.info(`[campus] ${walker.data.cid} closed to ${stayer.data.cid} in ${k.time.toFixed(1)} s, ${flat(wm.position, sm.position).toFixed(2)} m apart` +
       (left > wm.stopDistance + GAP_SLACK ? ` (${left.toFixed(2)} m short: something in her way)` : ""));
   }
 
@@ -458,7 +462,7 @@ export class CampusLiving {
     for (const c of this.chats()) {
       const pa = c.a.member?.position ?? c.a.spot, pb = c.b.member?.position ?? c.b.spot;
       // (nothing's said yet while they close to their story's gap)
-      if (!pa || !pb || c.walker || c.line >= c.talk.lines.length) continue;
+      if (!pa || !pb || c.closing || c.line >= c.talk.lines.length) continue;
       const d = Math.hypot((pa.x + pb.x) / 2 - you.x, (pa.y + pb.y) / 2 - you.y, (pa.z + pb.z) / 2 - you.z);
       if (d >= best) continue;
       best = d;
@@ -486,7 +490,7 @@ export class CampusLiving {
     const you = this.host.player(), near = this.host.nearLod?.() ?? 18;
     for (const c of chats) {
       // (staged once they've closed to their story's gap: a story motion and a stride never show together)
-      if (c.walker) continue;
+      if (c.closing) continue;
       const staged = stager.staged(c);
       const pa = c.a.member?.position, pb = c.b.member?.position;
       if (!pa || !pb || !you) {
