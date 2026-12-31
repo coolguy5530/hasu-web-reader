@@ -78,7 +78,11 @@ second or two), server time p50 123 ms and p95 549 ms, and every page and script
   in `wrangler.jsonc`, which each production deploy applies (first turned on 2026-12-31 through the API's
   `…/workers/scripts/hasu-beta/subdomain`, `previews_enabled`). Checked 2026-12-31 on a throwaway PR (#932): built,
   commented, served a tester's page and its script, the signer took its origin (a look-alike on another account got
-  403), and closing the PR deleted it. Previews run the PR's
+  403), and closing the PR deleted it. With preview URLs on, every uploaded version (each production deploy and each
+  Preview push) also answers at its own `<version>-hasu-beta.hasu-archive.workers.dev` while Cloudflare keeps it;
+  each is the same Worker, so the same invite cookie gates it, and the code is public on GitHub anyway. The setting
+  reaches production with the first rebuild after it's on `main`; until then a production deploy from an older `beta`
+  would switch Previews off (turn them on again through the API, above). Previews run the PR's
   Worker and build against the real Cloud Run, tester list and feedback. The Grand Prix doesn't work on them (its
   `GP_ORIGINS` has no pattern).
 - **The secret:** `SESSION_SECRET` is the Worker's secret and the Previews' base config secret, copied once from
