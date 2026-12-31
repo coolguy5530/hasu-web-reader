@@ -111,9 +111,12 @@ export class StoryScene {
     return b?.bgId ? b : null;
   }
 
-  /** When (s into the turn) a character starts a motion in it, or null. */
-  motionAt(turn: number, character: string, motion: string): number | null {
-    return this.offsetOf(turn, (e) => e.type === "char_motion" && e.character === character && e.motionId === motion);
+  /**
+   * When (s into the turn) a character starts a motion in it, or null. `leadIn`: in the turn's lead-in instead, on its
+   * own clock (only the time between two of its cues means anything: 104-ep4-part1 sets a box down in its first turn's).
+   */
+  motionAt(turn: number, character: string, motion: string, leadIn = false): number | null {
+    return this.offsetOf(turn, (e) => e.type === "char_motion" && e.character === character && e.motionId === motion, leadIn);
   }
 
   /** When (s into the turn) a character's hand prop under a key changes to an id, or null. */
@@ -121,14 +124,15 @@ export class StoryScene {
     return this.offsetOf(turn, (e) => e.type === "char_item" && e.character === character && e.key === key && e.id === id);
   }
 
-  /** When (s into the turn) a sound effect starts, or null. */
-  soundAt(turn: number, se: string): number | null {
-    return this.offsetOf(turn, (e) => e.type === "se_play" && e.seId === se);
+  /** When (s into the turn) a sound effect starts, or null; `leadIn` as motionAt's. */
+  soundAt(turn: number, se: string, leadIn = false): number | null {
+    return this.offsetOf(turn, (e) => e.type === "se_play" && e.seId === se, leadIn);
   }
 
   /** (a lead-in's offsets are on its own clock, before the message: only the line's events have seconds into it) */
-  private offsetOf(turn: number, match: (e: IntraEvent) => boolean): number | null {
-    const e = this.turns[turn]?.intraEvents.find(match);
+  private offsetOf(turn: number, match: (e: IntraEvent) => boolean, leadIn = false): number | null {
+    const t = this.turns[turn];
+    const e = (leadIn ? t?.preEvents : t?.intraEvents)?.find(match);
     return e ? ((e.turnOffsetSec as number | undefined) ?? 0) : null;
   }
 }

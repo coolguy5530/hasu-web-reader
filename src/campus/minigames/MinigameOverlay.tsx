@@ -1,3 +1,5 @@
+import BoxHud, { BoxLives } from "./boxes/BoxHud";
+import { BoxParty } from "./boxes/boxParty";
 import type { CampusMinigame, MinigamePlace } from "./frame";
 import MinigameHud from "./hud/MinigameHud";
 import TeaHud from "./tea/TeaHud";
@@ -9,6 +11,13 @@ export default function MinigameOverlay({ game, place, onBack }: { game: CampusM
     return (
       <MinigameHud store={game.hud} keys={place.keys} onBack={onBack} onAgain={game.again}>
         <TeaHud party={game} />
+      </MinigameHud>
+    );
+  }
+  if (game instanceof BoxParty) {
+    return (
+      <MinigameHud store={game.hud} keys={place.keys} onBack={onBack} onAgain={game.again} corner={<BoxLives party={game} />}>
+        <BoxHud party={game} />
       </MinigameHud>
     );
   }
