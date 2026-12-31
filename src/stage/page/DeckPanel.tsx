@@ -25,6 +25,18 @@ const SIDES = { right: 10, bottom: 10, w: 108, h: 146, gap: 8 };
 const FIGURE = { right: 107, bottom: 154, scale: 0.82 };
 /** the first card drawn's mark (ImageAceMark: 36 across, its top right corner 5 past the card's) */
 const ACE = { size: 36, out: 5 };
+/**
+ * The grid (QuestLiveStandbyGridView): columns 26 apart, rows 10 apart. Its viewport masks the figures at the grid's edges; here
+ * there's room for the farthest they reach instead (measured from the pictures' own margins: 46 left of a cell, 64 above it), so
+ * the first row's never cover the deck's buttons and the first column's stay on a phone's screen (its page has 1rem each side).
+ * Rows are apart by the cells' top margin, which a grid item takes as a fraction of its cell's width.
+ */
+const GRID = { across: 26, down: 10, left: 46, up: 64 };
+/** the whole row: three cells and two gaps */
+const ROW = 3 * CELL.w + 2 * GRID.across;
+/** the name's outline, in the panel's colour, as the story reader's is drawn (.cleista-stroke) */
+const NAME_STROKE = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1.4], [0, 1.4], [-1.4, 0], [1.4, 0]]
+  .map(([x, y]) => `${x}px ${y}px 0 rgb(var(--c-surface))`).join(", ");
 const pct = (v: number) => `${v * 100}%`;
 
 /** the cut-out of a main card's member (`image_deck_frame_chara_<series>`); a card without one shows none */
@@ -180,8 +192,9 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
       </div>
       <div className="relative mt-3">
         <PillView shown={coming !== null} label="Loading cards" pct={coming?.pct ?? 0} tone="dark" className="absolute left-1/2 top-8 z-10 -translate-x-1/2" />
-        <ul className={`grid grid-cols-3 gap-x-3 gap-y-3 transition-opacity ${coming ? "opacity-50" : ""}`}>
-          {places.map((chara) => {
+        <ul className={`grid grid-cols-3 transition-opacity ${coming ? "opacity-50" : ""}`}
+          style={{ columnGap: pct(GRID.across / ROW), paddingTop: pct(GRID.up / ROW), paddingLeft: `max(0px, calc(${pct(GRID.left / ROW)} - 1rem))` }}>
+          {places.map((chara, k) => {
             const [, main, ...sides] = slot(chara);
             const n = sideSlots(term, chara);
             const name = isFree(chara) ? "Free slot" : CAST_NAMES_EN[chara];
@@ -204,11 +217,13 @@ export function DeckPanel({ lib, term, from, decks, deck, support, onChoose, onS
               );
             };
             return (
-              <li key={chara} className="relative aspect-[262/400] overflow-hidden rounded-lg bg-surface">
-                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale) */}
+              <li key={chara} className="relative aspect-[262/400] rounded-lg bg-surface" style={k >= 3 ? { marginTop: pct(GRID.down / CELL.w) } : undefined}>
+                {/* the member's figure for their main card, left of it (CharaImage: the sprite's rect × charaImageScale). Nothing in
+                    the cell masks it, so it reaches past the panel's left and top edges as in the game: up to 46 and 64 of its 262 × 400 */}
                 {figure !== undefined && <Figure key={figure} series={figure} />}
-                {/* leading-none and a 12 px badge: the band is 12 px tall in a 320 px phone's cell */}
-                <p className="absolute inset-x-0 top-0 flex items-center gap-1 bg-surface/80 px-[5%] text-[11px] leading-none text-muted sm:text-xs" style={{ height: pct(CELL.name / CELL.h) }}>
+                {/* over the figure's head, as the game's name plate is: outlined, no box hiding the head. leading-none and a 12 px badge:
+                    the band is 12 px tall in a 320 px phone's cell */}
+                <p className="absolute inset-x-0 top-0 flex items-center gap-1 px-[5%] text-[11px] leading-none text-fg sm:text-xs" style={{ height: pct(CELL.name / CELL.h), textShadow: NAME_STROKE }}>
                   {!isFree(chara) && <MemberBadge characterId={chara} size={12} decorative />}
                   <span className="truncate">{name}</span>
                 </p>
