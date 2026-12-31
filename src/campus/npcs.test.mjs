@@ -1,4 +1,4 @@
-// The campus walk's members data (public/data/campus, hasu-campus's make_campus_npcs.py --site) read as npcs.ts types it:
+// The campus walk's members data (public/data/campus, scripts/make_campus_npcs.py) read as npcs.ts types it:
 //   node --test src/campus/npcs.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";

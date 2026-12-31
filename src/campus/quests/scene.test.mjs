@@ -1,4 +1,4 @@
-// M8 PR 4: a quest step's scene in place: its lines (sceneLines.ts, against hasu-campus's make_campus_npcs.py's own
+// M8 PR 4: a quest step's scene in place: its lines (sceneLines.ts, against scripts/make_campus_npcs.py's own
 // output in public/data/campus), its frame (sceneFrame.ts, against the reference's rooms manifest in the private backup
 // where it's here) and where each line stands the cast (sceneStage.ts linePoses):
 //   node --test src/campus/quests/scene.test.mjs

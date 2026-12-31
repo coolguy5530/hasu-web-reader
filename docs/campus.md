@@ -1,8 +1,9 @@
 # The campus walk (`campus.html`, `src/campus/`)
 
-Its plans and milestones (`docs/campus-roadmap.md`), the members' data and its generator, the campus issues and the Unity
-version are in [coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22); this doc
-is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
+Its plans and milestones (`docs/campus-roadmap.md`), the campus issues and the Unity version are in
+[coolguy5530/hasu-campus](https://github.com/coolguy5530/hasu-campus) (moved there 2026-12-22; frozen since 2026-12-31,
+its `docs/wind-down.md`); the members' data generator moved back here on 2026-12-31 (`scripts/make_campus_npcs.py`,
+"Members you meet"). This doc is the browser versions'. Since 2026-12-31 (the user's go, once the three.js port had the places, doors, rooms and all
 twenty Fes×LIVE concerts) this three.js walk is the beta's campus on every device. From 2026-12-27 to then a computer
 played the Unity version's WebGL build (`campus-full.html`), which stays for a while, linked from the walk on computers,
 so testers can compare ("The Unity version", below).
@@ -220,7 +221,7 @@ laid on the campus walk"): one campus, no separate story areas.
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
 
-## Members you meet (hasu-campus's `tools/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`, copied here with `--site`)
+## Members you meet (`scripts/make_campus_npcs.py` → `public/data/campus/npcs.json`, `npcs-<cid>.json`)
 
 The eight who performed The Buds (its `index.json` members), less whoever you play. Each part of the campus the story
 also goes to is a zone, with the story places whose background notes or 3D sets name it:
@@ -265,9 +266,14 @@ yet (the port's item 9, `storyTears.ts`, `faceFlush.ts`): those lines show their
 A line also has a 7th, its story camera (`CampusShot`, in the story's space; not read yet: the port's talk cameras),
 with the voice `null` where a shot follows a line without one.
 
-The files were last copied on 2026-12-30 from hasu-campus 3ba4411 (its committed `data/campus/`, byte for byte), by a
-copy of the generator run outside hasu-campus with `HASU_WEB_READER` at this repo's worktree and `--site`, so that
-repo's checkout wasn't written to. `src/campus/npcs.test.mjs` checks them against `npcs.ts`'s types.
+`uv run scripts/make_campus_npcs.py`, in a worktree off an up-to-date `origin/beta`, makes them from that checkout's
+scenarios, `story_index.json` and `src/characters/storySets.ts` and the asset store's The Buds `index.json` and
+`3d/metadata/motions.json`, and removes the `npcs*.json` files there it no longer makes. Until 2026-12-31 the generator
+was hasu-campus's `tools/make_campus_npcs.py`, whose `--site` copied its committed `data/campus/` here (last on
+2026-12-30, from hasu-campus 3ba4411). It moved here unchanged but for its paths: on 2026-12-31, with the same inputs
+(this repo's beta a8d18fc5, a store checked against R2), hasu-campus's copy at 5a1c54a and this one made the same nine
+files byte for byte, which were also byte for byte hasu-campus's committed `data/campus/` and the ones here.
+`src/campus/npcs.test.mjs` checks them against `npcs.ts`'s types.
 
 ### Talks as the story plays them (hasu-campus #129, 2026-12-28)
 
@@ -1593,8 +1599,8 @@ lists its parts and a part's steps; the tracker under the clock chip shows the s
 - **Scenes in place** (`sceneLines.ts`, `sceneFrame.ts`, `sceneStage.ts`; M8 PR 4, 2026-12-30): where a step plays on a 3D
   story set that the place is, arriving offers **[E] Start scene** (the `scene` act, after a talk, giving way to a door
   as a talk does; the tracker's Start scene too) and the scene plays there, in the message window over the walk:
-  - **Its lines** are made from the scenario as the campus talks are made offline: `sceneLines.ts` is hasu-campus's
-    `make_campus_npcs.py` `line_cues`, `line_voice`, `line_shot` and `motion_times`, rule for rule (checked: all 3,230
+  - **Its lines** are made from the scenario as the campus talks are made offline: `sceneLines.ts` is
+    `scripts/make_campus_npcs.py`'s `line_cues`, `line_voice`, `line_shot` and `motion_times`, rule for rule (checked: all 3,230
     talk lines in the eight `npcs-<cid>.json` come out the same), for the step's whole cast.
   - **Its frame** is exact: the step's own set transform taken out, the place's placing of the set put in. The reference's
     club room, lesson room and Kaho's room are the story's sets 101, 131 and 201 in their own frames (their bounds the
