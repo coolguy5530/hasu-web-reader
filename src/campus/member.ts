@@ -186,7 +186,7 @@ export class CampusMember {
   private constructor(
     readonly key: string,
     readonly model: THREE.Object3D,
-    av: AvatarJson,
+    private av: AvatarJson,
     built: { face: FaceJson | null; copyFaceBones: (() => void) | null; cloth: CostumeCloth | null },
     private free: () => void,
   ) {
@@ -203,16 +203,18 @@ export class CampusMember {
       if ((o as THREE.Bone).isBone) this.bones.push(o);
     });
     // her humanoid feet (the avatar's map), for her strides' steps
-    const node = (human: string) => {
-      const i = av.bones[human];
-      return i === undefined ? null : model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(av.nodes[i].name)) ?? null;
-    };
-    const [lf, rf] = [node("LeftFoot"), node("RightFoot")];
+    const [lf, rf] = [this.humanBone("LeftFoot"), this.humanBone("RightFoot")];
     this.feet = lf && rf ? [lf, rf] : null;
     this.modelRest = model.position.clone();
     this.frame = this.cid % 4;
     this.model.visible = false; // until her standing motion is on
     this.stand.add(model);
+  }
+
+  /** One of her humanoid bones by its Unity name (LeftHand), from her costume's avatar's map; null where it has none. */
+  humanBone(human: string): THREE.Object3D | null {
+    const i = this.av.bones[human];
+    return i === undefined ? null : this.model.getObjectByName(THREE.PropertyBinding.sanitizeNodeName(this.av.nodes[i].name)) ?? null;
   }
 
   /** Build her (a worn key: an outfit costume id). null if the costume couldn't be built. */

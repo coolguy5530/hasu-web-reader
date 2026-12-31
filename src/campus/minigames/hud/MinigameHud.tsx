@@ -53,6 +53,8 @@ export interface MinigameHudProps {
   onAgain: () => void;
   /** The game's own parts, drawn while it plays (not over the result). */
   children?: ReactNode;
+  /** A game's own part in the clock's place, top right (the boxes' lives), drawn while it plays. */
+  corner?: ReactNode;
 }
 
 export default function MinigameHud(props: MinigameHudProps) {
@@ -76,7 +78,7 @@ export default function MinigameHud(props: MinigameHudProps) {
   );
 }
 
-function Play({ s, narrow, touch, keys, onBack, children }: { s: HudState; narrow: boolean; touch: boolean } & MinigameHudProps) {
+function Play({ s, narrow, touch, keys, onBack, children, corner }: { s: HudState; narrow: boolean; touch: boolean } & MinigameHudProps) {
   const sprites = useSprites();
   const top = `max(${u(33)}, env(safe-area-inset-top))`, side = `max(${u(36)}, env(safe-area-inset-left))`;
   const comboShown = "value" in s.score && s.score.combo >= 2;
@@ -108,6 +110,7 @@ function Play({ s, narrow, touch, keys, onBack, children }: { s: HudState; narro
       </div>
       {/* the clock, top right (the cool-time pill's icon), and the way out under it */}
       <div style={{ position: "absolute", right: `max(${u(36)}, env(safe-area-inset-right))`, top, display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
+        {corner}
         {s.clock && (
           <Pill fill="rgb(0 0 0 / 0.3)" ring={C.cyan} height={75} style={{ paddingLeft: u(24), paddingRight: u(30) }}>
             {s.clock.icon && <Sprite name="ui_sc2_ingame_cooltime_icon" height={39} style={{ marginRight: u(15) }} />}

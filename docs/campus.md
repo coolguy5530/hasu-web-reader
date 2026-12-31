@@ -517,8 +517,9 @@ story's.
 - **The story's staging** (`storyScene.ts`, the Unity walk's `StoryScene`): a moment (a turn, seconds into it) is the
   turn's `stateBefore` with its intraEvents up to then applied (they carry the props, character, camera, light and
   background they leave; a turn, a motion or a character shown or hidden is applied by hand). When something happens
-  (`motionAt`, `itemAt`, `soundAt`) is read from the line's events only: a lead-in's are timed on its own clock, before
-  the message. Checked against Tea's scene
+  (`motionAt`, `itemAt`, `soundAt`) is read from the line's events: a lead-in's are timed on its own clock, before
+  the message, so only the time between two of them means anything (`leadIn`: 104-ep4-part1 sets its box down in its
+  first turn's lead-in, the put at 4 s and its sound at 6.5). Checked against Tea's scene
   (104-ep13-part11, turn 4) in the tests: the set, the cup on the table, the five hand props, where Kaho pours and serves,
   the 2.5 s from the pour to its stream and from the serve to the cup's sound, the overview's shot and the night sky.
 - **The frame** (`frame.ts`, the Unity walk's `CampusMinigame`): a minigame is a place entered by its id
@@ -567,6 +568,36 @@ story's.
   story game in a 16:9 band across the middle (`CampusMinigame.minAspect`, the reader's stage box: the scene's 10° shots
   were framed for it, and a phone held upright would see a sliver of them), the HUD in the black above and below. Her yaw follows Unity's (`Mathf.MoveTowardsAngle`
   at 240°/s, past her guest by the scene's 27°). The walk's own light and the live viewer's x mirror come back on leaving.
+- **Boxes** (`boxes/boxParty.ts`, `boxes/BoxHud.tsx`, `boxes/boxParts.ts`; the Unity walk's `BoxParty`, `BoxHud`; port
+  plan item 30, 2026-12-30): Kaho's room as 104-ep1-part17's first turn has it (the room, desk and chair, the five boxes
+  already in it, her notes), Sayaka and Rurino holding boxes by the door (turn 9's places moved into turn 0's room, 0.3 m
+  on; whoever you aren't), the story's light. She lifts each box (`mot_00_02160`; it comes into her hands 2.0 s in, where
+  Kozue's lift in 103-ep1-part2 plays its sound), holds it (`04490`) while the marker sweeps, and sets it down (`02161`;
+  2.5 s in, from 104-ep4-part1's lead-in), each with its sound. Singles are `ppadv320` at the scene's 0.65 (0.49 × 0.28
+  × 0.36 m, 8 to a full stack), doubles `ppadv365` from 104-ep3-part8 at the same scale (0.55 × 0.56 × 0.45 m, 4). As
+  the Unity walk's (composed there): where she stands, the stacks' feet (singles on her left, doubles on her right), the
+  next box in the corner by the desk, the box held between her hands each frame (pushed out clear of her body, both
+  arms bent onto its sides by a two-bone reach), a full stack sliding further into the room, a missed box tipping over
+  and dropping to the floor. Unity also opened her fingers along the box: her costumes' avatars map no finger bones
+  (none of the 467 served, 2026-12-30), so that found nothing there either and isn't ported.
+  - **The camera** (hasu-campus #205): the Unity walk's was its follow camera behind her (28° down, 1.7 m from her head,
+    45°), and the marker, sweeping 0.75 of a box's width either side of a stack's middle, passed behind her body on
+    every box (on boxes 2 and 3 of a seeded round, hidden whole). Here it's in front of her, so the stacks stand between
+    it and her: 7 m off, 40° down, from the bed's side turned 25° towards the door, 24° tall, looking half-way between
+    the stacks and the one she's picked and up between the marker and the taller stack's top (`boxView`; the room's
+    walls and ceiling aren't drawn from outside, as the story's own cameras look in through its back wall). Turned
+    further, the door's leaf stands in front of the singles; less, the bird cage at the bed's foot hides the doubles;
+    lower and nearer (the walk's 3.4 m), the props at the room's front fill the picture. A near-full singles stack
+    (7 high) hides her but not the marker. It's framed for a phone held upright: on a screen narrower than 3:4 the frame
+    draws it in a 3:4 band. The story's light turns with it, as the Unity walk turned it with its camera. A/D pick the
+    stack on that side of the screen, and the HUD names stacks as the screen has them (singles are the right stack
+    from here; Unity's "Left stack" was her left). `boxes.test.mjs` checks it: a ray from the camera to every marker
+    the round can show (each height, across the sweep) against her body and the box she holds hits nothing, where the
+    Unity walk's camera's does; and the sweep and both stacks' tops are inside a 3:4 picture.
+  - The HUD: the box in hand and its stack on the plum pill, the lives as pips in the clock's place (`MinigameHud`'s
+    `corner`), each stack's wobble as a bar with the orange cap. Reached by `campus.html?place=boxes` until its host
+    comes (item 31). Tests: `node --experimental-strip-types --test src/campus/minigames/boxes/boxes.test.mjs` (the
+    staging, the camera).
 
 ## The HUD (`src/campus/hud/`; the three.js port's item 7, 2026-12-30)
 
