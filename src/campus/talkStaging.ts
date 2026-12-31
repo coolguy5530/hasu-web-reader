@@ -78,13 +78,14 @@ export class TalkStaging<K = object> {
   }
 
   /**
-   * A story quest's scene starts (quests/sceneStage.ts, M8): its whole cast by cid, on the story's own set, so every motion
-   * plays, seated ones too (the set's chairs are where the story has them). A voiced line without a speaker flaps no
-   * one's mouth (no fallback "her": the story names none); the voices are fetched as a talk's.
+   * A story quest's scene starts (quests/sceneStage.ts, M8): its whole cast by cid. On the story's own set (`onSet`) every
+   * motion plays, seated ones too (the set's chairs are where the story has them); placed where the story has a 2D
+   * picture, only standing ones, as in a talk (standing.ts). A voiced line without a speaker flaps no one's mouth (no
+   * fallback "her": the story names none); the voices are fetched as a talk's.
    */
-  beginScene(talk: CampusTalk, cast: Map<number, CampusMember>) {
+  beginScene(talk: CampusTalk, cast: Map<number, CampusMember>, onSet: boolean) {
     this.end();
-    this.talk = new Stage(talk, 0, cast, this.tears, true);
+    this.talk = new Stage(talk, 0, cast, this.tears, onSet);
     this.tears.begin(cast, talk.lines.map((l) => l[4]));
     prefetchVoices(talk);
   }

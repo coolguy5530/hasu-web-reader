@@ -76,7 +76,7 @@ export default function CampusGame() {
   const [questListView, setQuestListView] = useState<"parts" | "steps">("parts");
   const [scene2d, setScene2d] = useState(false);
   /** A 3D step's scene playing in the walk (quests/sceneStage.ts): whether its cast is in yet. */
-  const [scene3d, setScene3d] = useState<{ ready: boolean } | null>(null);
+  const [scene3d, setScene3d] = useState<{ ready: boolean; picture: boolean } | null>(null);
   const quest = useQuest();
   const [catalog, setCatalog] = useState<CostumeCatalog | null>(null);
   /** Places (M, the minimap), and the campus's picture for it (drawn the first time it opens). */
@@ -104,16 +104,23 @@ export default function CampusGame() {
     quest.currentStep,
     !debug.hideHud && status === "ready" && !game && !performing && !talk && !scene2d && !scene3d && !places && list === null && walk?.top === "walk",
   );
-  // the step's scene plays where it happens once she's there, on a set the place is (quests/sceneFrame.ts)
+  // a 3D step's scene plays where it happens once she's there: on the story's set where the place is it
+  // (quests/sceneFrame.ts), placed where she stands where the story has a 2D picture behind its cast (scenePlace.ts), or
+  // the story's picture alone where it shows no one
   const step = quest.currentStep, scenario = quest.activeScenario;
   const frame = useMemo(
     () => (step && scenario ? sceneFrame(scenario.turns[step.startTurn], step.propSet, step.placeId) : null),
     [step, scenario],
   );
-  const canStartScene = !!frame && way?.kind === "here" && !scene3d;
+  const sceneKind = step?.mode !== "3d" ? null : frame ? "set" : Object.keys(step.costumesByCharacter).length ? "placed" : "picture";
+  const canStartScene = !!sceneKind && way?.kind === "here" && !scene3d && !scene2d;
   const startScene = useCallback((): boolean => {
     const s = stage.current;
-    if (!s || !frame || !step || !scenario || s.walk.taken) return false;
+    if (!s || !sceneKind || !step || !scenario || s.walk.taken) return false;
+    if (sceneKind === "picture") {
+      setScene2d(true);
+      return true;
+    }
     // (each of the cast the step shows, in her costume there; one only heard isn't built)
     const costumes = new Map(Object.entries(step.costumesByCharacter).map(([cid, keys]) => [Number(cid), keys[0]] as const));
     const talk = sceneTalk(scenario.turns, step);
@@ -124,10 +131,11 @@ export default function CampusGame() {
       AudioMixer.playVoice(voiceUrl(first[0]), { startSec: first[1], endSec: first[2] });
       AudioMixer.holdVoice();
     }
-    setScene3d({ ready: false });
-    void s.playQuestScene(talk, frame, costumes).then((r) => {
+    const picture = sceneKind === "placed";
+    setScene3d({ ready: false, picture });
+    void s.playQuestScene(talk, frame, costumes, quest.chapter.playerCid).then((r) => {
       if (stage.current !== s) return;
-      if (r === "started") setScene3d((was) => (was ? { ready: true } : was));
+      if (r === "started") setScene3d((was) => (was ? { ready: true, picture } : was));
       else {
         setScene3d(null);
         // (closed while it loaded, or let go: no note)
@@ -138,7 +146,7 @@ export default function CampusGame() {
       }
     });
     return true;
-  }, [frame, step, scenario]);
+  }, [sceneKind, frame, step, scenario, quest.chapter.playerCid]);
   const sceneAct = useRef({ can: false, start: startScene });
   sceneAct.current = { can: canStartScene, start: startScene };
   // E there starts it (walkState.ts ACTS: after a talk, giving way to a door as a talk does)
@@ -469,7 +477,7 @@ export default function CampusGame() {
       {debug.layer}
       {/* (the debug mode's Hide HUD: the 3D view alone) */}
       {!debug.hideHud && <>
-      {!game && !performing && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} waypoint={way?.kind === "door" || way?.kind === "spot" ? way.at : null} />}
+      {!game && !performing && !scene3d && !scene2d && onCampus && status === "ready" && map && stage.current && <Minimap stage={stage.current} map={map} onOpen={showPlaces} waypoint={way?.kind === "door" || way?.kind === "spot" ? way.at : null} />}
       {touch && status === "ready" && (walk?.top === "walk" || (walk?.top === "show" && session?.walking)) && (
         <Joystick onChange={(x, y) => {
           if (stage.current) stage.current.stick = { x, y };
@@ -599,7 +607,7 @@ export default function CampusGame() {
           onClose={() => setList(null)}
         />
       )}
-      {scene2d && walk && quest.activePart && quest.activeScenario && quest.currentStep?.mode === "2d" && (
+      {scene2d && walk && quest.activePart && quest.activeScenario && quest.currentStep && (
         <QuestSceneWindow
           part={quest.activePart}
           scenario={quest.activeScenario}
@@ -620,7 +628,7 @@ export default function CampusGame() {
           step={quest.currentStep}
           walk={walk}
           touch={touch}
-          scene3d={{ ready: scene3d.ready, onLine: (i) => stage.current?.questSceneLine(i) }}
+          scene3d={{ ready: scene3d.ready, picture: scene3d.picture, onLine: (i) => stage.current?.questSceneLine(i) }}
           onComplete={() => {
             endScene();
             quest.advance();

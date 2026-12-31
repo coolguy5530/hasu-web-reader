@@ -49,6 +49,25 @@ export function linePoses(shot: CampusShot | undefined, frame: SceneFrame): Map<
   return out;
 }
 
+/**
+ * How far each line's shot is lifted (m) in a scene placed where the story has a 2D picture (the user, 2026-12-30: she
+ * stands, the shot on her face): the story frames a seated head, she stands, so the shot rises by how much lower the
+ * seated motion has her hips (`drops`, CampusMember.hipsDrop) — the line's speaker's where she's seated, else the most of
+ * those shown seated. 0 where no one shown is in a motion that isn't played (`plays`: standing.ts).
+ */
+export function lineLifts(talk: CampusTalk, drops: ReadonlyMap<number, ReadonlyMap<string, number>>, plays: (id: string) => boolean): number[] {
+  return talk.lines.map((l) => {
+    const seated = new Map<number, number>();
+    for (const [k, p] of Object.entries(l[6]?.p ?? {})) {
+      const m = l[4]?.[k]?.m;
+      const drop = m && !plays(m) ? drops.get(Number(k))?.get(m) ?? 0 : 0;
+      if (!isOffScreenPosition(p) && drop > 0) seated.set(Number(k), drop);
+    }
+    const speaker = l[3] !== undefined ? seated.get(l[3]) : undefined;
+    return speaker ?? (seated.size ? Math.max(...seated.values()) : 0);
+  });
+}
+
 type Phase = "off" | "in" | "playing" | "out";
 
 export class QuestScene {
@@ -71,9 +90,12 @@ export class QuestScene {
   readonly talk: CampusTalk;
   private frameOf: SceneFrame;
   private cast: Map<number, SceneActor>;
+  /** Each line's lift of its shot (m: lineLifts), and the line shown. */
+  private lifts: readonly number[];
+  private lineIndex = 0;
 
-  constructor(talk: CampusTalk, frame: SceneFrame, cast: Map<number, SceneActor>) {
-    [this.talk, this.frameOf, this.cast] = [talk, frame, cast];
+  constructor(talk: CampusTalk, frame: SceneFrame, cast: Map<number, SceneActor>, lifts: readonly number[] = []) {
+    [this.talk, this.frameOf, this.cast, this.lifts] = [talk, frame, cast, lifts];
     this.story.onTurn = (cid, yaw) => {
       const p = this.poses.get(cid);
       if (!p) return;
@@ -111,6 +133,7 @@ export class QuestScene {
   line(index: number) {
     const shot = this.talk.lines[index]?.[6];
     if (!shot || !this.holds) return;
+    this.lineIndex = index;
     this.poses = linePoses(shot, this.frameOf);
     for (const [cid, a] of this.cast) {
       const p = this.poses.get(cid);
@@ -161,6 +184,7 @@ export class QuestScene {
     this.story.advance(dt);
     const f = this.frameOf;
     let pos = toCampus(this.story.position, f.storyAnchor, f.campusAnchor, f.turn);
+    pos.y += this.lifts[this.lineIndex] ?? 0;
     let rot = euler([0, f.turn, 0]).multiply(this.story.rotation);
     let fov = fitWidth(this.story.fov, this.aspect);
     let w = 1;

@@ -4,7 +4,7 @@ import { loadStoryFont } from "../../characters/storyLine";
 import { assetUrl } from "../../remoteAssets";
 import type { ScenarioData } from "../../types/scenario";
 import type { KeyLike, WalkState } from "../walkState";
-import type { QuestPart, QuestStep } from "./model";
+import { isOffScreenPosition, type QuestPart, type QuestStep } from "./model";
 import {
   readerStepLink,
   turnBackgroundAssetPath,
@@ -30,9 +30,11 @@ interface Props {
   touch: boolean;
   /**
    * A 3D step's scene, played in the walk (sceneStage.ts): no picture behind the window, the voices the staging's, nothing
-   * shown until its cast is in (`ready`), and each line after the first told (`onLine`, from the tap or key).
+   * shown until its cast is in (`ready`), and each line after the first told (`onLine`, from the tap or key). `picture`: a
+   * scene placed where the story has a 2D picture (scenePlace.ts), whose lines that show no one show that picture, as the
+   * story does.
    */
-  scene3d?: { ready: boolean; onLine: (index: number) => void };
+  scene3d?: { ready: boolean; onLine: (index: number) => void; picture?: boolean };
   onComplete: () => void;
   onClose: () => void;
 }
@@ -162,7 +164,9 @@ export function QuestSceneWindow({ part, scenario, step, walk, touch, scene3d, o
   const loading = !!scene3d && !scene3d.ready;
 
   const last = i >= n - 1;
-  const bgPath = scene3d ? null : turnBackgroundAssetPath(turn, step.background);
+  // (a placed scene's line the story shows no one on: its picture)
+  const nobody = !Object.values(turn.stateBefore?.characters ?? {}).some((ch) => ch?.visible && !isOffScreenPosition(ch.position));
+  const bgPath = scene3d && !(scene3d.picture && scene3d.ready && nobody) ? null : turnBackgroundAssetPath(turn, step.background);
   const bgSrc = bgPath ? assetUrl(bgPath) : null;
   const showBg = bgSrc && bgFailed !== bgSrc;
   const enText = turnEnglishText(turn);

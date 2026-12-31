@@ -276,10 +276,14 @@ export class Ground {
     return null;
   }
 
-  /** Whether a surface comes within `r` of `p` (m): a camera's near clip in a wall (the talk camera's). */
+  /**
+   * Whether a surface comes within `r` of `p` (m): a camera's near clip in a wall (the talk camera's). A sphere test, not
+   * closestPointToPoint: that one's maxThreshold only skips boxes, and it returns the nearest triangle of any box within
+   * reach, however far the triangle is (the campus's big ground boxes made every point near).
+   */
   near(p: THREE.Vector3, r: number): boolean {
-    return this.parts.some(({ geometry }) =>
-      (geometry.boundsTree as MeshBVH).closestPointToPoint(p, { point: new THREE.Vector3(), distance: 0, faceIndex: 0 }, 0, r) !== null);
+    const ball = new THREE.Sphere(p, r);
+    return this.parts.some(({ geometry }) => (geometry.boundsTree as MeshBVH).intersectsSphere(ball));
   }
 
   /** The first surface along the ray from `from` along `dir` (unit) within `far` (m), as a point (the debug mode's teleport). */
