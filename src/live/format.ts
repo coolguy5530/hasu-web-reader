@@ -6,7 +6,7 @@ export function fmt(t: number | null): string {
   return `${m}:${((tenths - m * 600) / 10).toFixed(1).padStart(4, "0")}`;
 }
 
-/** The 3D viewer at a live, from second `t` when given (the front page, the story's Up next). */
+/** The 3D viewer at a live, from second `t` when given (the front page, the story's timeline). */
 export const liveLink = (id: string, t?: number) =>
   `${import.meta.env.BASE_URL}live.html?live=${encodeURIComponent(id)}${t ? `&t=${Math.floor(t)}` : ""}`;
 
@@ -15,6 +15,17 @@ export function jstDate(iso: string | null): string {
   if (!iso) return "";
   const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000);
   return `${d.getUTCFullYear()}.${String(d.getUTCMonth() + 1).padStart(2, "0")}.${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+/** Seconds from "75.5", "1:15.5" or "0:01:15.5" (what a time field takes); NaN if it's none of them or empty. */
+export function parseTimeInput(text: string): number {
+  if (!text.trim()) return NaN;
+  const parts = text.trim().split(":").map(Number);
+  if (parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+  if (parts.length === 1) return parts[0];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return NaN;
 }
 
 /** "m:ss" for whole seconds (rounded, so it agrees with `fmt`); minutes keep counting past an hour like the transport's. */
