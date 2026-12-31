@@ -12,7 +12,7 @@ import { assetUrl } from "../../remoteAssets";
 import { en } from "../english";
 import type { Library, StageGroup } from "../library";
 import { CardDetail } from "./CardPicker";
-import { type Standby, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
+import { type Standby, ScreenFailed, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
 import { Sheet, rarityName } from "./parts";
 
 const BASE = "TPopupDreamLiveDetail/Root/Base";
@@ -23,7 +23,7 @@ const BOTTOM = 1820;
 const NOTE = { w: 52, h: 64 };
 
 export function DreamDetail(p: { lib: Library; group: StageGroup; limitBreaks: number | null; onQuest: () => void; onClose: () => void }) {
-  const s = useGameScreen("dreamdetail");
+  const [s, retry] = useGameScreen("dreamdetail");
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && !document.querySelector("[data-sheet]") && p.onClose();
     addEventListener("keydown", key);
@@ -31,7 +31,7 @@ export function DreamDetail(p: { lib: Library; group: StageGroup; limitBreaks: n
   }, [p.onClose]);
   return (
     <div className="fixed inset-0 z-[55] flex items-center justify-center overflow-y-auto bg-black/70 p-2" onClick={(e) => e.target === e.currentTarget && p.onClose()}>
-      {s === "failed" ? <p className="text-sm text-white">This card didn’t load.</p> : s ? <Popup s={s} {...p} /> : <p role="status" className="text-sm text-white">Loading…</p>}
+      {s === "failed" ? <ScreenFailed text="This card didn’t load." onRetry={retry} className="text-white" /> : s ? <Popup s={s} {...p} /> : <p role="status" className="text-sm text-white">Loading…</p>}
     </div>
   );
 }

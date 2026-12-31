@@ -8,7 +8,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
 import { en } from "../english";
-import { MIN_H, type Standby, Sprite, W, Words, at, u, useStandby } from "./Standby";
+import { MIN_H, type Standby, ScreenFailed, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
 import { SheetPicture, useCardSheet } from "./parts";
 
 export interface SetupWindowProps {
@@ -41,8 +41,8 @@ const PAGE = `${PANEL}/LiveStandByPage`;
 const BASE2 = `${PAGE}/Base (2)`;
 
 export function SetupWindow(p: SetupWindowProps) {
-  const s = useStandby();
-  if (s === "failed") return <p className="py-10 text-center text-sm text-muted">The setup didn’t load. Reload to try again.</p>;
+  const [s, retry] = useGameScreen("standby");
+  if (s === "failed") return <ScreenFailed text="The setup didn’t load." onRetry={retry} className="text-muted" />;
   if (!s) return <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>;
   return <Window s={s} {...p} />;
 }
@@ -55,7 +55,8 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
   const [size, setSize] = useState<[number, number]>([390, 700]);
   useEffect(() => {
     const el = box.current!;
-    const fit = () => setSize([el.clientWidth, Math.max(480, innerHeight - el.getBoundingClientRect().top - scrollY - 8)]);
+    // the layout viewport, not innerHeight: a phone's address bar coming and going while it scrolls doesn't move it
+    const fit = () => setSize([el.clientWidth, Math.max(480, document.documentElement.clientHeight - el.getBoundingClientRect().top - scrollY - 8)]);
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(el);

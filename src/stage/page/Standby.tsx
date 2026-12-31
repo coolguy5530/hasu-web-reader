@@ -5,11 +5,11 @@
  * something (the deck, its name, the buttons) are the page's own, placed where the window has them.
  */
 import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
 import type { ScreenJson } from "../view/ui/data";
 
 type Json = Pick<ScreenJson, "nodes" | "sprites" | "pages">;
-type Node = Json["nodes"][number];
 /** a node's box on the canvas: from its left and top, in the canvas's units */
 export type Box = { left: number; top: number; w: number; h: number };
 
@@ -49,16 +49,28 @@ export type Standby = {
   picture: (name: string) => string | null;
 };
 
-export function useGameScreen(name: ScreenName): Standby | null | "failed" {
+/** the screen, null while it comes, or "failed"; and a retry (a failed load isn't kept, so it's fetched again) */
+export function useGameScreen(name: ScreenName): [Standby | null | "failed", () => void] {
   const [s, setS] = useState<Standby | null | "failed">(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let live = true;
+    setS(null);
     loadScreen(name).then(({ json, sheet }) => live && setS(make(json, sheet)), () => live && setS("failed"));
     return () => void (live = false);
-  }, [name]);
-  return s;
+  }, [name, attempt]);
+  return [s, () => setAttempt((n) => n + 1)];
 }
-export const useStandby = () => useGameScreen("standby");
+
+/** what shows when a screen didn't load: a way to try again, not a dead end */
+export function ScreenFailed({ text, onRetry, className = "" }: { text: string; onRetry: () => void; className?: string }) {
+  return (
+    <div className={`flex flex-col items-center gap-3 py-10 text-center text-sm ${className}`}>
+      <p>{text}</p>
+      <button type="button" onClick={onRetry} className={`h-11 rounded-md bg-surface px-4 text-fg ${FOCUS}`}>Try again</button>
+    </div>
+  );
+}
 
 function make(json: Json, sheet: HTMLImageElement): Standby {
   const { nodes } = json;
@@ -86,10 +98,15 @@ function make(json: Json, sheet: HTMLImageElement): Standby {
       for (const k of kids.get(i) ?? []) walk(k, x, y, w, h);
     };
     for (const k of kids.get(-1) ?? []) walk(k, 0, 0, W, height);
+    // (a few heights: a window resized a lot doesn't keep them all)
+    if (memo.size > 8) memo.clear();
     memo.set(height, out);
     return out;
   };
+  const found = new Map<string, number>();
   const find = (path: string, nth = 0) => {
+    const known = found.get(`${nth} ${path}`);
+    if (known !== undefined) return known;
     const names = path.split("/");
     const matches = (k: number) => {
       for (let j = names.length - 1, at = k; j >= 0; j--, at = nodes[at].p) if (at < 0 || nodes[at].n !== names[j]) return false;
@@ -97,6 +114,7 @@ function make(json: Json, sheet: HTMLImageElement): Standby {
     };
     const i = nodes.flatMap((_, k) => (matches(k) ? [k] : []))[nth] ?? -1;
     if (i < 0) throw new Error(`no ${path} in the screen`);
+    found.set(`${nth} ${path}`, i);
     return i;
   };
   const cut = new Map<string, string>();
@@ -166,24 +184,25 @@ export function Words({ s, i, box, text, className = "", style }: { s: Standby; 
   const t = s.json.nodes[i].txt;
   const ref = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
+  const measured = useRef<string | null>(null);
   // one line, shrunk until it fits, as TMP's auto size does (its min where it has one, else half the size): the boxes are the
   // Japanese's, and English runs longer. Sizes are in container units, so the ratio holds at every width: measured once the fonts are in
+  // (again only when the words change: callers make `text` anew each render)
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || !t) return;
-    let live = true;
+    if (!el || !t || measured.current === el.textContent) return;
+    measured.current = el.textContent;
     const fit = () => {
       const span = el.firstElementChild as HTMLElement;
       const was = el.style.fontSize;
       el.style.fontSize = u(t.size);
       const natural = span.offsetWidth;
       el.style.fontSize = was;
-      if (live && natural > 0) setK(Math.max((t.auto?.[0] ?? t.size / 2) / t.size, Math.min(1, el.clientWidth / natural)));
+      if (natural > 0) setK(Math.max((t.auto?.[0] ?? t.size / 2) / t.size, Math.min(1, el.clientWidth / natural)));
     };
     fit();
     void document.fonts.ready.then(fit);
-    return () => void (live = false);
-  }, [t, text]);
+  });
   if (!t) return null;
   const ow = t.mat?._OutlineWidth ?? 0;
   const oc = t.matc?._OutlineColor;

@@ -6,7 +6,7 @@ import { FOCUS } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { FRIEND, type StageSet } from "../engine/data";
 import { type Library, type Song, type StageGroup, type StageRef, buildSet, canPlay, deckProblem, hasDrCard, notOutYet } from "../library";
-import { type PlayOptions, bestDeck, bestLove, collectFrom, switches } from "../play";
+import { type BestDeck, type PlayOptions, bestDeck, bestLove, collectFrom, switches } from "../play";
 import type { StageCast } from "../view/stage";
 import { CardPicker } from "./CardPicker";
 import { DeckPanel } from "./DeckPanel";
@@ -367,8 +367,12 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const mine = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
   // the BEST LOVE時 tab: the deck of this stage's best LOVE here (bestDeck), shown and played as a lent deck is (a change makes a copy)
   const [tab, setTab] = useState<"mine" | "best">("mine");
-  const savedBest = bestDeck(stage.id);
-  const bestNamed: NamedDeck | null = savedBest && savedBest.term === song.term ? { id: `best-${stage.id}`, name: en("BEST LOVE時"), term: savedBest.term, ace: savedBest.ace, slots: savedBest.slots, lent: true } : null;
+  // (one object while it's the same deck: DeckPanel drops a deck that's coming when the one on show changes)
+  const bestRaw = JSON.stringify(bestDeck(stage.id) ?? null);
+  const bestNamed = useMemo((): NamedDeck | null => {
+    const b = JSON.parse(bestRaw) as BestDeck | null;
+    return b && b.term === song.term ? { id: `best-${stage.id}`, name: en("BEST LOVE時"), term: b.term, ace: b.ace, slots: b.slots, lent: true } : null;
+  }, [bestRaw, stage.id, song.term]);
   const deck = tab === "best" && bestNamed ? bestNamed : mine;
   const support = supportCard();
   const lentCard = support ? lib.cards.cards.find((c) => c.id === support) : undefined;
@@ -402,6 +406,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
     const slots = deck.slots.map(([chara, ...ids]) => [chara, ...ids.map((id) => (out.has(id) ? 0 : id))] as typeof deck.slots[number]);
     const copy: NamedDeck = { ...deck, id: `mine-${Date.now().toString(36)}`, name: `${deck.name} (Grand Prix)`, lent: false, slots, ace: out.has(deck.ace) ? 0 : deck.ace };
     keep([...saved, copy], copy.id);
+    setTab("mine");
   };
   // gone back, or on to another stage, before its chart came
   const here = useRef<object | null>(null);
@@ -482,10 +487,11 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   };
   // the stage's section icons in the order they play (GetSectionEffectList 0x4030030: the fever's in the song's fever section)
   const icons = stage.sections.map((_, i, all) => lib.sections.sections[all[i === song.fever - 1 ? 0 : i < song.fever - 1 ? i + 1 : i]]?.icon ?? 0);
-  const startDisabled = !!wrong || starting === "busy" || deckComing || (ranked && left === 0 && !!gp.player);
+  // the window's LIVE開始 opens the friend card's page, where a rehearsal stays open once the day's counted plays are used
+  const blocked = !!wrong || starting === "busy" || deckComing;
   return (
     <div>
-      <DeckPanel lib={lib} term={song.term} from={group.grandPrix?.times[0]} decks={deck === bestNamed ? [bestNamed] : decks} deck={deck} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))}
+      <DeckPanel lib={lib} term={song.term} from={group.grandPrix?.times[0]} decks={deck === bestNamed ? [bestNamed] : decks} saved={decks.filter((d) => !d.lent).length} deck={deck}
         onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
         onSave={(d) => (keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id), setTab("mine"))}
         onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} onLoading={setDeckComing}
@@ -494,7 +500,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
             song={{ jacket: jacketUrl(song), title: <Words ja={song.title} />, fixed: allowed.length === 1,
               detail: `${CAST_NAMES_EN[song.center]} center, ${Math.floor(song.playTime / 60000)}:${String(Math.floor(song.playTime / 1000) % 60).padStart(2, "0")}` }}
             onSong={allowed.length > 1 ? () => setPicking(true) : undefined} onHint={() => setSheet("hint")} onSettings={() => setSheet("settings")}
-            tab={deck === bestNamed ? "best" : "mine"} onTab={setTab} noBest={!bestNamed} onStart={() => setSheet("friend")} startDisabled={startDisabled} />
+            tab={deck === bestNamed ? "best" : "mine"} onTab={setTab} noBest={!bestNamed} onStart={() => setSheet("friend")} startDisabled={blocked} />
         )} />
       <div className="mx-auto mt-2 flex max-w-[560px] flex-wrap items-center gap-x-3 gap-y-2 px-1">
           <p role="status" className={`min-w-0 flex-1 whitespace-pre-line text-xs text-muted ${wrong === "later" ? "basis-full" : ""}`}>{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR)
@@ -547,13 +553,13 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         <Sheet title="Support card" onClose={() => setSheet(null)} foot={(
           <div className="flex flex-wrap gap-2">
             {ranked && wrong !== "later" && (
-              <button type="button" disabled={startDisabled} onClick={() => (setSheet(null), void play(false))}
+              <button type="button" disabled={blocked} onClick={() => (setSheet(null), void play(false))}
                 className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
             )}
             {ranked && !gp.player ? (
               <button type="button" onClick={() => void startSignIn()} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
             ) : (
-              <button type="button" disabled={startDisabled} onClick={() => (setSheet(null), ranked ? setConfirming(true) : void play())}
+              <button type="button" disabled={blocked || (ranked && left === 0)} onClick={() => (setSheet(null), ranked ? setConfirming(true) : void play())}
                 className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
                 <PlayIcon size={16} aria-hidden /> {en("LIVE開始")}
               </button>

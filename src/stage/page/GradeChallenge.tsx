@@ -10,7 +10,7 @@ import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
 import { en } from "../english";
 import type { Song, StageGroup } from "../library";
-import { type Standby, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
+import { type Standby, ScreenFailed, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
 import { Sheet, Words as Ja, jacketUrl } from "./parts";
 
 const VIEW = "SafeArea/GradeChallengeView";
@@ -30,8 +30,8 @@ const jst = (utc: string) => {
 };
 
 export function GradeChallenge(p: { group: StageGroup; songs: Map<number, Song>; best: (stage: number) => bigint; onStage: (id: number) => void }) {
-  const s = useGameScreen("gradechallenge");
-  if (s === "failed") return <p className="py-10 text-center text-sm text-muted">This season didn’t load. Reload to try again.</p>;
+  const [s, retry] = useGameScreen("gradechallenge");
+  if (s === "failed") return <ScreenFailed text="This season didn’t load." onRetry={retry} className="text-muted" />;
   if (!s) return <p role="status" className="py-16 text-center text-sm text-muted">Loading…</p>;
   return <Season s={s} {...p} />;
 }
