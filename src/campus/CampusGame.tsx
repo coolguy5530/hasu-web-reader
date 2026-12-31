@@ -26,6 +26,7 @@ import { loadCostumeCatalog, outfitOf, type CostumeCatalog } from "../live/wardr
 import { BookOpen, Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
 import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
+import { useCampusDebug } from "./debug/CampusDebug";
 import { useQuest } from "./quests/useQuest";
 import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, questStepListItems } from "./quests/questUi";
 import { QuestTracker } from "./quests/QuestTracker";
@@ -41,11 +42,14 @@ const START = { x: 4, y: -1.22, z: 30, yaw: Math.PI };
  * meeting the members who performed it and hearing what the story has them say there, as the story plays it. A joystick on touch
  * screens (WASD or the arrow keys elsewhere, Shift to walk), a drag turns the view, a pinch or the wheel zooms; the
  * prompt's button (or E) does what can be done where she is (walkState.ts: talk when someone's near); Characters (or C)
- * walks as someone else (hud/CampusHud.tsx). `?place=<id>` starts at a place.
+ * walks as someone else (hud/CampusHud.tsx). `?place=<id>` starts at a place. ` (or `?debug=1`) is the debug mode, G the
+ * diagnostics panel (debug/CampusDebug.tsx).
  */
 export default function CampusGame() {
   const host = useRef<HTMLDivElement>(null);
   const stage = useRef<CampusStage | null>(null);
+  /** The same stage, as state: the debug mode starts on it once it's made. */
+  const [madeStage, setMadeStage] = useState<CampusStage | null>(null);
   /** The shows watched where they stand (shows.ts): the performance session and its picker. */
   const shows = useRef<CampusShows | null>(null);
   const [picker, setPicker] = useState<ShowPickerState | null>(null);
@@ -71,6 +75,7 @@ export default function CampusGame() {
   const [atlasPicture, setAtlasPicture] = useState<ReturnType<CampusStage["renderArea"]>>(null);
   const touch = isTouch();
   const full = playsFullCampus();
+  const debug = useCampusDebug(madeStage, touch);
   const walk = stage.current?.walk;
   const status = walk?.status ?? "loading";
   const loading = walk?.loading ?? true;
@@ -93,6 +98,7 @@ export default function CampusGame() {
   useEffect(() => {
     const s = new CampusStage(host.current!);
     stage.current = s;
+    setMadeStage(s);
     const sh = new CampusShows(s);
     shows.current = sh;
     sh.onPicker = setPicker;
@@ -134,6 +140,7 @@ export default function CampusGame() {
       shows.current = null;
       s.dispose();
       stage.current = null;
+      setMadeStage(null);
     };
   }, []);
 
@@ -382,6 +389,9 @@ export default function CampusGame() {
   return (
     <div className="fixed inset-0 select-none overflow-hidden bg-ink text-fg">
       <div ref={host} className="absolute inset-0" />
+      {debug.layer}
+      {/* (the debug mode's Hide HUD: the 3D view alone) */}
+      {!debug.hideHud && <>
       {fallbackNote && !game && !places && (
         <div className="pointer-events-none absolute inset-x-0 bottom-1/3 flex justify-center p-6 text-center">
           <p className="max-w-xs rounded-2xl bg-black/60 px-4 py-2 text-xs text-fg/90">The full campus needs a computer. This is a lighter walk round it.</p>
@@ -537,6 +547,7 @@ export default function CampusGame() {
           setKeys={setTalkKeys}
         />
       )}
+      </>}
     </div>
   );
 }

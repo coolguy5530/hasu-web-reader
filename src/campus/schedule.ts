@@ -126,6 +126,8 @@ export class CampusSchedule {
   /** A slot the campus is held in (null: the clock runs), and whether the clock is paused where it is. */
   pinned: DaySlot | null = null;
   paused = false;
+  /** How many times faster than real time the clock runs (1; the debug mode speeds it up). */
+  rate = 1;
   /** Lunch's and Night's anchors (stage space): the cafeteria's front once found, the dorm door's step. */
   cafeteria: V3 = CAFETERIA_FALLBACK;
   dorm: V3 = DORM_DOOR_OUTSIDE;
@@ -156,7 +158,7 @@ export class CampusSchedule {
   /** Advance the clock by dt real seconds (not while paused or pinned). */
   advance(dt: number) {
     if (this.paused || this.pinned || dt <= 0) return;
-    this.time = (((this.time + dt / DAY_S) % 1) + 1) % 1;
+    this.time = (((this.time + (dt * this.rate) / DAY_S) % 1) + 1) % 1;
   }
 
   /** Who goes where changed (a slot held, or the day let run again): the living campus plans again (CampusLiving.ReplanAll). */
