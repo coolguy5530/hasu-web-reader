@@ -835,6 +835,49 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
 
 Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs`.
 
+## Debug mode and diagnostics (`src/campus/debug/`, since 2026-12-31)
+
+The three.js walk's equivalent of the choreo viewer's diagnostics (`?debug=1`, G), plus a debug mode like a game's. The
+full campus (Unity) has none of it.
+
+- **The log** (`campusLog.ts`): every `[campus]` console line (a place that didn't load, a member who didn't stand), every
+  warning and error, uncaught errors, and the walk's events: places left and reached (with how long the load took),
+  members built (ms) and freed, who she walks as, talks, minigames, the day's slot, the free camera, teleports, hitches.
+  It's kept in memory only (the last 400 lines) and shown in the panel. `window.__campusLog()` returns it as text.
+- **Frame phases** (`framePhases.ts`): each frame's main-thread work split the way `CampusStage.tick` runs it: `walk`
+  (her step, the living campus, members built and freed), `members` (animation, faces, cloth, the talk's staging),
+  `venue` (camera, daylight, the venue's lighting and crowd, the debug views) and `draw` (issuing the draw calls; the
+  GPU's own time shows only in the frame interval). It feeds perfInfo.ts's frame stats, so the hints match the choreo
+  viewer's. A frame over 100 ms is logged as a hitch with its phases, at most one every 2 s. The renderer's counters are
+  reset at each frame's start (`info.autoReset` off), so draw calls and triangles cover the bloom's passes too.
+  The VS Code browser throttles a background tab to about 1 fps, so it logs ~1000 ms hitches there that a visible tab
+  doesn't have.
+- **The diagnostics panel** (G; the overlay's Performance; on its own with `?debug=1` on a computer): hints, device,
+  frames, a bar of the phases (median and 95th percentile), two minutes of graphs (frames drawn, frame time, the walk's
+  JS, estimated texture memory, JS heap, draw calls, triangles, members drawn), the stage's counters
+  (`CampusStage.diagnostics()`), the log (with Problems only), crash reports, Copy report and Copy log. On touch screens
+  it's a sheet along the bottom. `window.__campusReport()` returns the report.
+- **Crash reports**: the choreo viewer's `CrashGuard` (live/diagnostics.ts) under its own `campus` keys, with the walk's
+  counters in each heartbeat and its log lines as the last actions. A visit that died on screen is logged at the next
+  load and listed in the panel. The beta's tab-end reports (src/beta/early.ts) still go to the admin as before.
+- **The debug mode** (` or F3, or `?debug=1`; on Macs F3 is Mission Control, so `): an overlay of the numbers a game's
+  debug screen shows (fps and frame time with the phases, draws, triangles, textures, programs, the canvas, place and
+  walk state, position and floor, facing and camera, the day and the clock's speed, members built and their LODs, the
+  nearest member, the walk's floor and the members' navmesh). A phone gets five lines of it and the panel closed. Its
+  tools are buttons (with key caps on a computer):
+  - **V free camera**: flies from where the camera is (WASD or the stick; E or Space up, Q down; Shift slow; a drag turns
+    it; the wheel or a pinch moves it along its view). She stands where she is. Not in a minigame or while a show has the
+    camera (`CampusStage.setFreeCam`).
+  - **X put her here** (free camera only): where the view's middle meets the walk's floor, the nearest open spot to it
+    (`teleportToView`, `Ground.hit`).
+  - **H collision**: the walk's `Ground` drawn over the scene, floor green (level enough to stand on, `LEVEL`), walls
+    orange (`debugViews.ts`; the same geometry, not a copy).
+  - **N paths**: each member's path still to walk, in her colour, and a cross at her goal (`living.ts` agents), seen through
+    walls.
+  - **[ and ] the clock**: the school day at ×1, ×10, ×60 or ×240 (`CampusSchedule.rate`).
+  - **U hide HUD**: only the 3D view (a Show HUD button on touch screens).
+  Leaving the debug mode turns the free camera, the views and the clock's speed back off.
+
 ## Driving (scoped 2026-12-22, not started: hasu-campus#8)
 
 Asked for "like GTA". No drivable vehicle is in the dump: the story's buses and shinkansen are views out of their

@@ -39,6 +39,9 @@ import { disposeReferenceRoom, loadReferenceRoom, roomManifest, type LoadedRoom 
 import { CampusDaylight, keepApartByDay } from "./daylight";
 import { CampusStoryGround } from "./storyGround";
 import { moodOf } from "./daylightLook";
+import { FramePhases, phaseWords } from "./debug/framePhases";
+import { campusLog } from "./debug/campusLog";
+import { objectMaterials, materialTextures, texturesBytes } from "../engine/perfInfo";
 
 export type { CampusStatus };
 
@@ -121,6 +124,11 @@ export interface Arrival {
 /** The keys that move her (walkState.ts: only while the walk has the keys). */
 const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "ShiftLeft", "ShiftRight"]);
 /** The keys a minigame reads (its layer takes these; the browser's shortcuts and the rest go on). */
+/** The free camera's up and down (debug mode: E or Space up, Q down), held as the walk's movement keys are. */
+const FLY_KEYS = new Set(["KeyE", "Space", "KeyQ"]);
+/** The free camera's speed (m/s): keys fly fast, Shift slow (as keys run and Shift walks); the joystick between. */
+const FLY = { fast: 14, slow: 3 };
+
 const MINIGAME_KEYS = new Set(["Space", "Enter", "Escape", "KeyA", "KeyD", "KeyW", "KeyS", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
 
 /** The walk as a show found it (CampusStage.saveWalk), to put back when it's left. */
@@ -290,6 +298,17 @@ export class CampusStage {
   private pairTalks = new PairTalks(perPlayerFile);
   /** Stage 38 lit and dressed for the hour and month (daylight.ts), once it's in. */
   private daylight: CampusDaylight | null = null;
+  /** Where each frame's time goes (debug/framePhases.ts): the diagnostics panel's and the debug overlay's. */
+  readonly perf = new FramePhases();
+  /** The debug mode's views (its collision and paths views: debug/debugViews.ts), in the scene. */
+  readonly debugLayer = new THREE.Group();
+  /** The debug mode's keys (debug/CampusDebug.tsx), before anything else's; null outside it. */
+  debugKeys: KeyHandler | null = null;
+  /** The debug mode's drawing (its collision and paths views), each frame before the draw. */
+  debugFrame?: (dt: number) => void;
+  /** The debug mode's free camera (null: the follow camera): where it looks (rad, as camYaw; pitch down positive). */
+  private freeCam: { yaw: number; pitch: number } | null = null;
+  private lastSlot: string | null = null;
 
   constructor(private container: HTMLElement) {
     const canvas = document.createElement("canvas");
@@ -301,6 +320,8 @@ export class CampusStage {
     this.renderer = new THREE.WebGLRenderer({ canvas, context });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    // (the frame's draws counted together, the bloom's passes too, for the diagnostics: reset at each frame's start)
+    this.renderer.info.autoReset = false;
     useLiveLighting();
     applyLight(DEFAULT_LIGHT);
     this.loader.setKTX2Loader(this.ktx2.detectSupport(this.renderer));
@@ -317,6 +338,7 @@ export class CampusStage {
     this.scene.add(this.ground);
     this.scene.add(this.camera);
     this.scene.add(this.staging.tears.fx);
+    this.scene.add(this.debugLayer);
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     this.setting = new LiveSetting({
       renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
@@ -368,6 +390,7 @@ export class CampusStage {
     this.resizeObserver = new ResizeObserver(() => this.resize());
     this.resizeObserver.observe(container);
     this.resize();
+    this.perf.onHitch = (ms, phases) => campusLog(`hitch: a ${Math.round(ms)} ms frame (${phaseWords(phases)} ms of it on the page) at ${this.place}`, "warn");
     this.raf = requestAnimationFrame(this.tick);
     (window as unknown as { __campusStage?: CampusStage }).__campusStage = this; // for debugging in devtools
   }
@@ -794,6 +817,9 @@ export class CampusStage {
     const p = this.player;
     if (!p) return;
     const done = this.walk.hold("moving");
+    const t0 = performance.now();
+    campusLog(`going to ${place.id}${scene ? ` (${scene})` : ""} from ${this.place}`);
+    this.setFreeCam(false);
     this.setTalking(null);
     p.wantSpeed = 0;
     if (this.place === CAMPUS_PLACE) {
@@ -812,6 +838,7 @@ export class CampusStage {
       }
       if (this.disposed) return;
       this.arrive(arrive);
+      campusLog(`at ${this.place} (${Math.round(performance.now() - t0)} ms)`);
     } catch (e) {
       console.warn("[campus]", e);
       if (!this.disposed) this.walk.setStatus("failed");
@@ -1028,6 +1055,8 @@ export class CampusStage {
       return;
     }
     if (this.disposed) return;
+    campusLog(`minigame ${id}`);
+    this.setFreeCam(false);
     this.placeBefore = this.place;
     this.place = id;
     this.drag = null;
@@ -1044,6 +1073,7 @@ export class CampusStage {
   /** Out of the minigame (Esc, its Back): she's back where she was on the walk. */
   leaveMinigame() {
     if (!this.minigames.active) return;
+    campusLog(`left the minigame ${this.place}`);
     this.minigames.leave();
     this.place = this.placeBefore;
     this.closeMinigame?.();
@@ -1085,6 +1115,7 @@ export class CampusStage {
 
   private freeNpc(n: Npc) {
     if (!n.member) return;
+    campusLog(`${n.data.name} freed`);
     this.living.freed(n);
     this.members = this.members.filter((m) => m !== n.member);
     n.member.dispose();
@@ -1113,6 +1144,7 @@ export class CampusStage {
       void loadEmotionData(this.player.cid);
       this.ground.add(this.player.stand, this.player.shadow);
       this.meet(data);
+      campusLog(`walking as ${playerKey}`);
       return true;
     } catch (e) {
       console.warn("[campus] walk as", playerKey, e);
@@ -1167,6 +1199,7 @@ export class CampusStage {
   private async buildNpc(n: Npc) {
     n.building = true;
     this.builds++;
+    const t0 = performance.now();
     let m: CampusMember | null = null;
     // (a costume that didn't load is tried again; one that loaded but can't stand isn't: CampusBootstrap.Build)
     let outcome: "built" | "retry" | "give up" | "gone" = "retry";
@@ -1195,6 +1228,7 @@ export class CampusStage {
           m = null;
           buildDone(n);
           outcome = "built";
+          campusLog(`${n.data.name} built (${Math.round(performance.now() - t0)} ms)`);
         }
       }
     } catch (e) {
@@ -1219,6 +1253,7 @@ export class CampusStage {
   setTalking(n: Npc | null, talk?: CampusTalk) {
     // (the one talked to before goes on to where she's headed)
     if (this.talking && this.talking !== n) this.living.endTalk(this.talking);
+    if (n !== this.talking) campusLog(n ? `talking to ${n.data.name}${talk ? ` (story part ${talk.p}, line ${talk.l})` : ""}` : "talk over");
     this.talking = n;
     this.stick = { x: 0, y: 0 };
     this.staging.end();
@@ -1290,6 +1325,8 @@ export class CampusStage {
     const target = new THREE.WebGLRenderTarget(w, h, { colorSpace: THREE.SRGBColorSpace });
     const hidden = this.everyone().map((m) => [m.stand, m.shadow] as const);
     for (const [a, b] of hidden) a.visible = b.visible = false;
+    const debugShown = this.debugLayer.visible;
+    this.debugLayer.visible = false; // (nor the debug mode's views)
     try {
       this.renderer.setRenderTarget(target);
       this.renderer.render(this.scene, cam);
@@ -1317,6 +1354,7 @@ export class CampusStage {
       this.renderer.setRenderTarget(null);
       target.dispose();
       for (const [a, b] of hidden) a.visible = b.visible = true;
+      this.debugLayer.visible = debugShown;
     }
   }
 
@@ -1452,6 +1490,13 @@ export class CampusStage {
     if (this.pinch.size === 2 && this.pinchFrom) {
       const [a, b] = [...this.pinch.values()];
       const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+      if (this.freeCam) {
+        // the free camera: spreading the fingers flies it along its view
+        const last = this.pinchLast ?? d;
+        this.flyAlong((d - last) * 0.05);
+        this.pinchLast = d;
+        return;
+      }
       if (!this.followEnabled) {
         // a show's camera: spreading the fingers zooms its view in, a step every PINCH_STEP px
         const last = this.pinchLast ?? d;
@@ -1464,6 +1509,14 @@ export class CampusStage {
     }
     if (!this.drag || e.pointerId !== this.drag.id) return;
     const w = this.renderer.domElement.clientWidth || 1;
+    if (this.freeCam) {
+      // the free camera turned as the follow camera is (right turns right, down looks down)
+      this.freeCam.yaw -= ((e.clientX - this.drag.x) / w) * DRAG_TURN;
+      this.freeCam.pitch = THREE.MathUtils.clamp(this.freeCam.pitch + ((e.clientY - this.drag.y) / w) * DRAG_TURN, -1.5, 1.5);
+      this.drag.x = e.clientX;
+      this.drag.y = e.clientY;
+      return;
+    }
     if (!this.followEnabled) {
       // a show's camera: its view turned (right turns right, down looks down), within its own limits
       const deg = THREE.MathUtils.radToDeg(DRAG_TURN);
@@ -1487,20 +1540,30 @@ export class CampusStage {
   private wheel = (e: WheelEvent) => {
     e.preventDefault();
     if (this.minigames.active) return;
+    if (this.freeCam) return this.flyAlong(-e.deltaY * (e.deltaMode === 1 ? 0.3 : 0.01));
     // (a show's camera: a wheel notch, 100 px or 3 lines, a step of its zoom, down zooming out; a trackpad's small deltas
     // a share of one)
     if (!this.followEnabled) return this.onViewInput?.(0, 0, e.deltaMode === 1 ? e.deltaY / 3 : e.deltaY / 100);
     this.camDistance = THREE.MathUtils.clamp(this.camDistance * Math.exp(e.deltaY * 0.001), FOLLOW.minDistance, FOLLOW.distance * 2);
   };
 
+  /** The free camera moved `m` metres along its view (the wheel, a pinch). */
+  private flyAlong(m: number) {
+    this.camera.position.addScaledVector(this.camera.getWorldDirection(new THREE.Vector3()), m);
+  }
+
   private keyDown = (e: KeyboardEvent) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (this.walk.key(e)) e.preventDefault();
+    if (this.debugKeys?.(e) || this.walk.key(e)) e.preventDefault();
   };
 
   /** The walk's keys (when nothing's open over it): moving, and E. */
   private walkKey = (e: KeyLike): boolean => {
     if (this.moveKey(e)) return true;
+    if (this.freeCam && FLY_KEYS.has(e.code)) {
+      this.keys.add(e.code);
+      return true;
+    }
     if (e.code === "KeyE" && !e.repeat) return this.walk.interact();
     return this.hudKeys?.(e) ?? false;
   };
@@ -1562,7 +1625,11 @@ export class CampusStage {
     const dt = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
     const p = this.player;
+    const perf = this.perf;
+    perf.begin(now);
+    this.renderer.info.reset();
     if (p && this.minigames.active) {
+      perf.gap(); // (a minigame's place draws its own: its frames aren't the walk's)
       // a minigame's place instead of the walk: she stands where it puts her, it steps and draws itself
       p.wantSpeed = 0;
       p.step(dt);
@@ -1578,7 +1645,8 @@ export class CampusStage {
       const l = Math.min(1, Math.hypot(push.x, push.y));
       // (a show that lets her walk in its crowd holds the walk busy, but not her)
       const free = this.walk.isHeld("performing") || (this.walk.top === "walk" && !this.walk.busy);
-      if (l > 0.05 && free && !this.held) {
+      // (the free camera takes the push: she stands where she is)
+      if (l > 0.05 && free && !this.held && !this.freeCam) {
         // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
         // when looking along +z)
         p.wantYaw = this.camYaw - Math.atan2(push.x, push.y);
@@ -1591,6 +1659,10 @@ export class CampusStage {
     const top = this.walk.top;
     if (this.walk.status === "ready" && this.place === CAMPUS_PLACE && (top === "walk" || top === "talk" || top === "map")) this.living.tick(dt);
     else this.living.hold();
+    if (this.schedule.slot !== this.lastSlot) {
+      if (this.walk.status === "ready") campusLog(`the day: ${this.schedule.label}`);
+      this.lastSlot = this.schedule.slot;
+    }
     // the link's place, once the walk is free (`CampusBootstrap.GoToStartAt`: tried once)
     if (this.startAt && this.walk.status === "ready" && !this.walk.busy) {
       const id = this.startAt;
@@ -1610,11 +1682,16 @@ export class CampusStage {
       if (p) m.setLod(lodLevel(m.lodLevel, m.position.distanceTo(p.position), this.lowMemory));
     }
     for (const m of this.members) this.moveMember(m, dt);
+    perf.mark("walk");
     this.staging.update(dt);
     for (const m of this.everyone()) m.finish(dt);
     this.staging.afterMembers(dt);
+    perf.mark("members");
     setToonTime(now / 1000);
-    if (this.followEnabled) this.placeCamera(dt);
+    // (a show took the camera meanwhile: its view, not the free camera's)
+    if (this.freeCam && !this.followEnabled) this.setFreeCam(false);
+    if (this.freeCam) this.flyCamera(dt);
+    else if (this.followEnabled) this.placeCamera(dt);
     this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
     this.daylight?.frame(now / 1000, this.camera);
@@ -1634,9 +1711,127 @@ export class CampusStage {
     }
     // (a game room's venue, still, as the character viewer runs it)
     if (!this.venue && this.still) this.still.update(0, { playing: false, rate: 1, dt, camera: this.camera });
+    this.debugFrame?.(dt);
+    perf.mark("venue");
     this.setting.render(this.camera, true, this.venue ?? this.still);
+    perf.mark("draw");
+    perf.end(now);
     this.onTick?.();
   };
+
+  // ------------------------------------------------------------------ debug mode
+
+  get freeCamOn(): boolean {
+    return this.freeCam !== null;
+  }
+
+  /**
+   * The debug mode's free camera on or off: it flies from where the camera is (the push moves it, E or Space and Q up and
+   * down, a drag turns it, the wheel or a pinch moves it along its view) and she stands where she is; off, the follow
+   * camera's back behind her. Not in a minigame or while a show has the camera.
+   */
+  setFreeCam(on: boolean): boolean {
+    if (!on) {
+      if (this.freeCam) campusLog("free camera off");
+      this.freeCam = null;
+      return true;
+    }
+    if (this.minigames.active || !this.followEnabled) return false;
+    const d = this.camera.getWorldDirection(new THREE.Vector3());
+    this.freeCam = { yaw: Math.atan2(d.x, d.z), pitch: -Math.asin(THREE.MathUtils.clamp(d.y, -1, 1)) };
+    this.keys.clear();
+    campusLog("free camera on");
+    return true;
+  }
+
+  private flyCamera(dt: number) {
+    const f = this.freeCam!;
+    const push = this.push();
+    const k = this.keys;
+    const look = new THREE.Vector3(Math.sin(f.yaw) * Math.cos(f.pitch), -Math.sin(f.pitch), Math.cos(f.yaw) * Math.cos(f.pitch));
+    const right = new THREE.Vector3(-Math.cos(f.yaw), 0, Math.sin(f.yaw));
+    const up = (k.has("KeyE") || k.has("Space") ? 1 : 0) - (k.has("KeyQ") ? 1 : 0);
+    const keyed = push.x !== 0 || push.y !== 0 ? push.run : !(k.has("ShiftLeft") || k.has("ShiftRight"));
+    const speed = keyed ? FLY.fast : FLY.slow;
+    this.camera.position
+      .addScaledVector(look, push.y * speed * dt)
+      .addScaledVector(right, push.x * speed * dt)
+      .addScaledVector(THREE.Object3D.DEFAULT_UP, up * speed * dt);
+    this.camera.up.set(0, 1, 0);
+    if (this.camera.fov !== WALK_FOV) {
+      this.camera.fov = WALK_FOV;
+      this.camera.updateProjectionMatrix();
+    }
+    this.camera.lookAt(this.camera.position.clone().add(look));
+  }
+
+  /** Put her where the free camera's middle meets a floor (debug mode); false where it meets none within reach. */
+  teleportToView(): boolean {
+    const p = this.player, g = this.walkable;
+    if (!p || !g || !this.freeCam || this.walk.busy) return false;
+    const hit = g.hit(this.camera.position, this.camera.getWorldDirection(new THREE.Vector3()), 400);
+    // (open floor near what it meets: a wall's face or a tree's crown has none, and isn't somewhere to stand)
+    const spot = hit && g.openSpotNear(hit.x, hit.z, hit.y + 0.1, 3);
+    if (!spot) return false;
+    p.placeAt(spot, p.yaw); // (her cloth starts again there, not dragged across)
+    campusLog(`teleported to ${spot.x.toFixed(1)}, ${spot.y.toFixed(1)}, ${spot.z.toFixed(1)}`);
+    return true;
+  }
+
+  /** The walk's floor (debug mode's collision view). */
+  get walkableGround(): Ground | null {
+    return this.walkable;
+  }
+
+  /** Where she faces and the camera looks (rad), and how far behind her it is (the debug overlay). */
+  get view(): { yaw: number; camYaw: number; camPitch: number; camDistance: number } {
+    return { yaw: this.player?.yaw ?? 0, camYaw: this.camYaw, camPitch: this.camPitch, camDistance: this.camDistance };
+  }
+
+  /** Who's drawn, and their LOD (member.ts lodLevel), for the debug overlay. */
+  memberLods(): { cid: number; lod: number }[] {
+    return this.members.map((m) => ({ cid: m.cid, lod: m.lodLevel }));
+  }
+
+  /**
+   * The counters for the diagnostics panel, its report and the crash guard (debug/): the frame's draws, what's loaded,
+   * where she is. `textures`: also estimate the scene's texture memory (a walk through the scene: not every frame).
+   */
+  diagnostics(textures = false): CampusDiagnostics {
+    const info = this.renderer.info;
+    const canvas = this.renderer.domElement;
+    let textureMB: number | null = null;
+    if (textures) {
+      const seen = new Set<THREE.Texture>();
+      this.scene.traverse((o) => {
+        for (const m of objectMaterials(o)) for (const t of materialTextures(m)) seen.add(t);
+      });
+      textureMB = Math.round(texturesBytes(seen) / 1e5) / 10;
+    }
+    const built = this.npcs.filter((n) => n.member).length;
+    return {
+      place: this.place,
+      scene: this.roomScene,
+      status: this.walk.status,
+      top: this.walk.top,
+      busy: this.walk.busy,
+      lowMemory: this.lowMemory,
+      members: { drawn: this.everyone().length, met: this.npcs.length, built, building: this.builds, failed: this.npcs.filter((n) => n.failed).length },
+      geometries: info.memory.geometries,
+      textures: info.memory.textures,
+      textureMB,
+      drawCalls: info.render.calls,
+      triangles: info.render.triangles,
+      programs: info.programs?.length ?? 0,
+      canvas: { width: canvas.width, height: canvas.height, pixelRatio: Math.round(this.renderer.getPixelRatio() * 100) / 100 },
+      venueBatched: this.venue?.batched ?? null,
+      venueHidden: this.venue?.hidden ?? null,
+      groundTriangles: this.walkable?.triangleCount ?? 0,
+      pathsReady: this.paths?.isReady ?? false,
+      day: { slot: this.schedule.slot, time: this.schedule.displayTime, rate: this.schedule.rate, pinned: this.schedule.pinned, paused: this.schedule.paused },
+      freeCam: this.freeCam !== null,
+    };
+  }
 
   /** The camera behind her (camYaw, camPitch), pulled in where something stands between it and her. */
   private placeCamera(dt: number) {
@@ -1676,6 +1871,7 @@ export class CampusStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
+    this.perf.dispose();
     this.resizeObserver.disconnect();
     const canvas = this.renderer.domElement;
     canvas.removeEventListener("pointerdown", this.down);
@@ -1706,4 +1902,33 @@ export class CampusStage {
 function isWithin(o: THREE.Object3D, parent: THREE.Object3D): boolean {
   for (let n: THREE.Object3D | null = o; n; n = n.parent) if (n === parent) return true;
   return false;
+}
+
+/** CampusStage.diagnostics(): the diagnostics panel's counters, in its report and the crash guard's heartbeat. */
+export interface CampusDiagnostics {
+  place: string;
+  scene: string | null;
+  status: CampusStatus;
+  /** The walk's layer with the keys (walkState.ts), and whether something holds it busy. */
+  top: string;
+  busy: boolean;
+  /** A touch screen: members built nearer, textures capped (keepMembers.ts, TEXTURE_CAP_PX). */
+  lowMemory: boolean;
+  /** Members drawn (her too), met, built, being built and given up on. */
+  members: { drawn: number; met: number; built: number; building: number; failed: number };
+  geometries: number;
+  textures: number;
+  /** The scene's textures' estimated GPU memory (MB), when asked for (perfInfo.texturesBytes). */
+  textureMB: number | null;
+  drawCalls: number;
+  triangles: number;
+  /** Shader programs compiled. */
+  programs: number;
+  canvas: { width: number; height: number; pixelRatio: number };
+  venueBatched: { batched: number; batches: number } | null;
+  venueHidden: Record<string, number> | null;
+  groundTriangles: number;
+  pathsReady: boolean;
+  day: { slot: string; time: string; rate: number; pinned: string | null; paused: boolean };
+  freeCam: boolean;
 }
