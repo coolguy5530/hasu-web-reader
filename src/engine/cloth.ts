@@ -228,6 +228,12 @@ export interface CostumeCloth {
   /** Snap particles back to the current posed rest configuration with zero velocity. */
   reset(): void;
   /**
+   * The world moved rigidly under the body (`rot`, a turn about the vertical, then `move`), and the body with it, since
+   * the last update: everything the cloth remembers is moved the same, so it goes on as it was instead of starting again
+   * from rest (the campus walk's seamless doorways, which put the room she walks into at the origin).
+   */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3): void;
+  /**
    * With the cloth switched off, each frame: the cloth's bones at their rest local poses and the prefab's
    * RotationConstraints applied (they belong to the costume, not the physics). Call reset() when switching off.
    */
@@ -701,6 +707,13 @@ class PbdCollider {
   resetPrev(): void {
     this.hasPrev = false;
   }
+
+  /** Every pose it remembers moved by a rigid motion of the world (`rot` then `move`; CostumeCloth.rebase). */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3): void {
+    for (const p of [this.worldA, this.worldB, this.lastA, this.curA, this.curB, this.prevA, this.prevB]) p.applyQuaternion(rot).add(move);
+    for (const n of [this.worldNormal, this.curNormal]) n.applyQuaternion(rot);
+    for (const q of [this.worldQ, this.lastQ, this.prevQ, this.curQ]) q.premultiply(rot);
+  }
 }
 
 // ---- Core PBD Cloth System (shared math for BoneCloth & MeshCloth) -------------------------------
@@ -790,6 +803,7 @@ function fromToScaled(ax: number, ay: number, az: number, bx: number, by: number
   return out;
 }
 const _qIdentity = new THREE.Quaternion();
+const _vZero = new THREE.Vector3();
 
 /**
  * MagicaCloth's custom skinning weights (CustomSkinningSettings; VirtualMesh.CreateCustomSkinning with the V2 weights the
@@ -1318,6 +1332,18 @@ class PbdParticleSystem {
       h.b.sub(about).applyQuaternion(shiftRot).add(about).add(shiftVec);
       h.q.premultiply(shiftRot);
     }
+  }
+
+  /**
+   * Moved by a rigid motion of the world (`rot`, a turn about the vertical, then `move`; CostumeCloth.rebase): every
+   * particle and its history, the component's and center's poses, the colliders' histories. Its first frame's rotations
+   * stay: the center's rotation is the fixed particles' turn since, and it turns with them.
+   */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3): void {
+    this.shiftAll(_vZero, move, rot);
+    this.compPos.applyQuaternion(rot).add(move); this.compRot.premultiply(rot);
+    this.centerFrame.applyQuaternion(rot).add(move); this.centerRotFrame.premultiply(rot);
+    this.smoothVel.applyQuaternion(rot);
   }
 
   /**
@@ -3455,6 +3481,24 @@ class MeshClothSim {
     }
   }
 
+  /**
+   * Moved by a rigid motion of the world (PbdParticleSystem.rebase), each particle's rotation from its animated
+   * neighbourhood to its simulated one with it (both turned: conjugated), and the build pose's from it (turned).
+   */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3): void {
+    this.sys.rebase(rot, move);
+    const inv = _qD.copy(rot).invert();
+    const turn = (a: Float32Array | null, conj: boolean) => {
+      if (a) for (let i = 0; i < a.length; i += 4) {
+        _qA.set(a[i], a[i + 1], a[i + 2], a[i + 3]).premultiply(rot);
+        if (conj) _qA.multiply(inv);
+        a[i] = _qA.x; a[i + 1] = _qA.y; a[i + 2] = _qA.z; a[i + 3] = _qA.w;
+      }
+    };
+    turn(this.rot, true);
+    turn(this.rotB, false);
+  }
+
   /** Back to identity rotations (the cloth was snapped to the animated pose). */
   resetRotations(): void {
     for (let i = 0; i < this.rot.length; i += 4) {
@@ -3977,6 +4021,9 @@ export function createCostumeCloth(
       reset() {
         utj.reset();
       },
+      rebase(rot, move) {
+        utj.rebase(rot, move);
+      },
       dispose() {
         utj.reset();
         constraints?.restore();
@@ -4096,6 +4143,11 @@ export function createCostumeCloth(
         m.sys.needsReset = true;
         m.restoreMeshes();
       }
+    },
+    rebase(rot, move) {
+      for (const c of colliders) c?.rebase(rot, move); // (every one, as the WASM solver's: a disabled one's poses are unused)
+      for (const b of boneSims) b.sys.rebase(rot, move);
+      for (const m of meshSims) m.rebase(rot, move);
     },
     update(dt, extraColliders) {
       const external = extraColliders?.length ? extraColliders : null;

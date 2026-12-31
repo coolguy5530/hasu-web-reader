@@ -703,10 +703,24 @@ export interface UtjSpringBones {
   update(dt: number): void;
   /** Put every tip back on the pose on screen (no momentum). */
   reset(): void;
+  /** The world moved rigidly under the model (`rot` then `move`, CostumeCloth.rebase): every tip and last pose moved too. */
+  rebase(rot: THREE.Quaternion, move: THREE.Vector3): void;
   /** Each spring bone's local rotation at rest (as built), into `out` (copies). */
   addRest(out: Map<THREE.Object3D, { quaternion: THREE.Quaternion }>): void;
   managers: number;
   bones: number;
+}
+
+/** Every tip, and each manager's last pose (its jump test), moved by a rigid motion of the world (UtjSpringBones.rebase). */
+function rebaseSprings(managers: SpringManager[], rot: THREE.Quaternion, move: THREE.Vector3) {
+  for (const m of managers) {
+    m.lastPosition.applyQuaternion(rot).add(move); // (NaN before the first update stays NaN: still a jump)
+    m.lastRotation.premultiply(rot);
+    for (const b of m.bones) {
+      b.currTipPos.applyQuaternion(rot).add(move);
+      b.prevTipPos.applyQuaternion(rot).add(move);
+    }
+  }
 }
 
 function addRestOf(managers: SpringManager[], out: Map<THREE.Object3D, { quaternion: THREE.Quaternion }>) {
@@ -812,6 +826,9 @@ export function createUtjSpringBones(model: THREE.Object3D, opts: { readerCollis
     addRest: (out) => addRestOf(managers, out),
     reset() {
       needsReset = true;
+    },
+    rebase(rot, move) {
+      rebaseSprings(managers, rot, move);
     },
     update(dt) {
       model.updateWorldMatrix(true, true);
@@ -1007,6 +1024,11 @@ export function createUtjSpringBonesFromJson(
     addRest: (out) => addRestOf(managers, out),
     reset() {
       needsReset = true;
+    },
+    rebase(rot, move) {
+      rebaseSprings(managers, rot, move);
+      lastHipsPos.applyQuaternion(rot).add(move);
+      lastHipsRot.premultiply(rot);
     },
     update(dt) {
       model.updateWorldMatrix(true, true);

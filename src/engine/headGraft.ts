@@ -384,6 +384,7 @@ export function combineCloths(cloths: CostumeCloth[]): CostumeCloth | null {
     stats: { chains: sum("chains"), particles: sum("particles"), meshes: sum("meshes"), colliders: sum("colliders") },
     update: (dt: number, extra?: readonly ExternalCapsuleCollider[]) => cloths.forEach((c) => c.update(dt, extra)),
     reset: () => cloths.forEach((c) => c.reset()),
+    rebase: (rot, move) => cloths.forEach((c) => c.rebase(rot, move)),
     pose: () => cloths.forEach((c) => c.pose()),
     dispose: () => cloths.forEach((c) => c.dispose()),
     particles: () => cloths.flatMap((c) => c.particles?.() ?? []),

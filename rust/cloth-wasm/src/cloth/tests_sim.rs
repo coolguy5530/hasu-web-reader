@@ -490,3 +490,102 @@ fn mesh_cloth_selection_fallback_and_custom_skinning() {
     }
 }
 
+
+/// A three-bone chain hanging off a host with a plane collider under it (the first test's).
+fn swinging_chain() -> ClothSim {
+    let mut init_mats = Vec::new();
+    for p in [[0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 0.2], [0.0, 1.0, 0.4]] {
+        init_mats.extend_from_slice(&mat4_translation(p[0], p[1], p[2]));
+    }
+    let mut cfg = default_cfg();
+    cfg.gravity = 9.8;
+    let entry = |node_idx: usize, parent: i32, bone_parent: i32, depth: usize, rest: [f64; 3]| BoneEntryInit {
+        node_idx,
+        parent_node_idx: parent,
+        bone_parent,
+        chain_id: 0,
+        chain_depth: depth,
+        rest_local_pos: rest,
+        rest_local_q: QUAT_IDENTITY,
+        parent_driven_by_earlier: false,
+    };
+    let payload = ClothCreatePayload {
+        node_count: 4,
+        model_node_idx: 0,
+        init_node_mats: SliceRef { off: 0, len: init_mats.len() },
+        colliders: vec![ColliderInit {
+            node_idx: 0,
+            kind: 2,
+            enabled: true,
+            center: [0.0, 0.85, 0.0],
+            size: [0.0, 0.0, 0.0],
+            direction: 1,
+            reverse_direction: false,
+            radius_separation: false,
+            aligned_on_center: true,
+            is_leg: false,
+        }],
+        bone_cloths: vec![BoneClothInit {
+            cfg,
+            host_node_idx: 0,
+            body_scale_ratio: 1.0,
+            collider_indices: vec![0],
+            chain_count: 1,
+            entries: vec![
+                entry(1, 0, -1, 0, [0.0, 1.0, 0.0]),
+                entry(2, 1, 0, 1, [0.0, 0.0, 0.2]),
+                entry(3, 2, 1, 2, [0.0, 0.0, 0.2]),
+            ],
+            skin_bone_node_indices: vec![],
+            align_node_idx: -1,
+            selection: None,
+            proxy: None,
+        }],
+        mesh_cloths: vec![],
+        drape: None,
+    };
+    ClothSim::from_payload(payload, &init_mats, &[]).unwrap()
+}
+
+/// The chain's nodes at frame `f` (the host swinging along x), each turned `yaw` about y and moved by `t`.
+fn swing_mats(sim: &mut ClothSim, f: usize, yaw: f64, t: [f64; 3]) {
+    let x = 0.3 * (f as f64 * 0.25).sin();
+    let (c, s) = (yaw.cos(), yaw.sin());
+    for (k, p) in [[x, 0.0, 0.0], [x, 1.0, 0.0], [x, 1.0, 0.2], [x, 1.0, 0.4]].iter().enumerate() {
+        let m = mat4_rot_y(yaw, c * p[0] + s * p[2] + t[0], p[1] + t[1], -s * p[0] + c * p[2] + t[2]);
+        sim.node_mats[k * 16..k * 16 + 16].copy_from_slice(&m);
+    }
+}
+
+#[test]
+fn rebase_carries_the_cloth_with_a_rigid_move_of_the_world() {
+    let mut a = swinging_chain();
+    let mut b = swinging_chain();
+    for f in 0..30 {
+        swing_mats(&mut a, f, 0.0, [0.0, 0.0, 0.0]);
+        swing_mats(&mut b, f, 0.0, [0.0, 0.0, 0.0]);
+        a.step(1.0 / 60.0);
+        b.step(1.0 / 60.0);
+    }
+    // b's world turned a quarter round and moved: the cloth with it, mid-swing
+    let (yaw, t) = (std::f64::consts::FRAC_PI_2, [3.0, 0.5, -2.0]);
+    b.rebase([0.0, (yaw / 2.0).sin(), 0.0, (yaw / 2.0).cos()], t);
+    for f in 30..50 {
+        swing_mats(&mut a, f, 0.0, [0.0, 0.0, 0.0]);
+        swing_mats(&mut b, f, yaw, t);
+        a.step(1.0 / 60.0);
+        b.step(1.0 / 60.0);
+    }
+    let (pa, pb) = (&a.bone_cloths[0].sys.disp, &b.bone_cloths[0].sys.disp);
+    let (c, s) = (yaw.cos(), yaw.sin());
+    for i in 0..pa.len() / 3 {
+        let (x, y, z) = (pa[i * 3], pa[i * 3 + 1], pa[i * 3 + 2]);
+        let want = [c * x + s * z + t[0], y + t[1], -s * x + c * z + t[2]];
+        for k in 0..3 {
+            assert!((pb[i * 3 + k] - want[k]).abs() < 1e-4, "particle {i} axis {k}: {} vs {}", pb[i * 3 + k], want[k]);
+        }
+    }
+    // and it was swinging, not at rest: a reset would have put the tip straight below the host
+    let (hx, tip_x) = (0.3 * (49.0_f64 * 0.25).sin(), pa[2 * 3]);
+    assert!((tip_x - hx).abs() > 1e-3, "the chain should lag its host mid-swing");
+}
