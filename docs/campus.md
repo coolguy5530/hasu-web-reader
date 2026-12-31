@@ -1178,6 +1178,37 @@ A row the mouse moves onto is picked without scrolling the list (the rows would 
 Tests: `node --experimental-strip-types --test src/campus/places/atlas.test.mjs src/campus/places/campusSheet.test.mjs
 src/campus/places/floors.test.mjs`.
 
+## Story quests (`src/campus/quests/`; M8, hasu-campus #11, since 2026-12-30)
+
+A quest is a story part, Chapter 1 first (103期 April, five parts, 737 turns), played as Kaho. J or the Quests button
+lists its parts and a part's steps; the tracker under the clock chip shows the step and what to do.
+
+- **Steps** (`model.ts`, #799): each run of turns at one place, from the scenario's `stateBefore` (its visible 3D story
+  set, else its 2D background), mapped onto the place table (`SET_TO_PLACE`, `BG_TO_PLACE`): a reference room, a
+  Places-list place, or the campus at one of its spots (gate, front, gym…). A background no place matches is a 2D step.
+  Short cutaways (1–3 turns between two runs at the same place) fold back into it (#805, the user, 2026-12-30): 74 runs,
+  45 steps. Progress is kept in localStorage (`progress.ts`, `campus.quests.v1`).
+- **Starting a part** (#805) switches to Kaho, April and Lunch (the user, 2026-12-30). Labels are the place table's names
+  and the campus data's zone names for the spots (`questUi.ts` `SPOT_NAMES`); the scenario's background notes are
+  writers' notes and aren't shown.
+- **2D steps** (`QuestScene2D.tsx`, #805) play where she is: the story's picture behind the game's message window, with
+  the lines' voices.
+- **The way there** (`route.ts`, `useQuestWaypoint.ts`, `waypointMarker.ts`; M8 PR 3, 2026-12-30): over the walk's own
+  doors (`campusDoors`, `roomDoorsIn`: no second place model), fewest doors first, the next door to take from where she
+  is, its place named on the tracker ("Next: Club Building 1F Lobby"). On the campus a spot's point is the school day's
+  first point for it (`SPOT_POINTS`, schedule.ts), reached within 6 m (`SPOT_REACH`). A marker stands at the door or spot,
+  a column of light, a ring and a diamond drawn over everything in the walk's pink, and a pin on the minimap, held at its
+  edge pointing the way when it's off the map (both composed: their row in docs/data-not-from-the-dump.md, the user,
+  2026-12-30). No door leads to the hall or the bath (the Places list only, the user, 2026-12-30), nor anywhere from them
+  or a stage: there the tracker's Go there goes straight to the step's place, as the Places list does. In the place (at the spot) the
+  tracker says You're here. Looked at four times a second while she walks; hidden in a talk, a list, Places, a minigame
+  or a show, and while she moves between places.
+- **Not yet**: the 3D scenes played in place with the 103rd term's cast in each turn's own costumes (PR 4). Until then
+  a 3D step's scene opens in the Story Reader (Read scene) and Next step moves on.
+
+Tests: `node --test src/campus/quests/quests.test.mjs src/campus/quests/route.test.mjs` (route's door paths against the
+reference's manifest in the private backup, skipped without it).
+
 ## Debug mode and diagnostics (`src/campus/debug/`, since 2026-12-31)
 
 The three.js walk's equivalent of the choreo viewer's diagnostics (`?debug=1`, G), plus a debug mode like a game's. The

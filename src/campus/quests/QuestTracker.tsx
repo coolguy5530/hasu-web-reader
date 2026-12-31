@@ -1,6 +1,7 @@
 import type { PointerEvent } from "react";
 import { KeyCap } from "../hud/KeyCap";
 import type { QuestPart, QuestStep } from "./model";
+import type { QuestWay } from "./useQuestWaypoint";
 import { readerStepLink, stepActionState, stepObjectiveText, stepPlaceSubLabel } from "./questUi";
 
 interface Props {
@@ -11,6 +12,10 @@ interface Props {
   touch: boolean;
   /** Whether the outdoor minimap + clock chip are shown above the tracker (default: true). */
   onCampus?: boolean;
+  /** The way on to a 3D step's place (useQuestWaypoint), or null. */
+  way?: QuestWay;
+  /** Straight there, as the Places list goes (a place no door leads to from here). */
+  onGo?: () => void;
   onPlay2D: () => void;
   onAdvance: () => void;
   onOpenList: () => void;
@@ -28,6 +33,8 @@ export function QuestTracker({
   error,
   touch,
   onCampus = true,
+  way = null,
+  onGo,
   onPlay2D,
   onAdvance,
   onOpenList,
@@ -74,9 +81,11 @@ export function QuestTracker({
 
           <div className="min-w-0">
             <p className="truncate text-sm font-medium text-white">
-              {stepObjectiveText(step)}
+              {stepObjectiveText(step, way?.kind === "here")}
             </p>
             {subPlace && <p className="truncate font-jp text-xs text-white/70" lang="ja">{subPlace}</p>}
+            {way?.kind === "here" && <p className="text-xs font-medium text-[#ffb3d1]">You're here</p>}
+            {way?.kind === "door" && <p className="truncate text-xs text-white/70">Next: {way.door.name}</p>}
           </div>
 
           <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -90,6 +99,15 @@ export function QuestTracker({
               </button>
             ) : (
               <>
+                {way?.kind === "list" && onGo && (
+                  <button
+                    type="button"
+                    onClick={onGo}
+                    className="flex min-h-10 items-center rounded-full bg-white px-3.5 text-xs font-medium text-ink shadow"
+                  >
+                    Go there
+                  </button>
+                )}
                 <a
                   href={readerStepLink(part.slug, step.startTurn, { startLine: step.startLine })}
                   target="_blank"
