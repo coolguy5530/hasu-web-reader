@@ -76,12 +76,15 @@ export class ReferenceShadows {
   /** Where the near map was drawn from (the walk's space); far off: drawn at the next update(). */
   private nearAt = new THREE.Vector3(1e9, 0, 0);
   private at = new THREE.Vector3();
+  /** A context lost and back: three makes the maps again, empty. */
+  private restored = () => this.sunMoved();
 
   /**
    * `shared`: the uniforms all its programs share (the maps', the sun's, the shift's); `group`: its pieces, at the shift,
    * those that cast with a ShaderMaterial of theirs and no `userData.noShadow`.
    */
   constructor(private renderer: THREE.WebGLRenderer, coarse: boolean, private shared: Record<string, { value: unknown }>, group: THREE.Object3D) {
+    for (const k of ["uNear", "uFar", "uNearM", "uFarM", "uSunDir", "uLod", "uRefShiftM"]) if (!shared[k]) throw new Error(`campus-mirror's programs have no ${k}`);
     this.far = shadowTarget(coarse ? FAR_SIZE.coarse : FAR_SIZE.fine);
     this.scene.matrixWorldAutoUpdate = false;
     group.traverse((o) => {
@@ -98,12 +101,12 @@ export class ReferenceShadows {
       this.scene.add(standIn);
       this.casters.push({ mesh, standIn });
     });
-    for (const k of ["uNear", "uFar", "uNearM", "uFarM", "uSunDir", "uLod", "uRefShiftM"]) if (!shared[k]) throw new Error(`campus-mirror's programs have no ${k}`);
     shared.uNear.value = this.near.depthTexture;
     shared.uFar.value = this.far.depthTexture;
     // (until each is drawn its matrix puts every point outside it: in the sun; one matrix each from here)
     shared.uNearM.value = (shared.uNearM.value as THREE.Matrix4).clone();
     shared.uFarM.value = (shared.uFarM.value as THREE.Matrix4).clone();
+    renderer.domElement.addEventListener("webglcontextrestored", this.restored);
   }
 
   /** Compiles the depth programs for drawing into a map, as the walk warms its others (the renderer's target counts). */
@@ -130,8 +133,11 @@ export class ReferenceShadows {
       this.farDue = false;
       // (y(): the whole campus, every piece, the details hidden as small included, as campus.js flora.choose('far') shows them)
       u.uLod.value = 1;
-      this.draw(this.far, this.farCam, this.at.copy(FAR_CENTRE).applyMatrix4(shift), FAR.away, u.uFarM.value as THREE.Matrix4, false);
-      u.uLod.value = 0;
+      try {
+        this.draw(this.far, this.farCam, this.at.copy(FAR_CENTRE).applyMatrix4(shift), FAR.away, u.uFarM.value as THREE.Matrix4, false);
+      } finally {
+        u.uLod.value = 0;
+      }
       this.nearAt.set(1e9, 0, 0);
     }
     camera.getWorldPosition(this.at);
@@ -165,6 +171,7 @@ export class ReferenceShadows {
   }
 
   dispose() {
+    this.renderer.domElement.removeEventListener("webglcontextrestored", this.restored);
     for (const t of [this.far, this.near]) {
       t.depthTexture?.dispose();
       t.dispose();

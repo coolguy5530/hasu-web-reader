@@ -632,14 +632,15 @@ distance.
   the whole campus (−235..235 × −190..190 m, looking at (8, −6, 12) from 420 m up the sun), drawn when the hour changes,
   1024 px on phones and 2048 on computers; the near one (±38 m, 1024 px) round the camera, drawn again once it's 18 m
   from where it was. Each piece that casts is drawn with a depth-only copy of its material (`campus.js` makeMaterial:
-  not see-through, writing depth; its small details, under 8 m across, cast none, as `outdoor-stream.js` has it); the
+  not see-through, writing depth; its small details, under 8 m in radius, cast none, as `outdoor-stream.js` has it); the
   programs keep FEW, its four taps before the other eight below its high quality. Its programs take positions in its own
   space and move them into the walk's, so the maps' cameras stand in the walk's space at its centres moved by the shift,
   and their matrices take its points (projection × view × the shift). Only its pieces cast and receive: stage 38 and the
   members neither cast into them nor read them, so the club building's shadow stops at its porch where stage 38's ground
   carries on in the sun (#887). Checked in headless Chrome (2026-12-31) at the club building's porch, its eaves from
   above and the dorm's portico, at Lunch and After school, and at 390 × 844 with touch (both maps 1024 px): 51 pieces cast,
-  through 14 depth programs; a pass took 0.1–0.2 ms on the page.
+  through 14 depth programs; a pass took 0.1–0.2 ms on the page. Its far camera at its day is the one its index.json
+  carries (`uFarM`, its day's far map) to 6e-16.
 - **When**: after the walk is up on the campus (phones too), as the story ground; and before she arrives when she comes
   out of a door onto the campus with no floor at her spot yet (their porches). It goes with the campus (a room frees it; back out, it comes
   from the HTTP cache). Small pieces (`detail`) are hidden from 53 m (phones) or 100 m off, or under 6 px on the screen

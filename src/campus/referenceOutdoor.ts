@@ -429,11 +429,17 @@ export class ReferenceOutdoor {
 
   /**
    * Its shadow maps (referenceShadows.ts), drawn by `renderer` from the next update(); resolves once their programs are
-   * compiled (`camera`: the walk's, as for its other warm-ups).
+   * compiled (`camera`: the walk's, as for its other warm-ups). Without them (its programs read no maps) it stays in the
+   * sun, as before.
    */
-  castShadows(renderer: THREE.WebGLRenderer, camera: THREE.Camera, stop: () => boolean): Promise<void> {
-    this.shadows ??= new ReferenceShadows(renderer, this.coarse, this.shared, this.group);
-    return this.shadows.warm(camera, stop);
+  async castShadows(renderer: THREE.WebGLRenderer, camera: THREE.Camera, stop: () => boolean): Promise<void> {
+    try {
+      this.shadows ??= new ReferenceShadows(renderer, this.coarse, this.shared, this.group);
+    } catch (e) {
+      console.warn("[campus] the reference's shadows:", e);
+      return;
+    }
+    await this.shadows.warm(camera, stop);
   }
 
   /** Its light for the walk's hour (pipeline.js setMood, and render()'s walking morning: the colours of `dawnWalk`). */
