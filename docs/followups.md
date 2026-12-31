@@ -415,8 +415,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   streaming and the rest of its files in the bucket **(ask)**, stage 38's nodes it doesn't keep hidden, its `court_*`/`gate_*`
   against the story ground. O3_5 stands on its 2nd hall, which it moved (+20.2, +1.46, +25.9 m) against stage 38's, the one
   the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
-- **Shadows on the reference's buildings** (#858) (2026-12-31, #853): its programs read its `pipeline.js` shadow maps; step 1
-  leaves everything in the sun.
+- **The reference's buildings' shadows on stage 38's ground and the members** (#887) (2026-12-31, #890): only its pieces
+  cast into its shadow maps and read them, so the club building's shadow stops at its porch where stage 38's ground carries
+  on in the sun. Stage 38 and the members are lit by the game's materials and the walk's light: reading its maps there
+  mixes the two **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
