@@ -5,6 +5,7 @@
 import { BonusType, type PointBonus, rowCount } from "../../gp/points";
 import { outQuad } from "../tween";
 import { Clip, type ClipDef } from "./clip";
+import type { Picture } from "./pictures";
 import type { Screen, UiNode } from "./screen";
 
 /** which of LiveResultView's own setups the result follows: Initialize (standard and daily), InitializeDream, InitializeLearning,
@@ -42,6 +43,9 @@ export class ResultScreen {
   private t = 0;
   private outcome: Outcome | null = null;
   private stars: { node: UiNode; at: number }[] = [];
+  /** the clear's background: the center's full art and its focus (CardFullFocusView), and the stage's picture for a fail (resultBG) */
+  private art: { picture: Picture; focus: [number, number, number] } | null = null;
+  private stageBg: Picture | null = null;
 
   constructor(readonly screen: Screen) {
     const v = screen.script("LiveResultView");
@@ -57,8 +61,40 @@ export class ResultScreen {
     v.to("bestScoreObj").active = true;
     v.to("ScoreGageObj").active = true;
     screen.script("QuestLiveResultSceneView").to("_ClearBGObj").active = false;
-    // resultBG has no picture of its own in the scene; the stage behind it, darkened by its filter, stands there
     screen.script("QuestLiveResultSceneView").to("_FailedBGObj").active = false;
+  }
+
+  /**
+   * The result's background (QuestLiveResultSceneController.InitializeSceneAsync 0x42C6FA0): the center's full art in
+   * CardFullFocusView, framed by its focus, and the stage's picture in resultBG; SetBG (0x42C91A0) then shows the one for a clear or a
+   * fail, under the scene's black filter. One whose picture didn't come stays off, and the live shows through the filter there.
+   */
+  backdrop(art: Picture | null, focus: [number, number, number] | undefined, stage: Picture | null): void {
+    const v = this.screen.script("QuestLiveResultSceneView");
+    this.art = art && { picture: art, focus: focus ?? [0, 0, 0] };
+    this.stageBg = stage;
+    const target = this.screen.script("CardFullFocusView").to("_targetImage");
+    target.img!.sprite = art;
+    target.img!.on = !!art;
+    v.to("_resultBG").img!.sprite = stage;
+    v.to("_resultBG").img!.on = !!stage;
+  }
+
+  /**
+   * CardFullFocusView.Resize (0x4B14868): the art as big as covers the window (its width, if it's narrower than the window, else
+   * its height), then SetFocus (0x4B149D8): moved by x and y millionths of that size and scaled by (scale / 10000 + 100) / 100.
+   * The window is the whole screen, `w` × `h` (the view stretches over the overlay).
+   */
+  frame(w: number, h: number): void {
+    if (!this.art) return;
+    const { picture, focus: [x, y, scale] } = this.art;
+    const aspect = picture.full[0] / picture.full[1];
+    const [tw, th] = aspect < w / h ? [w, w / aspect] : [h * aspect, h];
+    const target = this.screen.script("CardFullFocusView").to("_targetTransform");
+    [target.w, target.h] = [tw, th];
+    [target.x, target.y] = [(x / 1_000_000) * tw, (y / 1_000_000) * th];
+    const k = (scale / 10_000 + 100) / 100;
+    [target.scale[0], target.scale[1]] = [k, k];
   }
 
   show(o: Outcome): void {
@@ -67,6 +103,10 @@ export class ResultScreen {
     this.outcome = o;
     this.t = 0;
     this.clips.length = 0;
+    // SetBG: the clear's or the fail's background, each only where its picture came
+    const scene = screen.script("QuestLiveResultSceneView");
+    scene.to("_ClearBGObj").active = o.cleared && !!this.art;
+    scene.to("_FailedBGObj").active = !o.cleared && !!this.stageBg;
     const [clear, failed, plain] = v.list("resultObj");
     clear.active = o.cleared;
     failed.active = !o.cleared;

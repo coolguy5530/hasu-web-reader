@@ -126,6 +126,8 @@ export class StageView {
       Promise.all(cast.models.map((k) => (k ? loadDancer(k) : null))),
     ]);
     this.background = background;
+    this.cards = cards;
+    this.stageBg = cast.background;
     this.hearts = hearts;
     this.ui = ui;
     this.uiScene.add(ui.object);
@@ -234,6 +236,11 @@ export class StageView {
       const [screen, report] = await Promise.all([Screen.load("result"), this.popups.loadReport().catch(() => null)]);
       const result = new ResultScreen(screen);
       result.report.active = !!report;
+      // its background: the center's main card's full art (the deck's member the song has in the center) and the stage's picture
+      const set = this.live?.set;
+      const center = set?.deck.find((d) => d.chara === set.music.center)?.main ?? null;
+      await this.cards!.readyResult(center, this.stageBg);
+      result.backdrop(center && this.cards!.full(center), center?.focus, this.cards!.stageBg(this.stageBg));
       this.uiScene.add(result.screen.object);
       if (report) this.uiScene.add(report);
       result.screen.object.visible = false;
@@ -245,6 +252,9 @@ export class StageView {
     return this.resultLoad;
   }
   private resultLoad: Promise<ResultScreen> | null = null;
+  /** the card pictures and the stage's background id, for the result's background */
+  private cards: CardPictures | null = null;
+  private stageBg = 0;
 
   /** Between songs: the background and the last hearts, with the dancers still. */
   idle(dt: number): void {
@@ -283,6 +293,7 @@ export class StageView {
     this.ui.object.visible = !result;
     if (this.result) this.result.screen.object.visible = !!result;
     if (result) {
+      result.frame(width, height);
       screen.draw(result.root.children.map((node) => ({ node, m: [1, 0, 0, 1, 0, 0] as [number, number, number, number, number, number], width, height })));
     } else {
       const root = this.ui.nodes.find((n) => n.name === "SafeArea")!;

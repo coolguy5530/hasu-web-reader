@@ -14,6 +14,10 @@ export const SKILL_ICONS = "/assets/gacha/icon/skill";
 const SKILL_ICON_RECT = 320;
 const artFile = (c: CardDef) => `${base}/art/${c.id}.webp`;
 const iconFile = (i: number) => `${SKILL_ICONS}/${i}.webp`;
+const fullFile = (c: CardDef) => `/assets/gacha/card-full/${c.full ?? c.id}.webp`;
+const stageFile = (id: number) => `${STAGE_BG}/${id}/image_quest_bg_${id}.webp`;
+/** the stages' backgrounds (scripts/export_stage_background.py): each one's folder holds its flat picture too */
+const STAGE_BG = "/assets/live/idol-stage/bg";
 
 /** a card's small frame: GameDefine.CardFrameSmallAddress (0x3F1A538), and the token cards' (no member) by GetTokenCardFrameSmallAddress */
 export function frameName(c: CardDef, set: Pick<StageSet, "skills" | "effects">): string {
@@ -64,6 +68,19 @@ export class CardPictures {
   /** the play report's: members' deck frames (frame/<name>) and cards' cut-outs (chara/<CardSeriesId>); one the game has none of stays out */
   async readyReport(names: string[]): Promise<void> {
     await Promise.all(names.map((n) => this.fetch(`${base}/${n}.webp`).catch(() => {})));
+  }
+  /**
+   * The result's backgrounds: a card's full art (the card pages' gacha/card-full/, image_card_full: 1728 × 1120 in the game, which
+   * only its shape matters to) and the stage's picture (image_quest_bg_<id>); one that doesn't come stays out.
+   */
+  async readyResult(card: CardDef | null, stage: number): Promise<void> {
+    await Promise.all([card ? this.fetch(fullFile(card)).catch(() => {}) : null, this.fetch(stageFile(stage)).catch(() => {})]);
+  }
+  full(card: CardDef): Picture | null {
+    return this.pictures.get(fullFile(card)) ?? null;
+  }
+  stageBg(stage: number): Picture | null {
+    return this.pictures.get(stageFile(stage)) ?? null;
   }
   /** one of those */
   single(name: string): Picture | null {

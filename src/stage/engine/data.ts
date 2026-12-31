@@ -47,6 +47,10 @@ export interface CardDef {
   spine?: number;
   /** the levels its スペシャルアピール and スキル are at */
   levels?: [number, number];
+  /** the card whose full art stands for it, where it isn't its own (its series' twice-trained one: GetCardImageFullAddressExists) */
+  full?: number;
+  /** its CardCoordinates row for the result (x, y in millionths of the art, the zoom in ten-thousandths of a percent); none: 0, 0, 0 */
+  focus?: [number, number, number];
 }
 /** IngameMissionSkillDetails: one of a card's own missions */
 export interface MissionRow {
