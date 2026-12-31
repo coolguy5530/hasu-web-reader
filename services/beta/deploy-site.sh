@@ -17,9 +17,7 @@ git fetch -q origin beta
 case "$(git rev-parse --abbrev-ref HEAD)" in beta | HEAD) ;; *) die "check out the beta branch (or origin/beta detached) first" ;; esac
 [ -z "$(git status --porcelain --untracked-files=no)" ] || die "commit or drop the uncommitted changes first"
 [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/beta)" ] || die "HEAD isn't origin/beta: push or pull first"
-# the same 12 characters in every checkout (`--short` picks a length by the repo's size: 9 here, 7 in CI's shallow clone),
-# so this build and beta-edge.yml's name their files alike
-SHA="$(git rev-parse HEAD | cut -c1-12)"
+SHA="$(git rev-parse --short HEAD)"
 
 [ -d node_modules ] || npm ci
 rm -rf dist
