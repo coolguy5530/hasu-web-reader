@@ -2804,7 +2804,11 @@ work, and the traps:
   hashes were recorded. A change outside the hashed files that still
   reaches the picture (a new shader chunk imported only through a skipped module, say) isn't caught. On 2026-12-29 the MagicaCloth went to the WASM solver (`clothWasm.ts`, `cloth.ts`; `headless_chrome.mjs` gained `onEvent`): all 474 re-rendered with it matched the bucket's (0 changed) and were recorded. On 2026-12-30 (#913) `LiveStage.ts`'s `timedReady` and `needsUpdate` gained the on-air camera's
   files, which only On air reads: four re-rendered (`3d_costume_1001102101`, `2003103204`, `3013103308`, `3033105204`)
-  matched the bucket's (0 changed), and its hash was updated.
+  matched the bucket's (0 changed), and its hash was updated. On 2026-12-31 (#938) the cloth solvers gained `rebase`,
+  which nothing calls while drawing (`cloth.ts`, `clothWasm.ts`, `utjSpringBone.ts`, `headGraft.ts`; the WASM module
+  gained `cloth_rebase`, and its output was otherwise bit-identical to the old one's over 110 swaying frames on 13
+  MagicaCloth costumes). Four re-rendered (`3d_costume_1001102101`, `3021102106`, `3027104307`, `1005103209`) matched
+  the bucket's (0 changed), and the four files' hashes were updated.
 - **Preview** (`src/live/costumePreview.ts`), modelled on Project Sekai's costume screen as its code shows it.
   `ScreenLayerLiveCostumeSelect` and `UIParts3DCharacterViewer` were read from the 7.1.1 client's Il2Cpp dump
   (that build moved the metadata XOR key to `0x1F3223C`); the Hasu client
