@@ -405,6 +405,17 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
+- **The rest of the reference's outdoor buildings and terrain, streamed by distance** (#857) (2026-12-31, after #853's club
+  building and dorm): its other buildings, terrain, trees, hedges and lake (the lake beta only, D5), `outdoor-stream.js`'s
+  streaming and the rest of its files in the bucket **(ask)**, stage 38's nodes it doesn't keep hidden, its `court_*`/`gate_*`
+  against the story ground. O3_5 stands on its 2nd hall, which it moved (+20.2, +1.46, +25.9 m) against stage 38's, the one
+  the walk draws: draw its moved copy, or place the door by the hall's move (walkable, checked).
+- **Shadows on the reference's buildings** (#858) (2026-12-31, #853): its programs read its `pipeline.js` shadow maps; step 1
+  leaves everything in the sun.
+- **The reference's night against the game's** (#859) (2026-12-31, #853): at Night its buildings are lit by its lamp map and
+  night exposure, stage 38 round them by the game's dark night **(ask)**.
+- **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
+  (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **A ~275 ms stall every ~3.6 s in the three.js walk** (#835) (2026-12-31, found with the walk's diagnostics, #831): on
   the campus at the start, 274–284 ms frames come steadily with 3–5 ms of the page's own work in them, so the GPU or the
   browser takes the time. Seen in the VS Code browser on an M5 Max (desktop and 390×844 touch emulation); a Chrome
