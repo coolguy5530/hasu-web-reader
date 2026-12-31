@@ -6,8 +6,10 @@
 // their heights compare. A file of its own, not an option of the costume driver: check_costume_thumbs.mjs hashes that
 // driver and its runner, and these pictures aren't recorded there.
 //   npx vite --port 5173 --host 127.0.0.1        (serving the local store: public/assets)
-//   node scripts/render_pjsk_thumbs.mjs --site http://127.0.0.1:5173/ [--ids 01ichika,…] [--out public/assets/pjsk/thumb]
+//   node scripts/render_pjsk_thumbs.mjs --site http://127.0.0.1:5173/ [--ids 01ichika,…] [--out dir]
+// It writes to the local store's pjsk/thumb/ (--out elsewhere to compare first).
 // Then upload with scripts/upload_assets_gcs.sh pjsk/thumb.
+import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +36,10 @@ const size = [300, 400];
 // the camera: the costume driver's (aimed 0.84 m up from 3.2 m) scaled to fit the tallest model (KAITO, 1.80 m) as it
 // fits the Hasu members, for everyone
 const FIT = 1.05;
-const out = args.out ?? join(dirname(fileURLToPath(import.meta.url)), "../public/assets/pjsk/thumb");
+// the shared local store (the main checkout's public/assets, CLAUDE.md "Workflow"), as upload_assets_gcs.sh finds it
+const here = dirname(fileURLToPath(import.meta.url));
+const store = execFileSync("git", ["-C", here, "worktree", "list", "--porcelain"], { encoding: "utf8" }).match(/^worktree (.+)$/m)?.[1] ?? join(here, "..");
+const out = args.out ?? join(store, "public/assets/pjsk/thumb");
 const ids = args.ids ? args.ids.split(",").map((x) => x.trim()).filter(Boolean) : null;
 let cleanup = () => {};
 
@@ -86,6 +91,8 @@ const setup = `(async () => {
     const src = stage.renderer.domElement; // read in the same task as the render (no preserveDrawingBuffer)
     const sw = (src.height * crop.width) / crop.height;
     crop.getContext("2d").drawImage(src, (src.width - sw) / 2, 0, sw, src.height, 0, 0, crop.width, crop.height);
+    // the next setPjskCast frees this one's GPU side; its parsed GLTF (images too) would stay cached for the page's life
+    stage.pjskGltfs.clear();
     return crop.toDataURL("image/webp", 0.85);
   };
   return true;

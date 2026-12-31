@@ -429,6 +429,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 ## Story reader (`index.html`)
 
+- **Project SEKAI picker pictures: nothing flags them out of date** (#895) (2026-12-31, from #893): `pjsk/thumb/` (26,
+  `scripts/render_pjsk_thumbs.mjs`) isn't in `check_costume_thumbs.mjs`, so a model exported later has none (its tile keeps
+  the plain card) and a change to the stand-ins' drawing doesn't flag them. Record them in that check, or at least check
+  every `pjsk/models.json` id has one; the user's call.
 - **Cast swap: constraint weights by true slerp** (#598) (2026-12-26, from #428): `sekaiRigDriver` blends each constraint
   by its weight with three's slerp (Airi's skirt AimConstraints, 0.25–0.7). Unity's `ConstraintJob::ComputeConstraints`
   (2022.3.62f2 editor binary) calls no `acosf` / `sinf`, so its blend is something else. Read it or measure it in
