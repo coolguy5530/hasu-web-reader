@@ -5,7 +5,7 @@ import { turnEnglishText } from "./questUi.ts";
 
 /**
  * A quest step's turns as a talk (M8 PR 4): the lines the walk's talk staging plays (talkStaging.ts, talkCamera.ts),
- * made from the scenario at play time for the step's whole cast, as hasu-campus's `tools/make_campus_npcs.py` makes the
+ * made from the scenario at play time for the step's whole cast, as `scripts/make_campus_npcs.py` makes the
  * campus talks offline: `lineCues`, `lineVoice`, `lineShot` and `motionTimes` are its `line_cues`, `line_voice`,
  * `line_shot` and `motion_times`, rule for rule (their docs there). No three.js here, so it's tested on its own
  * (scene.test.mjs).

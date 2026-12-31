@@ -2,7 +2,7 @@ import { assetUrl } from "../remoteAssets";
 
 /**
  * The members met on the campus and what they say (public/data/campus/npcs.json and npcs-<cid>.json,
- * made by coolguy5530/hasu-campus's tools/make_campus_npcs.py and copied here): The Buds' eight performers, each in the part of the campus the story has her speak in
+ * made by scripts/make_campus_npcs.py): The Buds' eight performers, each in the part of the campus the story has her speak in
  * most. When you play one of the eight, npcs-<cid>.json gives real exchanges between you and her from the story;
  * anyone else falls back to npcs.json (her own lines from her zone).
  */
@@ -19,7 +19,7 @@ export type CampusEvent =
   | [number, "bl", number, number]
   | [number, "tr", number, number];
 /**
- * What the story has a member doing on a line (hasu-campus's make_campus_npcs.py line_cues), from its snapshot as the
+ * What the story has a member doing on a line (scripts/make_campus_npcs.py line_cues), from its snapshot as the
  * message appears: her motion `m` (playType `p` where it isn't 2; `s` 1 where it starts on this line, `n` its normalized
  * time where that was 即時再生, else `t` how long it has run, where known; `b` the breathing weight where given), her
  * expression `e` (transition `et` where given; `ec` an EmotionData that isn't her usual, which no line has), her blush
