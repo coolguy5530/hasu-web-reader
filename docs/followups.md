@@ -424,10 +424,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
   `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
   hasu-campus's `web_sync_auto` is the user's call **(ask)**.
-- **The reference's buildings' shadows on stage 38's ground and the members** (#887) (2026-12-31, #890): only its pieces
-  cast into its shadow maps and read them, so the club building's shadow stops at its porch where stage 38's ground carries
-  on in the sun. Stage 38 and the members are lit by the game's materials and the walk's light: reading its maps there
-  mixes the two **(ask)**.
 - **Positions from 蓮を散歩 taken without its 6.3 m shift** (#860) (2026-12-31, #853): the walk's 29 cherry trees
   (`blossom.ts`), and in hasu-campus the Unity walk's lake and whatever else it took from the mirror; check each.
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
