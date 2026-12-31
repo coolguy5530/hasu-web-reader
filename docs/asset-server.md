@@ -1384,6 +1384,37 @@ gcloud run services update hasu-asset-signer --project=hasu-archive --region=us-
 1M and 10M a month free; no egress fees. Only cache misses reach R2. The hourly run lists the bucket (about 160 Class A
 list calls), so 115k a month.
 
+## GCP drift
+
+`uv run scripts/gcp_drift.py` (since 2026-12-31, #757) lists where project hasu-archive differs from the repo, one line
+each, and exits 1 if anything does. Read-only, with your gcloud account; about a minute. Run it after changing anything
+by hand (a `SIGNING_MODE` flip, a scheduler paused in the console) and make the repo match, and before a deploy from a
+checkout you aren't sure of. 2026-12-31: no differences. The Cloudflare side has its own check ("Cloudflare as code").
+
+It reads what the repo says from the scripts that set things up, so nothing is written twice:
+- **Cloud Run** (hasu-asset-signer, hasu-admin, hasu-beta, and hasu-gp from `origin/beta`, where its deploy lives; the
+  jobs hasu-r2-sync and hasu-cf-watch): each `deploy.sh`'s `gcloud run [jobs] deploy` flags (service account, CPU,
+  memory, concurrency, max instances, tasks, retries, timeout, public or not) and env vars and secrets against
+  `env.yaml` / `--set-env-vars` / `--set-secrets`. hasu-admin's `ALLOWED_EMAILS` is only checked to be there (not in the
+  repo, `services/admin/deploy.sh`). The Cloud Scheduler triggers in the same scripts: schedule, target, account, and
+  that they aren't paused.
+- **Cloud CDN** (`services/cdn/setup.sh`): the backend bucket's cache flags and signing key, the certificate is active,
+  every load-balancer piece exists, and the IP's hostname is still the signer's `CDN_BASE_URL`.
+- **Cloud Monitoring** (`services/monitoring/`): every log metric, the log exclusion, every alert policy (enabled, with
+  a channel) and the dashboard; a live `hasu_*` metric or alert policy the repo doesn't have is listed too. A live value
+  may add server defaults; zero values the API leaves out count as zero.
+- **IAM**: every `add-iam-policy-binding` in `services/*/*.sh` (and hasu-gp's) is live; on our four buckets and every
+  secret, a member no script grants is listed (legacy `projectOwner/Editor/Viewer` members aside).
+
+Not checked: which code a service runs (deployed from source), secret values, bucket settings (location, uniform access,
+public-access prevention), Cloud Run settings no deploy flag sets (request timeout, CPU boost), and project-level IAM
+beyond the grants above.
+
+**Why not Terraform for GCP** (#757): the services deploy from source with `gcloud run deploy`, and settings get flipped
+by hand in a hurry (`SIGNING_MODE`); a Terraform `apply` would revert those, or Terraform and `deploy.sh` would both own
+the same thing. Several sessions work here at once, and a replace could release the Cloud CDN's IP, which must never
+happen.
+
 ## Deploying the site
 
 Push to `main`, or run the workflow by hand. The workflow runs `npm ci`,
