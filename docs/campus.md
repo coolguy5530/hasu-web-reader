@@ -918,7 +918,19 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   head (the walk's ground, another member's body, 1.5 m by 0.25 m as the Unity walk's CharacterController, or over the
   face an occluder far enough from it), the camera comes in front of it, 0.15 m short, along the line to her head, its
   FOV widened to keep her the size the story framed her.
-- Not yet: Watch for the members' chats (part three). The follow camera after a talk can end up inside the cherry trees, which its own pull-in doesn't see
+- **Watch** (part three, #164's; `TalkCamera.watch`, `CampusStage.toggleWatch`; composed: rows): while a members' chat's
+  overheard chip shows, **Q** or a tap on the chip (which names the key) blends the camera into the chat's story shots from
+  the line it's on, placed as a talk with you is: the one of the two nearer you holds her place, the other steps to her
+  story place over the blend (the closing walk, `living.ts`, has already brought them to the story's gap). Its lines move
+  on with the chat's own clock (the reader's auto mode), its voice at full loudness, and it stays staged however far you
+  are. You aren't in its story: the turn is the nearest that clears every line and keeps you out of every shot, else you
+  step to the nearest spot within 4 m (rings 0.5 m apart, in a ring the one farthest from them) that's floor you can walk
+  to, outside every shot, clear of them and of the way there. Q again or Esc blends back with you stepping back to where
+  you stood; a list, the map, a place loading or leaving the campus blends back; walking blends back at once, where you
+  are; its end blends back. The chip's Q is the HUD's (`CampusHud`: Q again now stops it too, as Esc does).
+- Checked 2026-12-30 in headless Chrome at Morning by the school front, Kaho 4 m from Rurino and Hime's 4-line exchange:
+  Q at its first line, Rurino held her place, Hime 0.31 m to her story place, turned 1° to keep you out of every shot, all
+  4 lines clear; heard at full loudness, its lines on its own clock; Q again blended back (#850's tree crown at the end). The follow camera after a talk can end up inside the cherry trees, which its own pull-in doesn't see
   (#850).
 - Checked 2026-12-30 in headless Chrome (a `VITE_BETA=1` dev server on the local store), Kaho talking to Ginko by the
   gate in April (105-ep9-part8, lines 9 and 10): the first turn's first shot stood in a cherry tree's crown, so the talk
@@ -926,7 +938,9 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   (Kaho over Ginko's shoulder, then Ginko close with Kaho's hair at the edge). `talkCamera.test.mjs` covers Unity's
   Euler and the camera's conversion, the transform and the turn (a wall, an occluder), the story camera's moves, seeks,
   eases, zooms and turns, the blends, your place on and off the story, the pull-in and the depth of field's fade;
-  `occluders.test.mjs` the swept face and batches. Part two, the same talk: both lines with the reader's soft
+  `occluders.test.mjs` the swept face and batches; Watch: who holds, the other's step, you out of shot, the chat's clock,
+  its end and the step back, walking off (`talkCamera.test.mjs`), the watched chat staged, heard and turned by the camera
+  (`living.test.mjs`). Part two, the same talk: both lines with the reader's soft
   background and sharp faces; `scripts/smoke.mjs` (the live's bloom) unchanged.
 
 ## Shows (`performance.ts`, `shows.ts`, `hud/ConcertBar.tsx`; the port's items 10–14, since 2026-12-30)

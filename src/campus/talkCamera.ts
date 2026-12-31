@@ -50,6 +50,8 @@ const PULL_NEAR = NEAR + 0.05;
 export const DOF_DEFAULT: readonly [number, number, number] = [10, 50, 5.6];
 /** How far from her you stand off-shot where the story doesn't show you (the story's median, m). */
 export const BESIDE_M = 1.1;
+/** How far you step aside at most, watching a chat, to be out of every shot (m). */
+export const ASIDE_M = 4;
 
 const D = Math.PI / 180;
 const UP = new THREE.Vector3(0, 1, 0);
@@ -311,7 +313,38 @@ export interface Actor {
   put(at: V3, yaw: number): void;
   /** Where her head is now. */
   head(): V3;
+  /** Whether she's setting off (walking off ends a step back). */
+  moving(): boolean;
 }
+
+/** A members' chat watched through the story's cameras (#164): its exchange, the line it's on and its clock (living.ts). */
+export interface WatchedChat {
+  readonly talk: CampusTalk;
+  readonly line: number;
+  /** How long its line has been up (s): the reader's auto mode's clock, which waits while its line loads. */
+  readonly timer: number;
+  /** Whether it's still on (and its two in it). */
+  readonly on: boolean;
+}
+
+/** Whether a chat can be watched from the line it's on (CanWatch): every line left with its shot, showing one of the two. */
+export function canWatch(talk: CampusTalk, line: number, cidA: number, cidB: number): boolean {
+  if (line < 0 || line >= talk.lines.length) return false;
+  let shown = false;
+  for (let i = line; i < talk.lines.length; i++) {
+    const s = talk.lines[i][6];
+    if (!s) return false;
+    shown ||= !!(s.p?.[cidA] || s.p?.[cidB]);
+  }
+  return shown;
+}
+
+/** How far p is from the segment a–b, on the level. */
+const flatToSegment = (p: V3, a: V3, b: V3) => {
+  const ab = flat(b.clone().sub(a)), ap = flat(p.clone().sub(a));
+  const k = ab.lengthSq() < 1e-6 ? 0 : THREE.MathUtils.clamp(ap.dot(ab) / ab.lengthSq(), 0, 1);
+  return ap.sub(ab.multiplyScalar(k)).length();
+};
 
 /** What the talk camera asks of the walk (in Unity's space: the stage converts). */
 export interface TalkCameraHost {
@@ -363,6 +396,24 @@ export class TalkCamera {
   private moveYou = false;
   /** What the blends swing round: between your heads. */
   private pivot = new THREE.Vector3();
+  /**
+   * A chat watched (#164): it, the line it was on when watching began and the line the camera has; you, who watch it:
+   * where you stood (kept through a watch begun while stepping back), where you step aside from and to, whether you
+   * step back at the end, whether no spot out of every shot was found.
+   */
+  private chat: WatchedChat | null = null;
+  private chatTalk: CampusTalk | null = null;
+  private chatFrom = 0;
+  private chatLine = 0;
+  private watcher: Actor | null = null;
+  private watcherHome = new THREE.Vector3();
+  private watcherFrom = new THREE.Vector3();
+  private watcherTo = new THREE.Vector3();
+  private moveWatcher = false;
+  private stepBack = false;
+  watcherSeen = false;
+  /** The follow camera's yaw (Unity degrees) an end inside a frame asked for (a watched chat over), for the stage to take; null: none. */
+  followYaw: number | null = null;
   /** The talk's turn (degrees about y), whether the first choice (you on your side) was blocked, and the lines whose shot sees you both. */
   turn = 0;
   turned = false;
@@ -389,6 +440,10 @@ export class TalkCamera {
   get lines(): number {
     return this.talk?.lines.length ?? 0;
   }
+  /** Whether a chat is watched (from the start until it blends back). */
+  get watching(): boolean {
+    return this.chat !== null && this.holds;
+  }
   /** Where the talk puts you, or null where you stay. */
   get youAt(): V3 | null {
     return this.moveYou ? this.youTo.clone() : null;
@@ -409,11 +464,45 @@ export class TalkCamera {
    */
   begin(her: Actor, herCid: number, you: Actor, youCid: number, talk: CampusTalk, camera: CameraPose): boolean {
     if (this.holds) this.end(camera);
+    // (a talk, whether or not the story's cameras take it, stops you stepping back from a chat you watched; the follow
+    // camera's yaw that end asked for isn't wanted)
+    this.stepBack = false;
+    this.followYaw = null;
+    return this.place(her, herCid, you, youCid, talk, null, camera);
+  }
+
+  /**
+   * A chat watched through the story's cameras from the line it's on (Watch, #164): the one of the two nearer you holds
+   * her place and the other steps to her story place, you out of every shot; its lines follow the chat's own clock. False
+   * where it can't be (`canWatch`).
+   */
+  watch(a: Actor, aCid: number, b: Actor, bCid: number, watcher: Actor, chat: WatchedChat, camera: CameraPose): boolean {
+    if (this.holds || !chat.on || !canWatch(chat.talk, chat.line, aCid, bCid)) return false;
+    const youNow = watcher.at();
+    const [hold, holdCid, other, otherCid] = flat(a.at().sub(youNow)).length() <= flat(b.at().sub(youNow)).length() ? [a, aCid, b, bCid] : [b, bCid, a, aCid];
+    const rest: CampusTalk = { ...chat.talk, lines: chat.talk.lines.slice(chat.line) };
+    // (watching again while stepping back from the last: where you stood before that one)
+    const home = this.phase === "out" && this.stepBack && this.watcher === watcher ? this.watcherHome.clone() : youNow;
+    [this.chat, this.chatTalk, this.chatFrom, this.chatLine] = [chat, chat.talk, chat.line, chat.line];
+    if (this.place(hold, holdCid, other, otherCid, rest, watcher, camera)) {
+      this.watcherHome.copy(home);
+      return true;
+    }
+    [this.chat, this.chatTalk] = [null, null];
+    return false;
+  }
+
+  /**
+   * A talk placed on the campus, `her` holding her place and `you` (you, or the chat's other member) stepping to her
+   * story place; `watcher` (you, watching a chat) out of every shot. The blend in from `camera` begun.
+   */
+  private place(her: Actor, herCid: number, you: Actor, youCid: number, talk: CampusTalk, watcher: Actor | null, camera: CameraPose): boolean {
     if (!talk.lines.length || talk.lines.some((l) => !l[6])) return false;
     const first = firstPoses(talk, herCid, youCid);
     const onHer = first.has(herCid);
     if (!onHer && !first.has(youCid)) return false;
-    [this.talk, this.her, this.you, this.herCid, this.youCid] = [talk, her, you, herCid, youCid];
+    [this.talk, this.her, this.you, this.herCid, this.youCid, this.watcher] = [talk, her, you, herCid, youCid, watcher];
+    this.moveWatcher = this.stepBack = this.watcherSeen = false;
     this.stage = first;
     const herAt = her.at(), youNow = you.at();
     if (onHer) {
@@ -429,6 +518,7 @@ export class TalkCamera {
     const t0 = performance.now();
     this.choose();
     this.placeYou(onHer);
+    if (watcher) this.placeWatcher();
     const ms = performance.now() - t0;
     // the blend in, from where the follow camera is (or, coming back in as it blends out, where it's got to)
     this.fromPos.copy(camera.position);
@@ -439,19 +529,27 @@ export class TalkCamera {
     this.blend = 0;
     this.phase = "in";
     this.cut(talk.lines[0][6]!);
-    console.info(`[campus] the talk through the story's cameras: turn ${this.turn.toFixed(0)}°${this.turned ? " (turned: you on your side was blocked)" : ""}, ` +
-      `${this.clearLines} of ${talk.lines.length} lines see you both${this.moveYou ? `, you ${youNow.distanceTo(this.youTo).toFixed(2)} m to your place` : ""} (${ms.toFixed(0)} ms)`);
+    console.info(watcher
+      ? `[campus] watching a chat through the story's cameras from its line ${this.chatFrom + 1}: turn ${this.turn.toFixed(0)}°${this.turned ? " (turned)" : ""}, ` +
+        `${this.clearLines} of ${talk.lines.length} lines see them both, ${herCid} holds her place${this.moveYou ? `, ${youCid} ${youNow.distanceTo(this.youTo).toFixed(2)} m to her story place` : ""}, ` +
+        `${this.moveWatcher ? `you ${this.watcherFrom.distanceTo(this.watcherTo).toFixed(2)} m aside out of every shot` : this.watcherSeen ? "you in a shot or in their way (nowhere clear within reach)" : "you out of every shot"} (${ms.toFixed(0)} ms)`
+      : `[campus] the talk through the story's cameras: turn ${this.turn.toFixed(0)}°${this.turned ? " (turned: you on your side was blocked)" : ""}, ` +
+        `${this.clearLines} of ${talk.lines.length} lines see you both${this.moveYou ? `, you ${youNow.distanceTo(this.youTo).toFixed(2)} m to your place` : ""} (${ms.toFixed(0)} ms)`);
     return true;
   }
 
   /** A line is shown: its shot from its start. */
   line(index: number) {
-    const shot = this.holds ? this.talk?.lines[index]?.[6] : undefined;
+    const shot = this.holds && !this.chat ? this.talk?.lines[index]?.[6] : undefined;
     if (shot) this.cut(shot);
   }
 
-  /** Bye: the blend back to the follow camera from `camera` (where the story left it). The follow camera's yaw for it: from you to her. */
-  end(camera: CameraPose): number | null {
+  /**
+   * Bye: the blend back to the follow camera from `camera` (where the story left it). The follow camera's yaw for it
+   * (also `followYaw`): from you to her; watching a chat, to the two of them, with `stepBack` you back to where you stood
+   * (unless you walk off).
+   */
+  end(camera: CameraPose, stepBack = true): number | null {
     if (!this.holds) return null;
     this.fromPos.copy(camera.position);
     this.fromRot.copy(camera.rotation);
@@ -460,10 +558,18 @@ export class TalkCamera {
     // (the depth of field fades from where it is: none where the talk ended without one)
     this.dofFrom = this.dofWeight;
     if (this.moveYou && this.phase === "in") this.you!.put(this.youTo, this.you!.yaw());
-    const yaw = yawOf(flat(this.her!.at().sub(this.you!.at())));
+    let yaw: number;
+    if (this.watcher) {
+      this.watcherTo = this.watcher.at();
+      this.stepBack = stepBack && flat(this.watcherHome.clone().sub(this.watcherTo)).length() > 0.01;
+      const from = this.stepBack ? this.watcherHome : this.watcherTo;
+      yaw = yawOf(flat(this.her!.at().add(this.you!.at()).multiplyScalar(0.5).sub(from)));
+    } else yaw = yawOf(flat(this.her!.at().sub(this.you!.at())));
     this.blend = 0;
     this.phase = "out";
     this.talk = null;
+    [this.chat, this.chatTalk] = [null, null];
+    this.followYaw = yaw;
     return yaw;
   }
 
@@ -472,6 +578,8 @@ export class TalkCamera {
     this.phase = "off";
     this.talk = null;
     this.dofWeight = 0;
+    [this.chat, this.chatTalk, this.watcher] = [null, null, null];
+    this.stepBack = false;
   }
 
   /**
@@ -486,8 +594,13 @@ export class TalkCamera {
       const clear = talk.lines.filter((l) => this.sees(l[6]!, turn)).length;
       const ok = this.yourPlaceOk(turn);
       if (clear === talk.lines.length && ok) {
-        clears = turn;
-        break;
+        clears ??= turn;
+        // (watching a chat, the nearest that also keeps you out of every shot)
+        if (!this.watcher || !this.seenAt(this.watcher.at(), turn)) {
+          clears = turn;
+          break;
+        }
+        continue;
       }
       if (clear + (ok ? 0.5 : 0) > best.clear + (best.ok ? 0.5 : 0)) best = { turn, clear, ok };
     }
@@ -548,6 +661,36 @@ export class TalkCamera {
   }
 
   /**
+   * Where you stand to watch a chat (PlaceWatcher): where you are where no shot shows you and you're clear of the two of
+   * them, else the nearest spot (in rings of 0.5 m out to ASIDE_M) that's floor you can walk to, outside every shot, clear
+   * of them and with neither on the way there; of a ring's, the one farthest from them. Where there's none, you stay.
+   */
+  private placeWatcher() {
+    const at = this.watcher!.at();
+    this.watcherFrom.copy(at);
+    // (she holds her place; the other at her story place)
+    const pair = [this.her!.at(), this.moveYou ? this.youTo.clone() : this.you!.at()];
+    const clear = BESIDE_M / 2;
+    this.watcherSeen = this.seenAt(at, this.turn) || pair.some((p) => flat(p.clone().sub(at)).length() < clear);
+    if (!this.watcherSeen) return;
+    const mid = pair[0].clone().add(pair[1]).multiplyScalar(0.5);
+    for (let r = 0.5; r <= ASIDE_M + 1e-3; r += 0.5) {
+      let best: V3 | null = null;
+      for (let a = 0; a < 360; a += TURN_STEP) {
+        const f = this.host.floor(FORWARD.clone().applyQuaternion(yawQ(a)).multiplyScalar(r).add(at));
+        if (!f || this.host.blocked(at.clone().addScaledVector(UP, CHEST), f.clone().addScaledVector(UP, CHEST))
+          || pair.some((p) => flatToSegment(p, at, f) < clear) || this.seenAt(f, this.turn)) continue;
+        if (!best || flat(f.clone().sub(mid)).length() > flat(best.clone().sub(mid)).length()) best = f;
+      }
+      if (best) {
+        [this.moveWatcher, this.watcherSeen] = [true, false];
+        this.watcherTo.copy(best);
+        return;
+      }
+    }
+  }
+
+  /**
    * Whether one standing at `feet` shows in a line's shot at `turn`: her head or chest in its picture (where it starts and
    * where its moves take it, turned as it starts and as its turns leave it, at its widest zoom) with nothing between, or
    * she stands where it is.
@@ -600,7 +743,7 @@ export class TalkCamera {
    * through the talk's transform, blended in from where the follow camera was; blending out, from where the story left it
    * to where the follow camera puts it now.
    */
-  frame(dt: number, camera: CameraPose) {
+  frame(dt: number, camera: CameraPose): void {
     if (this.phase === "off") return;
     if (this.phase === "out") {
       this.blend += dt / BLEND_S;
@@ -609,6 +752,11 @@ export class TalkCamera {
       camera.rotation.copy(unitySlerp(this.fromRot, camera.rotation, k));
       camera.fov = fovBetween(this.fromFov, this.followFov, k);
       this.dofWeight = this.dofFrom * (1 - k);
+      // (you, who watched a chat, back to where you stood, unless you set off)
+      if (this.stepBack && this.watcher) {
+        if (this.watcher.moving()) this.stepBack = false;
+        else this.watcher.put(this.watcherTo.clone().lerp(this.watcherHome, k), this.watcher.yaw());
+      }
       if (this.blend >= 1) {
         this.phase = "off";
         camera.fov = this.followFov;
@@ -617,7 +765,20 @@ export class TalkCamera {
       return;
     }
     const her = this.her!, you = this.you!;
-    this.story.advance(dt);
+    const chat = this.chat;
+    if (chat) {
+      // (the watched chat's line, from its own clock, which waits while its line's voice and motions load; over, back)
+      if (!chat.on || chat.talk !== this.chatTalk) {
+        this.end(camera);
+        return this.frame(0, camera);
+      }
+      if (chat.line !== this.chatLine) {
+        this.chatLine = chat.line;
+        const shot = this.talk!.lines[chat.line - this.chatFrom]?.[6];
+        if (shot) this.cut(shot);
+      }
+      this.story.advance(Math.max(0, chat.timer - this.story.clock));
+    } else this.story.advance(dt);
     let rot = yawQ(this.turn).multiply(this.story.rotation);
     let pos = this.onCampus(this.story.position);
     let fov = this.story.fov;
@@ -627,6 +788,7 @@ export class TalkCamera {
       this.blend += dt / BLEND_S;
       const k = smooth(Math.min(1, this.blend));
       if (this.moveYou) you.put(this.youFrom.clone().lerp(this.youTo, k), you.yaw());
+      if (this.moveWatcher) this.watcher!.put(this.watcherFrom.clone().lerp(this.watcherTo, k), this.watcher!.yaw());
       const ys = this.stage.get(this.youCid);
       you.face(ys ? ys.yaw + this.turn : yawOf(flat(her.at().sub(you.at()))));
       this.pivot = this.pivotNow();

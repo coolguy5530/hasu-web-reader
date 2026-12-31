@@ -87,10 +87,11 @@ export function CampusHud(p: Props) {
   const keyAct = (code: string): (() => void) | null => {
     if (code === "KeyC") return canMenu ? () => setMenu(true) : null;
     if (code === "Escape") return watching && p.overheard ? p.overheard.toggleWatch : null;
+    // (Q again, as Esc, stops watching: TalkCamera's)
+    if (code === "KeyQ") return p.overheard?.watch && (watching || !p.busy) ? p.overheard.toggleWatch : null;
     if (watching || p.busy) return null;
     if (code === "KeyK") return p.clock?.open ?? null;
     if (code === "KeyB") return p.crowd?.toggle ?? null;
-    if (code === "KeyQ") return p.overheard?.watch ? p.overheard.toggleWatch : null;
     return null;
   };
   const keyActNow = useRef(keyAct);

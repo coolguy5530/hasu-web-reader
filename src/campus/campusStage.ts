@@ -24,7 +24,7 @@ import { TalkStaging } from "./talkStaging";
 import { StoryDof } from "../engine/storyDof";
 import { InspixBloom, depthStencilTexture } from "../live/bloom";
 import { Occluders, seeThrough } from "./occluders";
-import { TalkCamera, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
+import { TalkCamera, canWatch, segmentHitsBody, cameraFromThree, cameraToThree, toUnity, yawFromUnity, yawToUnity, type Actor, type CameraPose, type TalkCameraHost } from "./talkCamera";
 import { CampusSchedule } from "./schedule";
 import { cafeteriaFront } from "./scheduleAnchors";
 import { CampusPaths } from "./paths";
@@ -1122,6 +1122,7 @@ export class CampusStage {
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
   private unloadPlace() {
     this.talkCam.stop();
+    this.watchedChat = null;
     this.placeLoads++;
     this.freeHosts();
     // (the day goes with the campus: the toon shaders' light is the page's again; the reference's buildings with it)
@@ -1356,6 +1357,7 @@ export class CampusStage {
       placeAt: (at) => this.schedule.placeAt(at.x, at.z),
       overhearing: () => this.walk.top === "walk",
       storyCamerasHold: () => this.talkCam.holds,
+      watched: () => (this.talkCam.watching ? this.watchedChat : null),
       stager: this.chatStager(),
       nearLod: () => nearLod(this.lowMemory),
       voiceSeconds,
@@ -1365,8 +1367,7 @@ export class CampusStage {
 
   /** What plays the members' chats near you (talkStaging.ts), for the living campus. */
   private chatStager(): ChatStager {
-    // (the stage's own npc, for her CampusMember: living.ts knows her as a Walker)
-    const member = (r: Resident) => this.npcs.find((n) => n === r)?.member ?? null;
+    const member = (r: Resident) => this.memberOf(r);
     return {
       staged: (c) => this.staging.staged(c),
       stagedChats: () => this.staging.stagedChats(),
@@ -1382,13 +1383,53 @@ export class CampusStage {
     };
   }
 
-  /** The line of the nearest members' chat within 10 m (living.ts), for the HUD's overheard chip, or null. */
-  overheardLine(): { speakerJa: string; ja: string; en: string | null } | null {
+  /**
+   * The line of the nearest members' chat within 10 m (living.ts), for the HUD's overheard chip, or null; and what Q does
+   * with it: watch it through the story's cameras, stop watching, or nothing.
+   */
+  overheardLine(): { speakerJa: string; ja: string; en: string | null; watch: "Watch" | "Stop watching" | null } | null {
     const o = this.living.overheard;
     if (!o) return null;
     const d = o.chat.exchange.data;
     const speakerJa = d.npcs.find((n) => n.cid === o.speakerCid)?.ja ?? (d.as === o.speakerCid ? d.asJa : undefined) ?? "";
-    return { speakerJa, ja: o.line[0], en: o.line[1] };
+    const watch = this.talkCam.watching ? "Stop watching" : this.watchable(o.chat) ? "Watch" : null;
+    return { speakerJa, ja: o.line[0], en: o.line[1], watch };
+  }
+
+  /** The chat watched through the story's cameras (#164), while it is. */
+  private watchedChat: Chat | null = null;
+
+  /**
+   * Whether the overheard chat can be watched through the story's cameras (WatchableChat): on the campus, on the walk with
+   * nothing else open or busy, no talk, its two built and closed to their story's gap, every line left with its shot.
+   */
+  private watchable(c: Chat): boolean {
+    if (this.talkCam.holds || this.talking || this.walk.top !== "walk" || this.walk.busy || this.place !== CAMPUS_PLACE
+      || this.minigames.active || !this.followEnabled || this.freeCam || !this.player) return false;
+    return !!this.memberOf(c.a) && !!this.memberOf(c.b) && !c.closing && canWatch(c.talk, c.line, c.a.data.cid, c.b.data.cid);
+  }
+
+  /** Q or a tap on the chip (ToggleWatch, #164): the overheard chat through the story's cameras, or, watching, back to the follow camera. */
+  toggleWatch(): boolean {
+    if (this.talkCam.watching) return this.endWatch(true);
+    const c = this.living.overheard?.chat;
+    if (!c || !this.watchable(c) || !this.player) return false;
+    const a = this.memberOf(c.a)!, b = this.memberOf(c.b)!;
+    const view = { get talk() { return c.talk; }, get line() { return c.line; }, get timer() { return c.timer; }, get on() { return c.a.agent.chat === c && !!a.stand.parent && !!b.stand.parent; } };
+    this.watchedChat = c;
+    if (this.talkCam.watch(this.actor(a), c.a.data.cid, this.actor(b), c.b.data.cid, this.actor(this.player), view, this.cameraPose())) return true;
+    this.watchedChat = null;
+    return false;
+  }
+
+  /** Back from watching a chat: with `stepBack`, you back to where you stood; walking off, where you are. */
+  private endWatch(stepBack: boolean): boolean {
+    const yaw = this.talkCam.end(this.cameraPose(), stepBack);
+    if (yaw === null) return false;
+    this.camYaw = yawFromUnity(yaw);
+    this.talkCam.followYaw = null;
+    this.watchedChat = null;
+    return true;
   }
 
   /**
@@ -1464,6 +1505,8 @@ export class CampusStage {
     // (the one talked to before goes on to where she's headed)
     if (this.talking && this.talking !== n) this.living.endTalk(this.talking);
     if (n !== this.talking) campusLog(n ? `talking to ${n.data.name}${talk ? ` (story part ${talk.p}, line ${talk.l})` : ""}` : "talk over");
+    // (watching a chat: back from it first, where you are)
+    if (n && this.talkCam.watching) this.endWatch(false);
     // (out of her chat first: its end puts her back to standing and her live face, which the talk takes from there)
     if (n) this.living.startTalk(n);
     this.talking = n;
@@ -1485,6 +1528,7 @@ export class CampusStage {
       this.beforeTalk = null;
       const yaw = this.talkCam.end(this.cameraPose());
       if (yaw !== null) this.camYaw = yawFromUnity(yaw);
+      this.talkCam.followYaw = null;
       return;
     }
     const p = this.player, m = n.member;
@@ -1551,6 +1595,11 @@ export class CampusStage {
     };
   }
 
+  /** A resident's CampusMember (the stage's own npc: living.ts knows her as a Walker), or null. */
+  private memberOf(r: Resident): CampusMember | null {
+    return this.npcs.find((n) => n === r)?.member ?? null;
+  }
+
   /** The talk camera's actors, by the member each one moves. */
   private actors = new WeakMap<Actor, CampusMember>();
 
@@ -1607,16 +1656,22 @@ export class CampusStage {
 
   /** A member as the talk camera moves her (Unity's space). */
   private actor(m: CampusMember): Actor {
+    // (one per member: the talk camera knows you, watching again while stepping back, by it)
+    const had = this.actorOf.get(m);
+    if (had) return had;
     const a: Actor = {
       at: () => toUnity(m.position),
       yaw: () => yawToUnity(m.yaw),
       face: (yaw) => (m.wantYaw = yawFromUnity(yaw)),
       put: (at, yaw) => m.standAt(toUnity(at), yawFromUnity(yaw)),
       head: () => toUnity(m.position.clone().setY(m.position.y + m.headHeight())),
+      moving: () => m.wantSpeed > 0.01,
     };
     this.actors.set(a, m);
+    this.actorOf.set(m, a);
     return a;
   }
+  private actorOf = new WeakMap<CampusMember, Actor>();
 
   /** The camera's pose in Unity's space (the talk camera's), and back. */
   private cameraPose(): CameraPose {
@@ -2147,6 +2202,8 @@ export class CampusStage {
       // (a show that lets her walk in its crowd holds the walk busy, but not her)
       const free = this.walk.isHeld("performing") || (this.walk.top === "walk" && !this.walk.busy);
       // (the free camera takes the push: she stands where she is)
+      // (watching a chat, moving blends back at once, where you are)
+      if (l > 0.05 && free && !this.held && this.talkCam.watching) this.endWatch(false);
       if (l > 0.05 && free && !this.held && !this.freeCam) {
         // the push turned into the camera's frame: forward is away from the camera, right is the screen's right (-x
         // when looking along +z)
@@ -2203,15 +2260,26 @@ export class CampusStage {
     else if (this.followEnabled) {
       // (not while the story's cameras hold a talk: the blend back starts from where the follow camera puts it)
       if (!this.talkCam.holds) this.placeCamera(dt);
+      // (watching a chat: a list, the map, a place loading or leaving the campus blends back)
+      if (this.talkCam.watching && (this.walk.top !== "walk" || this.walk.busy || this.place !== CAMPUS_PLACE)) this.endWatch(true);
       // (a talk through the story's cameras, or the blend back from one, over the follow camera)
       if (this.talkCam.active) {
         const pose = this.cameraPose();
         this.talkCam.frame(dt, pose);
         this.setCameraPose(pose);
+        // (a watched chat over: behind you, facing where it was)
+        if (this.talkCam.followYaw !== null) {
+          this.camYaw = yawFromUnity(this.talkCam.followYaw);
+          this.talkCam.followYaw = null;
+          if (!this.talkCam.watching) this.watchedChat = null;
+        }
       }
     }
     // (a show took the camera, or the minigame's: the talk's camera let go)
-    if (!this.followEnabled && this.talkCam.active) this.talkCam.stop();
+    if (!this.followEnabled && this.talkCam.active) {
+      this.talkCam.stop();
+      this.watchedChat = null;
+    }
     this.onFrame?.(dt);
     this.camera.updateMatrixWorld();
     this.daylight?.frame(now / 1000, this.camera);
