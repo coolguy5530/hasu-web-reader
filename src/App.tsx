@@ -1117,13 +1117,76 @@ export default function App() {
     if (delta) list.scrollTo({ top: list.scrollTop + delta, behavior: "smooth" });
   }, [currentTurnIndex]);
 
-  // Keyboard navigation (Right/Space = two-stage advance, Left = Prev, C = toggle subtitles,
-  // B = bookmark the line, G = diagnostics, M = mute, X = the cast)
+  const exitFullscreenIfActive = useCallback(() => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setFakeFullscreen(false);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = stageContainerRef.current;
+    if (!el) return;
+    if (isFullscreen) {
+      exitFullscreenIfActive();
+      return;
+    }
+    const checkOrFallback = () => {
+      const fsEl =
+        document.fullscreenElement ??
+        (document as unknown as { webkitFullscreenElement?: Element | null })
+          .webkitFullscreenElement ??
+        null;
+      if (!fsEl) {
+        setFakeFullscreen(true);
+      }
+    };
+    const req =
+      el.requestFullscreen?.bind(el) ??
+      (el as unknown as { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen?.bind(el);
+    if (req) {
+      const fallbackTimer = window.setTimeout(checkOrFallback, 150);
+      Promise.resolve(req())
+        .then(() => {
+          window.clearTimeout(fallbackTimer);
+          checkOrFallback();
+        })
+        .catch(() => {
+          window.clearTimeout(fallbackTimer);
+          setFakeFullscreen(true);
+        });
+    } else {
+      setFakeFullscreen(true);
+    }
+  }, [isFullscreen, exitFullscreenIfActive]);
+
+  // Fullscreen stage chrome (top buttons + side Prev/Next arrows) fades out after 3 s of mouse inactivity and
+  // reappears on mouse movement, staying visible while a stage menu/panel is open (matches LiveViewer's pokeChrome).
+  const [fsChromeShown, setFsChromeShown] = useState(true);
+  const fsChromeTimerRef = useRef(0);
+  const pokeFsChrome = useCallback(() => {
+    setFsChromeShown(true);
+    window.clearTimeout(fsChromeTimerRef.current);
+    fsChromeTimerRef.current = window.setTimeout(() => setFsChromeShown(false), 3000);
+  }, []);
+  useEffect(() => {
+    if (!isFullscreen) {
+      window.clearTimeout(fsChromeTimerRef.current);
+      setFsChromeShown(true);
+      return;
+    }
+    pokeFsChrome();
+    return () => window.clearTimeout(fsChromeTimerRef.current);
+  }, [isFullscreen, stageMenuOpen, stageSettingsOpen, castStripOpen, pokeFsChrome]);
+  const fsChromeHidden =
+    isFullscreen && !fsChromeShown && !stageMenuOpen && !stageSettingsOpen && !castStripOpen;
+
+  // Keyboard navigation (Right/Space/Enter = two-stage advance, Left = Prev, Alt+Enter = toggle fullscreen,
+  // C = toggle subtitles, B = bookmark the line, G = diagnostics, M = mute, X = the cast)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       // an overlay (story selector, credits, bookmarks, the costume picker) has the keys
       if (sidebarOpen || creditsOpen || bookmarksOpen || castPickerOpen) return;
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName;
       const inputType = tag === "INPUT" ? (activeEl as HTMLInputElement).type : "";
@@ -1132,7 +1195,14 @@ export default function App() {
         tag === "TEXTAREA" ||
         Boolean(activeEl?.isContentEditable) ||
         (tag === "INPUT" && inputType !== "range" && inputType !== "checkbox");
-      // (and the stage's settings popover: Space on its buttons and checkboxes is theirs, not the next line)
+      if (e.altKey && !e.metaKey && !e.ctrlKey && e.key === "Enter") {
+        if (isTextEntry) return;
+        e.preventDefault();
+        if (!e.repeat) toggleFullscreen();
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      // (and the stage's settings popover: Space/Enter on its buttons and checkboxes is theirs, not the next line)
       if (isTextEntry || stageSettingsRef.current?.contains(activeEl)) return;
 
       if (e.key === "c" || e.key === "C") {
@@ -1161,8 +1231,8 @@ export default function App() {
         if (!e.repeat) setMuted((m) => !m);
         return;
       }
-      if (tag === "INPUT") return; // let focused range sliders & checkboxes handle Arrow/Space natively
-      if (e.key === "ArrowRight" || e.key === " ") {
+      if (tag === "INPUT") return; // let focused range sliders & checkboxes handle Arrow/Space/Enter natively
+      if (e.key === "ArrowRight" || e.key === " " || e.key === "Enter") {
         e.preventDefault();
         handleStageOrKeyAdvance();
       } else if (e.key === "ArrowLeft") {
@@ -1175,6 +1245,7 @@ export default function App() {
   }, [
     handleStageOrKeyAdvance,
     handlePrev,
+    toggleFullscreen,
     toggleSubtitles,
     toggleBookmark,
     currentTurn,
@@ -1281,49 +1352,6 @@ export default function App() {
       window.removeEventListener("keydown", onKey, true);
     };
   }, [stageSettingsOpen, closeStageSettings]);
-
-  const exitFullscreenIfActive = useCallback(() => {
-    if (document.fullscreenElement) {
-      document.exitFullscreen().catch(() => {});
-    }
-    setFakeFullscreen(false);
-  }, []);
-
-  const toggleFullscreen = useCallback(() => {
-    const el = stageContainerRef.current;
-    if (!el) return;
-    if (isFullscreen) {
-      exitFullscreenIfActive();
-      return;
-    }
-    const checkOrFallback = () => {
-      const fsEl =
-        document.fullscreenElement ??
-        (document as unknown as { webkitFullscreenElement?: Element | null })
-          .webkitFullscreenElement ??
-        null;
-      if (!fsEl) {
-        setFakeFullscreen(true);
-      }
-    };
-    const req =
-      el.requestFullscreen?.bind(el) ??
-      (el as unknown as { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen?.bind(el);
-    if (req) {
-      const fallbackTimer = window.setTimeout(checkOrFallback, 150);
-      Promise.resolve(req())
-        .then(() => {
-          window.clearTimeout(fallbackTimer);
-          checkOrFallback();
-        })
-        .catch(() => {
-          window.clearTimeout(fallbackTimer);
-          setFakeFullscreen(true);
-        });
-    } else {
-      setFakeFullscreen(true);
-    }
-  }, [isFullscreen, exitFullscreenIfActive]);
 
   const uniqueSpeakers = useMemo(() => {
     if (!scenario) return [];
@@ -2094,6 +2122,7 @@ export default function App() {
             {/* 1. Interactive 16:9 3D Stage Canvas + Overlaid Controls & Bilingual Subtitles */}
             <div
               ref={stageContainerRef}
+              onPointerMove={isFullscreen ? (e) => e.pointerType === "mouse" && pokeFsChrome() : undefined}
               className={`cleista-stage mx-auto overflow-hidden bg-slate-950 shadow-2xl ${
                 fakeFullscreen
                   ? // the fixed box itself, not w-screen / h-dvh: where the page was wider than the screen (a header row
@@ -2230,7 +2259,7 @@ export default function App() {
                     }
                     toggleSidebar();
                   }}
-                  className={`pointer-events-auto z-30 h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
+                  className={`pointer-events-auto z-30 h-9 shrink-0 px-3.5 sm:px-5 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition fs-chrome-fade ${TAP_44_BARE} ${fsChromeHidden ? "is-hidden" : ""}`}
                   title="Episodes list"
                 >
                   <ArrowLeft className="w-4 h-4 stroke-[2.2]" />
@@ -2245,7 +2274,7 @@ export default function App() {
                     e.stopPropagation();
                     setCastStripOpen((o) => !o);
                   }}
-                  className={`pointer-events-auto z-30 h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition ${TAP_44_BARE} ${
+                  className={`pointer-events-auto z-30 h-9 w-9 shrink-0 rounded-full shadow-lg flex items-center justify-center transition fs-chrome-fade ${TAP_44_BARE} ${fsChromeHidden ? "is-hidden" : ""} ${
                     castStripOpen ? "bg-action-gradient text-white" : "bg-white/95 hover:bg-white text-slate-900"
                   }`}
                   title="Cast (X)"
@@ -2279,7 +2308,7 @@ export default function App() {
                     folded behind a menu button as Project SEKAI's story: a tap unfurls them leftwards from behind it, another
                     furls them back (index.css .stage-furl). Takes no taps but its buttons', so the folded row's room stays the
                     stage's */}
-                <div className="relative z-30 flex shrink-0 items-center gap-2">
+                <div className={`relative z-30 flex shrink-0 items-center gap-2 fs-chrome-fade ${fsChromeHidden ? "is-hidden" : ""}`}>
                   <div
                     // folded, its buttons take no focus or taps (inert set as a property, as StorySelector's drawer: React
                     // 18 has no prop for it); a callback ref, as the stage mounts after the reader
@@ -2432,6 +2461,7 @@ export default function App() {
                       aria-label="Toggle fullscreen"
                       onClick={(e) => {
                         e.stopPropagation();
+                        e.currentTarget.blur();
                         toggleFullscreen();
                       }}
                       className={`h-9 w-9 sm:w-auto sm:px-4 rounded-full bg-white/95 hover:bg-white text-slate-900 shadow-lg flex items-center justify-center transition ${TAP_44_BARE}`}
@@ -2481,7 +2511,7 @@ export default function App() {
                       e.stopPropagation();
                       handlePrev();
                     }}
-                    className="cleista-stage-nav-btn cleista-stage-nav-prev"
+                    className={`cleista-stage-nav-btn cleista-stage-nav-prev ${fsChromeHidden ? "is-hidden" : ""}`}
                     title="Previous line"
                   >
                     <ChevronLeft className="w-5 h-5" />
@@ -2497,7 +2527,7 @@ export default function App() {
                       e.stopPropagation();
                       handleNext();
                     }}
-                    className="cleista-stage-nav-btn cleista-stage-nav-next"
+                    className={`cleista-stage-nav-btn cleista-stage-nav-next ${fsChromeHidden ? "is-hidden" : ""}`}
                     title={openingPlaying ? (currentTurnIndex === 0 ? "Skip the opening" : "Skip to the text") : stageReady ? "Next line" : "Loading this line's stage…"}
                   >
                     <ChevronRight className="w-5 h-5" />

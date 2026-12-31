@@ -528,6 +528,32 @@ ruby > rt {
   cursor: default;
 }
 
+.cleista-stage-nav-btn.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s ease;
+}
+
+.fs-chrome-fade {
+  transition: opacity 0.3s ease;
+}
+
+.fs-chrome-fade.is-hidden {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+.fs-chrome-fade.is-hidden * {
+  pointer-events: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fs-chrome-fade,
+  .cleista-stage-nav-btn.is-hidden {
+    transition: none;
+  }
+}
+
 .cleista-stage-nav-prev {
   left: clamp(6px, 2.5cqw, 22px);
 }
