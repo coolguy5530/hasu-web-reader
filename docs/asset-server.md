@@ -742,6 +742,11 @@ does the same at the bottom of its stack, so the site's own copies (`assetCache.
 URL (`canonicalUrl`) and survive a new window's signatures. A URL resolved against a direct link (a GLB's textures)
 comes back through `assetUrl` as the signer URL it stands for and is signed again. Unversioned files and
 `live/<id>/index.json` (the admin's live-open count reads the signer's log of it) keep going through the signer.
+A page with no signatures yet (a first visit, a new window, a private tab) gets signer URLs, which redirect. **WebKit
+(every iPhone browser) draws no CSS mask whose fetch was redirected**, where Chrome does (checked in the iPhone 18 Pro
+simulator, 2026-12-31: the same icon blank as a mask via the signer, drawn direct, as a `blob:`, or as an `<img>`
+via the signer). So a mask image from the bucket goes in as a same-origin `blob:` URL (`useMaskUrl` in
+`src/home/HomeNav.tsx`, the phone bar's tab icons, which were blank on such loads).
 
 Under those wrappers, a GET or HEAD that fails at the network level is retried after about 1 s and 3 s
 (±25%; not when offline or aborted). An HTTP error status isn't retried, and the bucket's 404s for files a
