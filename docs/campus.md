@@ -784,10 +784,12 @@ story's.
   (`tools/make_lake.py` → `Local/lake.bin`, never on the web) and drew its meshes by their vertex colours under the
   site's day. Here it's the same reference's outdoor scene as the walk already serves it (`live/campus-mirror/campus/`,
   D2: a folder only the beta reads, so the lake is on the beta only, D5, and nothing new went up): every piece whose sphere
-  touches the lake's region (make_lake.py's: x −310 to −95, z −265 to −40 in the reference's space), but stage 38's own
-  (`campus_*`), loaded by `ReferenceOutdoor.load`'s pick (referenceOutdoor.ts) and drawn with the reference's own
+  touches the lake's region (make_lake.py's: x −310 to −95, z −265 to −40 in the reference's space), its copies of stage
+  38's ground there (`campus_*`) too (the Unity walk left those to the campus round its lake; a minigame's scene here is
+  its own), loaded by `ReferenceOutdoor.load`'s pick (referenceOutdoor.ts) and drawn with the reference's own
   programs in its day: its water (its `m3` shader), streams, the lakeside's pier, its land, reed bank and pond garden, in
-  the walk's space (referenceSpace.ts's shift). What's missing next to the Unity walk's: its trees (the reference
+  the walk's space (referenceSpace.ts's shift); her feet on the pier by one ray down there (no floor built: she doesn't
+  walk), and a build left before it's done stops its downloads (`CampusMinigame.abandon`). What's missing next to the Unity walk's: its trees (the reference
   viewer's instanced trees, index.json's `trees`, which the walk doesn't draw yet) and its sky (its program wants the
   viewer's cloud and streak pictures; behind the lake is the Unity walk's horizon colour, as there). The members are lit
   as the Unity walk lit them there: the reference's day sun (`dir`, 0.86/0.80/0.66) and its sky as the ambient, in the

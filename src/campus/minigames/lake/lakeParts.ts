@@ -14,13 +14,14 @@ type Vec3 = [number, number, number];
 export const LAKE_REGION = { minX: -310, maxX: -95, minZ: -265, maxZ: -40 };
 
 /**
- * The reference's pieces that make the lake: every one standing in its region (by its sphere), but stage 38's own
- * (`campus_*`, which the Unity walk left out too: the walk has them from the game). Not its sky (no sphere: everywhere),
+ * The reference's pieces that make the lake: every one standing in its region (by its sphere), its copies of stage 38's
+ * ground there (`campus_*`) too: the Unity walk left them out, its lake standing in the campus's scene, but a minigame's
+ * scene here is its own. Not its sky (no sphere: everywhere),
  * whose program wants the viewer's cloud and streak pictures, which referenceOutdoor.ts doesn't give it: behind the lake
  * is the Unity walk's horizon colour, as there.
  */
 export function inLake(m: { name: string; where?: [number, number, number, number] }): boolean {
-  if (!m.where || m.name.startsWith("campus_")) return false;
+  if (!m.where) return false;
   const [x, , z, r] = m.where;
   const R = LAKE_REGION;
   return x + r > R.minX && x - r < R.maxX && z + r > R.minZ && z - r < R.maxZ;

@@ -51,7 +51,6 @@ export let fixedSeed: number | null = null;
 export const setFixedSeed = (s: number | null) => (fixedSeed = s);
 
 const se = (id: string) => assetUrl(`/assets/sound/effects/${id}.webm`);
-const phaseOf = (r: FishRound): FishPhase => r.phase;
 
 /** What fishing's own HUD parts show (FishHud.tsx): the line in the fight, or nothing. */
 export interface FishView {
@@ -91,8 +90,8 @@ export class FishParty extends CampusMinigame {
   private lookTime = 1.5;
   /** Bumped by each act asked for: a motion that loads after a later one was asked for is dropped. */
   private acts = 0;
-  /** Bumped by each rod or fish asked for: a model that loads after a later one was asked for is dropped. */
-  private holds = 0;
+  /** Bumped by each rod, and each fish, asked for: a model that loads after a later one for its hand was asked for is dropped. */
+  private holds = { rod: 0, fish: 0 };
 
   get running() {
     return this.round !== null;
@@ -110,7 +109,6 @@ export class FishParty extends CampusMinigame {
     this.items = { standing, fighting, fish };
     this.props = new StoryProps(this.host.loader);
     const host = this.host;
-    this.placeCamera();
     const [lake, models, clips] = await Promise.all([
       LakePlace.load(this.scene, host.renderer, this.camera, host.coarse ?? false, this.stopLoad.signal),
       Promise.all(Object.values(this.items).map((i) => this.props.load(i))),
@@ -136,18 +134,15 @@ export class FishParty extends CampusMinigame {
     this.camera.updateProjectionMatrix();
     const p = this.host.player;
     p.wantSpeed = 0;
-    const g = this.lake!.ground;
     const [x, y, z] = PIER_END;
-    p.placeAt(new THREE.Vector3(x, g.floorAt(x, z, y + 1.5) ?? y, z), PIER_YAW);
+    p.placeAt(new THREE.Vector3(x, this.lake!.floorAt(x, z, y) ?? y, z), PIER_YAW);
     this.placeCamera();
     this.newRound();
   }
 
   /** The walk's follow camera behind her (Unity's FollowCamera: her head, its pitch and distance, her facing). */
   private placeCamera() {
-    const [x, y, z] = PIER_END;
-    const p = this.host?.player;
-    const at = p ? p.position : new THREE.Vector3(x, y, z);
+    const at = this.host.player.position;
     const head = new THREE.Vector3(at.x, at.y + CAMERA.head, at.z);
     const pitch = THREE.MathUtils.degToRad(CAMERA.pitch);
     const back = new THREE.Vector3(-Math.sin(PIER_YAW) * Math.cos(pitch), Math.sin(pitch), -Math.cos(PIER_YAW) * Math.cos(pitch));
@@ -184,7 +179,7 @@ export class FishParty extends CampusMinigame {
       return;
     }
     r.update(dt, keys.held("Space"), keys.down("Space"));
-    const phase = phaseOf(r); // (the step moved it on)
+    const phase = r.phase as FishPhase; // (the step moved it on)
     if (phase === "Waiting" && r.nibbled > this.nibbledWas) this.onNibble();
     this.nibbledWas = phase === "Waiting" ? r.nibbled : 0;
     if (r.ended !== this.endedWas) {
@@ -220,9 +215,9 @@ export class FishParty extends CampusMinigame {
 
   /** The rod (or the fish) in her hand as the story holds it, the one before it gone. */
   private async hold(item: CharacterItemState, what: "rod" | "fish") {
-    const ask = ++this.holds;
+    const ask = ++this.holds[what];
     const model = await this.props.copy(item);
-    if (!model || !this.running || ask !== this.holds) return;
+    if (!model || !this.running || ask !== this.holds[what]) return;
     if (!attachItem(this.host.player, model, item)) return;
     if (what === "rod") {
       this.rod?.removeFromParent();
@@ -327,6 +322,11 @@ export class FishParty extends CampusMinigame {
     void m.talkMotion(id).then((clips) => {
       if (clips && this.acts === ask && this.running) m.act(clips, id, start);
     });
+  }
+
+  /** Left while the lake still loads: its download and warm-up stop. */
+  override abandon() {
+    this.stopLoad.abort();
   }
 
   /** Done here (she's going back): her rod and fish, her motion, the sounds, the lake, the walk's light. */

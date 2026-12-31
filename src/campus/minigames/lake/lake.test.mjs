@@ -3,12 +3,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { HORIZON, LAKE_SUN, SUN_DIR, WATER_Y, fromUnityLake, inLake, yawFromUnityLake } from "./lakeParts.ts";
 
-test("lake: the reference's pieces round the lake, not stage 38's own or its sky", () => {
+test("lake: the reference's pieces round the lake, its copies of stage 38's ground there, not its sky", () => {
   // (spheres as the served index.json has them, 2026-12-31)
   assert.ok(inLake({ name: "water", where: [-202, -19.4, -166.25, 128.82] }));
   assert.ok(inLake({ name: "story-lakeside", where: [-196.85, -17.78, -82.94, 28.68] }));
   assert.ok(inLake({ name: "reed-bank", where: [-200, -18, -150, 60] }));
-  assert.ok(!inLake({ name: "campus_Ground_outfield_grass", where: [-150, -17, -60, 40] }), "stage 38's own: the walk has them from the game");
+  assert.ok(inLake({ name: "campus_Ground_outfield_grass", where: [-150, -17, -60, 40] }), "its copy of stage 38's: the minigame's scene is its own");
   assert.ok(!inLake({ name: "sky" }), "its sky: no sphere, and a program the loader can't feed");
   assert.ok(!inLake({ name: "club-details", where: [60, -10, 120, 30] }), "far off");
   assert.ok(!inLake({ name: "leaf" }));

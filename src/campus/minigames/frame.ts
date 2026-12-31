@@ -76,6 +76,9 @@ export abstract class CampusMinigame {
     this.scene.clear();
   }
 
+  /** Left before its build finished (MinigamePlace.leave): stop what it's still loading (its cleanup comes after). */
+  abandon() {}
+
   /** Built for the walk (MinigamePlace.enter). */
   async load(host: MinigameHost): Promise<boolean> {
     this.host = host;
@@ -117,6 +120,8 @@ export class MinigamePlace {
   private herWas: { parent: THREE.Object3D | null; shadowParent: THREE.Object3D | null; at: THREE.Vector3; yaw: number } | null = null;
   /** Bumped by each enter and leave: a build that finishes after is let go. */
   private token = 0;
+  /** The game whose build is under way (leaving abandons it). */
+  private building: CampusMinigame | null = null;
 
   constructor(host: MinigameHost) {
     this.host = host;
@@ -133,11 +138,14 @@ export class MinigamePlace {
     this.leave();
     const token = ++this.token;
     const game = make();
+    this.building = game;
     let ok = false;
     try {
       ok = await game.load(this.host);
     } catch (e) {
       console.warn(`[campus] ${placeId}:`, e);
+    } finally {
+      if (this.building === game) this.building = null;
     }
     if (!ok || token !== this.token) {
       tearDown(game);
@@ -207,6 +215,8 @@ export class MinigamePlace {
   /** Leave the game (nothing if none): it tidies, and she's back where she was on the walk. */
   leave() {
     this.token++;
+    this.building?.abandon();
+    this.building = null;
     const game = this.game;
     if (!game) return;
     this.game = null;
