@@ -38,7 +38,8 @@ export const daySkyAt = (slot: DaySlot) => slot !== "Night";
  * courtyard side coarsely and rings it with far trees; the courtyard set has a row of the avenue's trees). The gate's
  * `lamp` is one mesh of the school front's lamps, steps and rails (world z −22 to 17, on the courtyard's ground): a second,
  * wider flight over the courtyard's steps up to the school's door, and a second pair of lamps on its lawn. Ours, not the
- * Unity walk's (2026-12-31, seen from the walk).
+ * Unity walk's (2026-12-31, seen from the walk). The walk's copies of the sets (`3d/ppadv-campus/`) are cut without them
+ * (scripts/make_campus_story_sets.py, whose lists hold these: storyGround.test.mjs), so they're hidden only in a full set.
  */
 export const FRAMES = {
   courtyard: { at: [-35.532, -4.497, 35.865] as const, yaw: -77.351, hide: ["trees/tree_big"] },

@@ -2,7 +2,8 @@
 //   node --experimental-strip-types --test src/campus/storyGround.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { coverAt, coverOf, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
+import { readFileSync } from "node:fs";
+import { coverAt, coverOf, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, FRAMES, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
 
 test("the versions by month and hour (CampusStoryGround.VersionsOf)", () => {
   assert.deepEqual(versionsOf("spring", "Morning"), { courtyard: "ppadv139_courtyard", gate: "ppadv164_schoolgate_spring" });
@@ -110,6 +111,17 @@ test("the courtyard's grass cut from under the gate's paving: dropped under it, 
   // the 12 under it dropped; grass well under the paving (0.5 m, more than ON_IT) isn't what it covers
   const low = { ...grass, pos: pos.map((c, k) => (k % 3 === 1 ? -0.5 : c)) };
   assert.equal(cutUnderPaving(low, at).off.ind.length, ind.length);
+});
+
+test("the walk's copies of the sets leave out every piece FRAMES hides (scripts/make_campus_story_sets.py)", () => {
+  const py = readFileSync(new URL("../../scripts/make_campus_story_sets.py", import.meta.url), "utf8");
+  const list = (src) => [...src.matchAll(/"([^"]+)"/g)].map((m) => m[1]);
+  const gate = list(py.match(/^GATE = \[([^\]]*)\]/m)[1]);
+  for (const path of FRAMES.gate.hide) assert.ok(gate.includes(path), `the gate sets' copies keep ${path}`);
+  for (const id of ["ppadv139_courtyard", "ppadv153_courtyard_evening", "ppadv154_courtyard_night", "ppadv157_courtyard_snow"]) {
+    const own = list(py.match(new RegExp(`"${id}": \\[([^\\]]*)\\]`))[1]);
+    for (const path of FRAMES.courtyard.hide) assert.ok(own.includes(path), `${id}'s copy keeps ${path}`);
+  }
 });
 
 test("what a laid set leaves out of what's walked into", () => {
