@@ -478,10 +478,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
   stood inside the hedge strip between two paths: her floor and walls are stage 38's, the hedges drawn the reference's
   (debug mode H shows the collision).
-- **Walking into tree trunks** (#1038) (2027-01-01, from #1025): the gate's cherry trees (story ground: trunk and blossom one
-  mesh in a non-`Wood` material, so `unwalked` leaves the trunk out) and the reference's instanced trees have no collision,
-  as in the Unity walk; since #1035 the follow camera leaves a trunk at her head instead of standing in it. Whether trunks
-  should stop her **(ask)**; if so, from the trees' own meshes, as #1017 for the hedges.
 - **In a member's room the follow camera drops into her hair (seamless)** (#1030) (2026-12-31, from #1024): 0.40–0.52 m
   in 8 of the 9 reference members' rooms when the line behind her leaves through a wall (3.4 m with `?seamless=0`).
   Likely `SuiteStream.cameraMay`: the dorm corridor's box holds every member's room, so behind a room's wall counts as
