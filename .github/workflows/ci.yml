@@ -90,6 +90,10 @@ jobs:
         run: |
           npx esbuild src/live/onAirCamera.test.mjs --bundle --platform=node --format=esm --log-level=warning --outfile=.inspect-tmp/onAirCamera.test.mjs
           node --test .inspect-tmp/onAirCamera.test.mjs
+      - name: The chat log on the clock (#1042)
+        run: |
+          npx esbuild src/live/chat/chat.test.mjs --bundle --platform=node --format=esm --log-level=warning --outfile=.inspect-tmp/chat.test.mjs
+          node --test .inspect-tmp/chat.test.mjs
 
       # viewers' fixes: the script applies them as the viewer previews them (shared cases); stdlib only, no uv needed
       - name: Karaoke fix script tests
