@@ -3,6 +3,8 @@
 // and frame times while it loads and after (docs/campus.md, "The field stage"):
 //   node scripts/campus_memory.mjs --url "http://localhost:4231/campus.html" [--settle 20] [--cpu-throttle 1] \
 //     [--slot Morning] [--cycles 2] [--desktop 1] [--out mem.json]
+// (the rooms behind the campus's doors load ahead since seamless doors became the default, 2026-12-31: add
+// `?seamless=0` to compare with figures from before)
 // Headless Chrome through Playwright (as story_memory.mjs: --no-sandbox, ANGLE/Metal, an iPhone's 390×844 at DPR 3, a
 // touch screen so the walk takes its phone limits) opens the walk twice, each page fresh, at the start spot with the
 // clock pinned to one slot:

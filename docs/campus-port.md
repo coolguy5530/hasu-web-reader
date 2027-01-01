@@ -37,7 +37,8 @@ These block the items that name them. Phase 1 doesn't wait on any of them.
   room doors for them (which doors is a composed pick, with its row). The game-only places the reference has no door
   for are D1's open end; item 19 lists them for the user.
 - **D2: yes**, the user has its owner's OK for the site to serve the reference's files.
-- **D3: teleport doors first**; seamless later (item 26).
+- **D3: teleport doors first**; seamless later (item 26). Seamless doors came 2026-12-31 and are the default since
+  (`?seamless=0` gives teleport doors; `docs/campus.md`).
 - **D4: yes**, the day comes to the site's campus (item 29), reversing the site's "night of The Buds".
 - **D5: the mirror's lake on the beta only**, so it can be shared privately; not on the public site.
 - **D6: Noto Sans JP stands in for FOT-RODIN**, as the site already does (a row); the rhythm game's HUD sprites are
@@ -137,7 +138,7 @@ These block the items that name them. Phase 1 doesn't wait on any of them.
 25. **Side lists.** One `CampusList` with keyboard moves; the wardrobe from `CharacterViewer`'s `OutfitPanel`; the
     month and hour pickers. M.
 26. **Seamless doors** (if D3): `suite-manager.js`'s streaming and `clampMove`, `portal-renderer.js`,
-    `outdoor-portals.js`, `room-scheduler.js`. L.
+    `outdoor-portals.js`, `room-scheduler.js`. L. Done 2026-12-31 (#936 … #1009), the default since.
 27. **The story ground** (`CampusStoryGround`): in three.js, hide stage 38's nodes by name and build `Ground` from what
     shows; redo the gate set's triangle cut at run time. Check it against the reference's outdoor meshes. M.
 28. **The council room** (D8: kept): about 600 lines of composed mesh, its door placed in the reference's school. M.
