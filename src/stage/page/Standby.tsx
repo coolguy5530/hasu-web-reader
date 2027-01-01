@@ -4,12 +4,13 @@
  * stretches with it, as its anchors say), its pictures cut from the exported sheet, its words in the page's text. The parts that do
  * something (the deck, its name, the buttons) are the page's own, placed where the window has them.
  */
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
-import type { ScreenJson } from "../view/ui/data";
+import type { ScreenJson, TextDef } from "../view/ui/data";
+import { RODIN_FAMILY } from "../fonts";
 
-type Json = Pick<ScreenJson, "nodes" | "sprites" | "pages">;
+type Json = Pick<ScreenJson, "nodes" | "sprites" | "pages" | "scripts">;
 /** a node's box on the canvas: from its left and top, in the canvas's units */
 export type Box = { left: number; top: number; w: number; h: number };
 
@@ -168,23 +169,47 @@ export function Sprite({ s, i, box, children, className = "", style }: { s: Stan
   );
 }
 
-/** the window's fonts: FOT-RODINPRO (not free: Noto Sans JP stands in, as on the other stage pages), Noto Sans JP, Poppins */
+/** the screens' fonts, TMP's and legacy Text's: the game's Rodin (fonts.ts), Noto Sans JP, Poppins */
 const FONTS: Record<string, CSSProperties> = {
-  "FOT-RODINPRO-EB SDF": { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800 },
-  "FOT-RODINPRO-B SDF": { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 700 },
+  "FOT-RODINPRO-EB SDF": { fontFamily: RODIN_FAMILY, fontWeight: 800 },
+  "FOT-RODINPRO-B SDF": { fontFamily: RODIN_FAMILY, fontWeight: 700 },
   "NotoSansJP-Medium SDF": { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 500 },
   "Poppins-Regular SDF": { fontFamily: "Poppins, sans-serif", fontWeight: 400 },
 };
+
+type WordsDef = Pick<TextDef, "font" | "size" | "c" | "ha" | "va" | "auto" | "mat" | "matc">;
+/**
+ * A node's words: its TextMeshPro's, or a legacy Text's (UITextSetupper with ManualSetting keeps the Text's own font, size and colour):
+ * its Font by name, TextAnchor 0–8 (upper, middle, lower; left, centre, right) as TMP's alignment
+ */
+function wordsOf(s: Standby, i: number): WordsDef | null {
+  const t = s.json.nodes[i].txt;
+  if (t) return t;
+  const f = s.json.scripts.find((x) => x.cls === "Text" && x.n === i)?.f as { m_Color: TextDef["c"]; m_FontData: { m_Font: { x?: string } | null; m_FontSize: number; m_Alignment: number } } | undefined;
+  if (!f) return null;
+  const a = f.m_FontData.m_Alignment;
+  return {
+    font: `${(f.m_FontData.m_Font?.x ?? "").replace(/^Font:/, "")} SDF`, size: f.m_FontData.m_FontSize, c: f.m_Color,
+    ha: [1, 2, 4][a % 3], va: [256, 512, 1024][Math.floor(a / 3)], auto: null, mat: null, matc: null,
+  };
+}
 
 /**
  * A node's TextMeshPro words as the page's text: its font (or the stand-in), size, colour and alignment, and its material's outline
  * behind the face (about 1.3 × its width in ems, as GameLists' titles draw theirs).
  */
 export function Words({ s, i, box, text, className = "", style }: { s: Standby; i: number; box: Box; text: ReactNode; className?: string; style?: CSSProperties }) {
-  const t = s.json.nodes[i].txt;
+  const t = useMemo(() => wordsOf(s, i), [s, i]);
   const ref = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
   const measured = useRef<string | null>(null);
+  // and again when a font comes (the game's Rodin is registered after the page starts)
+  const [, refit] = useState(0);
+  useEffect(() => {
+    const on = () => ((measured.current = null), refit((n) => n + 1));
+    document.fonts.addEventListener("loadingdone", on);
+    return () => document.fonts.removeEventListener("loadingdone", on);
+  }, []);
   // one line, shrunk until it fits, as TMP's auto size does (its min where it has one, else half the size): the boxes are the
   // Japanese's, and English runs longer. Sizes are in container units, so the ratio holds at every width: measured once the fonts are in
   // (again only when the words change: callers make `text` anew each render)

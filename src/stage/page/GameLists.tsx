@@ -3,6 +3,7 @@
  * tickets and each area as its map with the stages on it (QuestSelectPanel / AreaMapPanel / AreaMapQuestIcon; scripts/export_stage_maps.py),
  * Daily Live's cells, Grade Live's season tickets, the Live Grand Prix's logos, Learning Live's jackets.
  */
+import { RODIN_FAMILY } from "../fonts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl } from "../../remoteAssets";
 import { FOCUS } from "../../components/readerFocus";
@@ -109,10 +110,10 @@ export function AreaMap({ group, title, best, onStage, fallback }: {
     </div>
   );
 }
-/** the title's text as TitlePanels' TextStage draws it: FOT-RODINPRO-EB SDF (Noto Sans JP 800 stands in: the game's font isn't free;
+/** the title's text as TitlePanels' TextStage draws it: FOT-RODINPRO-EB SDF (the game's Rodin, fonts.ts;
  *  docs/data-not-from-the-dump.md), white with a blue outline (_OutlineColor 0.384 0.604 0.706, width 0.186) and the same blue as an
  *  underlay a little down and right */
-const TITLE: React.CSSProperties = { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, paintOrder: "stroke fill", WebkitTextStroke: "0.24em #629ab4", textShadow: "0.04em 0.1em 0 #629ab4" };
+const TITLE: React.CSSProperties = { fontFamily: RODIN_FAMILY, fontWeight: 800, paintOrder: "stroke fill", WebkitTextStroke: "0.24em #629ab4", textShadow: "0.04em 0.1em 0 #629ab4" };
 /** AreaMapQuestIcon's QuestName: MochiyPopPOne SDF, white with a brown outline (_OutlineColor 0.337 0.208 0, width 0.22) and a half-black
  *  underlay; the outline drawn behind the face, as an SDF outline sits */
 const POP: React.CSSProperties = { fontFamily: "'Mochiy Pop P One', sans-serif", paintOrder: "stroke fill" };
@@ -211,9 +212,9 @@ export function DreamSeries({ groups, group, best, onGroup, fallback }: {
 /** a series' name, as its stages' names start ("[Prism Echo]乙宗 梢") */
 const seriesName = (s: Dream["series"][number], byId: Map<string, StageGroup>) =>
   Object.keys(s.members).map((id) => byId.get(id)?.stages[0]?.name.match(/^\[(.+?)\]/)?.[1]).find(Boolean) ?? "";
-/** the series button's text: FOT-RODINPRO-EB SDF (Noto Sans JP 800 stands in), white with a gold outline (_OutlineColor 0.761 0.584 0,
+/** the series button's text: FOT-RODINPRO-EB SDF (the game's Rodin), white with a gold outline (_OutlineColor 0.761 0.584 0,
  *  width 0.3) */
-const SERIES_TEXT: React.CSSProperties = { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, paintOrder: "stroke fill", WebkitTextStroke: "0.2em #c29500" };
+const SERIES_TEXT: React.CSSProperties = { fontFamily: RODIN_FAMILY, fontWeight: 800, paintOrder: "stroke fill", WebkitTextStroke: "0.2em #c29500" };
 
 /** Daily Live's cell for a quest (image_daily_quest_area_select_<id>_1): its name and rewards are in the picture */
 export function DailyCard({ group, chosen, onClick }: { group: StageGroup; chosen: boolean; onClick: () => void }) {

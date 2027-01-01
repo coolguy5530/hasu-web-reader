@@ -84,12 +84,8 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
     const i = n(path);
     return <Words key={path} s={s} i={i} box={b[i]} text={text} className={cls} />;
   };
-  /** a legacy Text's label (not exported): white, bold, as tall as fits its box */
-  const label = (path: string, text: string) => {
-    const i = n(path);
-    const x = b[i];
-    return <div key={path} className="pointer-events-none flex items-center truncate leading-none text-white" style={{ ...at(x), fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, fontSize: u(x.h * 0.68) }}>{en(text)}</div>;
-  };
+  /** a legacy Text's label: its own font, size, colour and alignment (Words reads the Text) */
+  const label = (path: string, text: string) => words(path, en(text));
   /** a transparent button over a node's box */
   const tap = (path: string, label: string, on: (() => void) | undefined, cls = "") => {
     const i = n(path);

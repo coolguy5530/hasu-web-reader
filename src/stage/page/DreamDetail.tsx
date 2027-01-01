@@ -60,11 +60,7 @@ function Popup({ s, lib, group, limitBreaks, onQuest, onClose }: { s: Standby; l
             shows only for rarities 91–99 (Render 0x4A6563C) */}
         <img src={menuPicture("ui_schoolidolstage_rarity_8_0")} alt="DR" draggable={false}
           className="pointer-events-none absolute" style={at(b[n(`${BASE}/CardName/RarityBase/rarityIcon/rarityIcon`)])} />
-        {card && (
-          <div className="absolute flex items-center truncate" style={{ ...at(b[n(`${BASE}/CardName/CardNameTxt`)]), fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, fontSize: u(40), color: "#4c2e21" }}>
-            {en(card.name)}
-          </div>
-        )}
+        {card && words(`${BASE}/CardName/CardNameTxt`, en(card.name))}
         {/* the limit breaks got: note 0 once the card is, one more for each limit break (Initialize: LimitBreakTimes + 1), from the right */}
         {Array.from({ length: lit }, (_, k) => (
           <img key={k} src={s.picture("ui_sukusute_icon_onpu") ?? ""} alt="" draggable={false} className="pointer-events-none absolute"
@@ -78,9 +74,7 @@ function Popup({ s, lib, group, limitBreaks, onQuest, onClose }: { s: Standby; l
         </div>
         {/* the quest's conditions: the server's words, not archived */}
         {sp(`${BASE}/Missions/belt`)}
-        <div className="pointer-events-none absolute flex items-center whitespace-nowrap text-white" style={{ ...at(b[n(`${BASE}/Missions/belt`)]), paddingLeft: u(22), fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, fontSize: u(25) }}>
-          {en("クエスト解放条件")}
-        </div>
+        {words(`${BASE}/Missions/belt/title`, en("クエスト解放条件"))}
         <div className="absolute flex items-center justify-center text-center" style={{ ...at({ left: 97, top: 1110, w: 894, h: 400 }), color: "#8a7a70", fontSize: u(32) }}>
           Not archived: the game’s server set these.
         </div>
