@@ -207,11 +207,13 @@ laid on the campus walk"): one campus, no separate story areas.
   ease).
 - **Gaits** (since 2026-12-30, the port's item 2: the Unity walk's `CampusMember`): 5.1.0 has no looping 3D walk of its
   own (its only "Walk" is the grade live's 2D Spine track, `GradeLiveSceneView`), so the walk and run are story motions'
-  own loops, which walk and run in place and close without a seam: `mot_00_40420@l` (歩く, Kaho's in 105-ep12-part13,
-  2.73 s) and `mot_00_01280@l` (走る, 1.53 s). Each is sampled once on her body as it loads (120 times a second, her
-  own mixer: `gait.ts` `measureStride`): the hips' sway round her (less their straight line from its start to its end),
-  her speed (the hips' travel forward and the planted foot's median slide back: 0.57 and 2.87 m/s on Kaho, the Unity
-  walk's 0.58 and 2.87) and its gait cycles (the left foot passing the right: two in each). The two keep in step on one
+  own loops, which walk and run in place and close without a seam: each member's own walk (`walkOf`, since 2026-12-31,
+  below; 歩く, `mot_00_40420@l`, Kaho's in 105-ep12-part13, 2.73 s, for those with none) and `mot_00_01280@l` (走る,
+  1.53 s) for everyone. Each is sampled once on her body as it loads (120 times a second, her own mixer: `gait.ts`
+  `measureStride`) for where her body is over the ground through it: the hips, plus how far the ground slides back under
+  her planted foot (in a run's flight, at its median pace). From that come the heading it walks in, her speed (0.56 and
+  2.82 m/s on Kaho; the Unity walk's 0.58 and 2.87) and her sway round her (less its straight line from its start to its
+  end), and its gait cycles (the left foot passing the right: two in each). The two keep in step on one
   count of cycles at the rate of each by its share; standing, walking and running blend linearly over 0.4 s from one to
   another (an exponential blend moved 43% in the first frame), and each frame her costume is set back on her stand by
   where the blended pose put her hips, less standing's and the strides' sway (`keepOverFeet`), so she stays over her feet.
@@ -221,11 +223,43 @@ laid on the campus walk"): one campus, no separate story areas.
   matched best, with a small jump at each seam (the Unity walk's run jumped by 9 times a normal step, 2026-12-23). Keys
   run (Shift walks); the joystick walks up to 60% of its push and runs beyond. The members you meet only walk (the Unity
   walk gives them no run).
+- **Each member's own walk** (since 2026-12-31, the user's ask after Ceras's walk looked wrong in Kaho's 歩く, a bouncy
+  walk with the back heel kicked high; browser only, the Unity walk keeps 歩く for all): a survey of every story motion's
+  `@l` (2,533, forward kinematics on each motion's own skeleton) found seamless walk loops of their own for five:
+
+  | Member | Loop | Where | On her body (2026-12-31) |
+  |---|---|---|---|
+  | Kaho | `mot_00_40420@l` 歩く, 2.73 s | 105-ep12-part13 | 0.56 m/s, planted foot 0.003 m/s over the ground |
+  | Sayaka | `mot_00_40430@l` 歩く, 2.73 s (hands together in front) | 105-ep12-part13 | 0.55 m/s, 0.006 |
+  | Rurino | `mot_00_40440@l` 歩く, 2.73 s | 105-ep12-part13 | 0.57 m/s, 0.003 |
+  | Izumi | `mot_00_06878@l`, 1.40 s (no name in the dump) | 105-ep5 parts 4, 6 | 0.65 m/s, 0.000 |
+  | Ceras | `mot_00_06877@l` 歩いたまま顔を正面に戻すセラス, 1.40 s | 105-ep5 parts 4, 6 | 0.52 m/s, 0.038 |
+
+  Ceras and Izumi walk hand in hand there, so Ceras's left hand stays raised (20 cm) and out, Izumi's right a little:
+  kept, the story's motion as it is (the user, 2026-12-31). Of their pairs, 06877 and 06878 face front; 06875 and 06876
+  (looking at the other) turn the head 20°. Their loops walk turned from the body (−120° and −62°, as their stands are
+  turned in the scene): `measureStride` finds the heading and `CampusMember.turned` turns the clip's hips onto her
+  facing before sampling it again. Kozue, Tsuzuri, Megumi, Ginko, Kosuzu and Hime have no walk loop of their own and keep
+  歩く (the user's pick): Kozue, Tsuzuri and Megumi each have their own long walk-out (`mot_00_40290`–`40292`
+  前に歩き出る長尺), Hime her 姫芽歩き (`mot_00_40130`), but a stride cut from those closes 1.5–3.3 cm of leg pose off
+  (the walk-out stride used until 2026-12-30: 2.3 cm); Ginko's `mot_00_90300` 歩き入り holds one gait cycle, and Kosuzu
+  has none. The survey's and checks' scripts are in the main checkout's `.inspect-tmp/ceras-walk/tools/`.
+- **The planted foot** (2026-12-31): the motions are baked on Kaho's skeleton (`KahDeA_*`, Ceras's own too), and on
+  another member's legs a foot can hover in its stance or drag forward low (Ceras's 06877 on her body: her left foot
+  3–4.7 cm up while planted, her right 1–2 cm up swinging forward), so the lower foot isn't always the planted one. The
+  planted foot is the one going back round her hips, along the axis the feet part along (the principal axis of the left
+  foot round the right), forward the way the higher foot goes; height only tells a run's flight (neither foot within
+  3 cm of the lowest). In 06877 the planted foot slides back at 0.55–0.85 m/s on her left foot and 0.32–0.45 on her
+  right: measured over the ground, that unevenness is in her sway, so `keepOverFeet` moves her forward and back on her
+  stand by as much and the foot holds still (0.10 m/s of slip with a constant speed, 0.038 after).
 - **Members far off** (the Unity walk's `CampusLiving.UpdateLod`, `CampusMember.SetLod`): within 18 m of you (12 on
   phones) a member's cloth and rig run every frame; to 35 m her cloth stops and her helper bones and live face draw every
   2nd frame, beyond every 4th (frames counted from her character id, so they don't all draw on one), with a band of
   1.5 m round each threshold so walking along one doesn't flip her cloth on and off; it starts over from her pose when
   it comes back. The face rig's copy of her body and a talk's story face run every frame. You're never thinned out.
+  Left (seen 2026-12-31, from the code): with her cloth stopped, `setLod` calls neither `CostumeCloth.reset()` nor
+  `pose()` each frame as the live viewer (`liveCast.ts`) and the MV player do, so her skirt stays where its last step left
+  it and her RotationConstraints (the skirt groups turning with her thighs) don't follow her legs.
 - **Members**: built as the character viewer builds them (`CostumeKit`, unshaded preset, helper bones, face bones, face
   rig with the auto blink, cloth). Everyone wears her winter uniform with loafers (`3d_costume_1006…`, series 1006; Kozue
   and Sayaka hairstyle 02, the only ones with loafers).
