@@ -480,6 +480,15 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
   stood inside the hedge strip between two paths: her floor and walls are stage 38's, the hedges drawn the reference's
   (debug mode H shows the collision).
+- **A link to the clubroom opens with the camera behind its glass cabinet** (#1024) (2026-12-31, headless visits to the
+  minigames): `?place=clubroom_default` shows the room through the cabinet's amber glass, the void past its wall at the
+  edge, until she walks.
+- **The follow camera inside or behind the campus's trees** (#1025) (2026-12-31, same visits): coming out of the fishing
+  game, and at the edge of The Buds' stage's reach, before and during a song (there the test put her, not a walk).
+  Likely #927's cause: the reference's trees aren't among the cameras' occluders.
+- **Story props ask for `_astc_lo` copies that were never exported** (#1026) (2026-12-31, same visits): seen with the
+  teacup and two rafting splashes, each a miss and a fallback to `_astc.glb`; 85 of the 565 `3d/ppadv/` props with an
+  `_astc.glb` in the local store have no `_lo`, and the loader tries it for all of them. **(ask** before exporting them**)**
 
 ## Story reader (`index.html`)
 
