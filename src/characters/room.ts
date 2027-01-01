@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { astcSupported } from "../engine/astcSupport";
 import { catchUpDeferredMip0, hasDeferredMip0, loGlbUrls, noLoGlb, upgradeDeferredMip0 } from "../engine/deferredMip0";
+import { notInBucket } from "../assetPaths";
 import { assetUrl } from "../remoteAssets";
 import { prepareRawProp, releaseGlbBinary } from "../engine/storyItems";
 import { STORY_SETS, type StorySet } from "./storySets";
@@ -277,8 +278,9 @@ function openFloor(meshes: THREE.Object3D[], levels: (from: THREE.Vector3, dir: 
  * rows where `gltf.scene.userData.textureRows` is "unity", and upgradeDeferredMip0 from `loUrl` for the top levels.
  */
 export async function loadSetGltf(loader: GLTFLoader, glbUrl: string): Promise<{ gltf: GLTF; loUrl: string | null }> {
-  if (!astcSupported()) return { gltf: await loader.loadAsync(glbUrl), loUrl: null };
   const astcUrl = glbUrl.replace(/\.glb(\?|$)/, "_astc.glb$1");
+  // (none in the bucket: the sets kept plain, assetPaths.ts notInBucket)
+  if (!astcSupported() || notInBucket(astcUrl)) return { gltf: await loader.loadAsync(glbUrl), loUrl: null };
   const quiet404 = (url: string, e: unknown) => {
     if (!String(e).includes("404")) console.warn(`[viewer] ${url} failed, trying the next GLB`, e);
   };

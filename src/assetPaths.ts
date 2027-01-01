@@ -1,5 +1,5 @@
-import { ASSET_VERSIONS } from "./assetVersions";
-import { BETA_ASSET_VERSIONS } from "./assetVersionsBeta";
+import { ASSET_VERSIONS, MISSING_ASTC_GLBS } from "./assetVersions";
+import { BETA_ASSET_VERSIONS, BETA_MISSING_ASTC_GLBS } from "./assetVersionsBeta";
 
 /** More directories' versions, registered by the pages that use them (the gacha's: src/assetVersionsGacha.ts; the MV player's: src/assetVersionsMv.ts). */
 const extraVersions: Record<string, string>[] = [];
@@ -28,6 +28,27 @@ export function dirVersion(file: string): string | undefined {
   if (v !== undefined) return v;
   for (const t of extraVersions) if (t[dir] !== undefined) return t[dir];
   return undefined;
+}
+
+/**
+ * Whether the bucket doesn't have `url`'s file, as the version tables know it: one of a costume or story prop's ASTC GLBs
+ * (`<id>_astc.glb`, `_astc_lo.glb`, `_astc_lo256.glb`) that its folder lacks (MISSING_ASTC_GLBS: a prop with nothing to
+ * split, one kept plain; scripts/update_asset_versions.py, #1026), so a loader goes on to the next GLB without waiting
+ * for the 404. `url` in any form (a local `/assets/` path, the signer's, a direct link): the folder is the last three
+ * directories (`3d/ppadv/<id>`). False for anything else, and for a folder uploaded since the tables were made.
+ */
+export function notInBucket(url: string): boolean {
+  let path = url.replace(/[?#].*$/, "");
+  try {
+    path = decodeURIComponent(path);
+  } catch {
+    // keep it encoded
+  }
+  const parts = path.split("/");
+  const name = parts.pop() ?? "";
+  const dir = parts.slice(-3).join("/"), id = parts[parts.length - 1];
+  const missing = MISSING_ASTC_GLBS[dir] ?? (__BETA__ || import.meta.env.DEV ? BETA_MISSING_ASTC_GLBS[dir] : undefined);
+  return !!missing?.some((suffix) => name === `${id}${suffix}`);
 }
 
 /** A fetch's method, from its init or its Request. */
