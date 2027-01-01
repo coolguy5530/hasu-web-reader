@@ -53,6 +53,25 @@ export interface LiveShowOptions {
    * switched on for a song); off, the venue stays as it is (a concert without song lighting in the data). On by default.
    */
   lit?: boolean;
+  /** The game's song jackets by song timeline (songJackets): the picker's tiles. */
+  jackets?: Readonly<Record<string, string>>;
+}
+
+let jacketsOnce: Promise<Readonly<Record<string, string>>> | null = null;
+/**
+ * The game's song jackets by song timeline (public/data/song_jackets.json: masterdata musics.tsv's JacketId, the table
+ * the front page's setlists are built from), fetched once a page; none (logged) where it didn't load.
+ */
+export function songJackets(): Promise<Readonly<Record<string, string>>> {
+  jacketsOnce ??= fetch(`${import.meta.env.BASE_URL}data/song_jackets.json`)
+    .then((r) => (r.ok ? (r.json() as Promise<{ timelines: Record<string, string> }>) : Promise.reject(new Error(`${r.status}`))))
+    .then((j) => j.timelines)
+    .catch((e) => {
+      console.warn("[campus] song jackets unavailable:", e);
+      jacketsOnce = null; // (tried again with the next concert)
+      return {};
+    });
+  return jacketsOnce;
 }
 
 export class LiveShow implements PerformanceShow {
@@ -104,6 +123,8 @@ export class LiveShow implements PerformanceShow {
     this.songs = songsOf(index).map((s) => ({
       title: s.label,
       subtitle: [s.sub, concert, date].filter(Boolean).join("  ·  "),
+      ja: s.sub || null,
+      jacket: opts.jackets?.[timeline.get(s.start) ?? ""] ?? null,
       note,
       // (the recording's gaps: the performers hold their last frame, LiveShow.Song.NoteAt)
       noteAt: (seconds: number) => (gaps.some(([a, b]) => s.start + seconds >= a && s.start + seconds < b) ? NO_RECORDING : note),
@@ -392,15 +413,16 @@ export const BUDS = { live: "fes-20251228", venue: "The Buds' stage", title: "Th
 export async function budsShow(stage: CampusStage): Promise<LiveShow | null> {
   try {
     const base = assetUrl(`/assets/live/${BUDS.live}`);
-    const [index, layout] = await Promise.all([
+    const [index, layout, jackets] = await Promise.all([
       // (the campus's own light is this live's: its index is in already)
       stage.liveIndex?.id === BUDS.live ? Promise.resolve(stage.liveIndex.index)
         : fetch(`${base}/index.json`).then((r) => (r.ok ? (r.json() as Promise<LiveIndex>) : Promise.reject(new Error(`index.json: ${r.status}`)))),
       fetch(assetUrl("/assets/live/crowd/3d_stage_38_audience.json")).then((r) => (r.ok ? (r.json() as Promise<AudienceStageJson>) : Promise.reject(new Error(`crowd layout: ${r.status}`)))),
+      songJackets(),
     ]);
     const reach = areaReach(layout, 0, BUDS.reachMargin);
     if (!reach) throw new Error("no crowd layout for its reach");
-    return new LiveShow(stage, index, base, BUDS.live, BUDS.title, "105期 Fes×LIVE  ·  2025-12-28", BUDS.title, reach, true);
+    return new LiveShow(stage, index, base, BUDS.live, BUDS.title, "105期 Fes×LIVE  ·  2025-12-28", BUDS.title, reach, true, { jackets });
   } catch (e) {
     console.warn("[campus] The Buds' concert unavailable:", e);
     return null;

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Check } from "lucide-react";
 import { KeyCap } from "./KeyCap";
 import { fmtClock } from "../../live/format";
-import type { PerformanceSession, PickerItem } from "../performance";
+import type { PerformanceSession } from "../performance";
 
 const KEY_CAP = 28;
 /** The bar's box and pills (CampusHud.cs's `song` box: rgba(6, 9, 23, 0.74)). */
@@ -154,38 +154,5 @@ export function ConcertBar({ session, touch }: { session: PerformanceSession; to
         </div>
       )}
     </>
-  );
-}
-
-/**
- * A list to pick from (CampusMenu.cs as the shows use it): a venue's shows, or a show's songs with their subtitles,
- * lengths and note chips (the one playing marked, opened from the concert bar). A tap round it, or Esc, closes it (its own `menu` layer has the keys meanwhile).
- */
-export function ShowPicker({ title, items, close }: { title: string; items: PickerItem[]; close: () => void }) {
-  const stop = (e: React.PointerEvent) => e.stopPropagation();
-  return (
-    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-black/60 p-4" onPointerDown={stop} onClick={close}>
-      <p className="mb-4 text-xl text-white">{title}</p>
-      <div className="flex max-h-[70dvh] w-full max-w-md flex-col gap-2 overflow-y-auto">
-        {items.map((item, i) => (
-          <button
-            key={i}
-            className={`flex flex-col items-start rounded-xl px-4 py-3 text-left text-white hover:bg-white/20 ${item.current ? "bg-white/20 ring-1 ring-white/60" : "bg-white/10"}`}
-            aria-current={item.current || undefined}
-            onClick={(e) => {
-              e.stopPropagation();
-              item.pick();
-            }}
-          >
-            <span className="text-base">
-              {item.label}
-              {item.current && <span className="ml-2 text-xs text-white/75">Playing</span>}
-            </span>
-            {item.sub && <span className="text-sm text-white/75">{item.sub}</span>}
-            {item.chip && <span className="mt-1 rounded-xl border border-white/40 bg-white/15 px-3 py-0.5 text-xs">{item.chip}</span>}
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }

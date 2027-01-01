@@ -7,7 +7,7 @@ import { Minimap } from "./Minimap";
 import { CampusHud, type HudPrompt } from "./hud/CampusHud";
 import { SIGN_REACH } from "./hud/doorNames";
 import type { SignSource } from "./hud/SignNames";
-import type { KeyHandler } from "./walkState";
+import type { KeyHandler, KeyLike } from "./walkState";
 import { campusCostume, loadCampusData, type CampusData, type CampusTalk, type TalkOffer } from "./npcs";
 import { isTouch } from "../live/touch";
 import { runsUnityCampus } from "./device";
@@ -26,7 +26,8 @@ import { assetUrl } from "../remoteAssets";
 import { loadCostumeCatalog, outfitOf, type CostumeCatalog } from "../live/wardrobe";
 import { BookOpen, Shirt } from "lucide-react";
 import { CampusShows, type ShowPickerState } from "./shows";
-import { ConcertBar, ShowPicker } from "./hud/ConcertBar";
+import { ConcertBar } from "./hud/ConcertBar";
+import { ShowPicker } from "./hud/ShowPicker";
 import { useCampusDebug } from "./debug/CampusDebug";
 import { useQuest } from "./quests/useQuest";
 import { applyQuestEnvironment, questEnvironmentTarget, questPartListItems, questStepListItems } from "./quests/questUi";
@@ -61,6 +62,7 @@ export default function CampusGame() {
   const [madeStage, setMadeStage] = useState<CampusStage | null>(null);
   /** The shows watched where they stand (shows.ts): the performance session and its picker. */
   const shows = useRef<CampusShows | null>(null);
+  const bindPickerKeys = useCallback((keys: (e: KeyLike) => boolean) => shows.current?.bindPickerKeys(keys) ?? (() => {}), []);
   const [picker, setPicker] = useState<ShowPickerState | null>(null);
   /** The school day's clock chip (schedule.ts): its words, each tick, so it moves on while nothing else redraws. */
   const [clockText, setClockText] = useState("");
@@ -499,7 +501,15 @@ export default function CampusGame() {
         <MinigameOverlay game={game} place={stage.current.minigames} onBack={() => stage.current?.leaveMinigame()} />
       )}
       {session && <ConcertBar session={session} touch={touch} />}
-      {picker && <ShowPicker title={picker.title} items={picker.items} close={() => shows.current?.cancelPicker()} />}
+      {picker && (
+        <ShowPicker
+          title={picker.title}
+          sub={picker.sub}
+          items={picker.items}
+          close={() => shows.current?.cancelPicker()}
+          bindKeys={bindPickerKeys}
+        />
+      )}
       {walk && !game && !performing && (
         <CampusHud
           status={status}

@@ -1,7 +1,7 @@
 import type { AudienceStageJson } from "../live/audience";
 import type { LiveIndex } from "../live/motion";
 import { assetUrl } from "../remoteAssets";
-import { LiveShow, dateOf, inReach } from "./liveShow";
+import { LiveShow, dateOf, inReach, songJackets } from "./liveShow";
 import { REACH_MARGIN, STAGE_NAMES, areaReach, concertParts, figuresReach, hallIn, shifted, type Hall, type Reach } from "./halls";
 import { stageCameras } from "../live/fixedCamera";
 import type { CampusStage, WalkSnapshot } from "./campusStage";
@@ -124,7 +124,7 @@ export class HallConcerts {
   /** A concert of the hall, on the stage its index names; null (logged) where it isn't in the store or is on another stage. */
   private async concert(hall: Hall, id: string, reach: Reach): Promise<LiveShow | null> {
     const base = assetUrl(`/assets/live/${id}`);
-    const index = await fetchedOnce(indexes, id, `${base}/index.json`);
+    const [index, jackets] = await Promise.all([fetchedOnce(indexes, id, `${base}/index.json`), songJackets()]);
     if (!index) return null;
     const n = index.stage?.match(/^3d_stage_(\d+)$/)?.[1];
     if (!n || !hall.stages.includes(n)) {
@@ -135,7 +135,7 @@ export class HallConcerts {
     // (the version it was held in, where that says more than the picker's title)
     const subtitle = [dateOf(id), STAGE_NAMES[n] !== hall.name ? STAGE_NAMES[n] : null].filter(Boolean).join("  ·  ");
     try {
-      return new LiveShow(this.stage, index, base, id, index.title, subtitle, index.title, reach, hall.crowd, { note: lit ? null : hall.note, lit });
+      return new LiveShow(this.stage, index, base, id, index.title, subtitle, index.title, reach, hall.crowd, { note: lit ? null : hall.note, lit, jackets });
     } catch (e) {
       console.warn(`[campus] ${id} unavailable:`, e);
       return null;

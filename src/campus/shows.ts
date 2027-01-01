@@ -2,6 +2,7 @@ import { PerformanceSession, type PerformanceHost, type PickerItem } from "./per
 import { CAMPUS_PLACE, type CampusStage, type WalkSnapshot } from "./campusStage";
 import { BUDS, budsShow } from "./liveShow";
 import { HallConcerts } from "./hallConcerts";
+import type { KeyLike } from "./walkState";
 
 /** A venue that couldn't be set up (its index or layout didn't load) is tried again after this long. */
 const REGISTER_RETRY_MS = 30_000;
@@ -9,6 +10,8 @@ const REGISTER_RETRY_MS = 30_000;
 /** A list the session asks the page to show (a venue's shows, a show's songs). */
 export interface ShowPickerState {
   title: string;
+  /** A line under the title (a show's songs: the show's date). */
+  sub?: string | null;
   items: PickerItem[];
 }
 
@@ -28,6 +31,8 @@ export class CampusShows {
   picker: ShowPickerState | null = null;
   onPicker?: (p: ShowPickerState | null) => void;
   private closePicker: (() => void) | null = null;
+  /** The open list's own keys (ShowPicker: its highlight and Enter), before Esc. */
+  private pickerKeys: ((e: KeyLike) => boolean) | null = null;
   private closeLayer: (() => void) | null = null;
   private letGo: (() => void) | null = null;
   private stopListening: () => void;
@@ -73,7 +78,7 @@ export class CampusShows {
         return stage.crowdOn;
       },
       setCrowd: (on) => stage.setCrowd(on),
-      showPicker: (title, items) => this.openPicker({ title, items }),
+      showPicker: (title, items, sub) => this.openPicker({ title, sub, items }),
       hidePicker: () => this.openPicker(null),
     };
     this.session = new PerformanceSession(host);
@@ -128,8 +133,17 @@ export class CampusShows {
     this.onPicker?.(p);
   }
 
-  /** A key while a list is open: Esc closes it. */
-  private pickerKey(e: { code: string; repeat?: boolean }): boolean {
+  /** The open list's keys (the page's ShowPicker, while it's up): its highlight and Enter. */
+  bindPickerKeys(keys: (e: KeyLike) => boolean): () => void {
+    this.pickerKeys = keys;
+    return () => {
+      if (this.pickerKeys === keys) this.pickerKeys = null;
+    };
+  }
+
+  /** A key while a list is open: the list's own (its highlight, Enter), else Esc closes it. */
+  private pickerKey(e: KeyLike): boolean {
+    if (this.pickerKeys?.(e)) return true;
     if (e.repeat || e.code !== "Escape") return false;
     this.openPicker(null);
     return true;

@@ -22,6 +22,10 @@ export interface PerformanceSong {
   title: string;
   /** Under the title (the concert and its date, say), or null. */
   subtitle: string | null;
+  /** Its Japanese title where it differs (the picker's line under the title), or null. */
+  ja?: string | null;
+  /** Its jacket (the game's JacketId: live/jacket/<id>.webp), or null where the game's song table has none. */
+  jacket?: string | null;
   /** A chip under the bar and in the picker ("No song lighting in the data"), or null. */
   note: string | null;
   /** Where the song starts in the show's track (s), and how long it is (0: to the end of the track). */
@@ -109,8 +113,15 @@ export interface PerformanceShow {
 /** A show or song in the picker (CampusMenu.Item). */
 export interface PickerItem {
   label: string;
+  /** The line under it: a song's Japanese title, a show's date. */
   sub: string | null;
+  /** A song's length (m:ss), or a show's count of songs. */
+  length?: string | null;
   chip: string | null;
+  /** A song's jacket (PerformanceSong.jacket): null, its title on the tile. Absent for a show. */
+  jacket?: string | null;
+  /** A show's songs' jackets, in order (its tile). */
+  jackets?: (string | null)[];
   /** The song playing now (a show's list opened while it plays). */
   current?: boolean;
   pick: () => void;
@@ -142,8 +153,8 @@ export interface PerformanceHost<P = unknown> {
   /** The crowd's toggle (the walk's, B), and switching it. */
   readonly crowdOn: boolean;
   setCrowd(on: boolean): void;
-  /** A list to pick from, and closing it. */
-  showPicker(title: string, items: PickerItem[]): void;
+  /** A list to pick from (a line under its title: the show's), and closing it. */
+  showPicker(title: string, items: PickerItem[], sub?: string | null): void;
   hidePicker(): void;
 }
 
@@ -348,7 +359,14 @@ export class PerformanceSession<P = unknown> {
     if (!venue) return false;
     const shows = venue.shows.filter((s) => s.songs.length > 0);
     if (shows.length > 1) {
-      this.host.showPicker(venue.name, shows.map((s) => ({ label: s.title, sub: s.subtitle, chip: null, pick: () => this.pickShow(venue, s) })));
+      this.host.showPicker(venue.name, shows.map((s) => ({
+        label: s.title,
+        sub: s.subtitle,
+        length: s.songs.length === 1 ? "1 song" : `${s.songs.length} songs`,
+        chip: null,
+        jackets: s.songs.map((song) => song.jacket ?? null),
+        pick: () => this.pickShow(venue, s),
+      })));
       return true;
     }
     return this.pickShow(venue, shows[0]);
@@ -359,17 +377,19 @@ export class PerformanceSession<P = unknown> {
       this.host.hidePicker();
       return this.startPicked(venue, show, 0);
     }
-    this.host.showPicker(show.title, this.songItems(show, -1, (i) => this.startPicked(venue, show, i)));
+    this.host.showPicker(show.title, this.songItems(show, -1, (i) => this.startPicked(venue, show, i)), show.subtitle);
     return true;
   }
 
-  /** A show's songs in the picker, with their subtitles, lengths and notes; a pick closes it first. */
+  /** A show's songs in the picker, with their Japanese titles, jackets, lengths and notes; a pick closes it first. */
   private songItems(show: PerformanceShow, current: number, pick: (song: number) => unknown): PickerItem[] {
     return show.songs.map((song, i) => {
       const length = song.length > 0 ? `${Math.floor(song.length / 60)}:${String(Math.floor(song.length % 60)).padStart(2, "0")}` : null;
       return {
         label: song.title,
-        sub: song.subtitle === null ? length : length === null ? song.subtitle : `${song.subtitle}  ·  ${length}`,
+        sub: song.ja ?? null,
+        length,
+        jacket: song.jacket ?? null,
         chip: song.note,
         current: i === current,
         pick: () => {
@@ -449,7 +469,7 @@ export class PerformanceSession<P = unknown> {
   openSongs(): boolean {
     if (!this.offersSongs || this.confirmingLeave) return false;
     const show = this.show!;
-    this.host.showPicker(show.title, this.songItems(show, this.songIndex, (i) => this.show === show && this.play(i)));
+    this.host.showPicker(show.title, this.songItems(show, this.songIndex, (i) => this.show === show && this.play(i)), show.subtitle);
     return true;
   }
 
