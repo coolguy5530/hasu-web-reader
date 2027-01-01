@@ -63,7 +63,7 @@ const PASSAGE_RISE = 3.5; // m: how far above or below a door she may be and sti
 const SWITCH = 0.2; // she changes rooms this far behind a door plane, past the shut leaf modelled there
 const JAMB = 0.06; // the camera keeps this far from the jambs, or it would look past the picture's edge
 const DOOR_MARGIN = 0.35, PAD = 0.25; // reach of an open doorway on either side
-const SILL_STEP = 0.05; // m between the probes across an open stairway's threshold (bridge)
+const SILL_STEP = 0.05, SILL_FINE = 0.01, SILL_NEAR = 0.2; // m between the probes across an open threshold (bridge), finer this near its plane
 const HEADROOM = 1; // a level surface closer than this to a room's top is its ceiling, not a floor
 const DOOR_HEIGHT = 2.05, DOOR_COLOR = 0x7b563a, DOOR_SWING = 1.48; // where DOOR_SPECS says nothing
 /** How a doorway is shown, beyond DOOR_SPECS (the reference's DOOR_LOOKS): fit, only the clear opening of the shut door is covered. */
@@ -409,21 +409,24 @@ export class SuiteStream {
       return true;
     };
   }
-  /** Her floor and walls: the rooms that are here, each on its own side of its open doorways, and its open stairways' thresholds. */
+  /** Her floor and walls: the rooms that are here, each on its own side of its open doorways, and their thresholds' gaps bridged. */
   get walkable(): Ground {
     if (!this.joined) {
       const grounds = [...this.rooms.values()].filter((r) => r.state === "ready" && r.ground).map((r) => r.ground!);
-      // (the thresholds measured again over the rooms here now)
+      // (the thresholds measured again over the rooms here now: a doorway's too, where one room's floor stops counting at
+      // its door plane a few cm before the next one's starts, as at the dorm's doors, where walking slowly she stopped)
       for (const sill of this.sills) sill.dispose();
-      this.sills = this.doors.filter((d) => d.passage && this.passable(d)).map((d) => this.bridge(d, Ground.join(grounds))).filter((g) => !!g);
+      const floors = Ground.join(grounds);
+      this.sills = this.doors.filter((d) => this.passable(d)).map((d) => this.bridge(d, floors)).filter((g) => !!g);
       this.joined = Ground.join([...grounds, ...this.sills]);
     }
     return this.joined;
   }
 
   /**
-   * A floor for an open stairway's threshold where its two rooms' floors don't meet (the school stairs' and the
-   * corridor's are 10 cm apart), or null where they do (the club's, on its lower flight): along three lines across the
+   * A floor for an open doorway's or stairway's threshold where its two rooms' floors don't meet (the school stairs' and
+   * the corridor's are 10 cm apart; at a dorm door the corridor's stops counting a few cm before the room's starts), or
+   * null where they do (the club's, on its lower flight): along three lines across the
    * doorway (its middle and 10 cm in from each side), every SILL_STEP within the reference's `_inThreshold` reach, the
    * floorless stretch at the door's height, a little wider. The reference lets you stand anywhere in an open threshold;
    * here it's only that stretch, so a flight's own steps stay her floor. Never drawn; in the door's own frame.
@@ -431,13 +434,18 @@ export class SuiteStream {
   private bridge(d: StreamDoor, floors: Ground): Ground | null {
     const r = this.doorRel(d), s = Math.sin(r.out), c = Math.cos(r.out), reach = DOOR_MARGIN + PAD, side = d.world.w / 2 - 0.1;
     let lo = Infinity, hi = -Infinity;
-    for (const t of [-side, 0, side]) {
-      for (let n = -reach; n <= reach + 1e-6; n += SILL_STEP) {
+    // (every SILL_FINE near the door plane, where a doorway's gap is a few cm, every SILL_STEP further out; a doorway
+    // along its middle only, a stairway along three lines)
+    const ns: number[] = [];
+    for (let n = -reach; n <= reach + 1e-6; n += Math.abs(n) < SILL_NEAR ? SILL_FINE : SILL_STEP) ns.push(n);
+    for (const t of d.passage ? [-side, 0, side] : [0]) {
+      for (const n of ns) {
         if (floors.floorAt(r.x + n * s + t * c, r.z + n * c - t * s, r.y) === null) [lo, hi] = [Math.min(lo, n), Math.max(hi, n)];
       }
     }
     if (lo > hi) return null;
-    const from = Math.max(-reach, lo - SILL_STEP), to = Math.min(reach, hi + SILL_STEP);
+    const pad = Math.abs(lo) < SILL_NEAR && Math.abs(hi) < SILL_NEAR ? SILL_FINE * 2 : SILL_STEP;
+    const from = Math.max(-reach, lo - pad), to = Math.min(reach, hi + pad);
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(d.world.w + 0.04, to - from).rotateX(-Math.PI / 2).translate(0, 0, (from + to) / 2));
     const sill = new Ground(strip, null);
     strip.geometry.dispose();
