@@ -217,7 +217,9 @@ by day. The reference's campus hides them (among its 558).
   0.25 m from a wall. A 1 m flood fill from the gate with those rules reached 66,304 m² in 424 ms (2026-12-22): the gate,
   the plaza before the stage, down the steps to the courtyard (y −4.5 to −6.7), the cafeteria and gym fronts (−7.2,
   −10.3), the outdoor stage (−9.9), the parking lot and 2nd music hall (1.0) and the track (−16.6). The hedge down the
-  gate road (`seimon_bush`, low cross planes) is a wall.
+  gate road (`seimon_bush`, low cross planes) is a wall. The story ground's trees' trunks are walls too (`unwalked`
+  keeps their `Wood` materials, its leaves out); until 2027-01-01 (#1038) none were, as `gamePropMaterial` dropped the
+  materials' names and every trunk went with the leaves.
 - **Steps eased** (since 2026-12-30): the floor under her moves a stair at a time, in one frame, so the camera (aimed
   at her hips) jumped 19 cm a step on the School Stairs. Her stand still takes the floor's height (`moveTo`), but her
   costume eases onto it with Unity's `SmoothDamp` (0.1 s; `STEP_EASE_S` in `member.ts`), and the camera follows the
@@ -1033,6 +1035,14 @@ streams it.
   and everyone walking plans her way to the same goal again (chats and goals kept: `CampusLiving.reroute`); the doors'
   heights follow the floor, and whoever stands where a piece came in is put on its floor (no new spot sought then: a
   piece far off streams out from under one and back). The 2nd hall's eighteen doors, drawn as rows, are walls too.
+- **Its trees' trunks stop her** (#1038, 2027-01-01): not in its floors (the trees are drawn as instances), so the walk
+  asks them apart, by the same six rays as her walls (`clearanceOf`), against the detailed level's `trunk` mesh of each
+  tree near her (`OutdoorFlora.trunks`: the cameras' per-model BVHs, over the trunks alone). Her alone: the members'
+  paths don't know them. Of the 17 trunk models, the first six (trees 0–5, `sakura` and `leaf`) start 0.30–0.38 of the
+  tree's height up, about 2 m over where it stands: on the gate road, where they stand 0.74 m under her floor, their
+  trunks begin over her chest, behind the story set's hedge and trunks. Left soft: the 663 `young` saplings (about
+  1 m, trunk and leaves one mesh, 192 of them on her floor) and the trees with no detailed version (77 on her floor, all
+  forest 180–210 m out).
 - **Its cherry trees** stand in for the walk's spring blossom (above).
 - **A minigame's place** (`ReferenceOutdoor.loadPick`, `OutdoorPick`): the lake for fishing (`minigames/lake/`) takes its
   pieces round the lake, its copies of stage 38's ground there too, streamed the same way round the minigame's camera,

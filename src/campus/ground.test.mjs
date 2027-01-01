@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { Ground } from "./ground.ts";
+import { Ground, clearanceOf } from "./ground.ts";
 
 /** A 4 × 4 m floor at y 0 centred on its origin, and a wall across x = 2 (a room in its own space). */
 function room() {
@@ -48,4 +48,12 @@ test("placed, its surfaces are near and listed where it's placed (the talk camer
   assert.equal(g.near(new THREE.Vector3(2, 1.5, 0), 0.2), false, "not where it was built");
   const { positions } = g.triangles({ minX: 7, maxX: 13, minZ: -3, maxZ: 3 });
   assert.ok(positions.length > 0 && positions.every((v, i) => i % 3 !== 0 || (v >= 7.9 && v <= 12.1)), "its vertices moved");
+});
+
+test("a solid outside the ground (a tree's trunk) stops her by the same rays, her radius short of it", () => {
+  // (a trunk 0.4 m across at x = 2, and only up to 0.8 m: her knee's rays meet it, her chest's go over)
+  const trunk = { hit: (from, to) => (from.y < 0.8 && to.x >= 1.8 && Math.abs(from.z) < 0.2 ? 1.8 - from.x : null) };
+  const free = clearanceOf(trunk, new THREE.Vector3(0, 0, 0), new THREE.Vector3(1, 0, 0), 5);
+  assert.ok(Math.abs(free - (1.8 - 0.25)) < 1e-6, "stopped short of it");
+  assert.equal(clearanceOf(trunk, new THREE.Vector3(0, 0, 3), new THREE.Vector3(1, 0, 0), 5), 5, "past it, beside it");
 });

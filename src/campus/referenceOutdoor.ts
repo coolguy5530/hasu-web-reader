@@ -596,6 +596,11 @@ export class ReferenceOutdoor {
     return this.standing ? (this.flora?.occluders(this.group.position) ?? null) : null;
   }
 
+  /** Its trees' trunks for the walk to stop her at (#1038) while it stands; null else. */
+  get treeTrunks(): Occluder | null {
+    return this.standing ? (this.flora?.trunks(this.group.position) ?? null) : null;
+  }
+
   private apply() {
     this.group.visible = this.standing;
     this.hides.release();

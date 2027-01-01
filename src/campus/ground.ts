@@ -24,6 +24,25 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const normal = new THREE.Vector3(), spot = new THREE.Vector3(), inverse = new THREE.Matrix4();
 const IDENTITY = new THREE.Matrix4(), isIdentity = (m: THREE.Matrix4) => m.equals(IDENTITY);
 
+/** Where her rays for a step from `from` (feet) along `dir` start: at knee and chest height, and each side of her. */
+function bodyRays(from: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3[] {
+  const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(RADIUS * 0.8);
+  return [STEP_UP + 0.05, 1.1].flatMap((up) => [0, 1, -1].map((s) => new THREE.Vector3(from.x + side.x * s, from.y + up, from.z + side.z * s)));
+}
+
+/**
+ * Ground.clearance against solids that aren't part of a Ground (the reference's tree trunks: referenceFlora.ts trunks()),
+ * by the same rays; any surface of theirs they meet stops her.
+ */
+export function clearanceOf(solid: { hit(from: THREE.Vector3, to: THREE.Vector3): number | null }, from: THREE.Vector3, dir: THREE.Vector3, far: number): number {
+  let free = far;
+  for (const o of bodyRays(from, dir)) {
+    const d = solid.hit(o, o.clone().addScaledVector(dir, far + RADIUS));
+    if (d !== null) free = Math.min(free, Math.max(0, d - RADIUS));
+  }
+  return free;
+}
+
 /** A floor built elsewhere: its triangles in world space, their tree (MeshBVH.serialize's roots, the index it reordered), the box round them. */
 export interface BuiltFloor {
   positions: Float32Array;
@@ -390,17 +409,13 @@ export class Ground {
    */
   clearance(from: THREE.Vector3, dir: THREE.Vector3, far: number): number {
     let free = far;
-    const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(RADIUS * 0.8);
-    for (const up of [STEP_UP + 0.05, 1.1]) {
-      for (const s of [0, 1, -1]) {
-        const o = new THREE.Vector3(from.x + side.x * s, from.y + up, from.z + side.z * s);
-        this.caster.set(o, dir);
-        this.caster.far = far + RADIUS;
-        for (const h of this.cast()) {
-          if (!h.face || Math.abs(h.face.normal.y) >= LEVEL) continue;
-          free = Math.min(free, Math.max(0, h.distance - RADIUS));
-          break;
-        }
+    for (const o of bodyRays(from, dir)) {
+      this.caster.set(o, dir);
+      this.caster.far = far + RADIUS;
+      for (const h of this.cast()) {
+        if (!h.face || Math.abs(h.face.normal.y) >= LEVEL) continue;
+        free = Math.min(free, Math.max(0, h.distance - RADIUS));
+        break;
       }
     }
     return free;

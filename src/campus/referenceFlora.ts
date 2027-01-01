@@ -87,6 +87,9 @@ export class OutdoorFlora {
   /** The trees' detailed models, by their geometry, for the cameras (TreeOccluders). */
   private shapes = new Map<THREE.BufferGeometry, TreeShape>();
   private occluding: TreeOccluders | null = null;
+  /** Of those, the trunks (the detailed level's `trunk` mesh), for the walk (TreeOccluders over them alone). */
+  private trunkShapes = new Map<THREE.BufferGeometry, TreeShape>();
+  private trunking: TreeOccluders | null = null;
 
   /**
    * The meshes `always` (index numbers) made and put into `world`, with their placements (`parts`: trees-, fill-,
@@ -210,7 +213,10 @@ export class OutdoorFlora {
     index.trees.forEach(({ levels }, k) => {
       trees[k].out = levels.map((of) => of.flatMap((i) => (this.made.has(i) ? [this.made.get(i) as THREE.InstancedMesh] : [])));
       // (the detailed models' numbers for the cameras, before they leave the page for the GPU)
-      for (const o of trees[k].out[0] ?? []) if (!this.shapes.has(o.geometry)) this.shapes.set(o.geometry, new TreeShape(o.geometry));
+      for (const o of trees[k].out[0] ?? []) {
+        if (!this.shapes.has(o.geometry)) this.shapes.set(o.geometry, new TreeShape(o.geometry));
+        if (o.name === "trunk") this.trunkShapes.set(o.geometry, this.shapes.get(o.geometry)!);
+      }
     });
 
     // Instanced meshes with fixed placements left out beyond a distance.
@@ -433,6 +439,15 @@ export class OutdoorFlora {
     return (this.occluding ??= new TreeOccluders(this.cells, this.shapes, shift));
   }
 
+  /**
+   * The trees' trunks for the walk to stop her at (#1038; ground.ts clearanceOf), in the space `shift` from the reference's:
+   * those with a detailed model, whose detailed level has its trunk apart (not the young trees, one mesh, nor those with
+   * no detailed version).
+   */
+  trunks(shift: THREE.Vector3): Occluder {
+    return (this.trunking ??= new TreeOccluders(this.cells, this.trunkShapes, shift));
+  }
+
   dispose() {
     for (const geo of this.beds) geo.dispose();
     this.beds = [];
@@ -440,7 +455,9 @@ export class OutdoorFlora {
     this.instances = [];
     for (const s of this.shapes.values()) s.dispose();
     this.shapes.clear();
+    this.trunkShapes.clear();
     this.occluding = null;
+    this.trunking = null;
   }
 }
 
@@ -494,9 +511,9 @@ interface Placed {
 
 /**
  * The reference's trees as they're drawn near her (the detailed model of those that have one, their only one within 30 m
- * of the camera: selectTrees), for the follow and talk cameras: each model's BVH in its own space once, each tree's
- * placement bringing the ball or the line into it. The trees round where they're asked are gathered from the squares of
- * the map and kept for the asks round there.
+ * of the camera: selectTrees), for the follow and talk cameras, and over their trunks alone for the walk (trunks()): each
+ * model's BVH in its own space once, each tree's placement bringing the ball or the line into it. The trees round where
+ * they're asked are gathered from the squares of the map and kept for the asks round there.
  */
 class TreeOccluders extends Occluder {
   private around = new THREE.Sphere(new THREE.Vector3(), -1);
