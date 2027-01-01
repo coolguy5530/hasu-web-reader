@@ -320,8 +320,8 @@ tab (above) leaves a player off the rankings.
 - The log-based counter `hasu_tab_ends` (the `tab-end` events, "Tab ends"; labels `how`, `page`, `device`, `os`,
   `browser`), on the dashboard per day by `how` and `browser`.
 - The log-based counters `hasu_cf_alerts` (hasu-cf-watch's `cf-watch-alert` lines, "Cloudflare" below; label
-  `reason`; on the dashboard per hour), `hasu_cf_watch_runs` (its `cf-watch` lines, one per run that read Cloudflare)
-  and `hasu_r2_sync_errors` (runs of the `campus-web/` mirror, `hasu-campus-sync`, that ended with errors).
+  `reason`; on the dashboard per hour) and `hasu_cf_watch_runs` (its `cf-watch` lines, one per run that read Cloudflare).
+  (`hasu_r2_sync_errors`, the GCS→R2 mirror's failed runs, went with the mirror on 2027-01-01, #961.)
 - The `_Default` sink exclusion `hasu-load-report-requests` (Cloud Run's request lines for `POST /load-report`,
   `POST /read-report`, `POST /viewer-report` (since 2026-12-20), `POST /gacha-report` (since 2026-12-21; the gacha's
   reports had been arriving since 2026-12-19 without it, so their request lines from then are in `_Default` until it
@@ -337,7 +337,6 @@ tab (above) leaves a player off the rankings.
 | --- | --- |
 | hasu signer: 5xx errors | more than 20 5xx responses in 5 minutes (tested 2026-12-15 with a `--no-traffic` revision whose signing account didn't exist: 29 502s, email arrived) |
 | hasu R2: traffic alert | hasu-cf-watch flagged the last hour (since 2026-12-30, "Cloudflare" below): 20 or more 5xx from Cloudflare or R2, browsers (`Mozilla/` user agents) blocked by the WAF from 5 or more addresses (one crawler faking a browser into the rate limit is one), R2 reads (Class B) at 300,000 or more, writes and lists (Class A) at 100,000 or more (a full mirror copy is 160k), or the job couldn't read Cloudflare (a blank token included); or no run logged for 3 hours. Blocks of non-browsers are the rules working and never alert |
-| hasu R2: mirror run failed | a run of `hasu-campus-sync` (hourly, `campus-web/` only since #755) ended with errors: files that didn't reach R2, or deletes over `--max-deletes` |
 | hasu assets: GCS bucket sent over 20 GiB in 24 h | `gs://hasu-archive-assets` sends more than 20 GiB over a rolling 24 hours (about $2.40): since #755 nothing should read it from outside Google Cloud but a tool pulling source material, or a checkout from before #755. Until 2026-12-31 "over 500 GiB" with a CDN condition (2026-12-12 sent about 790 GiB, $85). Since 2026-12-17 |
 
 Edit the files in `metrics/`, `policies/` or `dashboard.json` and re-run the script; the dashboard
@@ -393,6 +392,7 @@ page. Keep IPs out of issues and the repo (they're public).
   since the CDN (#752).
 - **After the move off GCS** (2026-12-30/31, #753, #755), measured from usage on 2026-12-31: the CDN fell to under 1 GB
   per 6 h (old tabs), the bucket's remaining reads were the mirror's, in-region and free. What GCP still costs: Cloud
-  Run, the source material in Coldline (~557 GB, about $4 a month) and `campus-web/` (a few GB, Standard). The docs
+  Run and the source material in Coldline (~557 GB, about $4 a month); `campus-web/` (about 10 GB, Standard) left GCS on
+  2027-01-01 (#961). The docs
   images (`gs://hasu-archive-docs`, 2–4 GB a day of downloads, about $10 a month) moved to R2 the same day and the bucket
   was deleted on 2027-01-01 (#962). Roughly $5–10 a month, inside the $50 budget; R2 bills separately (storage ~$1 a month, reads and writes within the free tier).

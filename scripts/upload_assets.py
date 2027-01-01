@@ -92,9 +92,6 @@ def main() -> None:
             sys.exit(f"not found: {src}")
         if not (rel + "/").startswith(r2.PREFIXES):
             sys.exit(f"{rel}: not under a served prefix ({', '.join(r2.PREFIXES)})")
-        if (rel + "/").startswith("campus-web/"):
-            # hasu-campus uploads its builds to GCS and hasu-campus-sync mirrors them, deleting from R2 what GCS lacks (#961)
-            sys.exit("campus-web/ is uploaded by hasu-campus's web_sync.mjs, not from here")
         files = files_under(src)
         # in a folder, what R2 has already (an unchanged file isn't sent); a single file is always sent
         have = {o.key: o.etag for o in r2.under(rel)} if src.is_dir() else {}

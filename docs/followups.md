@@ -637,12 +637,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   p50 4.1 → 6.1 s, p95 18 → 31 s, as returning visitors re-downloaded everything under the new domain, median 0.7 → 5–24 MB
   a visit, with the edge cache still filling; first bytes unchanged), and an iPhone Safari playback check. (The Cloud CDN
   was retired on 2026-12-31 with #755.)
-- **hasu-campus uploads `campus-web/` to R2; retire the last mirror** (#961) (2026-12-31, from #755): since #755
-  R2 is the only copy of every served folder but `campus-web/`, which hasu-campus's `tools/web_sync.mjs` /
-  `web_sync_auto.mjs` still upload to GCS and the Cloud Run job `hasu-campus-sync` copies to R2 hourly
-  (`docs/asset-server.md`, "Cloudflare R2"). Move those uploads to R2 (S3 API; the pointer's guarded write as a conditional
-  PUT on the ETag), then delete the job, its scheduler and `campus-web/` from GCS. Until then nothing may write
-  `campus-web/` straight to R2.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:

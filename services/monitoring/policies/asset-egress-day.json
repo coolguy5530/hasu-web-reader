@@ -1,6 +1,6 @@
 {
   "displayName": "hasu assets: GCS bucket sent over 20 GiB in 24 h",
-  "documentation": { "content": "More than 20 GiB went out of gs://hasu-archive-assets in the last 24 hours (about $2.40 at $0.12/GB). Since #755 (2026-12-31) the site's files come from R2 and the bucket holds only the private archive/, dump/ and tools/ (Coldline: reads cost $0.02/GB more) and the campus walk's builds, which the hasu-campus-sync job reads in-region for free, so this is a tool or a checkout from before #755 reading or writing it. Check the bucket's request counts by method on the dashboard and the billing report. (Before #755 the limit was 500 GiB: on 2026-12-12 a spike of about 790 GiB cost $85.)", "mimeType": "text/markdown" },
+  "documentation": { "content": "More than 20 GiB went out of gs://hasu-archive-assets in the last 24 hours (about $2.40 at $0.12/GB). Since #755 (2026-12-31) the site's files come from R2 and the bucket holds only the private archive/, dump/, tools/ and docs/ (Coldline: reads cost $0.02/GB more; the campus builds left it in #961), so this is a tool or a checkout from before #755 reading or writing it. Check the bucket's request counts by method on the dashboard and the billing report. (Before #755 the limit was 500 GiB: on 2026-12-12 a spike of about 790 GiB cost $85.)", "mimeType": "text/markdown" },
   "combiner": "OR",
   "conditions": [{
     "displayName": "bucket sent > 20 GiB in 24 h",
