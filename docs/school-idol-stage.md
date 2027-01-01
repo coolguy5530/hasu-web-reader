@@ -110,12 +110,13 @@ around them, the user's pick of two mockups).
   makes a copy), LIVE開始 and the settings (auto hearts, subtitles). LIVE開始 opens the friend card's page first, as the game's
   `SetFriendCardSelectPage` does: the Support card, then Start LIVE (or Rehearsal / Sign in for a Live Grand Prix). The window is as tall
   as the screen allows, never shorter than the game's 1920, cropped to its frame.
-- **The setup's other look** (#1011, 2026-12-31, the user's ask): "Setup as the game's screen" in the settings (the window's settings sheet,
-  or under the deck) switches to the page's own setup, the layout from before #716's window: the song and the stage's facts and
-  sections, `DeckPanel` without `frame` (the deck list, renaming in place, Copy / Fill / Delete, the grid, the first card drawn), the
-  support card and the settings, Play (or Rehearsal / Sign in) in a bar at the foot. On by default, kept on this device
-  (`idol-stage:setup-look` = `site` when off); the deck logic, the Grand Prix checks and the live's start are one copy for both looks.
-  The BEST LOVE時 tab is the window's only.
+- **The setup's two looks** (#1011, 2026-12-31; the page's own the default since 2027-01-01, #1049; both the user's ask): the page's own
+  setup, the layout from before #716's window: the song and the stage's facts and sections, `DeckPanel` without `frame` (the deck list,
+  renaming in place, Copy / Fill / Delete, the grid, the first card drawn), the support card and the settings, Play (or Rehearsal /
+  Sign in) in a bar at the foot. "Setup as the game's screen" in the settings (under the deck, or the window's settings sheet) switches
+  to the LIVE準備 window above. Kept on this device: `idol-stage:setup-look` = `game` for the window, anything else (nothing, `site`)
+  the page's setup. The deck logic, the Grand Prix checks and the live's start are one copy for both looks. The BEST LOVE時 tab is the
+  window's only.
 - **Grade Challenge** (`page/GradeChallenge.tsx`; `GradeChallengeSceneView`, level52 → `ui/gradechallenge.*`; pictures from
   `export_stage_challenge.py`): the season's background (`BgImageId`), its period in Japan's time, the prize panel (how much more LOVE
   the next of the season's prizes needs, or complete; List opens the ladder), the three stages as medallions (`StageIcon`, a tap opens the
