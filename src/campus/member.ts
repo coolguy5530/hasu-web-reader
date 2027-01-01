@@ -52,8 +52,8 @@ const BLEND_S = 0.4;
 const TURN_RATE = 10;
 /** A stride is sampled this many times a second (CampusMember.Sample), and at least 32 times. */
 const SAMPLE_HZ = 120;
-/** A walk loop heading within this of the way she faces (rad, 1°) is kept as it is (the 歩く loops walk within it). */
-const HEADING_KEEP = Math.PI / 180;
+/** A loop slower than this over the ground doesn't walk or run her (m/s): a heading from its noise would turn her. */
+const MIN_GAIT_SPEED = 0.1;
 /**
  * A step up or down eased in her drawn height (s: SmoothDamp's smooth time). The floor under her (Ground.floorAt) rises
  * a stair at a time, in one frame; her costume, and the camera looking at her hips, follow it over about this long, as
@@ -300,20 +300,21 @@ export class CampusMember {
       return action;
     };
     const make = (spec: GaitSpec, clips: THREE.AnimationClip[] | null) => {
-      let clip = clips?.find((c) => c.name === spec.clip);
+      const clip = clips?.find((c) => c.name === spec.clip);
       if (!clip || !this.hips || !this.feet) return null;
       let action = start(clip);
       let stride = this.measure(action);
-      if (Math.abs(stride.heading) > HEADING_KEEP) {
-        // (a loop that walks turned from her, as it was placed in its scene: turned onto the way she faces)
+      if (stride.speed <= MIN_GAIT_SPEED) return (action.stop(), null);
+      if (stride.heading !== 0) {
+        // (a loop that walks turned from her, as it was placed in its scene, turned onto the way she faces: its stride
+        // is measured along its heading, so turned it measures the same)
         action.stop();
         this.mixer.uncacheAction(clip);
-        clip = this.turned(clip, -stride.heading);
-        action = start(clip);
-        stride = this.measure(action);
+        action = start(this.turned(clip, -stride.heading));
+        stride = { ...stride, heading: 0 };
       }
       action.setEffectiveWeight(0);
-      return stride.speed > 0 ? { action, stride } : (action.stop(), null);
+      return { action, stride };
     };
     // (fetched together, then sampled one after the other on her one mixer)
     const own = walkOf(this.cid);

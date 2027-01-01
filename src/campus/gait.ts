@@ -50,7 +50,7 @@ export interface Stride {
   /**
    * Which way it walks in her body's space (rad about up from the way she faces, + towards +x): her travel over the
    * ground over it (measureStride). A story loop can walk turned from her (Ceras's, 120° off:
-   * her stand's 150° in its scene), so the member turns the clip by it and samples it again.
+   * her stand's 150° in its scene), so the member turns the clip by it (the rest is measured along it, so stays).
    */
   heading: number;
   /** Its length (s). */

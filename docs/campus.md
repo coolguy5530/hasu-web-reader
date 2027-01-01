@@ -238,9 +238,9 @@ laid on the campus walk"): one campus, no separate story areas.
   Ceras and Izumi walk hand in hand there, so Ceras's left hand stays raised (20 cm) and out, Izumi's right a little:
   kept, the story's motion as it is (the user, 2026-12-31). Of their pairs, 06877 and 06878 face front; 06875 and 06876
   (looking at the other) turn the head 20°. Their loops walk turned from the body (−120° and −62°, as their stands are
-  turned in the scene): `measureStride` finds the heading and `CampusMember.turned` turns the clip's hips onto her
-  facing before sampling it again. Kozue, Tsuzuri, Megumi, Ginko, Kosuzu and Hime have no walk loop of their own and keep
-  歩く (the user's pick): Kozue, Tsuzuri and Megumi each have their own long walk-out (`mot_00_40290`–`40292`
+  turned in the scene): `measureStride` finds the heading (and measures the rest along it) and `CampusMember.turned`
+  turns the clip's hips onto her facing. Kozue, Tsuzuri, Megumi, Ginko, Kosuzu and Hime have no walk loop of their own
+  and keep 歩く (the user's pick): Kozue, Tsuzuri and Megumi each have their own long walk-out (`mot_00_40290`–`40292`
   前に歩き出る長尺), Hime her 姫芽歩き (`mot_00_40130`), but a stride cut from those closes 1.5–3.3 cm of leg pose off
   (the walk-out stride used until 2026-12-30: 2.3 cm); Ginko's `mot_00_90300` 歩き入り holds one gait cycle, and Kosuzu
   has none. The survey's and checks' scripts are in the main checkout's `.inspect-tmp/ceras-walk/tools/`.
@@ -251,13 +251,15 @@ laid on the campus walk"): one campus, no separate story areas.
   foot round the right), forward the way the higher foot goes; height only tells a run's flight (neither foot within
   3 cm of the lowest). In 06877 the planted foot slides back at 0.55–0.85 m/s on her left foot and 0.32–0.45 on her
   right: measured over the ground, that unevenness is in her sway, so `keepOverFeet` moves her forward and back on her
-  stand by as much and the foot holds still (0.10 m/s of slip with a constant speed, 0.038 after).
+  stand by as much and the foot holds still (0.10 m/s of slip with a constant speed, 0.038 after). Measured over the
+  ground, 走る on Kaho went from 2.87 to 2.82 m/s, her planted foot from 0.12 to 0.006 m/s. Left (#1002): on Ceras 走る
+  measures 4.40 m/s and her feet barely reach the floor (older than this measure; she has no run of her own).
 - **Members far off** (the Unity walk's `CampusLiving.UpdateLod`, `CampusMember.SetLod`): within 18 m of you (12 on
   phones) a member's cloth and rig run every frame; to 35 m her cloth stops and her helper bones and live face draw every
   2nd frame, beyond every 4th (frames counted from her character id, so they don't all draw on one), with a band of
   1.5 m round each threshold so walking along one doesn't flip her cloth on and off; it starts over from her pose when
   it comes back. The face rig's copy of her body and a talk's story face run every frame. You're never thinned out.
-  Left (seen 2026-12-31, from the code): with her cloth stopped, `setLod` calls neither `CostumeCloth.reset()` nor
+  Left (#1001, seen 2026-12-31 in the code): with her cloth stopped, `setLod` calls neither `CostumeCloth.reset()` nor
   `pose()` each frame as the live viewer (`liveCast.ts`) and the MV player do, so her skirt stays where its last step left
   it and her RotationConstraints (the skirt groups turning with her thighs) don't follow her legs.
 - **Members**: built as the character viewer builds them (`CostumeKit`, unshaded preset, helper bones, face bones, face
