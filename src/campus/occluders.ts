@@ -5,19 +5,73 @@ import { MeshBVH } from "three-mesh-bvh";
  * What the walk's ground (ground.ts) leaves out that's still drawn between a camera and a face (the Unity walk's
  * CampusOccluders, hasu-campus #164: the gate's light strings across Ginko's face in her first talk with Kaho): stage 38's
  * additive and see-through meshes, the leaves of the story ground's sets (storyGround.ts `unwalked`), the cherry trees
- * (blossom.ts). Only the story's cameras see them (talkCamera.ts): nothing that walks, finds a floor or plans a path
- * meets them. One tree over a set of triangles in world space, as they stand when it's made.
+ * (blossom.ts), the reference's trees (referenceFlora.ts). Only the story's cameras and the follow camera see them
+ * (talkCamera.ts): nothing that walks, finds a floor or plans a path meets them. What they answer, from two tests of its
+ * own: whether a ball touches one, and where a line first meets one.
  */
-export class Occluders {
-  private bvh: MeshBVH;
-  private geometry: THREE.BufferGeometry;
+export abstract class Occluder {
   private sphere = new THREE.Sphere();
   private ray = new THREE.Ray();
   private scratch = new THREE.Vector3();
+
+  /** Whether one touches the ball. */
+  protected abstract touches(sphere: THREE.Sphere): boolean;
+  /** Where the ray (its direction of length 1) first meets one within `far`: its distance, or null. */
+  protected abstract first(ray: THREE.Ray, far: number): number | null;
+  abstract dispose(): void;
+
+  /** The first one on the line from `from` to `to`: its distance from `from`, or null (the follow camera's, in front of the leaves). */
+  hit(from: THREE.Vector3, to: THREE.Vector3): number | null {
+    const d = this.scratch.copy(to).sub(from);
+    const far = d.length();
+    if (far < 1e-6) return null;
+    return this.first(this.ray.set(from, d.divideScalar(far)), far);
+  }
+
+  /** Whether one is within `r` of a point (a camera's near clip in the leaves). */
+  near(at: THREE.Vector3, r: number): boolean {
+    return this.touches(this.sphere.set(at, r));
+  }
+
+  /**
+   * The one nearest a face in front of it, seen from an eye: its distance from the face's middle, or null (Before). Over
+   * the face, a ball of radius r, not only the line to its middle (the gate's light strings are ribbons 7.6 cm wide that a
+   * ray to the middle slips past while they cross the face): the cone from the face's front to the eye in STEPS pieces
+   * from the face out, each swept by a ball as wide as the cone where the piece starts (balls along it no further apart
+   * than half that width, as Unity's sphere cast sweeps it), and the line itself.
+   */
+  before(face: THREE.Vector3, eye: THREE.Vector3, r: number): number | null {
+    const d = eye.clone().sub(face);
+    const len = d.length();
+    if (len <= r) return null;
+    const dir = d.divideScalar(len);
+    const piece = (len - r) / STEPS;
+    const at = new THREE.Vector3();
+    for (let k = 0; k < STEPS; k++) {
+      const a = r + piece * k;
+      const rad = (r * (len - a)) / len;
+      // (a piece in the open, by one ball round all of it)
+      if (!this.touches(this.sphere.set(at.copy(face).addScaledVector(dir, a + piece / 2), piece / 2 + rad))) continue;
+      const step = Math.max(rad / 2, MIN_STEP);
+      for (let s = 0; s < piece; s += step) {
+        if (this.touches(this.sphere.set(at.copy(face).addScaledVector(dir, a + s), rad))) return a + s;
+      }
+    }
+    // (what's thinner than the last balls, near the eye: the line)
+    const hit = this.first(this.ray.set(face.clone().addScaledVector(dir, r), dir), len - r);
+    return hit === null ? null : r + hit;
+  }
+}
+
+/** One tree over a set of triangles in world space, as they stand when it's made. */
+export class Occluders extends Occluder {
+  private bvh: MeshBVH;
+  private geometry: THREE.BufferGeometry;
   readonly triangles: number;
 
   /** From triangle soups in world space (each its positions, and its indices, or none: three vertices a triangle). */
   constructor(parts: { positions: Float32Array; indices?: Uint32Array | null }[]) {
+    super();
     let vertices = 0, corners = 0;
     for (const p of parts) {
       vertices += p.positions.length / 3;
@@ -86,49 +140,12 @@ export class Occluders {
     return parts.length ? new Occluders(parts) : null;
   }
 
-  /** The first one on the line from `from` to `to`: its distance from `from`, or null (the follow camera's, in front of the leaves). */
-  hit(from: THREE.Vector3, to: THREE.Vector3): number | null {
-    const d = this.scratch.copy(to).sub(from);
-    const far = d.length();
-    if (far < 1e-6) return null;
-    this.ray.set(from, d.divideScalar(far));
-    const hit = this.bvh.raycastFirst(this.ray, THREE.DoubleSide, 0, far);
-    return hit ? hit.distance : null;
+  protected touches(sphere: THREE.Sphere): boolean {
+    return this.bvh.intersectsSphere(sphere);
   }
 
-  /** Whether one is within `r` of a point (a camera's near clip in the leaves). */
-  near(at: THREE.Vector3, r: number): boolean {
-    return this.bvh.intersectsSphere(this.sphere.set(at, r));
-  }
-
-  /**
-   * The one nearest a face in front of it, seen from an eye: its distance from the face's middle, or null (Before). Over
-   * the face, a ball of radius r, not only the line to its middle (the gate's light strings are ribbons 7.6 cm wide that a
-   * ray to the middle slips past while they cross the face): the cone from the face's front to the eye in STEPS pieces
-   * from the face out, each swept by a ball as wide as the cone where the piece starts (balls along it no further apart
-   * than half that width, as Unity's sphere cast sweeps it), and the line itself.
-   */
-  before(face: THREE.Vector3, eye: THREE.Vector3, r: number): number | null {
-    const d = eye.clone().sub(face);
-    const len = d.length();
-    if (len <= r) return null;
-    const dir = d.divideScalar(len);
-    const piece = (len - r) / STEPS;
-    const at = new THREE.Vector3();
-    for (let k = 0; k < STEPS; k++) {
-      const a = r + piece * k;
-      const rad = (r * (len - a)) / len;
-      // (a piece in the open, by one ball round all of it)
-      if (!this.bvh.intersectsSphere(this.sphere.set(at.copy(face).addScaledVector(dir, a + piece / 2), piece / 2 + rad))) continue;
-      const step = Math.max(rad / 2, MIN_STEP);
-      for (let s = 0; s < piece; s += step) {
-        if (this.bvh.intersectsSphere(this.sphere.set(at.copy(face).addScaledVector(dir, a + s), rad))) return a + s;
-      }
-    }
-    // (what's thinner than the last balls, near the eye: the line)
-    this.ray.set(face.clone().addScaledVector(dir, r), dir);
-    const hit = this.bvh.raycastFirst(this.ray, THREE.DoubleSide, 0, len - r);
-    return hit ? r + hit.distance : null;
+  protected first(ray: THREE.Ray, far: number): number | null {
+    return this.bvh.raycastFirst(ray, THREE.DoubleSide, 0, far)?.distance ?? null;
   }
 
   dispose() {

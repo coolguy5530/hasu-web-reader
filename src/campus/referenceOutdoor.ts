@@ -4,6 +4,7 @@ import { warmUp } from "../engine/gpuWarmup";
 import { REF_TO_WALK } from "./referenceSpace";
 import { Ground } from "./ground";
 import { Hides } from "./hides";
+import type { Occluder } from "./occluders";
 import { scenePath } from "./daylight";
 import { listed, pieceOf, schoolShadow, UNDER_COURTYARD, UNDER_GATE } from "./storyGroundLook";
 import type { Mood } from "./daylightLook";
@@ -588,6 +589,11 @@ export class ReferenceOutdoor {
     if (on === this.standing) return;
     this.standing = on;
     this.apply();
+  }
+
+  /** Its trees for the cameras (occluders.ts) while it stands; null else. */
+  get treeOccluders(): Occluder | null {
+    return this.standing ? (this.flora?.occluders(this.group.position) ?? null) : null;
   }
 
   private apply() {
