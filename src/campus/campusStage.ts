@@ -292,6 +292,8 @@ export class CampusStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly camera = new THREE.PerspectiveCamera(WALK_FOV, 1, 0.05, 900);
   private scene = new THREE.Scene();
+  /** What's drawn while the walk first loads: the campus's background alone (tick). */
+  private loadingScene = new THREE.Scene();
   private ground = new THREE.Group();
   private loader = new GLTFLoader();
   private ktx2 = new KTX2Loader();
@@ -520,6 +522,7 @@ export class CampusStage {
     this.scene.add(this.debugLayer);
     this.scene.add(this.questLayer);
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
+    this.loadingScene.background = new THREE.Color(CAMPUS_BACKGROUND);
     this.setting = new LiveSetting({
       renderer: this.renderer, scene: this.scene, ground: this.ground, loader: this.loader, camera: this.camera,
       invalidate: () => {},
@@ -3201,7 +3204,10 @@ export class CampusStage {
     if (!this.venue && this.still) this.still.update(0, { playing: false, rate: 1, dt, camera: this.camera });
     this.debugFrame?.(dt);
     perf.mark("venue");
-    this.draw(now / 1000);
+    // (the first load, or one that failed: its background alone till she's in and the camera's behind her; the place
+    // would be seen from where the camera starts, the stage's middle: inside stage 38's hall on the campus)
+    if (this.walk.status !== "ready") this.renderer.render(this.loadingScene, this.camera);
+    else this.draw(now / 1000);
     perf.mark("draw");
     perf.end(now);
     this.onTick?.();
