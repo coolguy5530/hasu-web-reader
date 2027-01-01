@@ -149,7 +149,8 @@ choreo viewer, `live.html`), the way the game showed them, and the cast in 3D (`
 - `docs/monitoring.md`: the private `hasu-admin` site and Cloud Monitoring alerts.
 - `docs/campus.md` (on `beta-slice/campus-walk`, a side quest): the campus walk: stage 38 as a walkable campus at
   night, the gaits looped from story motions, the members met and their story lines by place; `docs/campus-roadmap.md`
-  its milestones.
+  its milestones and `docs/campus-port.md` the plan for porting hasu-campus's Unity walk to three.js (both back from
+  the archived hasu-campus since 2026-12-31).
 - `docs/beta.md`: the beta lane: the `beta` branch, the `hasu-beta` service and its sign-in, testers, the feedback
   button and reports, deploying, trying it locally.
 - `docs/ui.md`: the site's look (colour tokens, what was wrong with the old one, the front page's layout and why).
