@@ -16,6 +16,11 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
+- **Timed comments on lives, in the game's chat panel** (#1042) (2027-01-01, `docs/live-viewer.md`, "The game's chat"): you post
+  a comment while watching and it scrolls into the sidebar chat for anyone who reaches that moment later, as the game's archive
+  replayed its chat; mixed with the chat the archive kept. Phase 0 (the panel's layout, the log, the archive's replay) done
+  2027-01-01. Left: phase 1, the kept chat replayed in the game's rows (with the players' sticker icons); phase 2, a `hasu-comments`
+  Worker with D1 for posting (Turnstile, rate limits); phase 3, moderation in `hasu-admin`. Beta first, on a `timed-comments` slice.
 - **School Idol Stage: Unity's particle noise, not an approximation** (#1005) (2026-12-31): `src/live/particles.ts` approximates
   Unity's noise module (value noise, no damping); the routine could be recovered from the engine binary as its Slerp was. Approved
   as it is for now (data-not-from-the-dump).

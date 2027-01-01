@@ -1091,6 +1091,77 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
 - **Adding a song**: read the guide, write placements with cues from the song's karaoke lines (all its performances:
   check_mix lists them), put the source in `MIX_SOURCES`, run check_mix and look at it in the viewer.
 
+## The game's chat, and timed comments (#1042, planned)
+
+The plan (agreed with the user 2027-01-01): comments pinned to a moment in a live, posted by anyone with a name and shown
+to everyone who watches that moment later, in the game's own chat panel, mixed with the chat the game's archive kept. This
+section is what the game's data and code say about that panel (phase 0, 2027-01-01).
+
+**Where it is.** Not in a bundle: the live UI is built into the APK's `data.unity3d`, in `sharedassets14.assets`, which
+`FesLobby` (level 14) and `FesLive` (level 15, only a `LiveSystemSceneView` of its own) share. Its classes are in
+`School.LiveMain` (`ChatLogPresenter`, `ChatCommentNodeView`, `ChatGiftNodeView`, `ChatMessageCardNodeView`,
+`ChatCommentInputView`, `ArchiveChatLogPresenter`, …). Dumped with `.inspect-tmp/home-story-terms/game-ui/tree.py
+data.unity3d sharedassets14.assets …` (3,733 nodes, `.inspect-tmp/timed-comments/sa14.json`); `find_chat.py`,
+`show.py` and `layout.py` there find and print the chat's nodes. A MonoBehaviour's `m_Script` must be resolved through its
+file's externals: looking every pathID up in `globalgamemanagers.assets` names the wrong classes and misses these.
+
+**Where the chat sits.** The canvas is 1920×1080 (`CanvasScaler`, Expand). Each case has its own parent, and
+`ChatViewChangeParentPresenter` moves the one `ChatView` between them:
+
+| Live / device | Parent | Layout |
+| --- | --- | --- |
+| landscape / landscape | `MenuSize` → `TimelineArea` | a column 711 wide on the right, full height |
+| landscape / portrait | `TImelineMenuArea` | on a 1080×1920 safe area: header 200, the picture 608 (16:9), the chat the rest, footer 238 |
+| portrait / portrait | `MenuSize` → `TimelineArea` | the bottom 1050 |
+
+So a phone held upright gets the chat under the picture in the game too. `ChatView` (vertical layout): a 165 header
+space, the log (flexible), the input row. The log is a scroll view with a node pool per row type (10 each) and a
+round scroll-to-end button (60, `#646464`, sprite `jump_02`) 60 in from the bottom right.
+
+**The rows** (sizes in canvas units):
+- **Comment** (`ChatCommentNodeView`): at least 36 high, padding 10, inset 15 each side. The name (Noto Sans JP Medium
+  26, white) and the body (Noto Sans JP Regular 26) on one text: the body starts with the name in a transparent
+  `<color=#00000000>`, so the body follows the name and wraps under it. Background a rounded rectangle (radius 35),
+  clear by default; the record's colours override.
+- **Gift** (`ChatGiftNodeView`): 100 high, a rounded rectangle (radius 20, `#382195` at 90%, the record's colour
+  overriding), the player's icon (70) at the left, the name (Noto Sans JP Medium 24), the points (Poppins Light 25, bold,
+  "13,000" and "pt"), and the gift's item icon (90, `icon_item_<id>`) at the right with its count pill ("x999", Poppins 20,
+  a gradient) and a sparkle (`purmoe_school_gift_log_highpoint_normal_0`, animated). Two off outlines (white 90%, radius
+  16; `#382195`, radius 20) are for the highlighted tiers.
+- **Message card** (`ChatMessageCardNodeView`): as the gift's frame, `#1fd7c4` at 80%, the icon, the name and a body
+  (Regular 26), padding 30.
+
+**The input row** (`Horizon`, spacing 10): the emoji button (80), the text field (`#505050`, radius 50), the message
+card and gift buttons (80 each); the emoji palette (436 high) opens below it. The text field allows 2,000 characters
+(`TMP_InputField.m_CharacterLimit`, the emoji codes included); the longest kept comment is 592.
+
+**Emoji** are written in a message as `:name:` (`:face_kozue_normal:`, `:suki:`), the name from `emojis.tsv` (96 emoji
+in the 9 categories of `emojicategory.tsv`, four of the categories membership-only); `ChatCommentDisplayBodyBuilder` swaps them for
+sprites. The sprites are the bundles `sc_emoji_sprite` and `sc_emoji_atlas`.
+
+**The log** (`ChatLogModel`) keeps the last **20** records: `FesLiveModelsFactory` and `FesConnectModelsFactory` both build
+it with `logMaxCount` 20 (`CreateGlobalTimelineChatLogModel`, 5.1.0 RVAs 0x44F2BE0 and 0x44F04F0, `mov w1, #0x14` before
+the constructor). It drops records whose timeline id it has seen and hands new ones to the view in batches every 0.3 s
+(`DEFAULT_PUBLISH_INTERVAL`).
+
+**The archive replayed its chat on the video's clock.** In an archive (FesConnect, WithConnect, WithStation) the polling
+models (`FesConnectPollingModel(archiveId, timelineUnixTime)`, `SetPlayPosition(playTimeSecond)`) asked the server for the
+chat around the play position (`GetFesTimelineData`), and `ArchiveChatLogPresenter` (its `Initialize` callback, 0x3F0CBCC)
+restarts each polling model and clears the four logs (timeline, comments, gifts, message cards) on an event that carries a
+time, most likely a seek (the subscription isn't traced). So timed comments are how the game's archive worked. That server
+is gone. What survives is what the archive details (`data-inspect/mega-metadata/archives/`, `with_station/`) kept in
+`timelines`: 4,710 records in 403 streams (about 12 each, at most 44, none in 49), 3,976 gifts and 734 comments. A record:
+`type` (`comment`, `gift`), `timeline_id` (a ULID), `submit_time` (UTC, to place it on the video with the details'
+`unixtime_live_rec_started`), `user_name`, `user_icon_parts_info`, `display_user_icon`, `name_color`, `text_color` and
+`background_color` (`#RRGGBBAA`: comments `#00000000`; gifts by tier `#E5982F`, `#F8E443`, `#66E6AF`, `#E25D77`,
+`#8DF6FF`), `animation` (`icon_normal_twinkle` 2,222, `icon_strong_twinkle` 286, `gift_box_falling` 215); a comment
+`body` and `sender_type` `player`; a gift `item_id` (54 items), `amount` and `gift_pt`.
+
+**A player's icon** is stickers (`ProfileCustomPreset`, the record's `user_icon_parts_info`): per part a sticker id (`H`,
+`I`), a position (`E`), a scale (`F`), a rotation (`G`) and colours (`M`, `N`), in the 70-unit frame
+`ui_profile_icon_frame_x160`, `ui_profile_player_icon_default` without one. The keys are the game's compact JSON; their
+names and the drawing are to be read from `StickerCustomData` and `ProfileCustomPreset` for phase 1.
+
 ## Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
 
 While a song plays the switcher is usually on CameraType 10 (Timeline): the song's own camera work, the
