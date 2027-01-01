@@ -771,7 +771,7 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   into the room's own space, her cloth carried (#958); back on the campus by a teleport door she comes out just outside
   that door. Her back to an open door on the campus, the camera behind her stops at its plane (a thin box just past it on
   the building's side, as a room's doors to the campus have), not going on into the building, where only the doorway's
-  picture shows the room: before 2026-12-31 (#996) it stood 2.2 m in, in the void, 1.2 m out of the club building.
+  picture shows the room: before 2026-12-31 (#998) it stood 2.2 m in, in the void, 1.2 m out of the club building.
   - **The way up to a door** (the user's choice, 2026-12-31: an undrawn ramp; a row in `docs/data-not-from-the-dump.md`):
     most doors don't stand on the ground walked before them. Before the school's front doors the courtyard's story set
     lies 0.56 m under the reference's door (D1's story ground covers its porch, whose slab isn't her floor: only its
