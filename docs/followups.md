@@ -473,6 +473,17 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the floor; older than #997's measure. Likely the motions being baked on Kaho's skeleton, as with her walk's hovering
   planted foot (`docs/campus.md`, "The planted foot"); she has no run of her own in the story.
 
+- **A dark indoor hall flashes up while the campus loads** (#1013) (2026-12-31, a headless visit after #1012): about 2 s
+  in, a hall with a stage shows behind "Loading…" before the campus appears.
+- **The campus changes look three times in its first seconds** (#1014) (2026-12-31, same visit): stage 38's set, then the
+  story ground (a building with rows of black squares), then the reference's campus, each a visible pop.
+- **The player dark and see-through for a moment while loading** (#1015) (2026-12-31, same visit): 0.5–2 s, at the same
+  moment as about 256 WebGL "texture format / sampler type" errors (skipped draws); whether they're hers is unchecked.
+- **Six NaN bounding boxes as the reference's campus streams in** (#1016) (2026-12-31, same visit): which geometries is
+  unchecked.
+- **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): her floor and walls are stage 38's, the
+  hedges drawn the reference's, and by the first path they don't line up.
+
 ## Story reader (`index.html`)
 
 - **Project SEKAI picker pictures: nothing flags them out of date** (#895) (2026-12-31, from #893): `pjsk/thumb/` (26,
