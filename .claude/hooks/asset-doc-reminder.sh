@@ -28,11 +28,6 @@ case "$tool" in
     # the served folders live on R2 only since #755 (2026-12-31); a checkout from before it uploads them to GCS, where
     # nothing reads them any more (campus-web/ aside: hasu-campus uploads it to GCS, and hasu-campus-sync copies it, #961)
     served='gs://hasu-archive-assets/(3d|assets|bgm|gacha|live|pjsk|sound|story)(/|[[:space:]]|$)'
-    # docs media moved to R2 on 2026-12-31 (#962); the old public bucket is kept only for links elsewhere
-    if grep -Eq "gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]gs://hasu-archive-docs" <<<"$cmd"; then
-      jq -n '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: "You just wrote to gs://hasu-archive-docs. Since #962 (2026-12-31) docs and PR media live in docs/media/ in the R2 bucket, linked as https://assets.hasu-archive.com/docs/media/<file>, and the old bucket will be deleted: redo the upload with scripts/upload_docs_media.sh (rebase onto origin/main first if this checkout still writes GCS) and link the new URL."}}'
-      exit 0
-    fi
     if grep -Eq "${run}upload_assets_gcs\.sh" <<<"$cmd" \
       || grep -Eq "gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]${served}" <<<"$cmd"; then
       jq -n '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: "You just wrote a served folder to gs://hasu-archive-assets. Since #755 (2026-12-31) the site'"'"'s folders live only in the R2 bucket and nothing copies GCS there any more: redo the upload with `uv run scripts/upload_assets.py <path>` (scripts/r2.py for anything else), and if this checkout still has upload_assets_gcs.sh, rebase it onto origin/main first (docs/asset-server.md, \"Cloudflare R2\"). GCS keeps only the private archive/, dump/ and tools/, and campus-web/ (hasu-campus uploads it there)."}}'

@@ -638,10 +638,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   (`docs/asset-server.md`, "Cloudflare R2"). Move those uploads to R2 (S3 API; the pointer's guarded write as a conditional
   PUT on the ETag), then delete the job, its scheduler and `campus-web/` from GCS. Until then nothing may write
   `campus-web/` straight to R2.
-- **Delete the old docs bucket** (#962) (2026-12-31) **(ask)**: docs media moved to R2 (`docs/media/`,
-  `https://assets.hasu-archive.com/docs/media/`) and the repo's, issues' and PRs' links were relinked, but
-  `gs://hasu-archive-docs` stays read-only for links elsewhere. Around 2027-01-07, check its sent bytes (the dashboard,
-  `storage.googleapis.com/network/sent_bytes_count`) and, with the user's OK, delete it.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:
