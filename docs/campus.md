@@ -580,8 +580,9 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
 
 ### Doors (`doors.ts`; the port's item 21, 2026-12-30)
 
-Teleport doors, the reference's own default (D3: seamless doors later, item 26). E (or the prompt's button) at a door
-goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out onto the campus):
+Teleport doors, the reference's own default (D3), with `?seamless=0` since seamless doors became the walk's default
+(2026-12-31, item 26, below); on a phone the way out of a room onto the campus stays one. With teleport doors, E (or the
+prompt's button) at a door goes to the place behind it (walkState.ts's `door` act, or `exit` for a way out onto the campus):
 
 - **On the campus**, the reference's seven outdoor doors (`OUTDOOR_PORTALS`), each in reach within its manifest
   entrance's radius on the flat and 1.5 m up or down (`main.js` nearestWithin). She arrives inside, 1.1 m from the door
@@ -694,8 +695,14 @@ closing the gap: the gap is the set's, and its cameras never look there.
 ### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`, `outdoorDoors.ts`, `campusExits.ts`; port item 26, parts 1–4, 2026-12-31)
 
 D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
-`portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
-doors stay the default) until the campus's doors and the stairs come and phones are checked.
+`portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). The walk's default since 2026-12-31
+(the user's go, once the campus's doors and the stairs had come and phones were checked, below); `?seamless=0` gives
+teleport doors (before, it was behind `?seamless`).
+- **On a phone** (390 × 844, headless Chrome, GPU memory, 2026-12-31; seamless against teleport doors): the dorm corridor
+  74.0 MB against 129.8 (teleport doors load it alone at 1024 px), in Kaho's room 60.5; the club lobby 44.1 against 39.6,
+  the 2F hallway up its stairs 64.2 against 75.5; the dorm's stairs 53.4 against 39.3 and the 2F corridor after the
+  hand-off 74.1; on the campus before the school's doors 380.5 against 376.0 (the rooms behind its doors ahead, 20 MB at
+  most), the foyer walked into 40.2 against 45.3 (the campus freed: out again by a teleport door).
 
 - **Streaming**: in a room of one of the reference's buildings (its suites: the school, the club building with the 2F
   hallway, the dorm's two floors), the rooms behind its doors load beside it, as far as the memory budget goes, those

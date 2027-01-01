@@ -387,13 +387,11 @@ export class CampusStage {
   private resizeObserver: ResizeObserver;
   private lowMemory = isTouch();
   /**
-   * Seamless doors between a building's rooms (`?seamless`, port plan item 26, suiteStream.ts): the rooms beside the one
-   * she's in stream in, and their doors open to walk through. Teleport doors without it, the reference's own default.
+   * Seamless doors between a building's rooms (port plan item 26, suiteStream.ts): the rooms beside the one she's in
+   * stream in, and their doors open to walk through. The default since 2026-12-31 (the user's go); `?seamless=0` gives
+   * teleport doors, the reference's own default.
    */
-  private seamless = (() => {
-    const q = new URLSearchParams(location.search);
-    return q.has("seamless") && q.get("seamless") !== "0";
-  })();
+  private seamless = !["0", "false", "off", "no"].includes(new URLSearchParams(location.search).get("seamless") ?? "");
   /** The building she's in, streamed (seamless doors), or null. */
   private stream: SuiteStream | null = null;
   /** On the campus, its doors into the buildings, seamless (outdoorDoors.ts), or null. */
@@ -1190,12 +1188,14 @@ export class CampusStage {
    * Seamless doors, each frame: the building's rooms streamed for where she is (and its doors opened), her floor theirs,
    * the cameras stopped at its open doorways; walked into another room, she's there (switchRoom).
    */
+  /** Her head and a point a door's room asks whether she sees, each frame (seamless doors). */
+  private doorHead = new THREE.Vector3();
+  private doorSeen = new THREE.Vector3();
   private stepStream(p: CampusMember, dt: number) {
-    const s = this.stream!;
-    const head = p.position.clone();
+    const s = this.stream!, head = this.doorHead.copy(p.position), seen = this.doorSeen;
     head.y += 1.4;
     const sw = s.update(dt, { x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw },
-      (x, y, z) => s.walkable.sightline(head, new THREE.Vector3(x, y, z)) === null);
+      (x, y, z) => s.walkable.sightline(head, seen.set(x, y, z)) === null);
     if (sw) this.switchRoom(sw);
     this.walkable = s.walkable;
   }
@@ -1227,10 +1227,10 @@ export class CampusStage {
         (target) => this.sceneFor(placeOf(target) ?? ({ id: target } as Place), target) ?? target,
         () => (this.player ? [this.player.stand, this.player.shadow] : []), dressRoom);
     }
-    const head = p.position.clone();
+    const head = this.doorHead.copy(p.position), seen = this.doorSeen;
     head.y += 1.4;
     this.outdoorDoors.update(dt, { x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw },
-      (x, y, z) => campus.sightline(head, new THREE.Vector3(x, y, z)) === null);
+      (x, y, z) => campus.sightline(head, seen.set(x, y, z)) === null);
     this.walkable = this.outdoorDoors.walkable(campus);
   }
   /** The outdoor group the campus's doors were made on, and the rooms' manifest once it's in. */

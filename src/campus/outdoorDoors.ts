@@ -9,7 +9,7 @@ import { DOOR_SPECS, OUTDOOR_PORTALS, makeOutdoorPortalTransform, type Frame, ty
 import { rampProfile, roomFrame } from "./doorRamp";
 
 /**
- * The campus's doors into its buildings, seamless (port plan item 26, part 4; behind `?seamless` as the rest): hoo-knows'
+ * The campus's doors into its buildings, seamless (port plan item 26, part 4; off with `?seamless=0` as the rest): hoo-knows'
  * campus archive's `viewer/outdoor-portals.js` (its `?seamless` preview; its owner's permission, D2), as the walk has it.
  * The rooms behind the doors she could be at soon are loaded ahead, each in a scene of its own, as far as a small budget
  * goes (the reference's BUDGETS); then the doorway's captured leaves swing open and the room shows in it, and she walks in.
