@@ -473,8 +473,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the floor; older than #997's measure. Likely the motions being baked on Kaho's skeleton, as with her walk's hovering
   planted foot (`docs/campus.md`, "The planted foot"); she has no run of her own in the story.
 
-- **A dark indoor hall flashes up while the campus loads** (#1013) (2026-12-31, a headless visit, seen before and after
-  #1012): about 2 s in, a hall with a stage shows behind "Loading…" before the campus appears.
 - **The campus changes look three times in its first seconds** (#1014) (2026-12-31, same visit): stage 38's set, then the
   story ground (a building with rows of black squares), then the reference's campus, each a visible pop.
 - **Six NaN bounding boxes as the reference's campus streams in** (#1016) (2026-12-31, same visit): which geometries is
