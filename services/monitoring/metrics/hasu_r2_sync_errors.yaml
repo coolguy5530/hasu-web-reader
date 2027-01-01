@@ -1,9 +1,0 @@
-description: >-
-  Runs of the GCS to R2 mirror of campus-web/ (Cloud Run job hasu-campus-sync, services/r2-sync/sync.py, #753, #755) that ended with errors:
-  its one summary line per run at severity ERROR (copies or deletes that failed, or deletes over --max-deletes)
-filter: >-
-  resource.type="cloud_run_job" AND resource.labels.job_name="hasu-campus-sync"
-  AND jsonPayload.event="r2-sync" AND severity="ERROR"
-metricDescriptor:
-  metricKind: DELTA
-  valueType: INT64

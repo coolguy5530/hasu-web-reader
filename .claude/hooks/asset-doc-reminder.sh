@@ -32,11 +32,11 @@ case "$tool" in
       exit 0
     fi
     # the served folders live on R2 only since #755 (2026-12-31); a checkout from before it uploads them to GCS, where
-    # nothing reads them any more (campus-web/ aside: hasu-campus uploads it to GCS, and hasu-campus-sync copies it, #961)
-    served='gs://hasu-archive-assets/(3d|assets|bgm|gacha|live|pjsk|sound|story)(/|[[:space:]]|$)'
+    # nothing reads them any more (campus-web/ too since #961, 2027-01-01)
+    served='gs://hasu-archive-assets/(3d|assets|bgm|campus-web|gacha|live|pjsk|sound|story)(/|[[:space:]]|$)'
     if grep -Eq "${run}upload_assets_gcs\.sh" <<<"$cmd" \
       || grep -Eq "gcloud storage (cp|mv|rsync)[^;&|]*[[:space:]]${served}" <<<"$cmd"; then
-      jq -n '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: "You just wrote a served folder to gs://hasu-archive-assets. Since #755 (2026-12-31) the site'"'"'s folders live only in the R2 bucket and nothing copies GCS there any more: redo the upload with `uv run scripts/upload_assets.py <path>` (scripts/r2.py for anything else), and if this checkout still has upload_assets_gcs.sh, rebase it onto origin/main first (docs/asset-server.md, \"Cloudflare R2\"). GCS keeps only the private archive/, dump/ and tools/, and campus-web/ (hasu-campus uploads it there)."}}'
+      jq -n '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: "You just wrote a served folder to gs://hasu-archive-assets. Since #755 (2026-12-31) the site'"'"'s folders live only in the R2 bucket and nothing copies GCS there any more: redo the upload with `uv run scripts/upload_assets.py <path>` (scripts/r2.py for anything else), and if this checkout still has upload_assets_gcs.sh, rebase it onto origin/main first (docs/asset-server.md, \"Cloudflare R2\"). GCS keeps only the private archive/, dump/, tools/ and docs/."}}'
       exit 0
     fi
     if grep -Eq "${run}(upload_assets\.py|r2\.py (rm|put)|update_store_manifest\.sh|asset-signer/deploy\.sh)" <<<"$cmd" \

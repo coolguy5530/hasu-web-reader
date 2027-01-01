@@ -475,7 +475,9 @@ def check_iam(beta_ref: str) -> None:
 
     # on our buckets (every bucket a script grants on) and secrets, members no script grants (a public bucket, a leftover account)
     secrets = [s["name"].rsplit("/", 1)[1] for s in gcloud("secrets", "list")]
-    buckets = sorted({t for k, t, _, _ in want if k == "bucket"})
+    # (gs://hasu-archive-assets, the private archive, too: no script grants on it since #961, and a stray member there
+    # would be a leak)
+    buckets = sorted({t for k, t, _, _ in want if k == "bucket"} | {"hasu-archive-assets"})
     for kind, targets in (("bucket", buckets), ("secret", secrets)):
         for target in targets:
             key = (kind, target)

@@ -10,7 +10,7 @@ only in the R2 bucket on Cloudflare; GCS keeps the private source material ("Clo
 | Piece | What it is |
 | --- | --- |
 | Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | **The asset store**: the served folders (53 GB, 122k objects on 2026-12-31) in a public R2 bucket on Cloudflare, which charges nothing for downloads (#753). Same layout as `public/assets/`. Since 2026-12-30 08:40 UTC the signer sends every request there, and pages build their links to it; since 2026-12-31 (#755) it's the only copy, written by `scripts/upload_assets.py` and read by the tools through `scripts/r2.py`. See "Cloudflare R2" below. |
-| `gs://hasu-archive-assets` | A private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Until #755 the asset store; now the source material nobody loads (`archive/`, `dump/`, `tools/`, `docs/`, ~557 GB, Coldline since 2026-12-31) and `campus-web/`, which hasu-campus still uploads here and the Cloud Run job `hasu-campus-sync` copies to R2. |
+| `gs://hasu-archive-assets` | A private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Until #755 the asset store; now only the source material nobody loads (`archive/`, `dump/`, `tools/`, `docs/`, ~557 GB, Coldline since 2026-12-31). `campus-web/` left it on 2027-01-01 (#961). |
 | `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; both went in #755. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Docs media (`docs/media/` in the R2 bucket) | Images/videos used in docs and PRs (renders of game models), at `https://assets.hasu-archive.com/docs/media/<file>` (`scripts/upload_docs_media.sh`). Not involved in the app. Until #962 they were in the public GCS bucket `gs://hasu-archive-docs`: its 1,321 files (3.06 GB) were copied to R2 on 2026-12-31, the repo's 24 links and 797 in 320 issue, PR and comment bodies (all ours) relinked through the API, and `campus-seamless/dorm-stairs.jpg`, which a stale checkout had uploaded to GCS after the copy, copied to R2 on 2027-01-01 (checked by MD5). The bucket was deleted that day (its last day served 30–120 MB per 6 h), and an **empty private bucket of the same name** (us-central1, public access prevention, no soft delete) was made at once to hold the name: a bucket name is global, and links outside GitHub still name it. That placeholder also ended the soft-deleted copy's restore; R2 is the only copy. Keep the placeholder. |
@@ -67,7 +67,7 @@ Two buckets of the same name hold two kinds of things (side by side in GCS until
   `3d/motions/mot_00_00010.glb` in the bucket = `public/assets/3d/motions/mot_00_00010.glb`
   = `/assets/3d/motions/mot_00_00010.glb` in the app. Nothing is renamed, hashed or versioned.
 - **Source material and storage**, in GCS (`gs://hasu-archive-assets`, Coldline): `dump/`, `archive/`, `tools/`,
-  `docs/`. The app never loads these and the signer refuses them. And `campus-web/`, until hasu-campus uploads to R2.
+  `docs/`. The app never loads these and the signer refuses them. (`campus-web/` was here too until 2027-01-01, #961.)
 
 Counts and sizes as of 2026-12-15 (about 593 GB in total, almost all of it `archive/hls/`; the served rows in R2 now):
 
@@ -510,12 +510,12 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   `8e76f4d5` deployed with it. Never remove `current.json` or the folder it names. An older folder is still read by tabs
   opened before the pointer moved (the player fetches each place's bundles as it's walked to) and is `--point`'s way back,
   so remove one only once neither matters.
-- **Uploaded on its own, pointed by the user** (since 2026-12-29, hasu-campus #188). A launchd agent on the Mac
-  (hasu-campus `tools/web_sync_auto.mjs`) builds, checks and uploads the newest hasu-campus main, at most every 3 hours,
-  into a new folder. It doesn't move the pointer: the user OKs each build onto the beta (`web_sync.mjs --point <build
-  id>`). After each upload it removes old folders itself (`--remove-old`). It keeps the newest 3 whole builds, the folder
-  the pointer names and the one it named before (`previous` in `current.json`, the rollback). So a hasu-web-reader
-  session doesn't remove `campus-web/` folders any more.
+- **Was uploaded on its own, pointed by the user** (2026-12-29 to 2026-12-31, hasu-campus #188; no agent installed or
+  loaded on the Mac on 2027-01-01). A launchd agent on the Mac (hasu-campus `tools/web_sync_auto.mjs`) built, checked and uploaded the newest hasu-campus main, at most every 3 hours,
+  into a new folder. It didn't move the pointer: the user OK'd each build onto the beta (`web_sync.mjs --point <build
+  id>`). After each upload it removed old folders itself (`--remove-old`: the newest 3 whole builds, the folder the
+  pointer named and the one before were kept). On R2 on 2027-01-01: `2fe42ccd8be3` (the pointer's), `8e77578cbdb1`,
+  `ceb093c65bdc`.
 - **Signed by prefix.** At start the player fetches `files.json` and about 1,631 small files (99.5 MB, 2026-12-29), then
   bundles per place, all under its `streamingAssetsUrl`; it appends the page's `window.hasuAssetQuery` to each of those
   URLs. The page sets that to `v=<build id>&<the campus-web/ prefix signature>` from `GET /sign-prefixes` and points the
@@ -540,10 +540,14 @@ from here, and not kept in `public/assets/`. The beta's `campus-full.html` plays
   403 from the CDN and gave 200 with the same signature a minute later (not seen again).
 - **No `Cache-Control` on the build's files** (uploaded by hasu-campus, not `upload_assets.py`; only `current.json`
   has one, `no-store`): R2's domain gives them its Cache Rule's TTLs ("Cloudflare R2" below).
-- **Still uploaded to GCS** (2026-12-31): hasu-campus's `tools/web_sync.mjs` writes its builds and `current.json` to
-  `gs://hasu-archive-assets/campus-web/`, and the Cloud Run job `hasu-campus-sync` (`services/r2-sync/`) copies them to R2
-  every hour, deleting from R2 what GCS no longer has. So nothing may write `campus-web/` straight to R2 until
-  `web_sync.mjs` uploads there itself and the job goes (#755's last step).
+- **On R2 only since 2027-01-01** (#961). hasu-campus's `tools/web_sync.mjs` wrote its builds and `current.json` to
+  GCS, and from #755 (2026-12-31) a Cloud Run job, `hasu-campus-sync`, copied them to R2 hourly. hasu-campus was archived
+  on 2026-12-31 and its upload agent no longer runs (the pointer last moved 2026-12-29), so after a last comparison
+  (43,294 objects, MD5s and headers, no difference) the job, its trigger, account, R2 key secrets, alert and metric were
+  deleted and `campus-web/` removed from GCS (soft delete keeps it until 2027-01-08). The beta's `campus-full.html`
+  plays build `2fe42ccd8be3` from R2. A new build goes up as Unity wrote it, with `scripts/r2.py put --prefix
+  campus-web/<build>/` from its output folder (not `upload_assets.py`, which re-encodes JSON and GLBs and wants the store),
+  then the pointer with `--cache-control no-store`; `upload_assets.py` refuses `campus-web/`.
 - **Live since signer revision `hasu-asset-signer-00022-5sr`** (2026-12-27, deployed from `main` 5dafa120): checked that
   day, a `campus-web/` file with its prefix signature → 200 from the CDN (`Access-Control-Allow-Origin: *`,
   `Cache-Control: public,max-age=604800`); unsigned, or with the `3d/` signature → 403. The beta's page then loaded the
@@ -596,15 +600,13 @@ session's proxy, Python needs `SSL_CERT_FILE=/etc/ssl/cert.pem`.
 - **Project owners/editors** (the project owner's Google account) can read and
   write every object (legacy bucket/object owner bindings).
 - **Project viewers** can read.
-- `hasu-r2-sync@hasu-archive.iam.gserviceaccount.com` (the `hasu-campus-sync` job): `roles/storage.objectViewer` on the
-  bucket, and the R2 keys' secrets.
 - The signer's account has no access to it since #755 (it read the karaoke lines here, and signed GCS links); the Cloud
   CDN's fill account (`service-396219585185@cloud-cdn-fill`) lost its `objectViewer` binding with the CDN.
 
 ```sh
 gcloud auth login                       # account with a role on the project
 gcloud config set project hasu-archive
-gcloud storage ls gs://hasu-archive-assets/   # archive/, campus-web/, docs/, dump/, tools/
+gcloud storage ls gs://hasu-archive-assets/   # archive/, docs/, dump/, tools/
 ```
 
 Plain `https://storage.googleapis.com/hasu-archive-assets/…` URLs return **403**. Every byte read from GCS outside
@@ -1171,13 +1173,11 @@ stay private on GCS.
 than the planned two weeks): the scripts write R2 directly (`scripts/upload_assets.py`, `scripts/r2.py`), the version
 tables come from its listing, and the served folders' GCS copies were deleted once a full comparison found R2 had every
 object with the same MD5 and headers. Until then (2026-12-29 to 2026-12-31) GCS was the source of truth and the job
-`hasu-r2-sync` mirrored it to R2 hourly. What's left of the mirror copies `campus-web/` only (`hasu-campus-sync`,
-"The mirror" below), because hasu-campus's `web_sync.mjs` still uploads its builds to GCS: **nothing may write
-`campus-web/` straight to R2** until it uploads there itself, since the job deletes R2 objects GCS doesn't have.
+`hasu-r2-sync` mirrored it to R2 hourly; a campus-only mirror lasted until 2027-01-01 ("The mirror" below). Nothing
+copies between the buckets any more.
 
 ```
 upload_assets.py, r2.py ──▶ R2 bucket hasu-archive-assets (APAC) ── https://assets.hasu-archive.com (Cloudflare cache in front)
-hasu-campus web_sync ──▶ gs://hasu-archive-assets/campus-web/ ──(hasu-campus-sync, hourly)──▲
 browser ── direct links (/sign-prefixes names the domain with empty "signatures"), or the signer's 302 ──┘
 ```
 
@@ -1198,15 +1198,16 @@ since 2026-12-30 described in `services/cloudflare/` ("Cloudflare as code" below
 - **The campus pointer** is the one unversioned file that changes. Until 2026-12-30 the two rules above kept it an hour at
   the edge and in browsers (`cf-cache-status: HIT`, `age: 1739` seen), so a re-point or rollback took up to an hour to
   reach the beta. Since 2026-12-30 (~23:00 UTC) it bypasses the cache and keeps R2's `no-store` (copied from GCS by the
-  mirror): checked with curl, `cf-cache-status: DYNAMIC`, `cache-control: no-store`, through the signer's 302 too, while
-  another unversioned file still gets `public, max-age=3600`. A new pointer reaches R2 when hasu-campus's `web_sync`
-  runs the mirror over `campus-web` (about 2 minutes), and the beta plays it on its next load.
+  mirror then): checked with curl, `cf-cache-status: DYNAMIC`, `cache-control: no-store`, through the signer's 302 too, while
+  another unversioned file still gets `public, max-age=3600`. A new pointer, written to R2 with
+  `r2.py put --prefix campus-web/ --cache-control no-store current.json` (since #961; hasu-campus's `web_sync` before),
+  reaches the beta on its next load.
 - A 404 from R2 is Cloudflare's own HTML page (`text/html`, no `Cache-Control`, CORS headers as for a 200), so a
-  Unity file requested before the mirror copied it fails as "Unable to parse …", not as a 404. The edge keeps it 60 s
+  Unity file requested before it's on R2 fails as "Unable to parse …", not as a 404. The edge keeps it 60 s
   (checked 2026-12-30: `HIT`, then `EXPIRED` and refetched after 70 s). A campus build checked through R2 before the
-  mirror had it still failed under the same `v=` about 50 minutes later, while curl got 200: that copy was kept by the
-  browser (its profile's cache or Unity's IndexedDB cache, not narrowed down), not by the edge. hasu-campus has run
-  the mirror before its checks since its #210.
+  mirror had copied it (2026-12-30) still failed under the same `v=` about 50 minutes later, while curl got 200: that copy was kept by the
+  browser (its profile's cache or Unity's IndexedDB cache, not narrowed down), not by the edge: upload a build whole
+  before pointing at it.
 - Smart Tiered Cache on.
 - The zone's own settings (the user, 2026-12-30 morning; checked by API at 08:53 UTC): DNSSEC on (`pending` at the
   registry then), Always Use HTTPS, minimum TLS 1.2, SSL `full`. The domain sends no mail, and says so: a null MX
@@ -1267,28 +1268,15 @@ command line. `upload_assets.py` uploads through it ("Uploading" above); `update
 `update_store_manifest.sh`, `check_store.py`, `build_download_lists.py`, `build_live_index.py`,
 `build_live_costume_catalog.py`, `cache_episode_assets.py`, `karaoke_fixes.py`, `compare_archive.py`, the With×MEETS
 scripts and `pjsk_mv_ingest.py` read or write through it. Its `PREFIXES` must match the signer's `ALLOWED_PREFIXES`
-(`services/r2-sync/test_sync.py` checks). The local store keeps GLBs, KTX2, JSON and chunks **decoded**, the bucket
+(`scripts/test_r2.py` checks, in CI). The local store keeps GLBs, KTX2, JSON and chunks **decoded**, the bucket
 encoded: always upload with `upload_assets.py`, which encodes them, never by copying store files up as they are.
 
-**The mirror** (`campus-web/` only since #755; `services/r2-sync/sync.py`, deployed by `services/r2-sync/deploy.sh` as
-the Cloud Run job `hasu-campus-sync`, `hasu-r2-sync` over every served folder from 2026-12-29 to 2026-12-31; 2 vCPU / 4 GiB,
-its own account `hasu-r2-sync` with `storage.objectViewer` on the GCS bucket and the secrets `hasu-r2-access-key-id` /
-`hasu-r2-secret-access-key`). It copies the stored bytes (`raw_download`; GCS would decompress gzip-encoded objects for a
-client that doesn't ask for gzip) with Content-Type, Content-Encoding, Cache-Control, Content-Disposition and
-Content-Language, and sends the GCS MD5 as Content-MD5, so R2 refuses a copy that doesn't match. A file has changed when
-its GCS MD5 isn't its R2 ETag. It deletes what GCS no longer has (a full run at most `--max-deletes`, 2000; none in a run
-where a copy failed), lists R2 before GCS, and copies `current.json` last, only once everything else went in. One JSON
-line per run (`"event": "r2-sync"`) in the job's log; the alert "hasu R2: mirror run failed" watches it.
-- An hourly Cloud Scheduler trigger (`hasu-campus-sync-hourly`, :17); hasu-campus's `web_sync` also runs it after an
-  upload, before its checks.
-- By hand: `gcloud run jobs execute hasu-campus-sync --project=hasu-archive --region=us-central1 --wait
-  [--args=--dirs=campus-web/<build>]`, or locally `uv run services/r2-sync/sync.py [--dirs …] [--check-headers] [--dry-run]`.
-- **Renamed on purpose.** A checkout from before #755 still has `upload_assets_gcs.sh`, which writes GCS, and an
-  `update_asset_versions.py` that lists GCS (where the served folders are gone, so its tables would lose them) after
-  running `hasu-r2-sync` and stopping if that fails. With no job of that name it stops with "the R2 sync failed, so the
-  tables weren't written". The asset-doc hook also warns after any write of a served folder to GCS.
-- Goes when `web_sync.mjs` uploads to R2 (S3 API; the pointer's guarded write as a conditional PUT on the ETag), and
-  `campus-web/` comes off GCS then (#961).
+**The mirror** (gone since 2027-01-01, #961; its code was `services/r2-sync/`). A Cloud Run job copying GCS to R2:
+`hasu-r2-sync` over every served folder from 2026-12-29 to 2026-12-31 (GCS the source of truth through the switch),
+then `hasu-campus-sync` over `campus-web/` only until hasu-campus's uploads stopped. It copied the stored bytes with
+their headers and the GCS MD5 as Content-MD5, deleted from R2 what GCS no longer had (at most 2,000 a run), and wrote
+pointers last. `hasu-r2-sync` was deleted on purpose at #755: a checkout from before it runs that job from its
+`update_asset_versions.py` and stops when it's missing, instead of writing tables from GCS's emptied listing.
 
 **Checked 2026-12-29** on 15 real files (Brotli and gzip GLBs, gzip KTX2/JSON/lip chunk, m4a up to 137 MB, mp4, webm,
 WebP, a campus bundle; `.inspect-tmp/gcp-cost/r2-test/check.sh`): byte-identical bodies, `Content-Length` and
@@ -1332,8 +1320,7 @@ mirror run had copied it to R2, was deleted from GCS too. `gcp_drift.py`: GCP ma
 
 **Cost** (Cloudflare's prices on 2026-12-29): storage $0.015/GB-month for subscriptions started before 2027-01-01 until
 2027-03-15, then $0.0185; Class A (writes, lists) $4.50 per million, Class B (reads, HEADs) $0.36 per million, with 10 GB,
-1M and 10M a month free; no egress fees. Only cache misses reach R2. The hourly campus run lists `campus-web/` (a few
-dozen Class A list calls), and `upload_assets.py` / `update_asset_versions.py` list what they touch.
+1M and 10M a month free; no egress fees. Only cache misses reach R2. `upload_assets.py` / `update_asset_versions.py` list what they touch.
 
 ## GCP drift
 
@@ -1344,7 +1331,7 @@ checkout you aren't sure of. 2026-12-31: no differences. The Cloudflare side has
 
 It reads what the repo says from the scripts that set things up, so nothing is written twice:
 - **Cloud Run**: every `services/*/deploy.sh` with a `gcloud run [jobs] deploy` (2026-12-31: hasu-asset-signer,
-  hasu-admin, hasu-beta, the jobs hasu-campus-sync and hasu-cf-watch, and hasu-gp from `origin/beta`, where its deploy
+  hasu-admin, hasu-beta, the job hasu-cf-watch, and hasu-gp from `origin/beta`, where its deploy
   lives): the flags (service account, CPU, memory, concurrency, max instances, tasks, retries, timeout, public or not),
   env vars and secrets against `env.yaml` / `--set-env-vars` / `--set-secrets`, and that the latest revision is ready
   and serves all the traffic (a rollback with `update-traffic` shows up until the repo and a deploy catch up). hasu-admin's `ALLOWED_EMAILS` is only checked to be there (not in the
@@ -1384,8 +1371,7 @@ it with `VITE_BETA=1 VITE_BASE_PATH=/` and the same signer, and uploads `dist/` 
   keeps counting against it for 30 days.
 - Never fetch from or point at hamproductions' `llll-card` bucket. Missing assets get exported
   from the raw game data (`dump/` in the GCS bucket, extracted under `data-inspect/`) and uploaded to R2.
-- **Never write a served folder to GCS** (since #755): nothing copies it to R2 any more (but `campus-web/`, which
-  hasu-campus owns). A checkout from before 2026-12-31 still has `upload_assets_gcs.sh`; rebase it first.
+- **Never write a served folder to GCS** (since #755; `campus-web/` since #961): nothing copies it to R2. A checkout from before 2026-12-31 still has `upload_assets_gcs.sh`; rebase it first.
 - Run exporters from an up-to-date `origin/main` before uploading; stale checkouts have
   overwritten good exports in the bucket before (see `docs/live-viewer.md`, "Which lives we have").
 - `public/assets/` is git-ignored. Never commit assets, and don't put game renders in

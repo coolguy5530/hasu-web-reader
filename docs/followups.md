@@ -434,8 +434,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor. Since
   2026-12-31 the page is only kept to compare (#838), so this lapses with it.
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
-  `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
-  hasu-campus's `web_sync_auto` is the user's call **(ask)**.
+  `campus-full.html` stays a link from it on computers for a while. Removing the page and R2's `campus-web/` is the
+  user's call **(ask)** (hasu-campus is archived and its uploads stopped; `campus-web/` has been R2-only since #961).
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
   streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
@@ -627,12 +627,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   p50 4.1 → 6.1 s, p95 18 → 31 s, as returning visitors re-downloaded everything under the new domain, median 0.7 → 5–24 MB
   a visit, with the edge cache still filling; first bytes unchanged), and an iPhone Safari playback check. (The Cloud CDN
   was retired on 2026-12-31 with #755.)
-- **hasu-campus uploads `campus-web/` to R2; retire the last mirror** (#961) (2026-12-31, from #755): since #755
-  R2 is the only copy of every served folder but `campus-web/`, which hasu-campus's `tools/web_sync.mjs` /
-  `web_sync_auto.mjs` still upload to GCS and the Cloud Run job `hasu-campus-sync` copies to R2 hourly
-  (`docs/asset-server.md`, "Cloudflare R2"). Move those uploads to R2 (S3 API; the pointer's guarded write as a conditional
-  PUT on the ETag), then delete the job, its scheduler and `campus-web/` from GCS. Until then nothing may write
-  `campus-web/` straight to R2.
 - **Run the GCP drift check on a schedule** (#883) (2026-12-31, from #757) **(ask)**: `scripts/gcp_drift.py` runs only
   by hand, with someone's gcloud account (`docs/asset-server.md`, "GCP drift"). A daily Actions job like the Cloudflare
   plan needs a read-only service account (Viewer + Security Reviewer) reached by Workload Identity Federation from `main`:
