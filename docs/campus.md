@@ -539,10 +539,19 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
   `extras.lightmap` (on its own UV set, tiled and offset, at full strength or blended towards white), unlit where baked,
   Lambert elsewhere, additive glows, glass in the file's order. Each room is lit as its manifest's `lighting` says
   (`main.js` LIGHTING: a background colour, a hemisphere and an ambient light, for the few materials that aren't baked).
-- **Arriving**: at a door's spot (item 21), else on the campus where she left it, else at the room's own spawn (its
-  manifest's `spawn`, the eye less 1.62 m, `main.js` EYE, then settled on the floor). The manifest's poses are three.js
-  camera yaws (0 looks −z), so the walk's facing is the yaw + π; the doors' headings (`out`, `inYaw`) already face the
-  walk's way.
+- **Arriving**: at a door's spot (item 21), else on the campus where she left it, else (a link, the Places list) in a
+  room just inside its door facing in, else at the room's own spawn (its manifest's `spawn`, the eye less 1.62 m,
+  `main.js` EYE, then settled on the floor). The manifest's poses are three.js camera yaws (0 looks −z), so the walk's
+  facing is the yaw + π; the doors' headings (`out`, `inYaw`) already face the walk's way. The room's door (`roomEntry`,
+  #1024, 2026-12-31) is the Unity walk's arrival in a room (`CampusBootstrap.Go`: `RoomEntry`, yaw −90, with the 6° of
+  the camera below): the door arrival into it nearest its spawn (the reference's own, from the room next door or the
+  campus), in the rooms where the camera rule below holds and whose doors all come from one place (the club room, the
+  lesson room, the classrooms, the members' rooms). The spawn is the reference's first-person view and often looks across
+  the room, so with the camera behind her it stood outside a corner: the club room's behind its glass cabinet, with the
+  void past the side wall; the members' rooms (seamless) in her hair, 0.40 m, as the corridor's box holds them
+  (`SuiteStream.cameraMay`). Now the camera in every one of these looks in through the open door from 3.4 m. The
+  corridors, halls, lobbies and the music halls keep the spawn: the Unity walk has none of them as rooms, and their
+  spawns look along them.
 - **The camera indoors** (#798, 2026-12-30) is stopped only by what's drawn towards it (`Ground.sightline`'s
   `camerasSide`; `Ground` keeps each mesh's winding, a mirrored mesh's turned back, and a two-sided mesh stops it from
   either side), as the Unity walk's camera collider in rooms holds the faces' backs only (`CampusColliders.Load`

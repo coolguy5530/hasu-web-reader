@@ -36,7 +36,7 @@ export interface Door {
 }
 
 /** The parts of the reference's rooms manifest the doors read (referenceRoom.ts's). */
-export type DoorManifest = Pick<RoomManifest, "entrances"> & { scenes: Pick<RoomManifest["scenes"][number], "id" | "portals">[] };
+export type DoorManifest = Pick<RoomManifest, "entrances"> & { scenes: (Pick<RoomManifest["scenes"][number], "id" | "portals"> & { spawn?: RoomManifest["scenes"][number]["spawn"] })[] };
 
 /**
  * From the door plane: where a door from the campus puts her inside, and one out onto it outside. Outside, the
@@ -98,6 +98,30 @@ export function roomDoorsIn(m: DoorManifest, scene: string): Door[] {
       arrive: { ...toWalk(p.outdoor.at[0] + nO[0] * ARRIVE_OUT, p.outdoor.y, p.outdoor.at[1] + nO[1] * ARRIVE_OUT), yaw: p.outdoor.inYaw },
     }];
   })];
+}
+
+/**
+ * Where she arrives in a reference room reached without a door (a link, the Places list): just inside one of its doors,
+ * facing in, as the Unity walk puts her in a room (`CampusBootstrap.Go`: `RoomEntry`, yaw −90), at the door's own
+ * arrival (the campus's doors' and the other rooms' into it, any light version of it), the one nearest the room's
+ * spawn. The manifest's spawn is the reference's first-person view, often looking across the room: a camera behind her
+ * there stands outside the room's corner (the club room's, behind its glass cabinet, #1024). Only a room as the Unity
+ * walk's are, its doors all from one place (the club room, a member's room, a classroom's two doors off its corridor);
+ * its corridors and halls, which the Unity walk hasn't, keep their spawn, looking along them. Null there, or where no
+ * door leads in.
+ */
+export function roomEntry(m: DoorManifest, scene: string): Pose | null {
+  const place = placeOf(scene);
+  const spawn = m.scenes.find((s) => s.id === scene)?.spawn;
+  if (!place || !spawn) return null;
+  const into = (to: string) => placeOf(to) === place;
+  const entries = [
+    ...campusDoors(m).filter((d) => into(d.to)).map((d) => ({ from: CAMPUS, at: d.arrive })),
+    ...m.scenes.flatMap((s) => roomDoorsIn(m, s.id).filter((d) => d.to !== CAMPUS && into(d.to)).map((d) => ({ from: placeOf(s.id)?.id ?? s.id, at: d.arrive }))),
+  ];
+  if (new Set(entries.map((e) => e.from)).size !== 1) return null;
+  const away = (p: Pose) => Math.hypot(p.x - spawn.pos[0], p.z - spawn.pos[2]);
+  return entries.reduce<Pose | null>((best, { at }) => (!best || away(at) < away(best) ? at : best), null);
 }
 
 /**
