@@ -471,13 +471,7 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   level of detail `CampusMember.setLod` stops her cloth without `CostumeCloth.reset()` or a `pose()` each frame (the live
   viewer's and MV player's way), so her skirt keeps its last simulated shape and its RotationConstraints stop following
   her thighs. Fix as `liveCast.ts` does; check with a member walking away past 18 m.
-- **Ceras's run** (#1002) (2026-12-31, from #997): 走る measures 4.40 m/s on her (Kaho 2.82) and her feet barely reach
-  the floor; older than #997's measure. Likely the motions being baked on Kaho's skeleton, as with her walk's hovering
-  planted foot (`docs/campus.md`, "The planted foot"); she has no run of her own in the story.
 
-- **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
-  stood inside the hedge strip between two paths: her floor and walls are stage 38's, the hedges drawn the reference's
-  (debug mode H shows the collision).
 - **In a member's room the follow camera drops into her hair (seamless)** (#1030) (2026-12-31, from #1024): 0.40–0.52 m
   in 8 of the 9 reference members' rooms when the line behind her leaves through a wall (3.4 m with `?seamless=0`).
   Likely `SuiteStream.cameraMay`: the dorm corridor's box holds every member's room, so behind a room's wall counts as
