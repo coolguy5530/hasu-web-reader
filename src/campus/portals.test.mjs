@@ -1,36 +1,51 @@
-// A doorway's picture drawing her and the members near it (portals.ts drawWithExtras; seamless doors):
+// A doorway's picture drawing her (portals.ts drawWithExtras; seamless doors):
 //   node --experimental-strip-types --test src/campus/portals.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
 import { drawWithExtras } from "./portals.ts";
 
-test("drawn in a doorway's picture, she's put back turned as she was, and her next turn is hers", () => {
-  const ground = new THREE.Group();
-  ground.position.set(3, 0.5, -2);
-  ground.rotation.y = 0.4;
-  const picture = new THREE.Scene();
+const near = (a, b) => a.elements.every((v, i) => Math.abs(v - b.elements[i]) < 1e-9);
+function ground() {
+  const g = new THREE.Group();
+  g.position.set(3, 0.5, -2);
+  g.rotation.y = 0.4;
+  return g;
+}
+
+test("drawn in a doorway's picture where she stands, she's put back turned as she was", () => {
+  const g = ground(), picture = new THREE.Scene();
   for (const yaw of [Math.PI, 2.5, -2.2, 1, 0]) {
     const stand = new THREE.Group();
-    ground.add(stand);
+    g.add(stand);
     stand.position.set(1, 0, 2);
     stand.rotation.y = yaw;
-    ground.updateMatrixWorld(true);
+    g.updateMatrixWorld(true);
     const world = stand.matrixWorld.clone();
-    let drawnIn = null;
     drawWithExtras(picture, [stand], () => {
-      drawnIn = stand.parent;
+      assert.equal(stand.parent, picture);
       picture.updateMatrixWorld(true);
-      assert.ok(stand.matrixWorld.equals(world) || stand.matrixWorld.elements.every((v, i) => Math.abs(v - world.elements[i]) < 1e-9), `${yaw}: drawn where she stands`);
+      assert.ok(near(stand.matrixWorld, world), `${yaw}: drawn where she stands`);
     });
-    assert.equal(drawnIn, picture);
-    assert.equal(stand.parent, ground);
+    assert.equal(stand.parent, g);
+    // (attach() back left a turn past 90° as (π, π − yaw, π): member.ts's rotation.y = yaw then faced her the other way)
     assert.deepEqual([stand.rotation.x, stand.rotation.y, stand.rotation.z], [0, yaw, 0], `${yaw}: her turn as it was`);
-    // (a member's step sets only rotation.y: the turn she has must be that yaw, not the other way round)
-    stand.rotation.y = yaw;
-    stand.updateMatrix();
-    const f = new THREE.Vector3(0, 0, 1).applyQuaternion(stand.quaternion);
-    assert.ok(Math.abs(Math.atan2(Math.sin(Math.atan2(f.x, f.z) - yaw), Math.cos(Math.atan2(f.x, f.z) - yaw))) < 1e-9, `${yaw}: she faces her yaw`);
     stand.removeFromParent();
   }
+});
+
+test("a draw that throws still puts her back; one with no parent isn't left in the picture", () => {
+  const g = ground(), picture = new THREE.Scene();
+  const shadow = new THREE.Mesh();
+  shadow.rotation.x = -Math.PI / 2;
+  g.add(shadow);
+  shadow.matrixAutoUpdate = false;
+  shadow.matrix.makeTranslation(0.2, 0.02, -0.1);
+  const loose = new THREE.Group();
+  assert.throws(() => drawWithExtras(picture, [shadow, loose], () => { throw new Error("lost context"); }), /lost context/);
+  assert.equal(shadow.parent, g);
+  assert.equal(shadow.rotation.x, -Math.PI / 2);
+  assert.ok(near(shadow.matrix, new THREE.Matrix4().makeTranslation(0.2, 0.02, -0.1)), "its own matrix kept");
+  assert.equal(loose.parent, null);
+  assert.equal(picture.children.length, 0);
 });
