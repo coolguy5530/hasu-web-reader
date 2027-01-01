@@ -217,9 +217,12 @@ by day. The reference's campus hides them (among its 558).
   0.25 m from a wall. A 1 m flood fill from the gate with those rules reached 66,304 m² in 424 ms (2026-12-22): the gate,
   the plaza before the stage, down the steps to the courtyard (y −4.5 to −6.7), the cafeteria and gym fronts (−7.2,
   −10.3), the outdoor stage (−9.9), the parking lot and 2nd music hall (1.0) and the track (−16.6). The hedge down the
-  gate road (`seimon_bush`, low cross planes) is a wall. The story ground's trees' trunks are walls too (`unwalked`
-  keeps their `Wood` materials, its leaves out); until 2027-01-01 (#1038) none were, as `gamePropMaterial` dropped the
-  materials' names and every trunk went with the leaves.
+  gate road (`seimon_bush`, low cross planes) is a wall. The story ground's trees are left out of it whole (`unwalked`):
+  each `Wood` mesh is a tree's wood up into its crown, which would stop the follow camera dead under the branches and
+  be floor for the members' paths (make_collision.py keeps them for the Unity walk). Their trunks stop her apart
+  (#1038, 2027-01-01): the walk asks an occluder over the `Wood` meshes (`trunkOf`, `CampusStoryGround.trunks`) by the
+  same rays (`clearanceOf`, the faces' fronts only, so she walks out of one she stands in), for her alone, as the
+  reference's trunks below. Until then `gamePropMaterial` dropped the materials' names, so nothing told the wood apart.
 - **Steps eased** (since 2026-12-30): the floor under her moves a stair at a time, in one frame, so the camera (aimed
   at her hips) jumped 19 cm a step on the School Stairs. Her stand still takes the floor's height (`moveTo`), but her
   costume eases onto it with Unity's `SmoothDamp` (0.1 s; `STEP_EASE_S` in `member.ts`), and the camera follows the
@@ -1036,7 +1039,7 @@ streams it.
   heights follow the floor, and whoever stands where a piece came in is put on its floor (no new spot sought then: a
   piece far off streams out from under one and back). The 2nd hall's eighteen doors, drawn as rows, are walls too.
 - **Its trees' trunks stop her** (#1038, 2027-01-01): not in its floors (the trees are drawn as instances), so the walk
-  asks them apart, by the same six rays as her walls (`clearanceOf`), against the detailed level's `trunk` mesh of each
+  asks them apart, by the same six rays as her walls (`clearanceOf`, fronts only), against the detailed level's `trunk` mesh of each
   tree near her (`OutdoorFlora.trunks`: the cameras' per-model BVHs, over the trunks alone). Her alone: the members'
   paths don't know them. Of the 17 trunk models, the first six (trees 0–5, `sakura` and `leaf`) start 0.30–0.38 of the
   tree's height up, about 2 m over where it stands: on the gate road, where they stand 0.74 m under her floor, their

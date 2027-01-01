@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { coverAt, coverOf, cutGrounds, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, unwalked, versionsOf, FRAMES, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
+import { coverAt, coverOf, cutGrounds, cutPiece, cutUnderPaving, daySkyAt, heightsOf, keyOf, listed, pieceOf, schoolShadow, split, trunkOf, unwalked, versionsOf, FRAMES, UNDER_COURTYARD, UNDER_GATE, SEAM } from "./storyGroundLook.ts";
 
 test("the versions by month and hour (CampusStoryGround.VersionsOf)", () => {
   assert.deepEqual(versionsOf("spring", "Morning"), { courtyard: "ppadv139_courtyard", gate: "ppadv164_schoolgate_spring" });
@@ -150,9 +150,17 @@ test("the walk's copies of the sets leave out every piece FRAMES hides (scripts/
 });
 
 test("what a laid set leaves out of what's walked into", () => {
-  assert.ok(unwalked("sky", "Sc_ppadv000_Courtyard_Sky"));
-  assert.ok(unwalked("trees/sakura/sakura_leaf", "Sc_ppadv000_SchoolGate_Sakura"));
-  assert.ok(!unwalked("trees/sakura/trunk", "Sc_ppadv000_SchoolGate_Wood"));
-  assert.ok(!unwalked("trees/groves_A/hedge", "Sc_ppadv000_SchoolGate_Tree"));
-  assert.ok(!unwalked("ground/grass", "Sc_ppadv000_Courtyard_Grass"));
+  assert.ok(unwalked("sky"));
+  assert.ok(unwalked("trees/sakura/sakura_R"));
+  assert.ok(unwalked("trees/sakura/sakura_trunk_R"), "a tree's wood too (its crown's branches with it): trunkOf");
+  assert.ok(!unwalked("trees/groves_A/groves_C"));
+  assert.ok(!unwalked("ground/grass"));
+});
+
+test("a laid set's trunks, which stop her apart from what's walked into", () => {
+  assert.ok(trunkOf("trees/sakura/sakura_trunk_R", "Sc_ppadv000_SchoolGate_Wood"));
+  assert.ok(trunkOf("trees/tree_side/Tree_bg55/Branch_43", "Sc_ppadv000_Courtyard_Wood_ev"));
+  assert.ok(!trunkOf("trees/sakura/sakura_R", "Sc_ppadv000_SchoolGate_Sakura"));
+  assert.ok(!trunkOf("trees/sakura/sakura_trunk_R", ""), "a material without its name (gamePropMaterial kept none before #1038)");
+  assert.ok(!trunkOf("ground/wood_deck", "Sc_ppadv000_Courtyard_Wood"));
 });

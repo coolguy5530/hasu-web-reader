@@ -5,9 +5,10 @@ import { MeshBVH } from "three-mesh-bvh";
  * What the walk's ground (ground.ts) leaves out that's still drawn between a camera and a face (the Unity walk's
  * CampusOccluders, hasu-campus #164: the gate's light strings across Ginko's face in her first talk with Kaho): stage 38's
  * additive and see-through meshes, the leaves of the story ground's sets (storyGround.ts `unwalked`), the cherry trees
- * (blossom.ts), the reference's trees (referenceFlora.ts). Only the story's cameras and the follow camera see them
- * (talkCamera.ts): nothing that walks, finds a floor or plans a path meets them. What they answer, from two tests of its
- * own: whether a ball touches one, and where a line first meets one.
+ * (blossom.ts), the reference's trees (referenceFlora.ts). The story's cameras and the follow camera see them
+ * (talkCamera.ts); nothing that finds a floor or plans a path meets them, and of what walks only she meets the trees'
+ * trunks (ground.ts clearanceOf, #1038). What they answer, from two tests of its own: whether a ball touches one, and
+ * where a line first meets one.
  */
 export abstract class Occluder {
   private sphere = new THREE.Sphere();
@@ -16,16 +17,19 @@ export abstract class Occluder {
 
   /** Whether one touches the ball. */
   protected abstract touches(sphere: THREE.Sphere): boolean;
-  /** Where the ray (its direction of length 1) first meets one within `far`: its distance, or null. */
-  protected abstract first(ray: THREE.Ray, far: number): number | null;
+  /** Where the ray (its direction of length 1) first meets one within `far`: its distance, or null. `side`: which faces count. */
+  protected abstract first(ray: THREE.Ray, far: number, side: THREE.Side): number | null;
   abstract dispose(): void;
 
-  /** The first one on the line from `from` to `to`: its distance from `from`, or null (the follow camera's, in front of the leaves). */
-  hit(from: THREE.Vector3, to: THREE.Vector3): number | null {
+  /**
+   * The first one on the line from `from` to `to`: its distance from `from`, or null (the follow camera's, in front of the
+   * leaves). `side`: THREE.FrontSide for only the faces' fronts, so a line from inside one (a trunk she stands in) gets out.
+   */
+  hit(from: THREE.Vector3, to: THREE.Vector3, side: THREE.Side = THREE.DoubleSide): number | null {
     const d = this.scratch.copy(to).sub(from);
     const far = d.length();
     if (far < 1e-6) return null;
-    return this.first(this.ray.set(from, d.divideScalar(far)), far);
+    return this.first(this.ray.set(from, d.divideScalar(far)), far, side);
   }
 
   /** Whether one is within `r` of a point (a camera's near clip in the leaves). */
@@ -58,7 +62,7 @@ export abstract class Occluder {
       }
     }
     // (what's thinner than the last balls, near the eye: the line)
-    const hit = this.first(this.ray.set(face.clone().addScaledVector(dir, r), dir), len - r);
+    const hit = this.first(this.ray.set(face.clone().addScaledVector(dir, r), dir), len - r, THREE.DoubleSide);
     return hit === null ? null : r + hit;
   }
 }
@@ -107,11 +111,14 @@ export class Occluders extends Occluder {
       const index = g.getIndex();
       const n = Math.min(count, (index ? index.count : pos.count) - start);
       const positions = new Float32Array(n * 3);
+      // (a mirrored mesh's triangles turned back round, so their fronts face the way they're drawn: hit's FrontSide)
+      const flip = world.determinant() < 0;
       for (let i = 0; i < n; i++) {
         v.fromBufferAttribute(pos, index ? index.getX(start + i) : start + i).applyMatrix4(world);
-        positions[i * 3] = v.x;
-        positions[i * 3 + 1] = v.y;
-        positions[i * 3 + 2] = v.z;
+        const j = flip && i % 3 ? i + (i % 3 === 1 ? 1 : -1) : i;
+        positions[j * 3] = v.x;
+        positions[j * 3 + 1] = v.y;
+        positions[j * 3 + 2] = v.z;
       }
       parts.push({ positions, indices: null });
     };
@@ -144,8 +151,8 @@ export class Occluders extends Occluder {
     return this.bvh.intersectsSphere(sphere);
   }
 
-  protected first(ray: THREE.Ray, far: number): number | null {
-    return this.bvh.raycastFirst(ray, THREE.DoubleSide, 0, far)?.distance ?? null;
+  protected first(ray: THREE.Ray, far: number, side: THREE.Side): number | null {
+    return this.bvh.raycastFirst(ray, side, 0, far)?.distance ?? null;
   }
 
   dispose() {

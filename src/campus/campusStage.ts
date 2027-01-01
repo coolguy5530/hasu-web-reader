@@ -3123,9 +3123,10 @@ export class CampusStage {
     // (a place's keep-out boxes: no step into one from outside it)
     const keepOut = placeOf(this.place)?.keepOut;
     const fenced = !!keepOut && !keptOff(keepOut, from.x, from.z);
-    // (on the campus the reference's tree trunks too, which aren't in its floors, for her alone: the members' routes
-    // (living.ts) don't know them and would leave one stuck at a trunk; #1038)
-    const trunks = m === this.player && this.place === CAMPUS_PLACE ? (this.outdoor?.treeTrunks ?? null) : null;
+    // (on the campus the trees' trunks too, the story ground's and the reference's, which aren't in its floors, for her
+    // alone: the members' routes (living.ts) don't know them and would leave one stuck at a trunk; #1038)
+    const trunks = m === this.player && this.place === CAMPUS_PLACE
+      ? [this.story?.trunks ?? null, this.outdoor?.treeTrunks ?? null].filter((o): o is Occluder => o !== null) : [];
     // her step along her facing; against a wall, a hedge or a trunk, what's left of it along each of the two level axes,
     // so she slides along it instead of stopping dead
     const dx = Math.sin(m.yaw) * dist, dz = Math.cos(m.yaw) * dist;
@@ -3133,7 +3134,8 @@ export class CampusStage {
       const len = Math.hypot(sx, sz);
       if (len < 1e-4) continue;
       const dir = new THREE.Vector3(sx / len, 0, sz / len);
-      const go = Math.min(len, g.clearance(from, dir, len), trunks ? clearanceOf(trunks, from, dir, len) : len);
+      let go = Math.min(len, g.clearance(from, dir, len));
+      for (const t of trunks) go = Math.min(go, clearanceOf(t, from, dir, go));
       if (go < len * 0.5) continue;
       const x = from.x + dir.x * go, z = from.z + dir.z * go;
       if (fenced && keptOff(keepOut!, x, z)) continue; // (as against a wall)

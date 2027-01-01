@@ -85,7 +85,7 @@ export async function gamePropMaterial(mat: THREE.Material, parser: any, unityRo
   const shader: string = unity?.shader ?? "";
   const color = unity?.colors?._BaseColor ?? unity?.colors?._Color;
   // (its name kept, as the lightbake and room ports keep it: the campus walk tells a story set's trunks from its leaves by
-  // it, storyGroundLook.ts unwalked; #1038)
+  // it, storyGroundLook.ts trunkOf; #1038)
   const out = new THREE.MeshBasicMaterial({ name: mat.name, map, side: propSide(shader, floats) });
   if (unityRows && map) {
     // the map's transform above is for a top-down image; bottom-up rows are fetched at v flipped after it

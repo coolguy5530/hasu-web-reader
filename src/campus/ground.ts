@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { MeshBVH, acceleratedRaycast } from "three-mesh-bvh";
 import { slices } from "./referenceTasks.ts"; // (.ts: ground.test.mjs runs it in node)
+import type { Occluder } from "./occluders";
 
 /**
  * Where she can walk on the campus: one bounding volume tree (three-mesh-bvh) over the venue's solid surfaces in world
@@ -24,20 +25,26 @@ const DOWN = new THREE.Vector3(0, -1, 0);
 const normal = new THREE.Vector3(), spot = new THREE.Vector3(), inverse = new THREE.Matrix4();
 const IDENTITY = new THREE.Matrix4(), isIdentity = (m: THREE.Matrix4) => m.equals(IDENTITY);
 
+/** Her rays' heights over her feet (knee and chest), and their starts (bodyRays: reused by every step). */
+const BODY_UP = [STEP_UP + 0.05, 1.1], BODY_SIDES = [0, 1, -1];
+const rays = Array.from({ length: 6 }, () => new THREE.Vector3()), rayEnd = new THREE.Vector3();
+
 /** Where her rays for a step from `from` (feet) along `dir` start: at knee and chest height, and each side of her. */
 function bodyRays(from: THREE.Vector3, dir: THREE.Vector3): THREE.Vector3[] {
-  const side = new THREE.Vector3(-dir.z, 0, dir.x).multiplyScalar(RADIUS * 0.8);
-  return [STEP_UP + 0.05, 1.1].flatMap((up) => [0, 1, -1].map((s) => new THREE.Vector3(from.x + side.x * s, from.y + up, from.z + side.z * s)));
+  const sx = -dir.z * RADIUS * 0.8, sz = dir.x * RADIUS * 0.8;
+  BODY_UP.forEach((up, i) => BODY_SIDES.forEach((s, k) => rays[i * 3 + k].set(from.x + sx * s, from.y + up, from.z + sz * s)));
+  return rays;
 }
 
 /**
- * Ground.clearance against solids that aren't part of a Ground (the reference's tree trunks: referenceFlora.ts trunks()),
- * by the same rays; any surface of theirs they meet stops her.
+ * Ground.clearance against solids that aren't part of a Ground (the trees' trunks: storyGround.ts and referenceFlora.ts
+ * trunks), by the same rays; the front of any surface of theirs they meet stops her (from inside one she walks out). The
+ * rays are 0.2 m apart: the trunks are wider where she meets them (the reference's at least 0.2 m across, 2027-01-01).
  */
-export function clearanceOf(solid: { hit(from: THREE.Vector3, to: THREE.Vector3): number | null }, from: THREE.Vector3, dir: THREE.Vector3, far: number): number {
+export function clearanceOf(solid: Occluder, from: THREE.Vector3, dir: THREE.Vector3, far: number): number {
   let free = far;
   for (const o of bodyRays(from, dir)) {
-    const d = solid.hit(o, o.clone().addScaledVector(dir, far + RADIUS));
+    const d = solid.hit(o, rayEnd.copy(o).addScaledVector(dir, far + RADIUS), THREE.FrontSide);
     if (d !== null) free = Math.min(free, Math.max(0, d - RADIUS));
   }
   return free;

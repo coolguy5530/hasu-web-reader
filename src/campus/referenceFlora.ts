@@ -522,6 +522,7 @@ class TreeOccluders extends Occluder {
   private localRay = new THREE.Ray();
   private end = new THREE.Vector3();
   private at = new THREE.Vector3();
+  private reach = new THREE.Sphere();
 
   constructor(private cells: Cell[], private shapes: Map<THREE.BufferGeometry, TreeShape>, private shift: THREE.Vector3) {
     super();
@@ -566,9 +567,11 @@ class TreeOccluders extends Occluder {
     return false;
   }
 
-  protected first(ray: THREE.Ray, far: number): number | null {
+  protected first(ray: THREE.Ray, far: number, side: THREE.Side): number | null {
     const end = this.end.copy(ray.origin).addScaledVector(ray.direction, far);
-    const reach = new THREE.Sphere(ray.origin.clone().add(end).multiplyScalar(0.5), far / 2);
+    const reach = this.reach;
+    reach.center.copy(ray.origin).add(end).multiplyScalar(0.5);
+    reach.radius = far / 2;
     let first: number | null = null;
     for (const p of this.gather(reach)) {
       if (!p.sphere.intersectsSphere(reach) || ray.distanceSqToPoint(p.sphere.center) > p.sphere.radius ** 2) continue;
@@ -579,7 +582,7 @@ class TreeOccluders extends Occluder {
       if (len < 1e-9) continue;
       d.divideScalar(len);
       for (const s of p.shapes) {
-        const hit = s.bvh.raycastFirst(this.localRay, THREE.DoubleSide, 0, len);
+        const hit = s.bvh.raycastFirst(this.localRay, side, 0, len);
         if (!hit) continue;
         const at = this.at.copy(hit.point).applyMatrix4(p.world).distanceTo(ray.origin);
         if (first === null || at < first) first = at;
