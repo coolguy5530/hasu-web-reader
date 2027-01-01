@@ -718,7 +718,11 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   phone, 768 else) with the walk's camera, clipped 0.16 m behind its door plane (its own shut leaf and wall), framed by a
   reveal, and laid over the shut door modelled in the wall by a mark that samples it in screen space and takes the depth
   of a plane 0.2 m in front of the door (so people and the open leaf stand in front of it). Rooms that overlap in space
-  never show in each other.
+  never show in each other. The target holds colour as the canvas does (8-bit, encoded for the screen: three.js's
+  materials encode theirs for it as for the canvas, an "XR" target as the story's post pass has, and the members' toon
+  shaders and the campus's programs write screen colour themselves), and the mark decodes it once. Before 2026-12-31
+  (#991) it was the sRGB format, which encoded what was already screen colour a second time: she was drawn paler in a
+  doorway's picture than in the room, and the campus through a way out was washed out till its mark decoded it.
 - **Walking through**: her floor and walls are every loaded room's own surfaces (`Ground`, placed where the suite puts
   each room, `place`), each counted only on its own side of its open doorways, and in an open doorway the walls (the
   shut leaf modelled there) don't stop her (`setAccept`), as the reference's `_support` and `clampMove` count its rooms.
@@ -793,8 +797,8 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   here, and out of her walls (a standing cap). The E prompt at the stairs' ends (`L14_stair`) is gone while the room
   across is here; E while it isn't asks for it at once. Checked 2026-12-31 on a phone-sized page (390 × 844): from the
   stairs room's foot up to the corridor and along it, handed over on the landing; from the corridor down to the stairs'
-  foot and on through L14 into the lounge, and back up. Seen and left: in a doorway's picture she's drawn paler than
-  in the room (since part 1; #991), and going down a flight the camera sits as on the open stairs (#992).
+  foot and on through L14 into the lounge, and back up. Seen and left: going down a flight the camera sits as on the
+  open stairs (#992).
 - **The campus's doors, walking in** (part 4, 2026-12-31; `outdoorDoors.ts`, `doorRamp.ts`): the reference's
   `outdoor-portals.js`. On the campus the rooms behind the doors she could be at soon load ahead, each in a scene of its
   own, as far as its budget goes (the reference's BUDGETS: on a phone 3 rooms and 20 MB with 256 px textures, else 60 MB,
@@ -839,8 +843,7 @@ doors stay the default) until the campus's doors and the stairs come and phones 
     is a mark where the room's door out stands, the campus drawn into it by a camera carried out of the room by the way
     in's transform (`roomFrame`: `toTarget`, `turn`, the door plane on the campus as the clip, ported from the reference's
     `portal-renderer.js`), the room and everyone in it hidden meanwhile and she carried out with it (she may stand in the
-    doorway), its leaves (plain boxes) open into the room, no E there. The campus's programs write colour already encoded
-    for the screen: the mark decodes it once (`uSrgbTarget`, the reference's), or it's washed out.
+    doorway), its leaves (plain boxes) open into the room, no E there.
   - **Walking out**: her floor goes on 0.6 m past the door plane, the room's modelled shut door doesn't count; 0.15 m out,
     in line with the doorway, she's on the campus (the camera's stopped at the door there anyway, #998): the campus is
     her place again, the room she left goes back behind its door as its loaded room (`OutdoorDoors.adopt`: the rest of its
