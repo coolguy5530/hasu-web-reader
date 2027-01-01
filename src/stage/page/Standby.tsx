@@ -4,12 +4,13 @@
  * stretches with it, as its anchors say), its pictures cut from the exported sheet, its words in the page's text. The parts that do
  * something (the deck, its name, the buttons) are the page's own, placed where the window has them.
  */
-import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
-import type { ScreenJson } from "../view/ui/data";
+import type { ScreenJson, TextDef } from "../view/ui/data";
+import { SCREEN_FONTS, onRodinLoad } from "../fonts";
 
-type Json = Pick<ScreenJson, "nodes" | "sprites" | "pages">;
+type Json = Pick<ScreenJson, "nodes" | "sprites" | "pages" | "scripts">;
 /** a node's box on the canvas: from its left and top, in the canvas's units */
 export type Box = { left: number; top: number; w: number; h: number };
 
@@ -168,23 +169,46 @@ export function Sprite({ s, i, box, children, className = "", style }: { s: Stan
   );
 }
 
-/** the window's fonts: FOT-RODINPRO (not free: Noto Sans JP stands in, as on the other stage pages), Noto Sans JP, Poppins */
-const FONTS: Record<string, CSSProperties> = {
-  "FOT-RODINPRO-EB SDF": { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800 },
-  "FOT-RODINPRO-B SDF": { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 700 },
-  "NotoSansJP-Medium SDF": { fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 500 },
-  "Poppins-Regular SDF": { fontFamily: "Poppins, sans-serif", fontWeight: 400 },
+/** a screen font as CSS (fonts.ts: the game's Rodin and the web's fonts) */
+const cssFont = (name: string): CSSProperties => {
+  const f = SCREEN_FONTS[name];
+  return f ? { fontFamily: f.family, fontWeight: f.weight } : {};
 };
+
+type WordsDef = Pick<TextDef, "font" | "size" | "c" | "ha" | "va" | "auto" | "mat" | "matc">;
+/**
+ * A node's words: its TextMeshPro's, or a legacy Text's: its Font by name, TextAnchor 0–8 (upper, middle, lower; left, centre, right)
+ * as TMP's alignment, best fit's smallest size as TMP's auto size. The Text's own font, size and colour are what shows when a
+ * UITextSetupper on it is ManualSetting (SOTextManager.GetClass gives nothing for it), as on every label the pages draw.
+ */
+function wordsOf(s: Standby, i: number): WordsDef | null {
+  const t = s.json.nodes[i].txt;
+  if (t) return t;
+  const f = s.json.scripts.find((x) => x.cls === "Text" && x.n === i)?.f as {
+    m_Color: TextDef["c"];
+    m_FontData: { m_Font: { x?: string } | null; m_FontSize: number; m_Alignment: number; m_BestFit: number; m_MinSize: number; m_MaxSize: number };
+  } | undefined;
+  if (!f) return null;
+  const d = f.m_FontData;
+  return {
+    font: `${(d.m_Font?.x ?? "").replace(/^Font:/, "")} SDF`, size: d.m_FontSize, c: f.m_Color,
+    ha: [1, 2, 4][d.m_Alignment % 3], va: [256, 512, 1024][Math.floor(d.m_Alignment / 3)],
+    auto: d.m_BestFit ? [d.m_MinSize, d.m_MaxSize] : null, mat: null, matc: null,
+  };
+}
 
 /**
  * A node's TextMeshPro words as the page's text: its font (or the stand-in), size, colour and alignment, and its material's outline
  * behind the face (about 1.3 × its width in ems, as GameLists' titles draw theirs).
  */
 export function Words({ s, i, box, text, className = "", style }: { s: Standby; i: number; box: Box; text: ReactNode; className?: string; style?: CSSProperties }) {
-  const t = s.json.nodes[i].txt;
+  const t = useMemo(() => wordsOf(s, i), [s, i]);
   const ref = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
   const measured = useRef<string | null>(null);
+  // and again when a Rodin face comes (registered after the page starts, and its files fetched when text needs them)
+  const [, refit] = useState(0);
+  useEffect(() => onRodinLoad(() => ((measured.current = null), refit((n) => n + 1))), []);
   // one line, shrunk until it fits, as TMP's auto size does (its min where it has one, else half the size): the boxes are the
   // Japanese's, and English runs longer. Sizes are in container units, so the ratio holds at every width: measured once the fonts are in
   // (again only when the words change: callers make `text` anew each render)
@@ -211,7 +235,7 @@ export function Words({ s, i, box, text, className = "", style }: { s: Standby; 
   const down = t.va === 256 ? "flex-start" : t.va === 1024 ? "flex-end" : "center";
   return (
     <div ref={ref} className={`pointer-events-none flex select-none whitespace-nowrap leading-none ${className}`} style={{
-      ...at(box), ...FONTS[t.font ?? ""], fontSize: u(t.size * k), color: rgba(t.c), justifyContent: across, alignItems: down,
+      ...at(box), ...cssFont(t.font ?? ""), fontSize: u(t.size * k), color: rgba(t.c), justifyContent: across, alignItems: down,
       textAlign: t.ha === 1 ? "left" : t.ha === 4 ? "right" : "center",
       ...(ow > 0 && oc ? { paintOrder: "stroke fill", WebkitTextStroke: `${(ow * 1.3).toFixed(2)}em ${rgba(oc)}` } : {}), ...style,
     }}>

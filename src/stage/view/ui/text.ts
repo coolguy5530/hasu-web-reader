@@ -2,6 +2,7 @@
  * TextMeshPro's layout (com.unity.textmeshpro 3.0.7, TMPro_UGUI_Private.cs), as far as the game's screens use it: numbers written with
  * pictures (sprite assets), and lines of words in a font.
  */
+import { RODIN, SCREEN_FONTS } from "../../fonts";
 import * as THREE from "three";
 import type { ScreenJson, TextDef } from "./data";
 
@@ -82,22 +83,14 @@ export function layoutDigits(t: TextDef, chars: Char[], w: number, h: number, pi
   };
 }
 
-/** The fonts the scenes name, as the web's. Rodin isn't to be had: Noto Sans JP stands in for it. */
-const FONTS: Record<string, string> = {
-  "NotoSansJP-Medium SDF": "500 {}px 'Noto Sans JP', sans-serif",
-  "NotoSansJP-Bold SDF": "700 {}px 'Noto Sans JP', sans-serif",
-  "Poppins-Regular SDF": "400 {}px Poppins, 'Noto Sans JP', sans-serif",
-  "Poppins-SemiBold SDF": "600 {}px Poppins, 'Noto Sans JP', sans-serif",
-  "MochiyPopPOne-Regular SDF": "400 {}px 'Mochiy Pop P One', 'Noto Sans JP', sans-serif",
-  "FOT-RODINPRO-B SDF": "700 {}px 'Noto Sans JP', sans-serif",
-  "FOT-RODINPRO-EB SDF": "800 {}px 'Noto Sans JP', sans-serif",
-};
+/** a text's font as the canvas's, from fonts.ts's table of the scenes' fonts; bold (FontStyles.Bold) at 700 */
 const fontOf = (t: TextDef, size: number) => {
-  const f = FONTS[t.font];
+  const f = SCREEN_FONTS[t.font];
   if (!f) throw new Error(`the font ${t.font} has no web font yet`);
-  return (t.st & 1 ? f.replace(/^\d+/, "700") : f).replace("{}", String(size));
+  return `${t.st & 1 ? 700 : f.weight} ${size}px ${f.family}`;
 };
-export const WEB_FONTS = ["500 20px 'Noto Sans JP'", "700 20px 'Noto Sans JP'", "800 20px 'Noto Sans JP'", "400 20px Poppins", "400 20px 'Mochiy Pop P One'"];
+export const WEB_FONTS = ["500 20px 'Noto Sans JP'", "700 20px 'Noto Sans JP'", "800 20px 'Noto Sans JP'", "400 20px Poppins", "400 20px 'Mochiy Pop P One'",
+  `700 20px '${RODIN}'`, `800 20px '${RODIN}'`];
 
 let pen: CanvasRenderingContext2D | null = null;
 const measure = () => (pen ??= document.createElement("canvas").getContext("2d")!);

@@ -111,7 +111,8 @@ class Exporter:
                     return None
                 if o.type.name == "Sprite":
                     return {"sp": self.sprite(o)}
-                if o.assets_file is self.af and o.type.name not in ("Material", "Texture2D"):
+                # (a legacy Text's Font is an asset like a Material: named, not a node)
+                if o.assets_file is self.af and o.type.name not in ("Material", "Texture2D", "Font"):
                     go = self.s.game_object(o)
                     return {"n": self.index[go]} if go in self.index else {"x": f"{self.s.cls(o)} off the tree"}
                 c = self.s.cls(o)
