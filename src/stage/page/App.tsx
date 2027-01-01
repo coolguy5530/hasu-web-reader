@@ -348,6 +348,11 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  *  stages have QuestRank 1..8 in id order (MusicLearningQuestStages, 2026-12-25), which is their order here */
 const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III.", "EX IV."];
 
+/** the setup's look: the game's LIVE準備 window (the default) or the page's own layout, kept on this device (the user's ask, 2026-12-31) */
+const LOOK = "idol-stage:setup-look";
+const gameLook = () => localStorage.getItem(LOOK) !== "site";
+const setGameLook = (on: boolean) => (on ? localStorage.removeItem(LOOK) : localStorage.setItem(LOOK, "site"));
+
 function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onNote }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
   onPlay: (l: Opened) => void; onNote: (note: Note | null) => void;
@@ -367,13 +372,15 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const mine = decks.find((d) => d.id === chosenDeck(song.term)) ?? decks[0];
   // the BEST LOVE時 tab: the deck of this stage's best LOVE here (bestDeck), shown and played as a lent deck is (a change makes a copy)
   const [tab, setTab] = useState<"mine" | "best">("mine");
+  // the game's LIVE準備 window, or the page's own setup (the settings' switch, kept on this device)
+  const [game, setGame] = useState(gameLook);
   // (one object while it's the same deck: DeckPanel drops a deck that's coming when the one on show changes)
   const bestRaw = JSON.stringify(bestDeck(stage.id) ?? null);
   const bestNamed = useMemo((): NamedDeck | null => {
     const b = JSON.parse(bestRaw) as BestDeck | null;
     return b && b.term === song.term ? { id: `best-${stage.id}`, name: en("BEST LOVE時"), term: b.term, ace: b.ace, slots: b.slots, lent: true } : null;
   }, [bestRaw, stage.id, song.term]);
-  const deck = tab === "best" && bestNamed ? bestNamed : mine;
+  const deck = game && tab === "best" && bestNamed ? bestNamed : mine;
   const support = supportCard();
   const lentCard = support ? lib.cards.cards.find((c) => c.id === support) : undefined;
   // the Grand Prix the service runs now: counted runs for the rankings, and rehearsals it sees for the stages they open
@@ -500,12 +507,117 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const icons = stage.sections.map((_, i, all) => lib.sections.sections[all[i === song.fever - 1 ? 0 : i < song.fever - 1 ? i + 1 : i]]?.icon ?? 0);
   // the window's LIVE開始 opens the friend card's page, where a rehearsal stays open once the day's counted plays are used
   const blocked = !!wrong || starting === "busy" || deckComing;
+  const facts = (
+    <>
+      <dl className="mt-4">
+        <Fact label="Stage"><Words ja={live.place} /></Fact>
+        <Fact label={stage.scores.length > 1 ? "Targets" : "Target"}><span className="tabular-nums">{stage.scores.map((s) => s.toLocaleString("en-US")).join(" / ")}</span></Fact>
+        {best > 0n && <Fact label="Your best"><span className="tabular-nums">{best.toLocaleString("en-US")} LOVE</span></Fact>}
+        {live.text && <Fact label="Stage skill"><Words ja={live.text} className="whitespace-pre-line" /></Fact>}
+        {group.skills && group.skills.length > 0 && <Fact label="Grade skills">{group.skills.map((id, i) => <span key={id}>{i > 0 && ", "}<Words ja={lib.sections.gradeSkills[id]?.name ?? ""} /></span>)}</Fact>}
+      </dl>
+      <h2 className="mt-4 text-sm font-medium text-muted">Sections</h2>
+      <SectionList texts={stage.sections.map((i) => lib.sections.sections[i].text)} fever={song.fever} />
+    </>
+  );
+  const settings = (
+    <>
+      <label className="flex items-center gap-3 text-sm">
+        <span className="min-w-0 flex-1">Setup as the game’s screen</span>
+        <input type="checkbox" checked={game} onChange={(e) => (setGameLook(e.target.checked), setGame(e.target.checked), setSheet(null))} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
+      </label>
+      <label className="mt-3 flex items-center gap-3 text-sm">
+        <span className="min-w-0 flex-1">Auto-collect hearts at</span>
+        <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
+          {[50, 60, 70, 80, 90, 100].map((v) => <option key={v} value={v}>{v} hearts</option>)}
+        </select>
+      </label>
+      <label className="mt-3 flex items-center gap-3 text-sm">
+        <span className="min-w-0 flex-1">Show subtitles</span>
+        <input type="checkbox" defaultChecked={subtitlesOn()} onChange={(e) => showSubtitles(e.target.checked)} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
+      </label>
+      <p className="mt-1 text-xs text-muted">
+        The cards’ lines, in the card pages’ words: Japanese from{" "}
+        <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Irodori</a> and{" "}
+        <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Link! Like! Love Live! Wiki*</a>, English from{" "}
+        <a href="https://ginkle.top/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">LLLL Voices</a> or AI.
+      </p>
+    </>
+  );
+  const status = (
+    <>
+      <p role="status" className={`min-w-0 flex-1 whitespace-pre-line text-xs text-muted ${wrong === "later" ? "basis-full" : ""}`}>{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR)
+        : wrong === "later" ? <>Not in the game yet when this ran: {notOut.slice(0, 3).map((c, i) => <span key={c.id}>{i > 0 && ", "}<Words ja={c.name} />{CAST_NAMES_EN[c.chara] ? ` (${CAST_NAMES_EN[c.chara]})` : ""}</span>)}{notOut.length > 3 && ` and ${notOut.length - 3} more`}</>
+        : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
+        : refused ? refused : ranked && left === 0 ? "No plays left today. You can still rehearse." : ranked && !gp.player ? "Sign in to play ranked." : ""}</p>
+      {wrong === "later" && (
+        <button type="button" onClick={copyWithout} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-surface px-4 text-sm ${FOCUS}`}>Copy without them</button>
+      )}
+    </>
+  );
+  /** Rehearsal (a Live Grand Prix on now), and Sign in or the live's start */
+  const start = (label: ReactNode, close = () => {}) => (
+    <>
+      {ranked && wrong !== "later" && (
+        <button type="button" disabled={blocked} onClick={() => (close(), void play(false))}
+          className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
+      )}
+      {ranked && !gp.player ? (
+        <button type="button" onClick={() => void startSignIn()} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
+      ) : (
+        <button type="button" disabled={blocked || (ranked && left === 0)} onClick={() => (close(), ranked ? setConfirming(true) : void play())}
+          className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
+          <PlayIcon size={16} aria-hidden /> {label}
+        </button>
+      )}
+    </>
+  );
+  const panel = {
+    lib, term: song.term, from: group.grandPrix?.times[0], saved: decks.filter((d) => !d.lent).length, deck, onLoading: setDeckComing,
+    onChoose: (id: string) => (chooseDeck(song.term, id), redraw((v) => v + 1)),
+    onSave: (d: NamedDeck) => (keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id), setTab("mine")),
+    onDelete: (id: string) => keep(saved.filter((d) => d.id !== id), ""),
+  };
+  const popups = (
+    <>
+      {confirming && series && <StartConfirm stage={stage.name} left={left} plays={series.plays} onClose={() => setConfirming(false)} onYes={() => (setConfirming(false), void play(true))} />}
+      {picking && <SongSheet songs={allowed} song={song} onClose={() => setPicking(false)} onPick={(s) => (onSong(s.id), setPicking(false))} />}
+    </>
+  );
+
+  // the page's own setup (the user's other look): the song and the stage's facts, the deck and the settings, Play at the foot
+  if (!game) {
+    return (
+      <div className="grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
+        <div>
+          <div className="flex items-center gap-4">
+            <img src={jacketUrl(song)} alt="" width={96} height={96} className="h-24 w-24 shrink-0 rounded-md object-cover" />
+            <div className="min-w-0">
+              <p className="text-base font-medium"><Words ja={song.title} /></p>
+              <p className="text-xs text-muted">{CAST_NAMES_EN[song.center]} center, {Math.floor(song.playTime / 60000)}:{String(Math.floor(song.playTime / 1000) % 60).padStart(2, "0")}</p>
+              {allowed.length > 1 && <button type="button" onClick={() => setPicking(true)} className={`mt-2 h-10 rounded-md bg-surface px-3 text-xs ${FOCUS}`}>Change song</button>}
+            </div>
+          </div>
+          {facts}
+        </div>
+        <div>
+          <h2 className="mb-2 text-sm font-medium text-muted">Deck</h2>
+          <DeckPanel {...panel} decks={decks} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))} />
+          <div className="mt-4 border-t border-line pt-4">{settings}</div>
+        </div>
+        <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
+          <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2">
+            {status}
+            {start("Play")}
+          </div>
+        </div>
+        {popups}
+      </div>
+    );
+  }
   return (
     <div>
-      <DeckPanel lib={lib} term={song.term} from={group.grandPrix?.times[0]} decks={deck === bestNamed ? [bestNamed] : decks} saved={decks.filter((d) => !d.lent).length} deck={deck}
-        onChoose={(id) => (chooseDeck(song.term, id), redraw((v) => v + 1))}
-        onSave={(d) => (keep(saved.some((x) => x.id === d.id) ? saved.map((x) => (x.id === d.id ? d : x)) : [...saved, d], d.id), setTab("mine"))}
-        onDelete={(id) => keep(saved.filter((d) => d.id !== id), "")} onLoading={setDeckComing}
+      <DeckPanel {...panel} decks={deck === bestNamed ? [bestNamed] : decks}
         frame={(parts) => (
           <SetupWindow {...parts} venue={{ name: live.place, bg: live.bg, voltageStep: live.voltageStep, mentalStep: live.mentalStep }} sectionIcons={icons}
             song={{ jacket: jacketUrl(song), title: <Words ja={song.title} />, fixed: allowed.length === 1,
@@ -513,70 +625,20 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
             onSong={allowed.length > 1 ? () => setPicking(true) : undefined} onHint={() => setSheet("hint")} onSettings={() => setSheet("settings")}
             tab={deck === bestNamed ? "best" : "mine"} onTab={setTab} noBest={!bestNamed} onStart={() => setSheet("friend")} startDisabled={blocked} />
         )} />
-      <div className="mx-auto mt-2 flex max-w-[560px] flex-wrap items-center gap-x-3 gap-y-2 px-1">
-          <p role="status" className={`min-w-0 flex-1 whitespace-pre-line text-xs text-muted ${wrong === "later" ? "basis-full" : ""}`}>{starting === "failed" ? "The live didn’t load. Try again." : wrong === "dr" ? en(NO_DR)
-            : wrong === "later" ? <>Not in the game yet when this ran: {notOut.slice(0, 3).map((c, i) => <span key={c.id}>{i > 0 && ", "}<Words ja={c.name} />{CAST_NAMES_EN[c.chara] ? ` (${CAST_NAMES_EN[c.chara]})` : ""}</span>)}{notOut.length > 3 && ` and ${notOut.length - 3} more`}</>
-            : wrong === "locked" && shut ? lockedText(shut) : wrong ? "Each member needs a main card."
-            : refused ? refused : ranked && left === 0 ? "No plays left today. You can still rehearse." : ranked && !gp.player ? "Sign in to play ranked." : ""}</p>
-          {wrong === "later" && (
-            <button type="button" onClick={copyWithout} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-surface px-4 text-sm ${FOCUS}`}>Copy without them</button>
-          )}
-      </div>
+      <div className="mx-auto mt-2 flex max-w-[560px] flex-wrap items-center gap-x-3 gap-y-2 px-1">{status}</div>
       {sheet === "hint" && (
         <Sheet title={en("詳細・ヒント")} onClose={() => setSheet(null)}>
-          <div className="p-4">
-        <dl className="mt-4">
-          <Fact label="Stage"><Words ja={live.place} /></Fact>
-          <Fact label={stage.scores.length > 1 ? "Targets" : "Target"}><span className="tabular-nums">{stage.scores.map((s) => s.toLocaleString("en-US")).join(" / ")}</span></Fact>
-          {best > 0n && <Fact label="Your best"><span className="tabular-nums">{best.toLocaleString("en-US")} LOVE</span></Fact>}
-          {live.text && <Fact label="Stage skill"><Words ja={live.text} className="whitespace-pre-line" /></Fact>}
-          {group.skills && group.skills.length > 0 && <Fact label="Grade skills">{group.skills.map((id, i) => <span key={id}>{i > 0 && ", "}<Words ja={lib.sections.gradeSkills[id]?.name ?? ""} /></span>)}</Fact>}
-        </dl>
-        <h2 className="mt-4 text-sm font-medium text-muted">Sections</h2>
-        <SectionList texts={stage.sections.map((i) => lib.sections.sections[i].text)} fever={song.fever} />
-          </div>
+          <div className="p-4">{facts}</div>
         </Sheet>
       )}
       {sheet === "settings" && (
         <Sheet title="Settings" onClose={() => setSheet(null)}>
-          <div className="space-y-3 p-4">
-        <label className="flex items-center gap-3 text-sm">
-          <span className="min-w-0 flex-1">Auto-collect hearts at</span>
-          <select defaultValue={switches().collectAt} onChange={(e) => collectFrom(Number(e.target.value))} className={`h-11 rounded-md border border-line bg-surface px-3 text-sm tabular-nums ${FOCUS}`}>
-            {[50, 60, 70, 80, 90, 100].map((v) => <option key={v} value={v}>{v} hearts</option>)}
-          </select>
-        </label>
-        <label className="mt-3 flex items-center gap-3 text-sm">
-          <span className="min-w-0 flex-1">Show subtitles</span>
-          <input type="checkbox" defaultChecked={subtitlesOn()} onChange={(e) => showSubtitles(e.target.checked)} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
-        </label>
-        <p className="mt-1 text-xs text-muted">
-          The cards’ lines, in the card pages’ words: Japanese from{" "}
-          <a href="https://irodori-drop.com/others/lovelive/hasunosora/linklikecard-portal/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Irodori</a> and{" "}
-          <a href="https://wikiwiki.jp/llll_wiki/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">Link! Like! Love Live! Wiki*</a>, English from{" "}
-          <a href="https://ginkle.top/" target="_blank" rel="noreferrer" className="text-action underline underline-offset-2">LLLL Voices</a> or AI.
-        </p>
-          </div>
+          <div className="p-4">{settings}</div>
         </Sheet>
       )}
       {/* the friend card's page the game shows after LIVE開始 (SetFriendCardSelectPage), then the live */}
       {sheet === "friend" && (
-        <Sheet title="Support card" onClose={() => setSheet(null)} foot={(
-          <div className="flex flex-wrap gap-2">
-            {ranked && wrong !== "later" && (
-              <button type="button" disabled={blocked} onClick={() => (setSheet(null), void play(false))}
-                className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
-            )}
-            {ranked && !gp.player ? (
-              <button type="button" onClick={() => void startSignIn()} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
-            ) : (
-              <button type="button" disabled={blocked || (ranked && left === 0)} onClick={() => (setSheet(null), ranked ? setConfirming(true) : void play())}
-                className={`flex h-12 flex-1 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
-                <PlayIcon size={16} aria-hidden /> {en("LIVE開始")}
-              </button>
-            )}
-          </div>
-        )}>
+        <Sheet title="Support card" onClose={() => setSheet(null)} foot={<div className="flex flex-wrap gap-2 [&>button:last-child]:flex-1">{start(en("LIVE開始"), () => setSheet(null))}</div>}>
           <div className="flex items-center gap-3 p-4">
             <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lentCard ? en(lentCard.name) : "none"}`} className={`block w-[84px] shrink-0 rounded-md ${FOCUS}`}>
               {lentCard ? <CardFace card={lentCard} lib={lib} />
@@ -594,8 +656,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
           onPick={(c) => (chooseSupport(c?.id ?? 0), redraw((v) => v + 1), setLending(false))} />
       )}
-      {confirming && series && <StartConfirm stage={stage.name} left={left} plays={series.plays} onClose={() => setConfirming(false)} onYes={() => (setConfirming(false), void play(true))} />}
-      {picking && <SongSheet songs={allowed} song={song} onClose={() => setPicking(false)} onPick={(s) => (onSong(s.id), setPicking(false))} />}
+      {popups}
     </div>
   );
 }
