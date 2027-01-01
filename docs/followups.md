@@ -450,6 +450,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   and keeps only normal y > 0.7, where `floorsUnder` takes |normal y|. Read the deck as Unity's Physics.Raycast does
   against the Unity walk's colliders, not by tuning the normal test.
 
+- **Going down a flight, the follow camera hides her behind the floor she left** (#992) (2026-12-31, from #960, #990):
+  the camera at her head's height sits just above that floor near the landing; teleport doors show it on the 2F
+  hallway's own stairs. With #798's room camera (`CampusBootstrap.Go`'s follow pitch per room).
+
 - **Sachi's line as a talk, and her skirt's seat, in the council room** (#909) (2026-12-30): she sits at the table
   (#903) without her line (the Unity walk's one-line resident talk, a view across the table) or a seat under her skirt
   (`SeatedCloth`).
