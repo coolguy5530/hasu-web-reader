@@ -829,6 +829,7 @@ export class CampusStage {
    * and they've settled, "none" for the field stage's set changing) and everyone put on its floor.
    */
   private useGround({ paths = "now", regrounding = false }: { paths?: "now" | "later" | "none"; regrounding?: boolean } = {}) {
+    if (this.shelf) return; // (kept aside while she's in a room: a piece that came in meanwhile counts once she's back)
     const story = this.story, outdoor = this.outdoor, standing = outdoor?.standsOn ?? false, streamed = paths === "later";
     // (stage 38 without what the reference stands in for, built when it's walked on: not while the story ground's up,
     // whose hides it would take in)
@@ -1273,8 +1274,9 @@ export class CampusStage {
 
   /**
    * The campus kept as she walks into a room from it (CampusShelf; computers only): the place's own parts let go as
-   * unloadPlace lets them go (a talk, a quest's scene, hosts), the campus's moved to the shelf, hidden, not stepped, the
-   * page's light and no reference shadows on anyone meanwhile. Whether there was a campus to keep.
+   * unloadPlace lets them go (a talk, a quest's scene, hosts), the campus's moved to the shelf, hidden, not stepped (its
+   * day kept as it is: the members are lit as in rooms by placeRoom), no reference shadows on anyone meanwhile. Whether
+   * there was a campus to keep.
    */
   private shelveCampus(): boolean {
     const venue = this.venue, room = this.room;
@@ -1287,7 +1289,8 @@ export class CampusStage {
     // (what's still loading for it is called off: it finds the campus gone, as when it's freed)
     this.outdoorLoading?.stop.abort();
     this.outdoorLoading = null;
-    this.daylight?.restore();
+    // (the rooms behind its other doors freed, its doors shut as captured: it's seen through the ways out only)
+    this.outdoorDoors?.shutAll();
     const roots = [room, this.outdoor?.group, this.story?.group, this.field?.group].filter((o): o is THREE.Group => !!o);
     this.shelf = {
       venue, room, daylight: this.daylight, outdoor: this.outdoor, outdoorWorld: this.outdoorWorld, outdoorDoors: this.outdoorDoors,
@@ -1331,6 +1334,9 @@ export class CampusStage {
   /** Back on the kept campus (as loadPlace leaves the campus loaded): its floor, its doors; the day comes back next frame. */
   private unshelveCampus() {
     this.restoreShelf();
+    this.backOnCampus();
+  }
+  private backOnCampus() {
     this.scene.background = new THREE.Color(CAMPUS_BACKGROUND);
     this.place = CAMPUS_PLACE;
     this.applyCrowd();
@@ -1345,10 +1351,11 @@ export class CampusStage {
     this.exits?.dispose();
     this.exits = null;
     if (!this.shelf || !this.roomScene) return;
-    const exits = new CampusExits(this.renderer, this.roomScene, (cam, clip) => this.drawKeptCampus(cam, clip));
+    const exits = new CampusExits(this.renderer, this.roomScene, this.indoor?.meta.lighting ?? "day", (cam, clip) => this.drawKeptCampus(cam, clip));
     if (!exits.any) return exits.dispose();
     this.exits = exits;
     this.ground.add(exits.group);
+    this.exitFrame = this.player ? exits.frameNear(this.player.position) : null;
   }
   /**
    * The kept campus drawn into a way out's picture (campusExits.ts): it alone shown, the room and whoever's in it hidden,
@@ -1357,7 +1364,8 @@ export class CampusStage {
   private drawKeptCampus(camera: THREE.PerspectiveCamera, clip: THREE.Plane) {
     const s = this.shelf, p = this.player, f = this.exitFrame;
     if (!s) return;
-    const all: (THREE.Object3D | undefined)[] = [this.indoor?.group, this.stream?.host, this.exits?.group, ...this.members.flatMap((m) => (m === p ? [] : [m.stand, m.shadow]))];
+    const others = [...this.members, ...this.sceneCast].filter((m) => m !== p);
+    const all: (THREE.Object3D | undefined)[] = [this.indoor?.group, this.stream?.host, this.exits?.group, ...others.flatMap((m) => [m.stand, m.shadow])];
     const hidden = all.filter((o): o is THREE.Object3D => !!o && o.visible);
     for (const o of hidden) o.visible = false;
     for (const [o, shown] of s.shown) o.visible = shown;
@@ -1369,14 +1377,20 @@ export class CampusStage {
       out.updateMatrixWorld(true);
       for (const o of carry) out.add(o);
     }
+    // (the campus's own doors that are the room's ways out stand open onto it: shut, their leaves fill the picture)
+    const ways = this.exits?.ids ?? [];
+    s.outdoorDoors?.lookOpen(ways, true);
     const bg = this.scene.background, planes = this.renderer.clippingPlanes;
     this.scene.background = this.campusBackground;
     this.renderer.clippingPlanes = [clip];
+    RECEIVE.uRefReachN.value = s.reachN; // (its shadows on its story sets, as on the campus)
     try {
       this.renderer.render(this.scene, camera);
     } finally {
       this.renderer.clippingPlanes = planes;
       this.scene.background = bg;
+      RECEIVE.uRefReachN.value = 0;
+      s.outdoorDoors?.lookOpen(ways, false);
       for (const o of carry) this.ground.add(o);
       for (const [o] of s.shown) o.visible = false;
       for (const o of hidden) o.visible = true;
@@ -1414,14 +1428,16 @@ export class CampusStage {
     this.indoor = null;
     this.walkable = this.roomGround = null;
     this.unloadPlace({ keepShelf: true });
-    // (into the campus's space before it's back: it puts everyone on its floor where they stand)
+    // (into the campus's space before it's back, and the room behind its door with its way up: the campus puts everyone
+    // on its floor where they stand)
     p.rebase(f.yaw, new THREE.Vector3(f.x, f.y, f.z));
     this.camYaw += f.yaw;
-    this.unshelveCampus();
+    this.restoreShelf();
     if (!ground || !this.outdoorDoors?.adopt(door, room, ground)) {
       disposeReferenceRoom(room.group);
       ground?.dispose();
     }
+    this.backOnCampus();
     if (this.campusGround) this.walkable = this.outdoorDoors ? this.outdoorDoors.walkable(this.campusGround) : this.campusGround;
     this.exitFrame = null;
     campusLog(`walked out through ${door}`);
@@ -1743,11 +1759,13 @@ export class CampusStage {
   /** The place she's in freed: the campus's venue (and its bloom's targets) or the room, and its floor. */
   private unloadPlace({ keepShelf = false }: { keepShelf?: boolean } = {}) {
     // (a kept campus goes too, as it would have, unless it's what she's going back to)
-    if (this.shelf && !keepShelf) this.restoreShelf();
-    if (this.exits && !this.stream) this.walkable = this.roomGround; // (its own, freed below; the ways out's join frees nothing)
+    // (a reference room's own floor, freed below: not the ways out's join, which frees nothing; with a stream, the stream's)
+    const ownRoom = this.stream ? null : this.roomGround;
     this.exits?.dispose();
     this.exits = null;
+    this.exitFrame = null;
     this.roomGround = null;
+    if (this.shelf && !keepShelf) this.restoreShelf();
     this.talkCam.stop();
     // (a quest's scene goes with its place)
     this.dropQuestScene();
@@ -1811,7 +1829,7 @@ export class CampusStage {
     this.paths = null;
     // (the story ground, stage 38's ground and the buildings' go with the campus; a room's ground with the room; the
     // campus's joined ground frees nothing of its own)
-    const roomGround = this.walkable !== this.stage38Ground && !this.story?.shown ? this.walkable : null;
+    const roomGround = ownRoom ?? (this.walkable !== this.stage38Ground && !this.story?.shown ? this.walkable : null);
     this.story?.dispose();
     this.story = null;
     this.stage38Ground?.dispose();

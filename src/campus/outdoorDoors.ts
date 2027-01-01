@@ -580,6 +580,31 @@ export class OutdoorDoors {
     return true;
   }
 
+  /** Frees every room here and shuts the doors as they were captured (the campus kept aside while she's in a room). */
+  shutAll() {
+    this.wanted = null;
+    for (const id of [...this.rooms.keys()]) this.drop(id);
+    this.dressDoors(performance.now());
+  }
+
+  /**
+   * Shows doors open, or as captured, for one picture (the kept campus seen out of a room's ways out: those doors stand
+   * open onto it, campusExits.ts): their leaves, panel and pane; no room of theirs is drawn.
+   */
+  lookOpen(ids: readonly string[], open: boolean) {
+    for (const d of this.doors) {
+      if (!ids.includes(d.p.id)) continue;
+      if (!d.swings) this.dressDoor(d);
+      const k = open ? 1 : 0;
+      for (const [leaf, at] of d.swings ?? []) { leaf.matrix.copy(at(k)); leaf.updateMatrixWorld(true); }
+      d.prism?.userData.setAjar(k);
+      if (d.prism) d.prism.visible = open;
+      if (d.back) d.back.visible = d.backShown && !open;
+      if (d.pane) d.pane.visible = d.paneShown && !open;
+      (d.mark?.userData.portal as PortalLook | undefined)?.clear();
+    }
+  }
+
   // ---- drawing ------------------------------------------------------------------------------------------------------
   /** Draws what's behind every open doorway in view, for the next picture of the campus with this camera. */
   renderPortals(camera: THREE.PerspectiveCamera) {

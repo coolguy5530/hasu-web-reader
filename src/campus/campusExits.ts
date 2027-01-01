@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { Ground, type JoinFilter } from "./ground.ts";
 import { createPortalRenderer, swung, type Portal, type PortalLook } from "./portals.ts";
 import { roomFrame } from "./doorRamp.ts";
-import { REF_TO_WALK } from "./referenceSpace.ts";
+import { toWalk } from "./referenceSpace.ts";
 import { DOOR_SPECS, OUTDOOR_PORTALS, SCENE_VARIANTS, localToSuite, makeOutdoorPortalTransform, type Frame, type OutdoorPortal } from "./suiteLayout.ts";
 
 /**
@@ -36,7 +36,12 @@ interface Exit {
   leaf: THREE.Mesh;
   sill: Ground;
   openSince: number;
+  /** The way out as the portal renderer takes it (its camera carried out onto the campus). */
+  portal: Portal;
 }
+
+/** The sky in the ways out not drawn (all but the nearest: the reference's maxOutdoor), by the room's light (its SKY). */
+const SKY: Record<string, number> = { day: 0xb8d8ee, evening: 0xe8b58a, night: 0x1d2d4e };
 
 export class CampusExits {
   private exits: Exit[] = [];
@@ -47,9 +52,13 @@ export class CampusExits {
   /** Draws the campus into a doorway's picture with this camera (in the walk's space), clipped at the door plane. */
   private drawCampus: (camera: THREE.PerspectiveCamera, clip: THREE.Plane) => void;
 
-  /** `sceneId`: the room she's in (a light version counts as its room). */
-  constructor(renderer: THREE.WebGLRenderer, sceneId: string, drawCampus: (camera: THREE.PerspectiveCamera, clip: THREE.Plane) => void) {
+  /** The room's light (its manifest's): the sky in the ways out not drawn. */
+  private sky: number;
+
+  /** `sceneId`: the room she's in (a light version counts as its room), `lighting` its light. */
+  constructor(renderer: THREE.WebGLRenderer, sceneId: string, lighting: string, drawCampus: (camera: THREE.PerspectiveCamera, clip: THREE.Plane) => void) {
     this.drawCampus = drawCampus;
+    this.sky = SKY[lighting] ?? SKY.day;
     this.portals = createPortalRenderer({ renderer, quality: "mid" });
     this.group.name = "campus-exits";
     const t = performance.now();
@@ -73,13 +82,23 @@ export class CampusExits {
       strip.rotation.y = i.out + Math.PI;
       const sill = new Ground(strip, null);
       strip.geometry.dispose();
-      this.exits.push({ p, frame: roomFrame(p), at, out: i.out, half: w / 2, height: h, mark, leaf, sill, openSince: t });
+      const f = roomFrame(p), nO = makeOutdoorPortalTransform(p).nO, door = toWalk(p.outdoor.at[0], p.outdoor.y, p.outdoor.at[1]);
+      const portal: Portal = {
+        id: p.id, mark, targetIsOutdoor: true, turn: f.yaw, inset: 0.05,
+        toTarget: (x, y, z) => { const o = localToSuite(f, x, y, z); return [o.x, o.y, o.z]; },
+        // (the door plane on the campus, the heading out onto it)
+        clip: { at: [door.x, door.y, door.z], into: [nO[0], nO[1]] },
+        renderTarget: (cam, _rt, plane) => this.drawCampus(cam, plane),
+      };
+      this.exits.push({ p, frame: f, at, out: i.out, half: w / 2, height: h, mark, leaf, sill, openSince: t, portal });
     }
     this.group.updateMatrixWorld(true);
   }
 
   /** Whether a door of the room is one of its ways out onto the campus, open: she walks out by it, no E. */
   isOpen(id: string): boolean { return this.exits.some((e) => e.p.id === id); }
+  /** The room's ways out, by their doors' ids (the campus's doors they are). */
+  get ids(): string[] { return this.exits.map((e) => e.p.id); }
   /** Whether the room has any way out onto the campus. */
   get any(): boolean { return this.exits.length > 0; }
 
@@ -131,21 +150,18 @@ export class CampusExits {
     return this.exits.find((e) => e.p.id === id)?.frame ?? null;
   }
 
-  /** Draws the campus into every way out in view, for the next picture of the room with this camera. */
+  /**
+   * Draws the campus into the way out nearest the camera (the whole campus is drawn for it: one a frame, as the
+   * reference's maxOutdoor), the others the room's sky, for the next picture of the room with this camera.
+   */
   renderPortals(camera: THREE.PerspectiveCamera) {
-    const list: Portal[] = [];
-    for (const e of this.exits) {
-      const f = e.frame, nO = makeOutdoorPortalTransform(e.p).nO, o = e.p.outdoor;
-      list.push({
-        id: e.p.id, mark: e.mark, targetIsOutdoor: true, turn: f.yaw, inset: 0.05,
-        toTarget: (x, y, z) => { const w = localToSuite(f, x, y, z); return [w.x, w.y, w.z]; },
-        // (the door plane on the campus, the heading out onto it: the walk's space is the reference's moved)
-        clip: { at: [o.at[0] + REF_TO_WALK.x, o.y + REF_TO_WALK.y, o.at[1] + REF_TO_WALK.z], into: [nO[0], nO[1]] },
-        renderTarget: (cam, _rt, plane) => this.drawCampus(cam, plane),
-      });
-    }
-    return this.portals.renderPortals({ hostCamera: camera, portals: list });
+    const eye = camera.getWorldPosition(this.eye);
+    let near: Exit | null = null;
+    for (const e of this.exits) if (!near || eye.distanceToSquared(e.at) < eye.distanceToSquared(near.at)) near = e;
+    for (const e of this.exits) if (e !== near) (e.mark.userData.portal as PortalLook).setFlat(this.sky);
+    return this.portals.renderPortals({ hostCamera: camera, portals: near ? [near.portal] : [] });
   }
+  private eye = new THREE.Vector3();
 
   /** Frees the marks, leaves, sills and the picture's target. */
   dispose() {
