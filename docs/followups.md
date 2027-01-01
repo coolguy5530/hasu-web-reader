@@ -470,8 +470,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the floor; older than #997's measure. Likely the motions being baked on Kaho's skeleton, as with her walk's hovering
   planted foot (`docs/campus.md`, "The planted foot"); she has no run of her own in the story.
 
-- **The campus changes look three times in its first seconds** (#1014) (2026-12-31, same visit): stage 38's set, then the
-  story ground (a building with rows of black squares), then the reference's campus, each a visible pop.
 - **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
   stood inside the hedge strip between two paths: her floor and walls are stage 38's, the hedges drawn the reference's
   (debug mode H shows the collision).
