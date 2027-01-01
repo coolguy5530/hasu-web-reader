@@ -104,6 +104,14 @@ export class ReferenceShadows {
     this.far = shadowTarget(coarse ? FAR_SIZE.coarse : FAR_SIZE.fine);
     this.scene.matrixWorldAutoUpdate = false;
     this.collect();
+    // (made and cleared now, before they're bound: until a map is first drawn three binds a colour stand-in for its depth
+    // texture, and every draw that reads it as a sampler2DShadow fails; receivers draw while the warm-up compiles, #1015)
+    const was = renderer.getRenderTarget();
+    for (const t of [this.near, this.far]) {
+      renderer.setRenderTarget(t);
+      renderer.clear();
+    }
+    renderer.setRenderTarget(was);
     shared.uNear.value = this.near.depthTexture;
     shared.uFar.value = this.far.depthTexture;
     // (until each is drawn its matrix puts every point outside it: in the sun; one matrix each from here)
