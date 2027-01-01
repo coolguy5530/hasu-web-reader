@@ -16,7 +16,7 @@ window.__renderCostumeThumbs = async ({ slot = 1031, t = 900, ids = null, receiv
   const stage = window.__liveStage;
   if (!stage) throw new Error("no __liveStage: open a live first");
   // each frame as playing: paused, a jump or a costume's first frame would start the stage's own cloth run-in
-  // (LiveStage PREROLL_S, drawn only when done) instead of the reset the run-up below starts from
+  // (LiveCast PREROLL_S, drawn only when done) instead of the reset the run-up below starts from
   const draw = (at) => {
     stage.playback.playing = true;
     stage.update(at);

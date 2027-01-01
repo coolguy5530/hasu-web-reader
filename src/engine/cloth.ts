@@ -242,7 +242,7 @@ export interface CostumeCloth {
   dispose(): void;
   /**
    * The local poses of the nodes it moves (cloth bones, spring bones, RotationConstraints' nodes) as the costume was
-   * built, at rest (copies): for a copy of a posed rig that has no cloth of its own (LiveStage.cloneRig).
+   * built, at rest (copies): for a copy of a posed rig that has no cloth of its own (LiveCast.cloneRig).
    */
   restPose(): ClothRestPose;
   /**
