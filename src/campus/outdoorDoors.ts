@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Ground, type JoinFilter } from "./ground";
-import { createPortalRenderer, INSET, swung, type Portal, type PortalLook } from "./portals";
+import { createPortalRenderer, drawWithExtras, INSET, swung, type Portal, type PortalLook } from "./portals";
 import { disposeReferenceRoom, loadReferenceRoom, sizeRoomTextures, type LoadedRoom, type RoomManifest, type RoomMeta } from "./referenceRoom";
 import { REF_TO_WALK } from "./referenceSpace";
 import { HORIZON, byUrgency, roomBytes, share, speedometer, urgency, type Want } from "./roomScheduler";
@@ -617,20 +617,18 @@ export class OutdoorDoors {
   }
   /** Draws a door's room for renderPortals: clipped behind its door plane, with the doorway's reveal and her. */
   private drawBehind(d: OutDoor, r: OutRoom, camera: THREE.PerspectiveCamera, plane: THREE.Plane) {
-    const scene = r.scene!, extras = this.extras().map((o) => [o, o.parent] as const);
+    const scene = r.scene!;
     r.clip[0] = plane;
     if (d.reveal) {
       d.reveal.matrix.copy(d.mark!.matrixWorld);
       scene.add(d.reveal);
       d.reveal.updateMatrixWorld(true);
     }
-    for (const [o] of extras) scene.attach(o);
     try {
-      this.renderer.render(scene, camera);
+      drawWithExtras(scene, this.extras(), () => this.renderer.render(scene, camera));
     } finally {
       r.clip[0] = NO_CLIP;
       d.reveal?.removeFromParent();
-      for (const [o, parent] of extras) parent?.attach(o);
     }
   }
 

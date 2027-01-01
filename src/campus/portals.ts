@@ -200,6 +200,29 @@ export interface Portal {
   clip?: { at: [number, number, number]; into: [number, number] };
 }
 
+/**
+ * Calls `draw` with `extras` (her stand and shadow, from the host space) moved into `scene` where they stand, then puts
+ * each back in its parent with the position, rotation, scale and matrix it had. Not attach() back: that rebuilds them
+ * from a matrix every frame, and a turn of more than 90° comes back as the Euler (π, π − yaw, π) (she flipped round
+ * every frame by an open doorway while member.ts set only rotation.y).
+ */
+export function drawWithExtras(scene: THREE.Object3D, extras: readonly THREE.Object3D[], draw: () => void) {
+  const kept = extras.map((o) => ({ o, parent: o.parent, position: o.position.clone(), rotation: o.rotation.clone(), scale: o.scale.clone(), matrix: o.matrix.clone() }));
+  for (const o of extras) scene.attach(o);
+  try {
+    draw();
+  } finally {
+    for (const { o, parent, position, rotation, scale, matrix } of kept) {
+      if (parent) parent.add(o);
+      else o.removeFromParent();
+      o.position.copy(position);
+      o.rotation.copy(rotation);
+      o.scale.copy(scale);
+      o.matrix.copy(matrix);
+    }
+  }
+}
+
 export type PortalRenderer = ReturnType<typeof createPortalRenderer>;
 
 /**

@@ -556,7 +556,8 @@ export class CampusMember {
     let d = this.wantYaw - this.yaw;
     d = Math.atan2(Math.sin(d), Math.cos(d));
     this.yaw += d * Math.min(1, TURN_RATE * dt);
-    this.stand.rotation.y = this.yaw;
+    // (the whole turn, not rotation.y alone: her stand rebuilt from a matrix holds a turn past 90° as (π, π − yaw, π))
+    this.stand.rotation.set(0, this.yaw, 0);
     const walk = this.walkSpeed, run = this.runSpeed;
     const v = this.wantSpeed;
     // target weights: idle → walk up to the walk's speed, walk → run up to the run's; standing while a talk's motion is
@@ -706,7 +707,7 @@ export class CampusMember {
     this.model.position.y = this.modelRest.y;
     this.stand.position.copy(p);
     this.yaw = this.wantYaw = yaw;
-    this.stand.rotation.y = yaw;
+    this.stand.rotation.set(0, yaw, 0);
     this.stand.updateMatrixWorld(true);
     this.cloth?.reset();
   }
@@ -720,7 +721,7 @@ export class CampusMember {
     this.stand.position.applyQuaternion(rot).add(move);
     this.yaw += turn;
     this.wantYaw += turn;
-    this.stand.rotation.y = this.yaw;
+    this.stand.rotation.set(0, this.yaw, 0);
     this.stand.updateMatrixWorld(true);
     this.cloth?.rebase(rot, move);
   }
@@ -728,7 +729,7 @@ export class CampusMember {
   standAt(p: THREE.Vector3, yaw: number) {
     this.stand.position.copy(p);
     this.yaw = this.wantYaw = yaw;
-    this.stand.rotation.y = yaw;
+    this.stand.rotation.set(0, yaw, 0);
   }
 
 
