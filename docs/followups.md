@@ -16,6 +16,9 @@ Other sessions have these. Check before starting something that overlaps.
   sign-in, server-replayed runs, daily leaderboards. Phases 0–5 done 2026-12-27 (research and approvals, data and assets, offline
   rehearsals, the run record and its replay, the service `hasu-gp`, the page's banner, runs and rankings); a preview runs on the beta
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
+- **School Idol Stage: Unity's particle noise, not an approximation** (#1005) (2026-12-31): `src/live/particles.ts` approximates
+  Unity's noise module (value noise, no damping); the routine could be recovered from the engine binary as its Slerp was. Approved
+  as it is for now (data-not-from-the-dump).
 - **School Idol Stage's screen-space UI particles ignore 3D rotation** (#625) (2026-12-26, from #621): `screen.ts` draws them
   turned about z only, while its world-placed ones tumble since #505 / #615.
 - **School Idol Stage: where a tiled SpriteRenderer starts its tiles** (#676) (2026-12-27, from #673): `pictures.ts` `tiled()` repeats
