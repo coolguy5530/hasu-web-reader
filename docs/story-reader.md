@@ -243,6 +243,11 @@ differ, and scales the hips translation by the ratio of rest hip heights. The ga
 motion on the character's own Avatar, and root motion scales with body size; without the scaling,
 Kozue stood 10.5 cm too low. With it, every character's hands, feet and head land within about
 1 cm of a per-character solve (bone rotations carry over by name almost exactly).
+Every node of the costume's skeleton takes its track, not only the skin's joints: glTF leaves a bone no vertex is
+weighted to out of the joints, and GLTFLoader makes it a plain node. On 39 of the 475 costumes (2027-01-01) that's the
+knees (`<Chr>DeA_LLeg`, `RLeg`) and on most of those the eyes; until then their tracks were dropped, so those costumes'
+knees never bent in any motion (Ceras's `3d_costume_1006105201` walking: feet floating up to 7.5 cm, where the clip
+keeps the lower toe at 2.3–3.0 cm).
 
 All motion GLBs in the store are exported from the raw data by `scripts/export_motions.py`
 (see "Converting motions" below). Don't use hamproductions' older motion files as a reference.
