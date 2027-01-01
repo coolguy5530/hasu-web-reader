@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { GAME_ROOM_DOORS, campusDoors, councilDoors, doorAt, doorPrompt, english, roomDoorsIn } from "./doors.ts";
+import { GAME_ROOM_DOORS, campusDoors, councilDoors, doorAt, doorPrompt, english, roomDoorsIn, roomEntry } from "./doors.ts";
 import { CAMPUS, isPlace, placeOf } from "./places.ts";
 
 const MANIFEST = `${homedir()}/.cache/hasu-campus/site-mirror-backup/site/preview/transitions/scene/interiors/manifest.json`;
@@ -45,6 +45,20 @@ test("every room's doors lead to places, arriving inside them", { skip }, () => 
   const stair = roomDoorsIn(m, "dorm_stair").find((d) => d.id === "L14_stair");
   assert.equal(stair.to, "dorm_corridor_day");
   near(stair.arrive.y, 0, 0.1);
+});
+
+test("a room reached without a door: just inside its door facing in; corridors and halls at their spawn (#1024)", { skip }, () => {
+  // the club room: the 2F hallway door's arrival (x 1.81, 1.2 m in from the door at 3.01), facing in (−x), not the
+  // spawn's view across the room towards its glass cabinet
+  const club = roomEntry(m, "clubroom_default");
+  near(club.x, 1.81, 0.01); near(club.z, 4.59, 0.01); near(Math.sin(club.yaw), -1);
+  assert.deepEqual(roomEntry(m, "clubroom_daylight"), club);
+  // a member's room: her corridor door's, facing in (+x)
+  const kaho = roomEntry(m, "dorm_room_kaho");
+  near(kaho.x, -2.37, 0.01); near(Math.sin(kaho.yaw), 1);
+  // a classroom's two doors, both off its corridor: the one nearer its spawn (the front)
+  near(roomEntry(m, "classroom_day").x, -5.5, 0.01);
+  for (const s of ["hallway_2f", "dorm_corridor_day", "school_foyer", "lounge_day", "club_1f"]) assert.equal(roomEntry(m, s), null, s);
 });
 
 test("the door she's at: the nearest within its radius, and within 1.5 m up or down", { skip }, () => {

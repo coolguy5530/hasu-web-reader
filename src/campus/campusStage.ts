@@ -44,7 +44,7 @@ import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
 import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from "./places";
-import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, type Door } from "./doors";
+import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, roomEntry, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, makeOutdoorPortalTransform, roomDoors, type RoomDoor } from "./suiteLayout";
 import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom";
 import { SuiteStream, type Switch } from "./suiteStream";
@@ -348,6 +348,8 @@ export class CampusStage {
   roomScene: string | null = null;
   /** The reference room she's in, as loaded (null on the campus). */
   private indoor: LoadedRoom | null = null;
+  /** Where she arrives in it from the Places list or a link, where not at its spawn (loadPlace, doors.ts roomEntry). */
+  private roomEntry: Arrival | null = null;
   /** The game place she's in (a stage scene or a story set, port plan item 22), and a stage's venue drawn still. */
   private gameRoom: THREE.Group | null = null;
   private still: LiveVenue | null = null;
@@ -1690,13 +1692,18 @@ export class CampusStage {
     }
     if (place.kind === "stage" || place.kind === "storySet" || place.kind === "council") return this.loadGamePlace(place);
     const room = await loadReferenceRoom(this.loader, id!);
-    const manifest = this.seamless ? await roomManifest() : null;
+    const all = await roomManifest();
+    const manifest = this.seamless ? all : null;
     if (this.disposed) {
       disposeReferenceRoom(room.group);
       return;
     }
     dressRoom(room);
     this.placeRoom(place, room, new Ground(room.group, null), manifest);
+    // (where the camera stops only at what's drawn towards it, as the Unity walk's rooms: just inside a door, facing in;
+    // the music halls, the Unity walk's stage places, at the reference's spawn)
+    const entry = camerasSideOnly(place) ? roomEntry(all, id!) : null;
+    this.roomEntry = entry && { at: new THREE.Vector3(entry.x, entry.y, entry.z), yaw: entry.yaw };
   }
 
   /**
@@ -1876,6 +1883,7 @@ export class CampusStage {
       disposeReferenceRoom(this.indoor.group);
       this.indoor = null;
     }
+    this.roomEntry = null;
     if (this.sachi) {
       const sachi = this.sachi;
       this.members = this.members.filter((m) => m !== sachi);
@@ -1919,12 +1927,16 @@ export class CampusStage {
     this.wardrobe = null;
   }
 
-  /** She arrives where `at` says, else where she left the campus (on it), else at the room's own spawn. */
+  /**
+   * She arrives where `at` says, else where she left the campus (on it), else at the room's entry (just inside a door),
+   * else at its own spawn.
+   */
   private arrive(at?: Arrival) {
     const p = this.player;
     if (!p) return;
     let to = at;
     if (!to && this.place === CAMPUS_PLACE) to = this.returnAt ?? undefined;
+    if (!to && this.indoor) to = this.roomEntry ?? undefined;
     if (!to && this.indoor) {
       const { meta } = this.indoor;
       const [x, eye, z] = meta.spawn.pos;
