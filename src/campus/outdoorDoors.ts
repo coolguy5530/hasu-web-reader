@@ -546,6 +546,40 @@ export class OutdoorDoors {
     return this.camDoors.filter(({ door }) => this.outO(door, head.x, head.z) > 0).map(({ it }) => it);
   }
 
+  /**
+   * Takes a room back as the room behind door `id` (walked out of it onto the campus, campusExits.ts): placed where the
+   * door puts it, its floor with it, shown in the doorway at once, open as she left it. Whether it's taken (not: it's not
+   * the room that door leads to now; the caller frees it).
+   */
+  adopt(id: string, loaded: LoadedRoom, ground: Ground): boolean {
+    const d = this.doors.find((x) => x.p.id === id);
+    if (!d || this.disposed || this.roomOf(d) !== loaded.meta.id) return false;
+    this.drop(loaded.meta.id);
+    const f = this.frameOf(d), maxTex = this.maxTex;
+    const room: OutRoom = {
+      id: loaded.meta.id, meta: loaded.meta, state: "ready", loaded, ground, scene: new THREE.Scene(), clip: [NO_CLIP], frame: f, maxTex,
+      bytes: roomBytes(loaded.meta as Parameters<typeof roomBytes>[0], maxTex), abort: new AbortController(),
+    };
+    sizeRoomTextures(loaded.group, maxTex);
+    ground.place(f.x, f.y, f.z, f.yaw);
+    ground.setAccept(this.acceptRoom(room));
+    loaded.group.position.set(f.x, f.y, f.z);
+    loaded.group.rotation.set(0, f.yaw, 0);
+    loaded.group.updateMatrixWorld(true);
+    loaded.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh) for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.clippingPlanes = room.clip;
+      if ((o as THREE.Light).isLight) o.visible = true; // (a building's rooms lit by one of them: its own lamps again)
+    });
+    room.scene!.background = loaded.background;
+    room.scene!.add(loaded.group);
+    this.rooms.set(room.id, room);
+    for (const x of this.doors) if (this.roomOf(x) === room.id) x.openSince = -Infinity; // (it's been open all along)
+    this.joined = null;
+    this.camDoors = null;
+    return true;
+  }
+
   // ---- drawing ------------------------------------------------------------------------------------------------------
   /** Draws what's behind every open doorway in view, for the next picture of the campus with this camera. */
   renderPortals(camera: THREE.PerspectiveCamera) {

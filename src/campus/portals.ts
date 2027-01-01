@@ -51,7 +51,9 @@ float frontDepth(float front,float slack){
 }`;
 const INDOOR_VERT = `${FRONT_VERT}void main(){${FRONT_MAIN}gl_Position=projectionMatrix*doorView;}`;
 // uFlat: a plain linear colour instead of a picture when its alpha is 1.
-const INDOOR_FRAG = `uniform sampler2D uImg;uniform vec2 uSize;uniform vec3 uDoor;uniform vec4 uFlat;
+// uSrgbTarget: 0 = the target holds linear colour (a room drawn by three.js), 1 = colour already encoded for the screen (the
+// campus's programs write theirs so: the walk draws it in gamma space), which the sRGB target encodes once more.
+const INDOOR_FRAG = `uniform sampler2D uImg;uniform vec2 uSize;uniform vec3 uDoor;uniform vec4 uFlat;uniform float uSrgbTarget;
 ${FRONT_FRAG}
 void main(){
  if(vDoorEye.z>0.){ // only what is seen through the opening, not the box behind the wall
@@ -60,7 +62,10 @@ void main(){
  }else if(abs(vDoorEye.x)>uDoor.x*.5||vDoorEye.y<0.||vDoorEye.y>uDoor.y||vDoorEye.z<-uDoor.z)discard; // from behind the wall
  gl_FragDepth=frontDepth(${PULL.toFixed(3)},1.004);
  vec3 c=uFlat.rgb;
- if(uFlat.a<.5)c=clamp(texture2D(uImg,gl_FragCoord.xy/uSize).rgb,0.,1.);
+ if(uFlat.a<.5){
+  c=clamp(texture2D(uImg,gl_FragCoord.xy/uSize).rgb,0.,1.);
+  if(uSrgbTarget>.5)c=mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));
+ }
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;
@@ -169,7 +174,8 @@ export interface PortalLook {
   shows: "live" | "flat" | null;
   readonly live: boolean;
   material: THREE.ShaderMaterial;
-  setLive(target: THREE.WebGLRenderTarget, size: THREE.Vector2): void;
+  /** `srgb`: the target holds colour already encoded for the screen (the campus's). */
+  setLive(target: THREE.WebGLRenderTarget, size: THREE.Vector2, srgb?: boolean): void;
   setFlat(color: THREE.ColorRepresentation): void;
   clear(): void;
 }
@@ -239,7 +245,7 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
   function makePortalMark({ w, h, depth = Math.max(w / 2 + 0.12, 1.12) }: { w: number; h: number; depth?: number }): THREE.Mesh {
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide, blending: THREE.NoBlending, vertexShader: INDOOR_VERT, fragmentShader: INDOOR_FRAG,
-      uniforms: { uImg: { value: null }, uSize: { value: new THREE.Vector2(1, 1) }, uDoor: { value: new THREE.Vector3(w, h, depth) }, uFlat: { value: new THREE.Vector4(0, 0, 0, 0) } },
+      uniforms: { uImg: { value: null }, uSize: { value: new THREE.Vector2(1, 1) }, uDoor: { value: new THREE.Vector3(w, h, depth) }, uFlat: { value: new THREE.Vector4(0, 0, 0, 0) }, uSrgbTarget: { value: 0 } },
     });
     mat.name = "portal-live-indoor";
     const mark = new THREE.Mesh(markGeometry(w, h, depth), mat), u = mat.uniforms;
@@ -247,7 +253,8 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
     mark.visible = false;
     const look: PortalLook = {
       w, h, depth, shows: null, get live() { return this.shows === "live"; }, material: mat,
-      setLive(target, size) {
+      setLive(target, size, srgb = false) {
+        u.uSrgbTarget.value = srgb ? 1 : 0;
         u.uImg.value = target.texture;
         (u.uSize.value as THREE.Vector2).copy(size);
         (u.uFlat.value as THREE.Vector4).w = 0;
@@ -413,7 +420,7 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
     renderer.autoClear = true;
     renderer.setRenderTarget(target);
     portal.renderTarget(cam, target, clipPlane);
-    (portal.mark.userData.portal as PortalLook).setLive(target, buffer);
+    (portal.mark.userData.portal as PortalLook).setLive(target, buffer, !!portal.targetIsOutdoor);
     return rect;
   }
 

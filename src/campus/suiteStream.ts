@@ -877,6 +877,8 @@ export class SuiteStream {
 
   /** The room she's in, as a slot of the suite. */
   get activeSlot() { return this.active; }
+  /** The room she's in's own surfaces (placed at the origin: hers). */
+  get activeGround(): Ground | null { return this.rooms.get(this.active)?.ground ?? null; }
 
   // ---- drawing -----------------------------------------------------------------------------------------------------
   /**
@@ -930,14 +932,14 @@ export class SuiteStream {
 
   // ---- freeing -----------------------------------------------------------------------------------------------------
   /**
-   * Frees every room but the one she's in (the stage's), every room's surfaces (hers too: the stage gave it hers), the
-   * doorways and the picture's target.
+   * Frees every room but the one she's in (the stage's), every room's surfaces (hers too: the stage gave it hers, unless
+   * `keepHers`), the doorways and the picture's target.
    */
-  dispose() {
+  dispose({ keepHers = false }: { keepHers?: boolean } = {}) {
     this.disposed = true;
     for (const r of this.rooms.values()) {
       r.abort.abort();
-      r.ground?.dispose();
+      if (!(keepHers && r.slot === this.active)) r.ground?.dispose(); // (hers, asked for: walked out, hers goes behind its door, outdoorDoors.ts)
       if (r.slot !== this.active && r.loaded) disposeReferenceRoom(r.loaded.group); // (hers stays the stage's)
     }
     this.rooms.clear();
