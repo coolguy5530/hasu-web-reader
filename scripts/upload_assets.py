@@ -11,8 +11,9 @@ Env: HASU_ASSET_CACHE_CONTROL (default "public, max-age=604800": 7 days, safe be
 Stored the way the viewers fetch them (browsers decode both):
 - GLBs Brotli-encoded (quality 11, 16 MB window; glb_brotli.py, #196): an ASTC costume downloads ~21% smaller than as
   gzip. `no-transform`, so nothing re-encodes them.
-- a live's motion, lip and sub-bone chunks, the MV data, the story backgrounds' ASTC, and every JSON and KTX2,
-  gzip-encoded the same way every time (level 9, no timestamp: glb_brotli.gzip_chunk).
+- a live's motion, lip and sub-bone chunks, the MV data, the story backgrounds' ASTC, and every JSON and KTX2 (and on the
+  beta, School Idol Stage's Spine files: .skel 70% smaller, .atlas), gzip-encoded the same way every time (level 9, no
+  timestamp: glb_brotli.gzip_chunk).
 - everything else as it is (voice and SE clips as audio/webm: they're audio-only Opus).
 Both encodings are deterministic, so an unchanged file keeps its MD5: in a folder, files whose MD5 R2 already has aren't
 sent again and don't bump their directory's version. A single file is always sent (as `cp` would; to change its headers).
@@ -60,7 +61,7 @@ def encoded(path: Path, cache_control: str) -> tuple[bytes, dict]:
         if brotli.decompress(out) != data:  # (checked before it goes up: R2 would take bad bytes with a matching MD5)
             raise RuntimeError("Brotli round trip differs")
         return out, {"content_type": ctype, "content_encoding": "br", "cache_control": f"{cache_control}, no-transform"}
-    if stored_gzipped(path) or path.suffix in (".json", ".ktx2"):
+    if stored_gzipped(path) or path.suffix in (".json", ".ktx2", ".skel", ".atlas"):
         return gzip_chunk(data), {"content_type": ctype, "content_encoding": "gzip", "cache_control": cache_control}
     return data, {"content_type": ctype, "cache_control": cache_control}
 
