@@ -180,7 +180,15 @@ class Scene:
                 return i
         t = self.scene["texs"][tid]
         path = self.raw / "tex" / f"{tid}.png"
-        data = path.read_bytes() if path.exists() else png(t["w"], t["h"], self.packs.read(t["file"]))
+        packed = self.packs.read(t["file"]) if not path.exists() and t.get("file") else None
+        if path.exists():
+            data = path.read_bytes()
+        elif packed is not None and t["file"].endswith(".png"):
+            data = packed
+        elif packed is not None and len(packed) == t["w"] * t["h"] * 4:
+            data = png(t["w"], t["h"], packed)  # (its raw RGBA)
+        else:
+            sys.exit(f"make_campus_bgp: no picture for {tid} ({t.get('file')}) in the mirror's scene")
         # (three.js uploads a texture with flipY bottom row first: its picture's top row is at v 1, glTF's at v 0)
         self.textures.append((tid, data, bool(t["flipY"])))
         return len(self.textures) - 1
@@ -192,7 +200,15 @@ class Scene:
 def stage_colour(sc, geo):
     if "pigment" not in geo["attrs"]:
         tones = sc.attr(geo, "tone")
-        return lambda i, n: screen(*(tones[4 * i + k] * light(n)[k] for k in range(3)))
+
+        def toned(i, n):
+            r, g, b, k = tones[4 * i:4 * i + 4]
+            if int(k + 0.5) == 5:
+                # (its glow: lamps, lanterns' paper)
+                return screen(r * 0.95, g * 0.95, b * 0.95)
+            l = light(n)
+            return screen(r * l[0], g * l[1], b * l[2])
+        return toned
     pigment, baked = sc.attr(geo, "pigment"), sc.attr(geo, "baked")
 
     def colour(i, n):
@@ -214,8 +230,13 @@ def set_mesh(sc: Scene, name, group, collides) -> Mesh:
     if not meshes:
         sys.exit(f"make_campus_bgp: no {name} in the mirror's scene")
     mat = meshes[0]["mat"][0]
-    if any(m["mat"][0] != mat for m in meshes):
+    if any(m["mat"] != [mat] for m in meshes):
         sys.exit(f"make_campus_bgp: {name} is drawn with more than one material")
+    # (what this copies: each draw whole, once, where its matrix puts it, its normals by that matrix)
+    for m in meshes:
+        scale = [math.hypot(*m["m"][4 * c:4 * c + 3]) for c in range(3)]
+        if m.get("inst") or m.get("im") or (m.get("dr") or [0, -1])[:2] != [0, -1] or max(scale) - min(scale) > 1e-4:
+            sys.exit(f"make_campus_bgp: {name} is instanced, drawn in part or scaled unevenly (this copies whole draws)")
     out = Mesh(name, group, TEXTURE, sc.texture(mat), collides, PICTURES[mat][2]) if mat in PICTURES else \
         Mesh(name, group, COLOUR, -1, collides)
     flip = out.texture >= 0 and sc.textures[out.texture][2]
