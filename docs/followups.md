@@ -475,8 +475,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 
 - **The campus changes look three times in its first seconds** (#1014) (2026-12-31, same visit): stage 38's set, then the
   story ground (a building with rows of black squares), then the reference's campus, each a visible pop.
-- **Six NaN bounding boxes as the reference's campus streams in** (#1016) (2026-12-31, same visit): which geometries is
-  unchecked.
 - **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
   stood inside the hedge strip between two paths: her floor and walls are stage 38's, the hedges drawn the reference's
   (debug mode H shows the collision).
