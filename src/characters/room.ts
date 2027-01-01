@@ -87,8 +87,9 @@ export const storySetLinkId = (x: StorySet) => x.id.slice("ppadv".length);
  * venues' lightbake materials too, with its root put where its most common prop_show puts it), about the member as the
  * story's characters there: she stands where they do while it's shown (`stand`, their median position) facing 180 as
  * they mostly do, so the set's transform is taken out of hers (position and the whole rotation, in Unity's frame).
+ * `ownSpace`: in the set's own frame instead (its roots at the origin, as prepareRawProp puts them).
  */
-export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<THREE.Group> {
+export async function loadStorySet(loader: GLTFLoader, set: StorySet, { ownSpace = false } = {}): Promise<THREE.Group> {
   const { gltf, loUrl } = await loadSetGltf(loader, assetUrl(`/assets/3d/ppadv/${set.id}/${set.id}.glb`));
   const lightbake = (m: THREE.Material) => import("../live/stageLighting")
     .then((l) => l.propLightbakeMaterial(m, gltf.parser, loadStoryPropLighting), () => null);
@@ -103,6 +104,12 @@ export async function loadStorySet(loader: GLTFLoader, set: StorySet): Promise<T
     gltf.scene.userData.__abortMip0 = abort;
     gltf.scene.userData.__upgradeMip0 = () =>
       upgradeDeferredMip0(gltf, loUrl, { alive, signal: abort.signal }).then(() => catchUpDeferredMip0(gltf, gltf.scene, alive));
+  }
+  // (`ownSpace`: the set's frame as prepareRawProp leaves it, its roots at the origin, not turned about her: the file's own
+  // space for a set whose roots are there; the campus walk's members' rooms, laid out as the reference's own rooms)
+  if (ownSpace) {
+    gltf.scene.name = `set_${set.id}`;
+    return gltf.scene;
   }
   // in her frame: the story's character at `stand` turned 180 about y (Unity's frame), the set's own transform then
   // taken out of hers (the whole rotation: some sets are tipped over, Tsuzuri's house 90° about x)
