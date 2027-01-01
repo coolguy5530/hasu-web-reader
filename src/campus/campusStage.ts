@@ -23,7 +23,7 @@ import { HostVisits, hostFor, hostMember, hostPrompt, hostSpot, hostTalk, hostsI
 import { TalkStaging } from "./talkStaging";
 import { StoryDof } from "../engine/storyDof";
 import { InspixBloom, depthStencilTexture } from "../live/bloom";
-import { Occluders, seeThrough } from "./occluders";
+import { type Occluder, Occluders, seeThrough } from "./occluders";
 import { AudioMixer } from "../AudioMixerSingleton";
 import { QuestScene, lineLifts, linePoses, type SceneActor } from "./quests/sceneStage";
 import type { SceneFrame } from "./quests/sceneFrame";
@@ -2567,24 +2567,30 @@ export class CampusStage {
   private storyDof: StoryDof | null = null;
   private dofTarget: THREE.WebGLRenderTarget | null = null;
 
-  /** What the story's cameras see that the walk doesn't walk into, on the campus: stage 38's, the story ground's leaves, the cherry trees. */
-  private occluders(): Occluders[] {
+  /**
+   * What the story's cameras see that the walk doesn't walk into, on the campus: stage 38's, the story ground's leaves, the
+   * cherry trees, the reference's trees.
+   */
+  private occluders(): Occluder[] {
     if (this.place !== CAMPUS_PLACE) return [];
     const now = performance.now();
     // (the same through a talk's start: its turn tests ask thousands of times)
     if (this.occluding && now - this.occluding.at < 200) return this.occluding.list;
-    const list = [this.stage38Occluders, this.story?.occluders ?? null, this.daylight?.blossomOccluders ?? null].filter((o): o is Occluders => o !== null);
+    const list = [this.stage38Occluders, this.story?.occluders ?? null, this.daylight?.blossomOccluders ?? null, this.outdoor?.treeOccluders ?? null]
+      .filter((o): o is Occluder => o !== null);
     this.occluding = { at: now, list };
     return list;
   }
-  private occluding: { at: number; list: Occluders[] } | null = null;
+  private occluding: { at: number; list: Occluder[] } | null = null;
 
   /**
    * The follow camera's distance `d` from her head along `back`, kept in front of the leaves the walk doesn't walk into
-   * (#850): the cherry trees' crowns and the story ground's trees (their occluders, not stage 38's light strings, which it
-   * would hop in and out of walking under them). Five rays, the middle and four 0.15 m off it (as the Unity walk's camera
-   * sweeps a 0.15 m ball), since a crown's sprays have gaps a line slips through; nearer at once, back out over about half
-   * a second, so it doesn't flicker as a ray slips between them.
+   * (#850): the cherry trees' crowns, the story ground's trees and the reference's (#1025; their occluders, not stage 38's
+   * light strings, which it would hop in and out of walking under them). Five rays, the middle and four 0.15 m off it (as
+   * the Unity walk's camera sweeps a 0.15 m ball), since a crown's sprays have gaps a line slips through; nearer at once,
+   * back out over about half a second, so it doesn't flicker as a ray slips between them. Occluders the rays meet too near
+   * her head to come in front of (a trunk she's walked into: trees have no collider) are left, as the talk camera leaves
+   * one too near her face (talkCamera.ts pullIn): pulled in to them, the camera stood inside them.
    */
   private inFrontOfLeaves(head: THREE.Vector3, back: THREE.Vector3, d: number, dt: number): number {
     const leaves = this.occluders().filter((o) => o !== this.stage38Occluders);
@@ -2593,12 +2599,11 @@ export class CampusStage {
       const side = new THREE.Vector3(-back.z, 0, back.x).normalize().multiplyScalar(LEAF_RAYS_R);
       const up = new THREE.Vector3().crossVectors(back, side).normalize().multiplyScalar(LEAF_RAYS_R);
       const eye = head.clone().addScaledVector(back, d);
-      for (const off of [null, side, side.clone().negate(), up, up.clone().negate()]) {
-        const from = off ? head.clone().add(off) : head, at = off ? eye.clone().add(off) : eye;
-        for (const o of leaves) {
-          const f = o.hit(from, at);
-          if (f !== null) to = Math.min(to, Math.max(LEAF_MIN_DISTANCE, f - 0.15));
-        }
+      const rays = [null, side, side.clone().negate(), up, up.clone().negate()].map((off) => (off ? [head.clone().add(off), eye.clone().add(off)] : [head, eye]));
+      for (const o of leaves) {
+        let first = Infinity;
+        for (const [from, at] of rays) first = Math.min(first, o.hit(from, at) ?? Infinity);
+        if (first - 0.15 >= LEAF_MIN_DISTANCE) to = Math.min(to, first - 0.15);
       }
     }
     // (the leaves' limit in at once, out at its own pace from where it was; the ground's pull-in as it was)

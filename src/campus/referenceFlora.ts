@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { MeshBVH } from "three-mesh-bvh";
+import { Occluder } from "./occluders";
 import type { PackPart } from "./packCodec";
 import { freeOnUpload, toAttribute, type OutdoorIndex, type OutdoorMesh } from "./referenceData";
 
@@ -82,6 +84,9 @@ export class OutdoorFlora {
   private look = new THREE.Vector3();
   private tier: number;
   private grass: { blades: THREE.Mesh; geo: THREE.InstancedBufferGeometry; off: Float32Array; dyn: THREE.InstancedBufferAttribute; mask: Uint8Array; row: number; width: number; height: number; last: THREE.Vector3; lastDir: THREE.Vector3; lastLens: string } | null = null;
+  /** The trees' detailed models, by their geometry, for the cameras (TreeOccluders). */
+  private shapes = new Map<THREE.BufferGeometry, TreeShape>();
+  private occluding: TreeOccluders | null = null;
 
   /**
    * The meshes `always` (index numbers) made and put into `world`, with their placements (`parts`: trees-, fill-,
@@ -204,6 +209,8 @@ export class OutdoorFlora {
     }
     index.trees.forEach(({ levels }, k) => {
       trees[k].out = levels.map((of) => of.flatMap((i) => (this.made.has(i) ? [this.made.get(i) as THREE.InstancedMesh] : [])));
+      // (the detailed models' numbers for the cameras, before they leave the page for the GPU)
+      for (const o of trees[k].out[0] ?? []) if (!this.shapes.has(o.geometry)) this.shapes.set(o.geometry, new TreeShape(o.geometry));
     });
 
     // Instanced meshes with fixed placements left out beyond a distance.
@@ -421,10 +428,148 @@ export class OutdoorFlora {
     g.dyn.needsUpdate = true;
   }
 
+  /** The trees for the cameras (occluders.ts), in the space `shift` from the reference's (the walk's). */
+  occluders(shift: THREE.Vector3): Occluder {
+    return (this.occluding ??= new TreeOccluders(this.cells, this.shapes, shift));
+  }
+
   dispose() {
     for (const geo of this.beds) geo.dispose();
     this.beds = [];
     for (const o of this.instances) o.dispose();
     this.instances = [];
+    for (const s of this.shapes.values()) s.dispose();
+    this.shapes.clear();
+    this.occluding = null;
   }
+}
+
+// ---- the trees for the cameras ----------------------------------------------------------------------------------------
+/** How much further round a spot than it was asked about the trees near it are gathered (m): the next asks nearby use them. */
+const GATHER_SLACK = 4;
+
+/** A tree's detailed model in its own space: its numbers, kept from before they went to the GPU, and a BVH over them once asked. */
+class TreeShape {
+  private positions: Float32Array;
+  private index: Uint32Array;
+  private tree: MeshBVH | null = null;
+  private geometry: THREE.BufferGeometry | null = null;
+
+  constructor(g: THREE.BufferGeometry) {
+    const pos = g.getAttribute("position") as THREE.BufferAttribute, corners = g.getIndex();
+    // (16-bit floats marked so, as toAttribute gives them: three reads them as they are)
+    const half = (pos as unknown as { isFloat16BufferAttribute?: boolean }).isFloat16BufferAttribute && !(pos instanceof THREE.Float16BufferAttribute);
+    this.positions = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      for (let k = 0; k < 3; k++) {
+        const v = pos.getComponent(i, k);
+        this.positions[i * 3 + k] = half ? THREE.DataUtils.fromHalfFloat(v) : v;
+      }
+    }
+    this.index = corners ? Uint32Array.from(corners.array as ArrayLike<number>) : Uint32Array.from({ length: pos.count }, (_, i) => i);
+  }
+
+  get bvh(): MeshBVH {
+    if (!this.tree) {
+      this.geometry = new THREE.BufferGeometry();
+      this.geometry.setAttribute("position", new THREE.BufferAttribute(this.positions, 3));
+      this.geometry.setIndex(new THREE.BufferAttribute(this.index, 1));
+      this.tree = new MeshBVH(this.geometry);
+    }
+    return this.tree;
+  }
+
+  dispose() {
+    this.geometry?.dispose();
+  }
+}
+
+/** A tree near where the cameras ask: where it stands (the walk's space) and its detailed models. */
+interface Placed {
+  sphere: THREE.Sphere;
+  world: THREE.Matrix4;
+  local: THREE.Matrix4;
+  shapes: TreeShape[];
+}
+
+/**
+ * The reference's trees as they're drawn near her (the detailed model of those that have one, their only one within 30 m
+ * of the camera: selectTrees), for the follow and talk cameras: each model's BVH in its own space once, each tree's
+ * placement bringing the ball or the line into it. The trees round where they're asked are gathered from the squares of
+ * the map and kept for the asks round there.
+ */
+class TreeOccluders extends Occluder {
+  private around = new THREE.Sphere(new THREE.Vector3(), -1);
+  private placed: Placed[] = [];
+  private box = new THREE.Box3();
+  private localRay = new THREE.Ray();
+  private end = new THREE.Vector3();
+  private at = new THREE.Vector3();
+
+  constructor(private cells: Cell[], private shapes: Map<THREE.BufferGeometry, TreeShape>, private shift: THREE.Vector3) {
+    super();
+  }
+
+  /** The trees within reach of a ball (the walk's space). */
+  private gather(s: THREE.Sphere): Placed[] {
+    if (this.around.radius >= 0 && s.center.distanceTo(this.around.center) + s.radius <= this.around.radius) return this.placed;
+    this.around.set(s.center, s.radius + GATHER_SLACK);
+    const x = s.center.x - this.shift.x, y = s.center.y - this.shift.y, z = s.center.z - this.shift.z, r = this.around.radius;
+    const shiftM = new THREE.Matrix4().makeTranslation(this.shift);
+    this.placed = [];
+    for (const cell of this.cells) {
+      if (Math.hypot(cell.x - x, cell.y - y, cell.z - z) > cell.r + r) continue;
+      for (const t of cell.list) {
+        if (t.far || Math.hypot(t.x - x, t.y - y, t.z - z) > t.r + r) continue;
+        const shapes = (t.out[0] ?? []).flatMap((o) => this.shapes.get(o.geometry) ?? []);
+        if (!shapes.length) continue;
+        const world = new THREE.Matrix4().fromArray(t.M).premultiply(shiftM);
+        this.placed.push({ sphere: new THREE.Sphere(new THREE.Vector3(t.x, t.y, t.z).add(this.shift), t.r), world, local: world.clone().invert(), shapes });
+      }
+    }
+    return this.placed;
+  }
+
+  protected touches(sphere: THREE.Sphere): boolean {
+    for (const p of this.gather(sphere)) {
+      if (!p.sphere.intersectsSphere(sphere)) continue;
+      for (const s of p.shapes) {
+        const hit = s.bvh.shapecast({
+          intersectsBounds: (box) => this.box.copy(box).applyMatrix4(p.world).intersectsSphere(sphere),
+          intersectsTriangle: (tri) => {
+            tri.a.applyMatrix4(p.world);
+            tri.b.applyMatrix4(p.world);
+            tri.c.applyMatrix4(p.world);
+            return tri.intersectsSphere(sphere);
+          },
+        });
+        if (hit) return true;
+      }
+    }
+    return false;
+  }
+
+  protected first(ray: THREE.Ray, far: number): number | null {
+    const end = this.end.copy(ray.origin).addScaledVector(ray.direction, far);
+    const reach = new THREE.Sphere(ray.origin.clone().add(end).multiplyScalar(0.5), far / 2);
+    let first: number | null = null;
+    for (const p of this.gather(reach)) {
+      if (!p.sphere.intersectsSphere(reach) || ray.distanceSqToPoint(p.sphere.center) > p.sphere.radius ** 2) continue;
+      // (the line in the tree's own space: its placement turns, stretches and moves it)
+      const from = this.localRay.origin.copy(ray.origin).applyMatrix4(p.local);
+      const d = this.localRay.direction.copy(end).applyMatrix4(p.local).sub(from);
+      const len = d.length();
+      if (len < 1e-9) continue;
+      d.divideScalar(len);
+      for (const s of p.shapes) {
+        const hit = s.bvh.raycastFirst(this.localRay, THREE.DoubleSide, 0, len);
+        if (!hit) continue;
+        const at = this.at.copy(hit.point).applyMatrix4(p.world).distanceTo(ray.origin);
+        if (first === null || at < first) first = at;
+      }
+    }
+    return first;
+  }
+
+  dispose() {}
 }

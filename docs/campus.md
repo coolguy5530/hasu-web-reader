@@ -1462,10 +1462,28 @@ is 1, else OutQuad), a move the game seeks into from where it began, and the cha
   it had ended inside a crown, the picture all pink. Not stage 38's see-through set: it would hop in and out under the
   gate's light strings. The Unity walk's FollowCamera casts against colliders only (its trees have none). Checked in
   headless Chrome on the Ginko talk by the gate: the blend back ends in front of the crown, Kaho in view.
+  - **The reference's trees too, and none too near her head** (#927, #1025, 2027-01-01): since #857 the campus draws
+    the reference's own trees (`referenceFlora.ts`), which weren't among the occluders, so the camera stood in or behind
+    their trunks and crowns (out of the fishing game by the lake, two trunks filling the picture). The reference's viewer
+    has no follow camera (its camera is first person, at the eye), so this is the walk's own. And an occluder any of the
+    five rays meets less than 0.4 m from her head (the 0.25 m nearest plus the 0.15 m short) is left, as the talk
+    camera's `pullIn` leaves one too near her face: trees have no collider here, as in the Unity walk (the gate's cherry
+    trees are one mesh, trunk and blossom, in a material that isn't `Wood`, so `unwalked` leaves the trunk out too), and
+    with her against or in a trunk the pull-in had put the camera in it, the picture one flat orange. Checked in headless
+    Chrome on 40 spots 1.2 to 5 m from a tree round the gate avenue and 40 round the 2nd music hall, four turns each (320
+    views): pulled in front of a reference tree in 29, at the 0.25 m nearest (in a tree) in 1 against 14 before, further
+    out in 13 (a tree at her head left); the lake's and The Buds' stage's cases as the issue
+    saw them (the camera in front of the trunks; at (7.1, −1.26, 16.4), her head 0.13 m from a cherry trunk, under its
+    crown instead of inside the trunk). During a song there nothing stood between her head and the camera: the trunk
+    hiding the stage (stage 38's, the reference stepped aside) stands beside her, and the show's own views are the song's.
 - **Occluders** (`occluders.ts`, the Unity walk's `CampusOccluders`): what the walk's ground leaves out that's drawn,
   seen by the story's cameras alone: stage 38's additive and see-through meshes (the light strings, glows; taken as the
   venue comes in, before it batches them), the story ground's leaves (`CampusStoryGround.occluders`: `unwalked` but not
-  the skies) and the cherry trees as they stand (`CampusBlossom.occluders`, a BatchedMesh's visible instances). Over a
+  the skies), the cherry trees as they stand (`CampusBlossom.occluders`, a BatchedMesh's visible instances) and the
+  reference's trees while its campus stands (`ReferenceOutdoor.treeOccluders`: the detailed model of each that has one,
+  what's drawn within 30 m; each model's BVH built once in its own space, its numbers kept from before they went to the
+  GPU, and each tree near the question brought into it by its placement: 0.02 to 0.07 ms a `before` and 1 to 4 µs a ray
+  among the gate's trees on an M5 Max, so no tree is built again as she walks). Over a
   face, a ball of 0.12 m swept along the cone to the camera, as Unity's `Before` does (the gate's light strings are
   ribbons 7.6 cm wide that a ray to the face's middle slips past), each of its 8 pieces first tested by one ball round all
   of it. Stage 38's are as it loads, as the Unity walk's are one set per place: a see-through piece hidden
