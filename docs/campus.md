@@ -722,6 +722,9 @@ doors stay the default) until the campus's doors and the stairs come and phones 
 - **Walking through**: her floor and walls are every loaded room's own surfaces (`Ground`, placed where the suite puts
   each room, `place`), each counted only on its own side of its open doorways, and in an open doorway the walls (the
   shut leaf modelled there) don't stop her (`setAccept`), as the reference's `_support` and `clampMove` count its rooms.
+  Where one room's floor stops counting at a door plane a few cm before the next one's starts (at the dorm's doors,
+  measured 2026-12-31), the gap is bridged by a strip of floor (the open stairs' `bridge`, probed every 1 cm within
+  0.2 m of the plane): walking slowly (1 cm a frame) she stopped in it, at door 23, before 2026-12-31 (#1007).
   She's in another room once she's 0.2 m past its door plane (past the shut leaf modelled in it), the smallest room whose
   own floor carries her, as the reference decides; then it's her place, with no loading: the room she's in stays at the
   origin as the walk keeps every room, so everything turns round onto the new one (her, the camera's yaw), and its doors,
