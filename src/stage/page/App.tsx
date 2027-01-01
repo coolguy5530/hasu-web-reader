@@ -408,6 +408,17 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
     keep([...saved, copy], copy.id);
     setTab("mine");
   };
+  // the song's chart for the window's mood graph (cached: the live takes the same one); none drawn if it doesn't come
+  const [songChart, setSongChart] = useState<{ song: number; keys: StageSet["chart"] } | null>(null);
+  useEffect(() => {
+    let current = true;
+    let timer = 0;
+    // (a failed load isn't cached: tried again a few times, further apart each time)
+    const get = (tries: number) => loadChart(song.id).then((keys) => current && setSongChart({ song: song.id, keys }),
+      () => current && tries < 3 && (timer = window.setTimeout(() => get(tries + 1), 2000 * 2 ** tries)));
+    void get(0);
+    return () => ((current = false), clearTimeout(timer));
+  }, [song.id]);
   // gone back, or on to another stage, before its chart came
   const here = useRef<object | null>(null);
   useEffect(() => {
@@ -498,7 +509,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         frame={(parts) => (
           <SetupWindow {...parts} venue={{ name: live.place, bg: live.bg, voltageStep: live.voltageStep, mentalStep: live.mentalStep }} sectionIcons={icons}
             song={{ jacket: jacketUrl(song), title: <Words ja={song.title} />, fixed: allowed.length === 1,
-              detail: `${CAST_NAMES_EN[song.center]} center, ${Math.floor(song.playTime / 60000)}:${String(Math.floor(song.playTime / 1000) % 60).padStart(2, "0")}` }}
+              chart: songChart?.song === song.id ? songChart.keys : null, fever: song.fever, playTime: song.playTime }}
             onSong={allowed.length > 1 ? () => setPicking(true) : undefined} onHint={() => setSheet("hint")} onSettings={() => setSheet("settings")}
             tab={deck === bestNamed ? "best" : "mine"} onTab={setTab} noBest={!bestNamed} onStart={() => setSheet("friend")} startDisabled={blocked} />
         )} />

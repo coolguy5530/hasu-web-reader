@@ -4,6 +4,7 @@
  */
 import type * as THREE from "three";
 import type { Live } from "../../engine/live";
+import { moodGraphShape } from "../../engine/moodGraph";
 import type { Batch } from "./batch";
 import type { CardPictures } from "./cards";
 import { simple } from "./pictures";
@@ -14,7 +15,6 @@ const MOOD_LINE = [0.949, 0.949, 0.949, 1];
 const SECTION_LINE = [0.8706, 0.2392, 0.9137, 1];
 const SLIDER_LINE = [0.5098, 0.7843, 0.9529, 1];
 const LINE = 5;
-const CHART_MOOD = 10;
 
 /** Draws `screen`'s graph, whose area is `w` × `h`; what it gives back shows a live's. */
 export function moodGraph(screen: Screen, pictures: CardPictures, w: number, h: number): (live: Live) => void {
@@ -23,7 +23,6 @@ export function moodGraph(screen: Screen, pictures: CardPictures, w: number, h: 
   const [start, end, fever] = [g.to("_startObject"), g.to("_endObject"), g.to("_feverObject")];
   let points: [number, number][] = [];
   let live: Live | null = null;
-  const level = (v: number) => (v + 100) / 200;
 
   const line = (batch: Batch, white: THREE.Texture, pts: [number, number][], color: number[]) => {
     const c = [color[0], color[1], color[2], color[3] * area.opacity];
@@ -55,19 +54,11 @@ export function moodGraph(screen: Screen, pictures: CardPictures, w: number, h: 
   return (l) => {
     live = l;
     const { chart, music } = l.set;
-    // MoodGraphModel.GetGraphPoints: level until the next change, from the start to the end
-    const keys = chart.filter((k) => k[1] === CHART_MOOD).map((k): [number, number] => [k[0] / 1000 / l.endTime, level(k[2])]);
-    points = [];
-    for (const [x, y] of keys) {
-      if (points.length) points.push([x, points[points.length - 1][1]]);
-      else if (x > 0) points.push([0, y]);
-      points.push([x, y]);
-    }
-    points.push([1, points[points.length - 1][1]]);
+    const shape = moodGraphShape(chart, l.endTime * 1000, music.fever);
+    points = shape.points;
     start.y = (points[0][1] - 0.5) * h + h / 2;
     end.y = (points[points.length - 1][1] - 0.5) * h + h / 2;
-    const times = [0, ...l.sectionTimes, l.endTime];
-    const [a, b] = [times[music.fever - 1] / l.endTime, times[music.fever] / l.endTime];
+    const [a, b] = shape.fever;
     fever.x = a * w;
     fever.w = (b - a) * w;
   };

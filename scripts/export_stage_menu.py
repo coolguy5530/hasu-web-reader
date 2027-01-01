@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """School Idol Stage's menu pictures for the browser (docs/school-idol-stage.md, "The page"): the game's own out-game parts, one file each.
 
-  uv run --group data --with TypeTreeGeneratorAPI scripts/export_stage_menu.py
+  uv run --group data --with TypeTreeGeneratorAPI scripts/export_stage_menu.py [<sprite> ...]
 
 Reads the client's built-in scenes the way export_stage_ui.py does (level32 holds the スクールアイドルステージ top's mode buttons,
 StandardLiveQuestSelectSceneView; level49 the Grade Live top's Grade Quest / Grade Challenge cards, GradeLiveTopSceneView; level31 the stage
 select's stars and lock), and the bundles' pictures the game names in code (BUNDLED: Quest Live's seasonal tickets, hearts and pins, the
 Daily Live cells, the Grade Live areas), and writes public/assets/live/idol-stage/menu/<sprite>.webp: each sprite whole (a packed one
-padded back to its rect), lossless. STAGE_MENU_OUT writes elsewhere.
+padded back to its rect), lossless. STAGE_MENU_OUT writes elsewhere. Sprites named on the command line: only those of BUNDLED (the
+scenes take most of the time).
 """
 
 from __future__ import annotations
@@ -39,16 +40,24 @@ WANT = {
 BUNDLED = ([f"image_quest_live_area_button_{k}_{i:04d}" for k in ("normal", "select", "lock") for i in range(1, 5)]
            + [f"image_quest_live_stage_{k}_{i:04d}" for k in ("icon_on", "icon_off", "select") for i in range(1, 5)]
            + [f"image_daily_quest_area_select_{d}_{k}" for d in range(3030101, 3030106) for k in (0, 1)]
-           + [f"image_grade_live_area_{k}{i}" for k in ("", "lock_") for i in range(1, 6)])
+           + [f"image_grade_live_area_{k}{i}" for k in ("", "lock_") for i in range(1, 6)]
+           # Dream Live's member popup: TPopupDreamLiveDetail.Initialize renders its CardRarityLabel as rarity 8, never trained
+           # (CardRaritiesMaster.GetSchoolIdolStageRarityImageAddress 0x4FA631C: ui_schoolidolstage_rarity_{rarity}_{trained, at most 2})
+           + ["ui_schoolidolstage_rarity_8_0"])
 
 
 def main() -> None:
     from export_stage_cards import sprite, whole
 
     OUT.mkdir(parents=True, exist_ok=True)
-    for name in BUNDLED:
+    only = sys.argv[1:]
+    if unknown := [n for n in only if n not in BUNDLED]:
+        raise SystemExit(f"not in BUNDLED: {unknown}")
+    for name in only or BUNDLED:
         save_webp(whole(sprite(name).read()).convert("RGBA"), OUT / f"{name}.webp")
-    print(f"{len(BUNDLED)} from the bundles")
+    print(f"{len(only or BUNDLED)} from the bundles")
+    if only:
+        return
     # the stage level's digits (AreaMapQuestIcon.CreateQuestLevelText: "<sprite=d>" for each digit, from the sprite asset
     # spriteasset_quest_live_num_stage_lv_{on,off}_<ImageType>): its sheet, ten 40 × 40 glyphs left to right, 0 to 9
     from export_stage_cards import INDEX
