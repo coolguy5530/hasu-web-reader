@@ -82,12 +82,11 @@ function median(v: number[]): number {
  * gives the heading, and in that heading the speed (its length over the stride) and the sway round its straight line;
  * the cycles are the times the left foot passes the right going forward after being 2 cm behind it.
  *
- * The planted foot is the one going back round her hips (the other swings forward), not the lower: the motions are
- * baked on Kaho's skeleton (KahDeA_*), and on another member's legs a foot can hover in its stance or drag forward low
- * (Ceras's 06877 on her body: her left foot 3-4.7 cm up planted, her right 1-2 cm up swinging). Forward is along the
- * axis the feet part along (the principal axis of the left foot round the right), the way the higher foot goes.
- * Measured over the ground, a loop whose planted foot slides back unevenly (Ceras's: 0.55-0.85 m/s on her left foot,
- * 0.32-0.45 on her right) sways her forward and back on her stand by as much, and her planted foot holds still.
+ * The planted foot is the one going back round her hips (the other swings forward), not the lower (until #1041, Ceras's
+ * knees never bent, and in 06877 her planted foot hovered 3-7 cm while the swinging one dragged low). Forward is along
+ * the axis the feet part along (the principal axis of the left foot round the right), the way the higher foot goes.
+ * Measured over the ground, a loop whose planted foot slides back unevenly sways her forward and back on her stand by
+ * as much, and her planted foot holds still.
  */
 export function measureStride(hipsIn: Point[], leftIn: Point[], rightIn: Point[], length: number): Stride {
   const n = hipsIn.length - 1;
