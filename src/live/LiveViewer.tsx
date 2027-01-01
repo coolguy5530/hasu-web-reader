@@ -1148,6 +1148,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   }, [chatOpen, emojiSheet]);
   // under the picture on an upright phone (the game's landscape live on a portrait device), else over its right side
   const chatBelow = narrow && !fs && !portrait;
+  // a landscape live's chat column (711 of the 1920 × 1080 canvas) takes the picture's right side: the camera row and
+  // the View button move left of it while it's open
+  const chatSideW = chatOpen && !chatBelow && !portrait && !cleanView ? Math.round(711 * Math.min(stageBox.w / 1920, stageBox.h / 1080)) : 0;
 
   // Karaoke lyrics (karaoke.json) for Fes×LIVE concerts, when present; off until turned on (the first time,
   // kana: lastKaraokeMode), then the choice persisted device-wide
@@ -2685,7 +2688,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
               left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
           {/* the row spans the stage so it can wrap, but only its buttons take taps: the rest of it is still stage */}
-          <div className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
+          <div
+            className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}
+            style={chatSideW ? { right: chatSideW + 12 } : undefined}
+          >
             {CAMERAS.map((c, i) => (
               <button
                 key={c}
@@ -2771,6 +2777,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             // controls along the bottom)
             <div
               className={`absolute z-20 transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+6.5rem)] right-[max(0.75rem,env(safe-area-inset-right))]" : "bottom-2 right-2"} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}
+              style={chatSideW ? { right: chatSideW + 8 } : undefined}
             >
               <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam || myCam} />
             </div>

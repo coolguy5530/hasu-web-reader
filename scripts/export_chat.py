@@ -154,7 +154,7 @@ def export_emoji(out: Path, index: UA.BundleIndex) -> int:
         cell = sprites[n].resize((EMOJI_CELL, EMOJI_CELL), Image.LANCZOS)
         sheet.paste(cell, ((i % EMOJI_COLS) * EMOJI_CELL, (i // EMOJI_COLS) * EMOJI_CELL))
     out.mkdir(parents=True, exist_ok=True)
-    sheet.save(out / "emoji.webp", "WEBP", quality=90, method=6)
+    sheet.save(out / "emoji.webp", "WEBP", quality=80, method=6)
     (out / "emoji.json").write_text(json.dumps({"cell": EMOJI_CELL, "cols": EMOJI_COLS, "names": names}) + "\n")
     print(f"emoji: {len(names)} in {sheet.width}x{sheet.height}, {(out / 'emoji.webp').stat().st_size} bytes")
     return len(names)
