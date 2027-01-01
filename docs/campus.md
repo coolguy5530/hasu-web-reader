@@ -722,6 +722,9 @@ doors stay the default) until the campus's doors and the stairs come and phones 
 - **Walking through**: her floor and walls are every loaded room's own surfaces (`Ground`, placed where the suite puts
   each room, `place`), each counted only on its own side of its open doorways, and in an open doorway the walls (the
   shut leaf modelled there) don't stop her (`setAccept`), as the reference's `_support` and `clampMove` count its rooms.
+  At the dorm's doors the corridor's floor ends at the door plane and the room's starts a few cm in: walking slowly
+  (1 cm a frame) she stopped in between, at door 23, before 2026-12-31 (#1007). Every open doorway's threshold is
+  bridged as the open stairs' are (below).
   She's in another room once she's 0.2 m past its door plane (past the shut leaf modelled in it), the smallest room whose
   own floor carries her, as the reference decides; then it's her place, with no loading: the room she's in stays at the
   origin as the walk keeps every room, so everything turns round onto the new one (her, the camera's yaw), and its doors,
@@ -758,10 +761,11 @@ doors stay the default) until the campus's doors and the stairs come and phones 
   other room's here: the club lobby's `Club1F_StairwellCap` (a level slab at the hallway's floor over the stairwell)
   and the school stairs' `portal_U` (the corridor painted on its wall), hidden and left out of her floor, walls and the
   camera's sightline (only surfaces lying as the cap does: the floor at the painted way's foot still counts). The school
-  stairs' floor and the corridor's don't meet (10 cm apart at z −2.35 to −2.45): where an open flight's rooms leave no
-  floor across its threshold (probed every 5 cm along three lines across it within the reference's `_inThreshold`
-  reach, 0.6 m each way, each time her floor's made again), a strip of floor at the door's height bridges it, never
-  drawn. The reference lets you stand anywhere in an
+  stairs' floor and the corridor's don't meet (10 cm apart at z −2.35 to −2.45): where an open flight's (or doorway's, since
+  #1007) rooms leave no floor across its threshold (probed along three lines across it, every 1 cm within 0.2 m of its
+  plane and every 5 cm out to the reference's `_inThreshold` reach, 0.6 m each way, once while its two rooms stay the
+  same), a strip of floor at the door's height bridges the floorless stretches reaching within 0.2 m of the plane (5 cm
+  wider at a flight, 2 cm at a doorway), never drawn. The reference lets you stand anywhere in an
   open threshold; a strip only over the gap keeps a flight's own steps her floor (P1 is halfway up the club's lower
   flight, where a flat threshold would hold her over the steps). A room's lamps light the scene it's in
   only if it's the camera's room (or a side scene's first), since every room carries its own. The E prompt at P1 and

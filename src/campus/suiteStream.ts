@@ -63,7 +63,7 @@ const PASSAGE_RISE = 3.5; // m: how far above or below a door she may be and sti
 const SWITCH = 0.2; // she changes rooms this far behind a door plane, past the shut leaf modelled there
 const JAMB = 0.06; // the camera keeps this far from the jambs, or it would look past the picture's edge
 const DOOR_MARGIN = 0.35, PAD = 0.25; // reach of an open doorway on either side
-const SILL_STEP = 0.05; // m between the probes across an open stairway's threshold (bridge)
+const SILL_STEP = 0.05, SILL_FINE = 0.01, SILL_NEAR = 0.2; // m between the probes across an open threshold (bridge), finer this near its plane
 const HEADROOM = 1; // a level surface closer than this to a room's top is its ceiling, not a floor
 const DOOR_HEIGHT = 2.05, DOOR_COLOR = 0x7b563a, DOOR_SWING = 1.48; // where DOOR_SPECS says nothing
 /** How a doorway is shown, beyond DOOR_SPECS (the reference's DOOR_LOOKS): fit, only the clear opening of the shut door is covered. */
@@ -196,8 +196,11 @@ export class SuiteStream {
   private view: string;
   /** The scenes of the rooms the camera's not in, one for a room and the room up or down its stairs: by the first slot's name. */
   private sides = new Map<string, THREE.Scene>();
-  /** The open stairways' thresholds where their rooms' floors don't meet (bridge), in her floor with the rooms. */
-  private sills: Ground[] = [];
+  /**
+   * The open doorways' and stairways' thresholds where their rooms' floors don't meet (bridge: null where they do), each
+   * with the two rooms it was measured on, in her floor with the rooms.
+   */
+  private sills = new Map<StreamDoor, { a: StreamRoom; b: StreamRoom; sill: Ground | null }>();
   /** Each room up or down the open stairs from another (stairs.ts), both ways. */
   private stairs = new Map<string, string>();
   private failed = new Map<string, number>();
@@ -261,6 +264,8 @@ export class SuiteStream {
   private buildDoors() {
     for (const d of this.doors) this.unmake(d);
     this.doors = [];
+    for (const t of this.sills.values()) t.sill?.dispose();
+    this.sills.clear();
     this.doorFrames.clear();
     for (const d of this.layout.doors) {
       const spec = doorSpec(d.id, d.world.w ?? Math.min(d.a.w, d.b.w));
@@ -318,6 +323,11 @@ export class SuiteStream {
       r.loaded.group.updateMatrixWorld(true);
       r.ground?.place(f.x, f.y, f.z, f.yaw);
       r.ground?.setAccept(this.acceptFor(r.slot));
+    }
+    // (the thresholds' strips, made in their doors' frames, where those stand now)
+    for (const [d, t] of this.sills) {
+      const r = this.doorRel(d);
+      if (r) t.sill?.place(r.x, r.y, r.z, r.out);
     }
     if (!this.ready(this.view)) this.view = this.active;
     this.syncScenes();
@@ -409,41 +419,62 @@ export class SuiteStream {
       return true;
     };
   }
-  /** Her floor and walls: the rooms that are here, each on its own side of its open doorways, and its open stairways' thresholds. */
+  /** Her floor and walls: the rooms that are here, each on its own side of its open doorways, and their thresholds' gaps bridged. */
   get walkable(): Ground {
     if (!this.joined) {
       const grounds = [...this.rooms.values()].filter((r) => r.state === "ready" && r.ground).map((r) => r.ground!);
-      // (the thresholds measured again over the rooms here now)
-      for (const sill of this.sills) sill.dispose();
-      this.sills = this.doors.filter((d) => d.passage && this.passable(d)).map((d) => this.bridge(d, Ground.join(grounds))).filter((g) => !!g);
-      this.joined = Ground.join([...grounds, ...this.sills]);
+      // (each open doorway's and stairway's threshold measured once while its two rooms stay the same ones)
+      let floors: Ground | null = null;
+      for (const [d, s] of this.sills) if (!this.passable(d) || s.a !== this.rooms.get(d.aSlot) || s.b !== this.rooms.get(d.bSlot)) { s.sill?.dispose(); this.sills.delete(d); }
+      for (const d of this.doors) {
+        if (!this.passable(d) || this.sills.has(d)) continue;
+        floors ??= Ground.join(grounds);
+        this.sills.set(d, { a: this.rooms.get(d.aSlot)!, b: this.rooms.get(d.bSlot)!, sill: this.bridge(d, floors) });
+      }
+      const sills = [...this.sills.values()].map((s) => s.sill).filter((g) => !!g);
+      this.joined = Ground.join([...grounds, ...sills]);
     }
     return this.joined;
   }
 
   /**
-   * A floor for an open stairway's threshold where its two rooms' floors don't meet (the school stairs' and the
-   * corridor's are 10 cm apart), or null where they do (the club's, on its lower flight): along three lines across the
-   * doorway (its middle and 10 cm in from each side), every SILL_STEP within the reference's `_inThreshold` reach, the
-   * floorless stretch at the door's height, a little wider. The reference lets you stand anywhere in an open threshold;
-   * here it's only that stretch, so a flight's own steps stay her floor. Never drawn; in the door's own frame.
+   * A floor for an open doorway's or stairway's threshold where its two rooms' floors don't meet, or null where they do:
+   * the school stairs' and the corridor's are 10 cm apart; at a dorm door the corridor's floor ends at the door plane and
+   * the room's starts a few cm in (walking slowly, 1 cm a frame, she stopped in between, before 2026-12-31); the club's
+   * stairs meet, halfway up its lower flight. Probed along three lines across it (its middle and 10 cm in from each side),
+   * every SILL_FINE within SILL_NEAR of its plane and every SILL_STEP further out to the reference's `_inThreshold` reach,
+   * at the door's height; the strip covers only the floorless runs that reach into SILL_NEAR, a little wider (a stairway's
+   * SILL_STEP, a doorway's 2 cm), so a flight's own steps, or a step down further out, stay her floor. The reference lets
+   * you stand anywhere in an open threshold. Never drawn; in the door's own frame.
    */
   private bridge(d: StreamDoor, floors: Ground): Ground | null {
     const r = this.doorRel(d), s = Math.sin(r.out), c = Math.cos(r.out), reach = DOOR_MARGIN + PAD, side = d.world.w / 2 - 0.1;
+    // (on whole steps: no drift past SILL_NEAR)
+    const far = Math.round((reach - SILL_NEAR) / SILL_STEP), near = Math.round((2 * SILL_NEAR) / SILL_FINE), ns: number[] = [];
+    for (let i = 0; i < far; i++) ns.push(-reach + i * SILL_STEP);
+    for (let i = 0; i <= near; i++) ns.push(-SILL_NEAR + i * SILL_FINE);
+    for (let i = far - 1; i >= 0; i--) ns.push(reach - i * SILL_STEP);
     let lo = Infinity, hi = -Infinity;
     for (const t of [-side, 0, side]) {
-      for (let n = -reach; n <= reach + 1e-6; n += SILL_STEP) {
-        if (floors.floorAt(r.x + n * s + t * c, r.z + n * c - t * s, r.y) === null) [lo, hi] = [Math.min(lo, n), Math.max(hi, n)];
+      const none = ns.map((n) => floors.floorAt(r.x + n * s + t * c, r.z + n * c - t * s, r.y) === null);
+      // (the floorless runs that reach into SILL_NEAR of the plane)
+      for (let i = 0; i < ns.length; i++) {
+        if (!none[i]) continue;
+        let j = i;
+        while (j + 1 < ns.length && none[j + 1]) j++;
+        if (ns[i] <= SILL_NEAR + 1e-9 && ns[j] >= -SILL_NEAR - 1e-9) [lo, hi] = [Math.min(lo, ns[i]), Math.max(hi, ns[j])];
+        i = j;
       }
     }
     if (lo > hi) return null;
-    const from = Math.max(-reach, lo - SILL_STEP), to = Math.min(reach, hi + SILL_STEP);
+    const pad = d.passage ? SILL_STEP : 2 * SILL_FINE, from = Math.max(-reach, lo - pad), to = Math.min(reach, hi + pad);
     const strip = new THREE.Mesh(new THREE.PlaneGeometry(d.world.w + 0.04, to - from).rotateX(-Math.PI / 2).translate(0, 0, (from + to) / 2));
     const sill = new Ground(strip, null);
     strip.geometry.dispose();
     sill.place(r.x, r.y, r.z, r.out);
     return sill;
   }
+
 
   // ---- doors -------------------------------------------------------------------------------------------------------
   private ready(slot: string) { return this.rooms.get(slot)?.state === "ready"; }
@@ -944,8 +975,8 @@ export class SuiteStream {
     }
     this.rooms.clear();
     this.sides.clear();
-    for (const sill of this.sills) sill.dispose();
-    this.sills = [];
+    for (const s of this.sills.values()) s.sill?.dispose();
+    this.sills.clear();
     this.host.removeFromParent();
     this.portals.dispose();
   }
