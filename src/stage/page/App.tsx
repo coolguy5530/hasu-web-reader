@@ -348,19 +348,18 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
  *  stages have QuestRank 1..8 in id order (MusicLearningQuestStages, 2026-12-25), which is their order here */
 const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III.", "EX IV."];
 
-/** the setup's look: the game's LIVE準備 window (the default) or the page's own layout, kept on this device (the user's ask, 2026-12-31) */
+/** the setup's look: the page's own layout (the default since 2027-01-01, the user's ask) or the game's LIVE準備 window ("game"), kept on this device */
 const LOOK = "idol-stage:setup-look";
 function gameLook(): boolean {
   try {
-    return localStorage.getItem(LOOK) !== "site";
+    return localStorage.getItem(LOOK) === "game";
   } catch {
-    return true;
+    return false;
   }
 }
 function setGameLook(on: boolean): void {
   try {
-    if (on) localStorage.removeItem(LOOK);
-    else localStorage.setItem(LOOK, "site");
+    localStorage.setItem(LOOK, on ? "game" : "site");
   } catch {
     // (storage off: the look holds for this visit)
   }
@@ -630,7 +629,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
     </>
   );
 
-  // the page's own setup (the user's other look): the song and the stage's facts, the deck and the settings, Play at the foot
+  // the page's own setup (the default since 2027-01-01): the song and the stage's facts, the deck and the settings, Play at the foot
   if (!game) {
     return (
       <div className="grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
