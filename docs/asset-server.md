@@ -190,7 +190,8 @@ live/
                            7 pictures, 0.3 MB, export_stage_challenge.py), each bg/<id>/live_stage_image_<id>.webp (the LIVE準備
                            window's 28 venue pictures, 1.7 MB, export_stage_background.py --venues) and ui/standby.*, ui/gradechallenge.*,
                            ui/dreamdetail.* (the setup window, Grade Challenge and the Dream popup, export_stage_ui.py; all three
-                           2026-12-31, #716). Under live/ because the signer already serves that prefix
+                           2026-12-31, #716), fonts/ (the game's Rodin cut to the stage's characters, Latin and Japanese files of
+                           both weights and fonts.json, 290 KB, export_stage_fonts.py, 2026-12-31, #1006). Under live/ because the signer already serves that prefix
   campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
                            docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 40 of the rhythm game's
                            HUD sprites from the APK's built-in data (score and combo digits, judgement words, ring gauges,

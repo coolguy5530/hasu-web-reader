@@ -389,7 +389,16 @@ Japanese font.
   (`SetupBackBlur`, which 5.1.0 uses only outside the live).
 - **Grade Live** is a list of its stages with the grade's own added skills; the game's route through them isn't there.
 - **Decks for generations the game lends none** start as "Strongest cards": the highest numbers that fit.
-- **Rodin** (FOT-RODINPRO B and EB) isn't free: Noto Sans JP stands in. The other fonts are the game's.
+- **Fonts**: the game's own, Rodin too (since 2026-12-31, #1006; Noto Sans JP stood in before). The client's built-in data holds
+  FOT-RODINPRO-B and -EB as whole OpenType files (Font objects, 3.6 and 3.8 MB); its TMP font assets are dynamic, drawn from them, with
+  no glyph pair adjustments, so TMP sets Rodin by its advances alone. `scripts/export_stage_fonts.py` cuts each weight to the stage's
+  characters without the layout tables (no kerning, as TMP) into `live/idol-stage/fonts/`: a Latin file (ASCII and the English table's
+  characters, 14 KB) and a Japanese one (the rest, about 130 KB) a browser fetches only for the characters on screen
+  (`unicode-range`), with `fonts.json`; `src/stage/fonts.ts` registers them as `FOT-RodinPro` and holds the one table of the screens'
+  fonts for the canvas (`view/ui/text.ts`) and the DOM screens (`page/Standby.tsx`). The live waits up to 8 s for the list and loads
+  only the Latin files (the stage is in English). Run the exporter again when the stage's text gains characters; until then a missing
+  one, and the 7 symbols Rodin lacks, draw in Noto Sans JP. Legacy Text labels (`UITextSetupper` ManualSetting) draw in their own
+  Font, size, colour and alignment: `export_stage_ui.py` names a Text's Font (`{"x": "Font:FOT-RODINPRO-EB"}`).
 - **A friend's card.** The game borrows one from someone you follow, for every solo live; here it's any card (the page's Support card).
   It's a side card with no member (id 9999): it adds no stats, and `ExcludeFriendCardCount` (0x4340240) keeps it out of the AP's empty slots.
 - **A waiting card that's full** leaves the stage after its animation in the game; the engine takes it off at once.
