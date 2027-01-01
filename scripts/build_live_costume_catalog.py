@@ -184,7 +184,7 @@ def read_tsv(path: Path) -> list[list[str]]:
 
 
 def exported_costumes(local: bool) -> tuple[set[str], set[str]]:
-    """Costume ids the viewer can draw (model, avatar and face exported: what LiveStage.loadRig needs), and
+    """Costume ids the viewer can draw (model, avatar and face exported: what LiveCast.loadRig needs), and
     those with a thumbnail."""
     if local:
         costume = LOCAL_LIVE.parent / "3d" / "costume"
