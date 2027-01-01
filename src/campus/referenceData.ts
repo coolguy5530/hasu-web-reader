@@ -81,7 +81,7 @@ export interface OutdoorMaterial {
 
 const HOME = `${MIRROR}/campus`;
 
-/** For an attribute's onUpload(): its numbers leave the page's memory once they're on the GPU. */
+/** For an attribute's onUpload(): its numbers leave the page's memory once they're on the GPU (its geometry's box made before). */
 export function freeOnUpload(this: THREE.BufferAttribute) {
   const a = this.array as unknown as { length: number; constructor: new (n: number) => THREE.TypedArray };
   if (a.length) this.array = new a.constructor(0);
@@ -238,6 +238,8 @@ export class OutdoorData {
     for (const [name, a] of Object.entries(attributes)) geo.setAttribute(name, free(toAttribute(a, each.includes(name) ? THREE.InstancedBufferAttribute : undefined)));
     geo.setIndex(free(toAttribute(corners)));
     geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(sphere[0], sphere[1], sphere[2]), sphere[3]);
+    // (its box while its numbers are here: one asked for once they're freed is NaN (#1016), as a door's leaves (outdoorDoors.ts) or a raycast asks)
+    geo.computeBoundingBox();
     return geo;
   }
 

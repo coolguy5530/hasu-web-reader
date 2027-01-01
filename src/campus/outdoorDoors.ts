@@ -190,7 +190,7 @@ export class OutdoorDoors {
       d.frame = back.matrix.clone();
       const g = (back as THREE.Mesh).geometry;
       if (g) {
-        g.computeBoundingBox();
+        if (!g.boundingBox) g.computeBoundingBox(); // (a streamed piece has its own: its numbers have left the page, referenceData.ts toGeometry)
         const bb = g.boundingBox!;
         if (bb.max.x - bb.min.x > 0.3 && bb.max.y > 1) {
           d.half = (bb.max.x - bb.min.x) / 2;
@@ -207,7 +207,7 @@ export class OutdoorDoors {
       for (const leaf of named[name] ?? []) {
         const mesh = leaf as THREE.Mesh;
         if (!mesh.isMesh || (mesh as THREE.InstancedMesh).isInstancedMesh) continue;
-        mesh.geometry.computeBoundingBox();
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
         const bb = mesh.geometry.boundingBox!, base = mesh.matrix.clone();
         const hz = Math.min(bb.max.z, Math.max(bb.min.z, 0)); // (the door plane, through the leaf)
         const away = (x: number) => { v.set(x, 0, hz).applyMatrix4(base); return Math.hypot(v.x - o.at[0], v.z - o.at[1]); };
