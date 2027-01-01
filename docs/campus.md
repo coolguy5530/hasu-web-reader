@@ -257,7 +257,7 @@ by day. The reference's campus hides them (among its 558).
   | Sayaka | `mot_00_40430@l` 歩く, 2.73 s (hands together in front) | 105-ep12-part13 | 0.55 m/s, 0.006 |
   | Rurino | `mot_00_40440@l` 歩く, 2.73 s | 105-ep12-part13 | 0.57 m/s, 0.003 |
   | Izumi | `mot_00_06878@l`, 1.40 s (no name in the dump) | 105-ep5 parts 4, 6 | 0.65 m/s, 0.000 |
-  | Ceras | `mot_00_06877@l` 歩いたまま顔を正面に戻すセラス, 1.40 s | 105-ep5 parts 4, 6 | 0.52 m/s, 0.038 |
+  | Ceras | `mot_00_06877@l` 歩いたまま顔を正面に戻すセラス, 1.40 s | 105-ep5 parts 4, 6 | 0.54 m/s, 0.01 (2027-01-01, her knees bending: below) |
 
   Ceras and Izumi walk hand in hand there, so Ceras's left hand stays raised (20 cm) and out, Izumi's right a little:
   kept, the story's motion as it is (the user, 2026-12-31). Of their pairs, 06877 and 06878 face front; 06875 and 06876
@@ -268,16 +268,17 @@ by day. The reference's campus hides them (among its 558).
   前に歩き出る長尺), Hime her 姫芽歩き (`mot_00_40130`), but a stride cut from those closes 1.5–3.3 cm of leg pose off
   (the walk-out stride used until 2026-12-30: 2.3 cm); Ginko's `mot_00_90300` 歩き入り holds one gait cycle, and Kosuzu
   has none. The survey's and checks' scripts are in the main checkout's `.inspect-tmp/ceras-walk/tools/`.
-- **The planted foot** (2026-12-31): the motions are baked on Kaho's skeleton (`KahDeA_*`, Ceras's own too), and on
-  another member's legs a foot can hover in its stance or drag forward low (Ceras's 06877 on her body: her left foot
-  3–4.7 cm up while planted, her right 1–2 cm up swinging forward), so the lower foot isn't always the planted one. The
-  planted foot is the one going back round her hips, along the axis the feet part along (the principal axis of the left
-  foot round the right), forward the way the higher foot goes; height only tells a run's flight (neither foot within
-  3 cm of the lowest). In 06877 the planted foot slides back at 0.55–0.85 m/s on her left foot and 0.32–0.45 on her
-  right: measured over the ground, that unevenness is in her sway, so `keepOverFeet` moves her forward and back on her
-  stand by as much and the foot holds still (0.10 m/s of slip with a constant speed, 0.038 after). Measured over the
-  ground, 走る on Kaho went from 2.87 to 2.82 m/s, her planted foot from 0.12 to 0.006 m/s. Left (#1002): on Ceras 走る
-  measures 4.40 m/s and her feet barely reach the floor (older than this measure; she has no run of her own).
+- **The planted foot** (2026-12-31): the planted foot is the one going back round her hips, along the axis the feet
+  part along (the principal axis of the left foot round the right), forward the way the higher foot goes, not the
+  lower foot; height only tells a run's flight (neither foot within 3 cm of the lowest). Measured over the ground, a
+  loop's unevenness is in her sway, so `keepOverFeet` moves her forward and back on her stand by as much and the foot
+  holds still; 走る on Kaho went from 2.87 to 2.82 m/s, her planted foot from 0.12 to 0.006 m/s.
+  Ceras's floating feet (her left foot 3–7 cm up while planted, the right dragging low, 走る at 4.40 m/s: #1002) were
+  her knees, not her body: her costume (`3d_costume_1006105201`, and 38 others) has no vertex weighted to its knee bones,
+  so glTF leaves them out of the skin's joints, GLTFLoader makes them plain nodes and `retargetMotionClips` dropped their
+  tracks: her knees never bent. Solved as the game does, 06877 keeps her lower toe at 2.3–3.0 cm all through. Since
+  #1041 (2027-01-01) every node of her skeleton takes its track: walking, her planted foot moves 0.01 m/s and her feet
+  sit at 2.4 cm as Kaho's do; 走る measures 2.85 m/s (Kaho 2.82).
 - **Members far off** (the Unity walk's `CampusLiving.UpdateLod`, `CampusMember.SetLod`): within 18 m of you (12 on
   phones) a member's cloth and rig run every frame; to 35 m her cloth stops and her helper bones and live face draw every
   2nd frame, beyond every 4th (frames counted from her character id, so they don't all draw on one), with a band of
