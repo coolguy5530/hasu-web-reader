@@ -74,6 +74,8 @@ interface OutDoor {
   /** The campus floor its sill was measured over, and how far out its porch goes (m; at least SILL). */
   sillFor: Ground | null;
   porch: number;
+  /** Its box for the camera (cameraDoors), made once. */
+  cameraBox?: THREE.Box3;
   openSince: number | null;
   ajar: number;
 }
@@ -92,6 +94,18 @@ interface OutRoom {
   maxTex: number;
   bytes: number;
   abort: AbortController;
+}
+
+/** A door as the stage's camera meets it (campusStage.ts cameraDoors): where (its plane's middle), the heading past it, its box there. */
+export interface CameraDoor {
+  at: [number, number];
+  y: number;
+  out: number;
+  w: number;
+  box: THREE.Box3;
+  cos: number;
+  sin: number;
+  member: boolean;
 }
 
 /** What the stage takes when she's walked in: the room, its floor (in its own space again), and how to turn her onto it. */
@@ -511,6 +525,21 @@ export class OutdoorDoors {
         return { x: dx * c - dz * s, y: y - f.y, z: dx * s + dz * c, yaw: yaw - f.yaw };
       },
     };
+  }
+
+  /**
+   * The open doors as the follow camera meets them (the stage's camera doors, as a room's doors to the campus have them):
+   * a thin box just past each door's plane on its building's side, in the walk's space, so the camera behind her in front
+   * of an open door stops at it rather than going on into the building, where only the doorway's picture shows the room.
+   */
+  cameraDoors(): CameraDoor[] {
+    const out: CameraDoor[] = [];
+    for (const [d] of this.open()) {
+      const at = this.doorAt(d), inward = Math.atan2(-d.tf.nO[0], -d.tf.nO[1]), w = d.half * 2;
+      const box = (d.cameraBox ??= new THREE.Box3(new THREE.Vector3(-(w + 0.15) / 2, 0, 0), new THREE.Vector3((w + 0.15) / 2, d.height + 0.5, 0.1)));
+      out.push({ at: [at.x, at.z], y: at.y, out: inward, w, box, cos: Math.cos(inward), sin: Math.sin(inward), member: false });
+    }
+    return out;
   }
 
   // ---- drawing ------------------------------------------------------------------------------------------------------
