@@ -35,8 +35,11 @@ export const ASSET_CACHE_NAME = CACHE_NAME;
 const INDEX_KEY = "hasu-assets-v1.lastUsed";
 /** `<path>?v=…` -> a chunk copy's stored (gzipped) bytes, for the chunks' own budget */
 const SIZE_KEY = "hasu-assets-v1.size";
-/** What's kept: the files a part or a live loads again and again (not a live's audio or video). */
-const CACHED = /^(3d\/(costume|motions|emotions|ppadv|tears)\/|live\/|story\/reverb\/|bgm\/)/;
+/**
+ * What's kept: the files a part or a live loads again and again (not a live's audio or video), and the campus walk's copies
+ * of the story sets it lays (`3d/ppadv-campus/`, as the story's own are).
+ */
+const CACHED = /^(3d\/(costume|motions|emotions|ppadv|ppadv-campus|tears)\/|live\/|story\/reverb\/|bgm\/)/;
 const NOT_CACHED = /\.(m4a|mp4|m3u8)(\?|$)/;
 /** A live's motion, lip and sub-bone chunks: per-stream, the bulk of what a live downloads. */
 const CHUNK = /^live\/[^/]+\/(motion|lip|sub)\//;
