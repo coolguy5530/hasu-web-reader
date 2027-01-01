@@ -477,8 +477,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   #1012): about 2 s in, a hall with a stage shows behind "Loading…" before the campus appears.
 - **The campus changes look three times in its first seconds** (#1014) (2026-12-31, same visit): stage 38's set, then the
   story ground (a building with rows of black squares), then the reference's campus, each a visible pop.
-- **The player is drawn dark and see-through for a moment while loading** (#1015) (2026-12-31, same visit):
-  0.5–2 s, at the same moment as about 256 WebGL "texture format / sampler type" errors (skipped draws); whether they're hers is unchecked.
 - **Six NaN bounding boxes as the reference's campus streams in** (#1016) (2026-12-31, same visit): which geometries is
   unchecked.
 - **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
