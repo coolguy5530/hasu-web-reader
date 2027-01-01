@@ -4,7 +4,8 @@ import * as THREE from "three";
  * Doorways that show the real space behind them (port plan item 26, seamless doors): hoo-knows' campus archive's
  * `viewer/portal-renderer.js`, ported with types (its owner's permission, D2; its comments kept), for rooms seen from a
  * room (the campus's side comes with its outdoor doors). Whatever lies behind a door is drawn into one shared render
- * target through a camera carried through that door, and a "mark" in the doorway samples that picture in screen space.
+ * target through a camera carried through that door (into the target's own space where it has one: toTarget, turn),
+ * and a "mark" in the doorway samples that picture in screen space.
  *
  * Door frame: the origin is the middle of the sill, +y up, +z points at the viewer in the host space, -z leads through
  * the doorway.
@@ -29,6 +30,7 @@ const RT_CAP = { low: 512, mid: 768, high: 1024 } as const;
 export type PortalQuality = keyof typeof RT_CAP;
 const MIN_RECT_PX = 8, KEEP_RECT_PX = 6; // a doorway smaller than this on screen is not worth a pass and stays shut; one that shows its picture already keeps it a little longer
 const SWING_MS = 700;
+const UP = new THREE.Vector3(0, 1, 0);
 
 /** How far a door that began to open at `since` stands open now: 0 (shut) to 1. */
 export function swung(since: number, t = performance.now()): number {
@@ -49,7 +51,9 @@ float frontDepth(float front,float slack){
 }`;
 const INDOOR_VERT = `${FRONT_VERT}void main(){${FRONT_MAIN}gl_Position=projectionMatrix*doorView;}`;
 // uFlat: a plain linear colour instead of a picture when its alpha is 1.
-const INDOOR_FRAG = `uniform sampler2D uImg;uniform vec2 uSize;uniform vec3 uDoor;uniform vec4 uFlat;
+// uSrgbTarget: 0 = the target holds linear colour (a room drawn by three.js), 1 = colour already encoded for the screen (the
+// campus's programs write theirs so: the walk draws it in gamma space), which the sRGB target encodes once more.
+const INDOOR_FRAG = `uniform sampler2D uImg;uniform vec2 uSize;uniform vec3 uDoor;uniform vec4 uFlat;uniform float uSrgbTarget;
 ${FRONT_FRAG}
 void main(){
  if(vDoorEye.z>0.){ // only what is seen through the opening, not the box behind the wall
@@ -58,7 +62,10 @@ void main(){
  }else if(abs(vDoorEye.x)>uDoor.x*.5||vDoorEye.y<0.||vDoorEye.y>uDoor.y||vDoorEye.z<-uDoor.z)discard; // from behind the wall
  gl_FragDepth=frontDepth(${PULL.toFixed(3)},1.004);
  vec3 c=uFlat.rgb;
- if(uFlat.a<.5)c=clamp(texture2D(uImg,gl_FragCoord.xy/uSize).rgb,0.,1.);
+ if(uFlat.a<.5){
+  c=clamp(texture2D(uImg,gl_FragCoord.xy/uSize).rgb,0.,1.);
+  if(uSrgbTarget>.5)c=mix(c/12.92,pow((c+.055)/1.055,vec3(2.4)),step(.04045,c));
+ }
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;
@@ -167,7 +174,8 @@ export interface PortalLook {
   shows: "live" | "flat" | null;
   readonly live: boolean;
   material: THREE.ShaderMaterial;
-  setLive(target: THREE.WebGLRenderTarget, size: THREE.Vector2): void;
+  /** `srgb`: the target holds colour already encoded for the screen (the campus's). */
+  setLive(target: THREE.WebGLRenderTarget, size: THREE.Vector2, srgb?: boolean): void;
   setFlat(color: THREE.ColorRepresentation): void;
   clear(): void;
 }
@@ -180,8 +188,18 @@ export interface Portal {
   renderTarget: (camera: THREE.PerspectiveCamera, rt: THREE.WebGLRenderTarget, clipPlane: THREE.Plane) => void;
   /** How far behind that plane the target space begins (default: INSET). */
   inset?: number;
-  /** Of the camera (default 400 for a room). */
+  /** Of the camera (default 400 for a room, 1800 for the campus: targetIsOutdoor). */
   far?: number;
+  /** Whether the target space is the campus (its far). */
+  targetIsOutdoor?: boolean;
+  /**
+   * Host space to target space (default: the same space), and `turn` (radians about y) the same for directions: the
+   * host camera carried through the door into a space of its own (a room's way out onto the campus).
+   */
+  toTarget?: (x: number, y: number, z: number) => [number, number, number];
+  turn?: number;
+  /** The door plane in the target space and the heading that leads into it (default: from the mark). */
+  clip?: { at: [number, number, number]; into: [number, number] };
 }
 
 export type PortalRenderer = ReturnType<typeof createPortalRenderer>;
@@ -195,7 +213,7 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
   let rt: THREE.WebGLRenderTarget | null = null, shown: { id: string; rect: number[] }[] = [], disposed = false;
   const made = new Set<THREE.Mesh>(); // every mark and prism that is not freed yet
   const cam = new THREE.PerspectiveCamera(), clipPlane = new THREE.Plane(), buffer = new THREE.Vector2(), clear = new THREE.Color(), scissor = new THREE.Vector4();
-  const eye = new THREE.Vector3(), v = new THREE.Vector3(), m = new THREE.Matrix4();
+  const eye = new THREE.Vector3(), v = new THREE.Vector3(), m = new THREE.Matrix4(), q = new THREE.Quaternion();
 
   renderer.localClippingEnabled = true;
 
@@ -227,7 +245,7 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
   function makePortalMark({ w, h, depth = Math.max(w / 2 + 0.12, 1.12) }: { w: number; h: number; depth?: number }): THREE.Mesh {
     const mat = new THREE.ShaderMaterial({
       side: THREE.DoubleSide, blending: THREE.NoBlending, vertexShader: INDOOR_VERT, fragmentShader: INDOOR_FRAG,
-      uniforms: { uImg: { value: null }, uSize: { value: new THREE.Vector2(1, 1) }, uDoor: { value: new THREE.Vector3(w, h, depth) }, uFlat: { value: new THREE.Vector4(0, 0, 0, 0) } },
+      uniforms: { uImg: { value: null }, uSize: { value: new THREE.Vector2(1, 1) }, uDoor: { value: new THREE.Vector3(w, h, depth) }, uFlat: { value: new THREE.Vector4(0, 0, 0, 0) }, uSrgbTarget: { value: 0 } },
     });
     mat.name = "portal-live-indoor";
     const mark = new THREE.Mesh(markGeometry(w, h, depth), mat), u = mat.uniforms;
@@ -235,7 +253,8 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
     mark.visible = false;
     const look: PortalLook = {
       w, h, depth, shows: null, get live() { return this.shows === "live"; }, material: mat,
-      setLive(target, size) {
+      setLive(target, size, srgb = false) {
+        u.uSrgbTarget.value = srgb ? 1 : 0;
         u.uImg.value = target.texture;
         (u.uSize.value as THREE.Vector2).copy(size);
         (u.uFlat.value as THREE.Vector4).w = 0;
@@ -358,17 +377,22 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
    */
   function computePortalCamera(hostCamera: THREE.PerspectiveCamera, portal: Portal) {
     const { mark } = portal, { w, h } = mark.userData.portal as PortalLook;
-    cam.fov = hostCamera.fov; cam.aspect = hostCamera.aspect; cam.zoom = hostCamera.zoom; cam.far = portal.far ?? 400;
+    cam.fov = hostCamera.fov; cam.aspect = hostCamera.aspect; cam.zoom = hostCamera.zoom; cam.far = portal.far ?? (portal.targetIsOutdoor ? 1800 : 400);
     // Nothing shows nearer than the doorway's nearest corner; a near plane just before that keeps the depth fine.
     m.multiplyMatrices(hostCamera.matrixWorldInverse, mark.matrixWorld);
     let near = Infinity;
     for (const [x, y] of [[-w / 2, 0], [w / 2, 0], [w / 2, h], [-w / 2, h]]) near = Math.min(near, -v.set(x, y, 0).applyMatrix4(m).z);
     cam.near = Math.max(0.05, 0.9 * near);
     cam.updateProjectionMatrix();
-    cam.position.setFromMatrixPosition(hostCamera.matrixWorld);
+    eye.setFromMatrixPosition(hostCamera.matrixWorld);
+    if (portal.toTarget) cam.position.fromArray(portal.toTarget(eye.x, eye.y, eye.z));
+    else cam.position.copy(eye);
     cam.quaternion.setFromRotationMatrix(hostCamera.matrixWorld);
+    if (portal.turn) cam.quaternion.premultiply(q.setFromAxisAngle(UP, portal.turn));
     cam.updateMatrixWorld(true);
-    clipPlane.setFromNormalAndCoplanarPoint(v.set(0, 0, -1).transformDirection(mark.matrixWorld), eye.setFromMatrixPosition(mark.matrixWorld));
+    const { clip } = portal;
+    if (clip) clipPlane.setFromNormalAndCoplanarPoint(v.set(clip.into[0], 0, clip.into[1]).normalize(), eye.fromArray(clip.at));
+    else clipPlane.setFromNormalAndCoplanarPoint(v.set(0, 0, -1).transformDirection(mark.matrixWorld), eye.setFromMatrixPosition(mark.matrixWorld));
     clipPlane.constant -= portal.inset ?? INSET;
     return cam;
   }
@@ -396,7 +420,7 @@ export function createPortalRenderer({ renderer, quality = "low" }: { renderer: 
     renderer.autoClear = true;
     renderer.setRenderTarget(target);
     portal.renderTarget(cam, target, clipPlane);
-    (portal.mark.userData.portal as PortalLook).setLive(target, buffer);
+    (portal.mark.userData.portal as PortalLook).setLive(target, buffer, !!portal.targetIsOutdoor);
     return rect;
   }
 

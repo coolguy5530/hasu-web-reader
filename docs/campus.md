@@ -691,7 +691,7 @@ blocks round the stairs, not the gap. Nothing puts her inside the box (she arriv
 restored walk gives back where she stood), so it's checked where she steps only. A collider rather than
 closing the gap: the gap is the set's, and its cameras never look there.
 
-### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`, `outdoorDoors.ts`; port item 26, parts 1–4, 2026-12-31)
+### Seamless doors between a building's rooms (`suiteStream.ts`, `portals.ts`, `roomScheduler.ts`, `stairs.ts`, `outdoorDoors.ts`, `campusExits.ts`; port item 26, parts 1–4, 2026-12-31)
 
 D3's later step, started with the user's go (2026-12-31): the reference's `?seamless` preview, its `suite-manager.js`,
 `portal-renderer.js` and `room-scheduler.js` ported (its owner's permission, D2). Behind `?seamless` for now (teleport
@@ -822,10 +822,31 @@ doors stay the default) until the campus's doors and the stairs come and phones 
     (the 2nd hall's from 1.8 m: one of its front columns stands 2.6 m before door 5), the room seen through the doorway
     before, the place the room's after. The campus's console has "texture format and sampler type" WebGL errors with or
     without seamless doors (74 in 15 s at the start, before this part).
-- **Not yet** (item 26's next parts): walking out onto the campus (the campus kept, or loaded again, while she's in a
-  room with a way out, drawn in those doorways: measured on phones first, then the user's call), Kozue's and Megumi's rooms (the
+- **Walking out, on computers** (part 4, 2026-12-31; `campusExits.ts`, the stage's `CampusShelf`): the user's choice
+  (2026-12-31) once measured: the campus takes about 420 MB on a phone-sized page against the rooms' 75 MB, so phones
+  free it on the way in and go out by a teleport door, as before; computers (no touch) keep it and walk out.
+  - **The campus kept**: walked in from the campus on a computer, its parts (stage 38's venue, the reference's buildings,
+    the story ground, the field stage, the day, its floors and paths, the rooms behind its doors) go to a shelf instead of
+    being freed: hidden, not stepped, the stage's own fields empty meanwhile (so everything of the stage treats the place as
+    the room it is, as a minigame keeps the campus aside), the page's light back on the members and the reference's shadows
+    off them (`uRefReachN` 0). It comes back at once on the way out (51 ms by a jump to the campus, against 594 ms loading
+    it again on a phone's page, checked 2026-12-31); going anywhere else frees it as it would have been.
+  - **The ways out** of the room she's in (and of the room she walks on into in its building) show the kept campus: each
+    is a mark where the room's door out stands, the campus drawn into it by a camera carried out of the room by the way
+    in's transform (`roomFrame`: `toTarget`, `turn`, the door plane on the campus as the clip, ported from the reference's
+    `portal-renderer.js`), the room and everyone in it hidden meanwhile and she carried out with it (she may stand in the
+    doorway), its leaves (plain boxes) open into the room, no E there. The campus's programs write colour already encoded
+    for the screen: the mark decodes it once (`uSrgbTarget`, the reference's), or it's washed out.
+  - **Walking out**: her floor goes on 0.6 m past the door plane, the room's modelled shut door doesn't count; 0.15 m out,
+    in line with the doorway, she's on the campus (the camera's stopped at the door there anyway, #998): the campus is
+    her place again, the room she left goes back behind its door as its loaded room (`OutdoorDoors.adopt`: the rest of its
+    building freed), and she, her cloth and the camera's yaw are carried into the campus's space by the room's frame.
+  - **Checked** 2026-12-31 on a desktop-sized page (1280 × 800): in and out by the school's front doors (the foyer with
+    the courtyard in its doors, out down the ramp, the foyer seen back through the porch) and the club building's; on a
+    phone-sized page the campus freed on the way in and no ways out, as before.
+- **Not yet** (item 26's next parts): Kozue's and Megumi's rooms (the
   game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
-  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`, `src/campus/doorRamp.test.mjs`.
+  Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`, `src/campus/doorRamp.test.mjs`, `src/campus/campusExits.test.mjs`.
 
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
 
