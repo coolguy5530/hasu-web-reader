@@ -215,8 +215,9 @@ function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
       />
       {icon && (
         <div className="absolute" style={{ left: u(46), top: u(15), width: u(70), height: u(70) }}>
-          {/* the player's own icon (stickers, ProfileCustomPreset) is still to port: the game's default for now */}
-          <img src={UI(base, "ui_profile_player_icon_default")} alt="" className="absolute rounded-full" style={{ inset: u(12) }} />
+          {/* the player's own icon (stickers in PresetBase's Content, 12 in from the frame) is still to port: the
+              game's default for now, which fills the frame as ImageMuteMask does */}
+          <img src={UI(base, "ui_profile_player_icon_default")} alt="" className="absolute inset-0 h-full w-full" />
           <img src={UI(base, "ui_profile_icon_frame_x160")} alt="" className="absolute inset-0 h-full w-full" />
         </div>
       )}
@@ -262,7 +263,8 @@ function GiftIcon({ base, item, amount, twinkle }: { base: string; item: number;
         />
       )}
       {rarity !== null && <img src={`${base}/chat/gift/frame_${rarity}.webp`} alt="" className="absolute inset-0 h-full w-full" />}
-      <img src={`${base}/chat/gift/${item}.webp`} alt="" className="absolute" style={{ inset: u(9) }} />
+      {/* ItemIconBase's Item: anchored 0.1–0.9 of the icon */}
+      <img src={`${base}/chat/gift/${item}.webp`} alt="" className="absolute left-[10%] top-[10%] h-[80%] w-[80%]" />
       <div
         className="absolute flex items-center justify-between text-white"
         style={{
