@@ -4,9 +4,10 @@
  * with ‹ › either side, the マイデッキ / BEST LOVE時 tabs, LIVE開始 and the settings. The page's own text where the game's is a legacy
  * Text the export doesn't carry. The song's box is its mood graph, from the song's chart (MoodGraphView.UpdateView).
  */
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { StageSet } from "../engine/data";
 import { ChartKey } from "../engine/actions";
+import { moodGraphShape } from "../engine/moodGraph";
 import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
 import { en } from "../english";
@@ -176,38 +177,29 @@ function MoodGraph({ s, b, song }: { s: Standby; b: Box[]; song: SetupWindowProp
   const n = (path: string) => s.find(path);
   const sp = (path: string, box?: Box) => <Sprite key={path} s={s} i={n(path)} box={box ?? b[n(path)]} />;
   const area = b[n(GRAPH)];
-  const lines = ["TopLine", "CenterLine", "BottomLine"].map((k) => sp(`${GRAPH}/${k}`));
   const { chart } = song;
-  if (!chart) return <>{lines}</>;
-  const end = chart.find((k) => k[1] === ChartKey.MusicEnd)?.[0] ?? song.playTime;
-  const changes = chart.filter((k) => k[1] === ChartKey.SectionChange).map((k) => k[0] / end);
-  // MoodGraphModel.GetGraphPoints: each level held until the next change, from the start to the end; -100..100 bottom to top
-  const level = (v: number) => (v + 100) / 200;
-  const points: [number, number][] = [];
-  for (const k of chart.filter((k) => k[1] === ChartKey.Mood)) {
-    const [x, y] = [k[0] / end, level(k[2])];
-    if (points.length) points.push([x, points[points.length - 1][1]]);
-    else if (x > 0) points.push([0, y]);
-    points.push([x, y]);
-  }
-  if (!points.length) points.push([0, 0.5]);
-  points.push([1, points[points.length - 1][1]]);
-  // START and GOAL sit at the line's ends: their children moved up from the area's foot by the level
-  const moved = (path: string, y: number) => s.json.nodes.flatMap((x, i) => (x.p === n(path) ? [i] : [])).map((i) => (
-    <Sprite key={`${path} ${i}`} s={s} i={i} box={{ ...b[i], top: b[i].top - y * area.h }} />
-  ));
-  const times = [0, ...changes, 1];
-  const [fa, fb] = [times[song.fever - 1] ?? 0, times[song.fever] ?? 0];
+  const shape = useMemo(() => {
+    if (!chart) return null;
+    const end = chart.find((k) => k[1] === ChartKey.MusicEnd)?.[0] ?? song.playTime;
+    return moodGraphShape(chart, end, song.fever);
+  }, [chart, song.playTime, song.fever]);
+  // START's and GOAL's parts, which sit at the line's ends
+  const ends = useMemo(() => [`${GRAPH}/Start`, `${GRAPH}/End`].map((path) => s.json.nodes.flatMap((x, i) => (x.p === s.find(path) ? [i] : []))), [s]);
+  const lines = ["TopLine", "CenterLine", "BottomLine"].map((k) => sp(`${GRAPH}/${k}`));
+  if (!shape) return <>{lines}</>;
+  const { points, sections, fever: [fa, fb] } = shape;
+  // moved up from the area's foot by the line's level there
+  const moved = (parts: number[], y: number) => parts.map((i) => <Sprite key={i} s={s} i={i} box={{ ...b[i], top: b[i].top - y * area.h }} />);
   const xy = ([x, y]: [number, number]) => `${x * area.w},${(1 - y) * area.h}`;
   return (
     <>
       {lines}
       <svg className="pointer-events-none absolute overflow-visible" style={at(area)} viewBox={`0 0 ${area.w} ${area.h}`} aria-hidden>
-        {[0, ...changes].map((x, i) => <line key={i} x1={x * area.w} x2={x * area.w} y1={0} y2={area.h} stroke={SECTION_LINE} strokeWidth={LINE} strokeLinecap="square" />)}
+        {[0, ...sections].map((x, i) => <line key={i} x1={x * area.w} x2={x * area.w} y1={0} y2={area.h} stroke={SECTION_LINE} strokeWidth={LINE} strokeLinecap="square" />)}
         <polyline points={points.map(xy).join(" ")} fill="none" stroke={MOOD_LINE} strokeWidth={LINE} strokeLinecap="square" strokeLinejoin="miter" />
       </svg>
-      {moved(`${GRAPH}/Start`, points[0][1])}
-      {moved(`${GRAPH}/End`, points[points.length - 1][1])}
+      {moved(ends[0], points[0][1])}
+      {moved(ends[1], points[points.length - 1][1])}
       {fb > fa && sp(`${GRAPH}/Fever`, { left: area.left + fa * area.w, top: area.top, w: (fb - fa) * area.w, h: area.h })}
     </>
   );

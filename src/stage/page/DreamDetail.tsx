@@ -13,7 +13,8 @@ import { en } from "../english";
 import type { Library, StageGroup } from "../library";
 import { CardDetail } from "./CardPicker";
 import { type Standby, ScreenFailed, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
-import { Sheet, rarityName } from "./parts";
+import { menuPicture } from "./ModeMenu";
+import { Sheet } from "./parts";
 
 const BASE = "TPopupDreamLiveDetail/Root/Base";
 const H = 1920;
@@ -57,7 +58,7 @@ function Popup({ s, lib, group, limitBreaks, onQuest, onClose }: { s: Standby; l
         {sp(`${BASE}/CardName/RarityBase`)}
         {/* its picture: Initialize renders the CardRarityLabel as rarity 8, never trained (ui_schoolidolstage_rarity_8_0); its symbol
             shows only for rarities 91–99 (Render 0x4A6563C) */}
-        <img src={assetUrl("/assets/live/idol-stage/menu/ui_schoolidolstage_rarity_8_0.webp")} alt={card ? rarityName(card) : "DR"} draggable={false}
+        <img src={menuPicture("ui_schoolidolstage_rarity_8_0")} alt="DR" draggable={false}
           className="pointer-events-none absolute" style={at(b[n(`${BASE}/CardName/RarityBase/rarityIcon/rarityIcon`)])} />
         {card && (
           <div className="absolute flex items-center truncate" style={{ ...at(b[n(`${BASE}/CardName/CardNameTxt`)]), fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, fontSize: u(40), color: "#4c2e21" }}>

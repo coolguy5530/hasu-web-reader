@@ -411,9 +411,13 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   // the song's chart for the window's mood graph (cached: the live takes the same one); none drawn if it doesn't come
   const [songChart, setSongChart] = useState<{ song: number; keys: StageSet["chart"] } | null>(null);
   useEffect(() => {
-    let live = true;
-    loadChart(song.id).then((keys) => live && setSongChart({ song: song.id, keys }), () => {});
-    return () => void (live = false);
+    let current = true;
+    let timer = 0;
+    // (a failed load isn't cached: tried again a few times, further apart each time)
+    const get = (tries: number) => loadChart(song.id).then((keys) => current && setSongChart({ song: song.id, keys }),
+      () => current && tries < 3 && (timer = window.setTimeout(() => get(tries + 1), 2000 * 2 ** tries)));
+    void get(0);
+    return () => ((current = false), clearTimeout(timer));
   }, [song.id]);
   // gone back, or on to another stage, before its chart came
   const here = useRef<object | null>(null);
