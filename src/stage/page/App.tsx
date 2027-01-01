@@ -629,7 +629,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
     </>
   );
 
-  // the page's own setup (the user's other look): the song and the stage's facts, the deck and the settings, Play at the foot
+  // the page's own setup (the default since 2027-01-01): the song and the stage's facts, the deck and the settings, Play at the foot
   if (!game) {
     return (
       <div className="grid gap-x-10 gap-y-6 md:grid-cols-[minmax(0,5fr)_minmax(0,6fr)]">
