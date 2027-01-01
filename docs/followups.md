@@ -478,9 +478,10 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **Walking into the reference campus's hedges** (#1017) (2026-12-31, same visit): after a loop about the first path she
   stood inside the hedge strip between two paths: her floor and walls are stage 38's, the hedges drawn the reference's
   (debug mode H shows the collision).
-- **A link to the clubroom opens with the camera behind its glass cabinet** (#1024) (2026-12-31, headless visits to the
-  minigames): `?place=clubroom_default` shows the room through the cabinet's amber glass, the void past its wall at the
-  edge, until she walks.
+- **In a member's room the follow camera drops into her hair (seamless)** (#1030) (2026-12-31, from #1024): 0.40–0.52 m
+  in 8 of the 9 reference members' rooms when the line behind her leaves through a wall (3.4 m with `?seamless=0`).
+  Likely `SuiteStream.cameraMay`: the dorm corridor's box holds every member's room, so behind a room's wall counts as
+  the corridor and every surface stops the camera. Arriving by link is fine since #1024 (at the door, facing in).
 - **The follow camera inside or behind the campus's trees** (#1025) (2026-12-31, same visits): coming out of the fishing
   game, and at the edge of The Buds' stage's reach, before and during a song (there the test put her, not a walk).
   Likely #927's cause: the reference's trees aren't among the cameras' occluders.
