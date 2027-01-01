@@ -119,8 +119,12 @@ beta lane's branch, and the beta's gacha got 403s until both were added back (00
   ppadv/<propId>/                 571 story props and sets: <propId>.glb (raw-data exports; a few
                                   folders still hold unreferenced hamproductions GLBs/textures),
                                   and the same five ASTC files as a costume (<propId>_astc.glb, _astc_lo,
-                                  _astc_mip0, _astc_lo256, _astc_top256: export_astc.py) except for the
-                                  4 sets with the venues' lightbake shaders
+                                  _astc_mip0, _astc_lo256, _astc_top256: export_astc.py) where there's
+                                  something to split (2026-12-31: 462 of 571). 85 have only _astc.glb
+                                  (textures of one level, or none), 18 no 256 px pair (every texture
+                                  256 px or less), and 6 no ASTC version (the 4 sets with the venues'
+                                  lightbake shaders, 2 open books): MISSING_ASTC_GLBS lists them (below,
+                                  "Asset versions and caching")
   ppadv-campus/<setId>/           the campus walk's copies of the 7 story courtyard and gate sets it lays on stage 38
                                   (139, 153, 154, 157; 164, 165, 166), all six files of each, without the pieces it never
                                   draws (scripts/make_campus_story_sets.py, a side quest on the beta only: its code and
@@ -807,6 +811,11 @@ Paths in the bucket aren't versioned, so the URLs are:
   (`campus-web/`) is in none: its page versions each build's files by the build's id (above, "The campus walk's web
   build"). The tables cover the signer's public prefixes (`pjsk/` too since 2026-12-13, when the cast swap joined the main
   reader), not the private dumps.
+  The main and beta tables also list each costume or story prop folder's missing ASTC GLBs (`MISSING_ASTC_GLBS`,
+  `BETA_MISSING_ASTC_GLBS`: which of `<id>_astc.glb`, `_astc_lo.glb`, `_astc_lo256.glb` it lacks; 109 folders on
+  2026-12-31, all in `3d/ppadv/`), and the loaders skip those (`assetPaths.ts` `notInBucket`, #1026) instead of
+  asking R2 and waiting for the 404: about 0.3 s each (measured 2026-12-31, a cached 404 too). A folder uploaded after
+  the tables were made isn't listed, so the loaders still try its files and fall back as before.
 - **Scenario data:** `dataUrl` adds `?b=<build id>` (`__BUILD_ID__`, a Vite `define`) to
   `public/data/` URLs, so a new deploy never reads the previous deploy's JSON from the Pages cache
   (10 minutes).

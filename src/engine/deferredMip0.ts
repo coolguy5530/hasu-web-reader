@@ -13,6 +13,7 @@ import { samplerCopiesOf } from "./gameToonMaterial";
 import { materialTextures, objectMaterials } from "./perfInfo";
 import { slowConnection } from "./slowLink";
 import { storedCopy } from "../assetCache";
+import { notInBucket } from "../assetPaths";
 import { FROM_DOWNLOAD } from "../downloads/format";
 
 /**
@@ -36,8 +37,9 @@ export function loGlbUrls(astcUrl: string): string[] {
     pick = storedCopy(small) ? [small, half] : storedCopy(half) ? [half] : slowConnection() ? [small, half] : [half];
     picked.set(astcUrl, pick);
   }
-  // without the ones that aren't there (noLoGlb), or whose top levels aren't (it would stay at 256 px)
-  return pick.filter((u) => !missingLo.has(u) && !noTopLevels.has(u));
+  // without the ones that aren't there (the bucket's list, a model with nothing to split: notInBucket; or a failed load:
+  // noLoGlb), or whose top levels aren't (it would stay at 256 px)
+  return pick.filter((u) => !notInBucket(u) && !missingLo.has(u) && !noTopLevels.has(u));
 }
 /** The lo GLBs picked per costume (loGlbUrls). */
 const picked = new Map<string, string[]>();

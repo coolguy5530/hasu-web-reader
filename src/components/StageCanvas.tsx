@@ -25,6 +25,7 @@ import {
   type CostumeCloth,
   type CostumeClothJson,
 } from "../engine/cloth";
+import { notInBucket } from "../assetPaths";
 import { assetUrl } from "../remoteAssets";
 import { EmotionData, StoryEmotion } from "../engine/storyEmotion";
 import { FaceFlush } from "../engine/faceFlush";
@@ -496,9 +497,10 @@ const plainGlbUrl = (url: string) => url.replace(/_astc(_lo|_lo256)?\.glb(\?|$)/
  * `instance`: a copy of its own (storyWardrobe.costumeInstance), not the scene another character may be wearing.
  */
 function loadAstcGltfCached(loader: GLTFLoader, glbUrl: string, instance = ""): Promise<any> {
-  if (!astcSupported() || noAstcVersion.has(glbUrl)) return loadGltfCached(loader, glbUrl, instance);
-  loader.setKTX2Loader(costumeKtx2Loader());
   const astcUrl = astcGlbUrl(glbUrl);
+  // (none in the bucket: a prop kept plain, assetPaths.ts notInBucket)
+  if (!astcSupported() || noAstcVersion.has(glbUrl) || notInBucket(astcUrl)) return loadGltfCached(loader, glbUrl, instance);
+  loader.setKTX2Loader(costumeKtx2Loader());
   const astc = () =>
     loadGltfCached(loader, astcUrl, instance).catch((e) => {
       noAstcVersion.add(glbUrl); // don't ask again (loadGltfCached forgets failures so they can retry)
