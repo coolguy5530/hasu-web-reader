@@ -691,10 +691,10 @@ export default function Home() {
               )}
               <div className="space-y-6">
                 {__BETA__ && (
-                  // the campus walk, the beta's only (docs/campus.md on its slice): the full campus on a computer, which
-                  // sends phones and touch screens on to the three.js walk; with the members row, so the wide layout's
-                  // two columns stay as they are
-                  <a href={`${BASE}campus-full.html`} className={PILL_LINK}>
+                  // the campus walk, the beta's only (docs/campus.md on its slice): the three.js walk on every device
+                  // since 2026-12-31 (on a computer it links to the Unity version); with the members row, so the wide
+                  // layout's two columns stay as they are
+                  <a href={`${BASE}campus.html`} className={PILL_LINK}>
                     Walk the campus
                     <ChevronRight size={16} aria-hidden />
                   </a>
