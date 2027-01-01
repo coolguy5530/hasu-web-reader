@@ -53,6 +53,8 @@ jobs:
           VITE_BETA: "1"
           VITE_BASE_PATH: /
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
+          # pages link the files on R2 directly (src/assetSigning.ts); the signer keeps live opens and the reports
+          VITE_ASSET_DIRECT_URL: https://assets.hasu-archive.com
           VITE_REMOTE_ASSET_PREFIXES: ""
         run: |
           VITE_BETA_SHA="$(git rev-parse --short HEAD)" npm run build

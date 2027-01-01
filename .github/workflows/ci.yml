@@ -146,6 +146,8 @@ jobs:
       - name: Build the beta
         env:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
+          # pages link the files on R2 directly (src/assetSigning.ts); the signer keeps live opens and the reports
+          VITE_ASSET_DIRECT_URL: https://assets.hasu-archive.com
           VITE_BETA: "1"
         run: |
           npm run build
@@ -160,6 +162,8 @@ jobs:
       - name: Typecheck and build
         env:
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
+          # pages link the files on R2 directly (src/assetSigning.ts); the signer keeps live opens and the reports
+          VITE_ASSET_DIRECT_URL: https://assets.hasu-archive.com
         # with the assets remote, vite.config.ts copies only some of public/: check what must ship did
         run: |
           npm run build

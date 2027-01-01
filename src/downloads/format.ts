@@ -58,10 +58,12 @@ const SIGNING_PARAM = /^(URLPrefix|Expires|KeyName|Signature|X-Goog-[A-Za-z-]+)$
 
 /**
  * The key a bucket request is stored under: the signer URL it stands for, the path percent-encoded as the signer writes
- * it and only `v` kept; null for anything not under the bucket. `signerBase` is the page's VITE_ASSET_BASE_URL. A link
- * to the CDN is told by its signature (the page's direct links always carry one).
+ * it and only `v` kept; null for anything not under the bucket. `signerBase` is the page's VITE_ASSET_BASE_URL and
+ * `directBase` its VITE_ASSET_DIRECT_URL (R2's domain, where pages link files directly). A link to the old Cloud CDN is
+ * told by its signature; an R2 link, which carries none, by its origin (before directBase, #753 to 2027-01-01, a page's
+ * direct R2 links weren't matched and came from the network even when downloaded).
  */
-export function downloadKey(url: string, signerBase: string): string | null {
+export function downloadKey(url: string, signerBase: string, directBase = ""): string | null {
   if (!signerBase) return null;
   let u: URL;
   try {
@@ -71,7 +73,8 @@ export function downloadKey(url: string, signerBase: string): string | null {
   }
   const signer = new URL(signerBase);
   const onSigner = u.origin === signer.origin;
-  if (!onSigner && !u.searchParams.has("Signature")) return null;
+  const onDirect = !!directBase && u.origin === new URL(directBase).origin;
+  if (!onSigner && !onDirect && !u.searchParams.has("Signature")) return null;
   let path = u.pathname.replace(/^\/+/, "");
   if (onSigner) {
     const base = signer.pathname.replace(/^\/+|\/+$/g, "");

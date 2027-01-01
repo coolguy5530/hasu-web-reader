@@ -81,6 +81,22 @@ export function toDirect(url: string, signerBase: string, s: Signatures | null):
   return url;
 }
 
+/** a live's index.json, versioned or not: it stays on the signer, whose log counts the lives opened */
+const LIVE_INDEX = /^live\/[^/?]+\/index\.json(\?|$)/;
+
+/**
+ * A signer URL (`<signerBase>/<path>[?v=…]`) as a plain link to the public origin the files are on (`directBase`,
+ * VITE_ASSET_DIRECT_URL: R2's domain, #753): every file, versioned or not, from a page's first request, with no
+ * `/sign-prefixes` round trip. But a live's index.json (the admin's lives-opened count reads the signer's log of it), and
+ * anything that isn't a file path or has a fragment, stay as they are.
+ */
+export function toPublicDirect(url: string, signerBase: string, directBase: string): string {
+  if (!signerBase || !directBase || !url.startsWith(`${signerBase}/`)) return url;
+  const rest = url.slice(signerBase.length + 1);
+  if (rest.includes("#") || LIVE_INDEX.test(rest) || !/^[^?]*\.[A-Za-z0-9]+(\?|$)/.test(rest)) return url;
+  return `${directBase}/${encodeAssetPath(rest)}`;
+}
+
 /** A link to the CDN (signed by toDirect or not) as the signer URL it stands for; `cdnOrigins`, the CDN hosts in play. */
 export function toCanonical(url: string, signerBase: string, cdnOrigins: (string | null | undefined)[]): string {
   if (!signerBase) return url;
