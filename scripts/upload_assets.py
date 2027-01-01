@@ -92,6 +92,10 @@ def main() -> None:
             sys.exit(f"not found: {src}")
         if not (rel + "/").startswith(r2.PREFIXES):
             sys.exit(f"{rel}: not under a served prefix ({', '.join(r2.PREFIXES)})")
+        if (rel + "/").startswith("campus-web/"):
+            # Unity's build goes up byte for byte, and the pointer with no-store (docs/asset-server.md, "The campus walk's
+            # web build"): encoding JSON here would change both
+            sys.exit("campus-web/ goes up as it is: scripts/r2.py put --prefix campus-web/<build>/ (the pointer with --cache-control no-store)")
         files = files_under(src)
         # in a folder, what R2 has already (an unchanged file isn't sent); a single file is always sent
         have = {o.key: o.etag for o in r2.under(rel)} if src.is_dir() else {}

@@ -434,8 +434,8 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   devicePixelRatio (2×), checked only at 1280 × 720, DPR 1; measure the frame rate, and cap it if it's poor. Since
   2026-12-31 the page is only kept to compare (#838), so this lapses with it.
 - **Stop the Unity version after the overlap** (#838) (2026-12-31, #834): the three.js walk is the campus on every device;
-  `campus-full.html` stays a link from it on computers for a while. Removing the page, the bucket's `campus-web/` and
-  hasu-campus's `web_sync_auto` is the user's call **(ask)**.
+  `campus-full.html` stays a link from it on computers for a while. Removing the page and R2's `campus-web/` is the
+  user's call **(ask)** (hasu-campus is archived and its uploads stopped; `campus-web/` has been R2-only since #961).
 - **The lake's trees and sky** (#900) (2026-12-31, #888): fishing and rafting draw 蓮ノ湖 from the reference's served
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
   streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
