@@ -47,7 +47,7 @@ jobs:
             exit 1
           fi
       - run: npm ci
-      # as services/beta/deploy-site.sh builds it: every asset from the signer, served at the root
+      # as services/beta/deploy-site.sh builds it: every asset remote (R2, live opens through the signer), served at the root
       - name: Build the beta
         env:
           VITE_BETA: "1"

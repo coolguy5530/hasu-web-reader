@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { cachingFetch, dropCopy, keepsImage } from "./assetCache";
 import { requestMethod, requestSignal, requestUrl, versioned } from "./assetPaths";
-import { canonicalUrl, directLinkRefused, directUrl, startAssetSigning } from "./assetSigning";
+import { canonicalUrl, directLinkRefused, directUrl, publicDirect, startAssetSigning } from "./assetSigning";
 import { encodeAssetPath } from "./assetSigningCore";
 
 /**
@@ -60,8 +60,8 @@ function matchesPrefix(relPath: string): boolean {
 }
 
 /**
- * A file's URL: a bucket file's as a direct, prefix-signed CDN link where there's a signature for it
- * (assetSigning.ts), else the signer's (`<signer>/<path>?v=…`, which redirects to a signed link); others as they are.
+ * A file's URL: a bucket file's as its direct link (assetSigning.ts: on R2's domain with VITE_ASSET_DIRECT_URL, else where
+ * the page has a kept /sign-prefixes answer), else the signer's (`<signer>/<path>?v=…`, which redirects); others as they are.
  */
 export function assetUrl(url: string): string {
   return directUrl(signerUrl(url));
@@ -270,10 +270,11 @@ function installImageCopies() {
   };
 }
 
-/** `input` with its URL mapped by `map`: the same object when the URL doesn't change, and a Request only when it's a
- * GET or HEAD (rebuilt with its init; a body can't be carried over). */
-function withUrl(input: RequestInfo | URL, map: (url: string) => string): RequestInfo | URL {
-  if (input instanceof Request && input.method !== "GET" && input.method !== "HEAD") return input;
+/** `input` with its URL mapped by `map`: the same object when the URL doesn't change, and only for a GET or HEAD (a
+ * Request's own method, or `init`'s for a string or URL; a Request is rebuilt with its init, a body can't be carried over). */
+function withUrl(input: RequestInfo | URL, map: (url: string) => string, init?: RequestInit): RequestInfo | URL {
+  const method = (input instanceof Request ? input.method : init?.method ?? "GET").toUpperCase();
+  if (method !== "GET" && method !== "HEAD") return input;
   const url = requestUrl(input);
   const next = map(url);
   if (next === url) return input;
@@ -293,8 +294,10 @@ export function installRemoteAssets(keepCopies = false) {
   // a new window brings new signatures
   const network = window.fetch.bind(window);
   const direct = async (input: RequestInfo | URL, init?: RequestInit) => {
-    const sent = withUrl(input, directUrl);
+    const sent = withUrl(input, directUrl, init);
     if (sent === input) return network(input, init);
+    // R2's public domain (VITE_ASSET_DIRECT_URL): nothing signed to refuse, and the signer would only redirect back to it
+    if (publicDirect()) return network(sent, init);
     let res: Response;
     try {
       res = await network(sent, init);
@@ -318,7 +321,7 @@ export function installRemoteAssets(keepCopies = false) {
   const nativeFetch = keepCopies ? cachingFetch(BASE, direct, refreshing) : direct;
   // every input (a string, a URL, a Request: three.js's FileLoader sends Requests) as its signer URL, so the copies and
   // the 403 fallback see one form of each file's URL whatever the caller was handed
-  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => nativeFetch(withUrl(input, signerUrl), init);
+  window.fetch = (input: RequestInfo | URL, init?: RequestInit) => nativeFetch(withUrl(input, signerUrl, init), init);
   if (keepCopies) installImageCopies();
   if (BASE) {
     console.info(

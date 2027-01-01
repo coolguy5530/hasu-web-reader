@@ -53,6 +53,14 @@ export const downloadId = (kind: DownloadKind, key: string) => `${kind}:${key}`;
 export const recordUrl = (id: string) => `${RECORD_BASE}${encodeURIComponent(id)}`;
 export const isRecordUrl = (url: string) => url.startsWith(RECORD_BASE);
 
+/** a base URL parsed once: the service worker asks downloadKey about each of a live's thousands of chunk requests */
+const parsedBases = new Map<string, URL>();
+function parsed(base: string): URL {
+  let u = parsedBases.get(base);
+  if (!u) parsedBases.set(base, (u = new URL(base)));
+  return u;
+}
+
 /** signing parameters a CDN link carries (assetSigningCore.ts toDirect), and a GCS V4 link's */
 const SIGNING_PARAM = /^(URLPrefix|Expires|KeyName|Signature|X-Goog-[A-Za-z-]+)$/;
 
@@ -71,9 +79,9 @@ export function downloadKey(url: string, signerBase: string, directBase = ""): s
   } catch {
     return null;
   }
-  const signer = new URL(signerBase);
+  const signer = parsed(signerBase);
   const onSigner = u.origin === signer.origin;
-  const onDirect = !!directBase && u.origin === new URL(directBase).origin;
+  const onDirect = !!directBase && u.origin === parsed(directBase).origin;
   if (!onSigner && !onDirect && !u.searchParams.has("Signature")) return null;
   let path = u.pathname.replace(/^\/+/, "");
   if (onSigner) {
@@ -97,7 +105,7 @@ export const isTopLevels = (key: string) => /_astc_(mip0|top256)\.glb(\?|$)/.tes
 
 /** A live's index.json: the signer's log of it counts the lives opened (docs/monitoring.md), so it goes to the network
  * first and comes from a download only offline. */
-export const isLiveOpen = (key: string) => /\/live\/[^/?]+\/index\.json(\?|$)/.test(key);
+export const isLiveOpen = (key: string) => /\/live\/[^/?]+\/index\.json(\?|$)/.test(key); // (assetSigningCore.ts LIVE_OPEN, on a whole key)
 
 /** The key without its version: the same file of any export (offline, an older copy beats none). */
 export const unversioned = (key: string) => key.replace(/\?v=[^&]*$/, "");

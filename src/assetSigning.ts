@@ -116,7 +116,11 @@ export function startAssetSigning(): void {
     });
 }
 
-/** A versioned signer URL (`<signer>/<path>?v=…`) as a direct, prefix-signed CDN link, when this page has a signature for it. */
+/** Whether the page links a public origin directly (VITE_ASSET_DIRECT_URL): no refusals, no fallback to the signer. */
+export const publicDirect = (): boolean => !!DIRECT;
+
+/** A signer URL as its direct link: on the public origin for every file (VITE_ASSET_DIRECT_URL), else a versioned one as a
+ * prefix-signed link when this page has a signature for it (the old Cloud CDN, or R2 from the signer's /sign-prefixes). */
 export function directUrl(url: string): string {
   if (DIRECT) return toPublicDirect(url, BASE, DIRECT);
   return refused ? url : toDirect(url, BASE, pageSigs);
