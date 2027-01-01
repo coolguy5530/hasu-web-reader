@@ -233,7 +233,8 @@ export function createUberToonMaterial(opts: {
  * Retargets skeletal animation tracks from a Link! Like! Love Live! motion GLB
  * onto a loaded character costume GLB hierarchy.
  *
- * Motions are baked on one reference rig (Kaho's). Bone rotations carry over by name; the hips
+ * Motions are baked on one reference rig (Kaho's). Bone rotations carry over by name (onto her skeleton's nodes,
+ * joints of her skin or not); the hips
  * translation is scaled by the ratio of rest hip heights, because the game solves each motion
  * on the character's own Avatar and scales root motion by its body size. Without that, Kozue
  * stands 10.5 cm too low (feet through the floor); with it, every character's hands, feet and
@@ -261,6 +262,14 @@ export function retargetMotionClips(
       }
     }
   });
+  // (and her skeleton's nodes no vertex is weighted to, which glTF leaves out of the skin's joints, so GLTFLoader makes
+  // them plain nodes: on 39 of the 475 costumes the knees (CerDeA_LLeg on Ceras's 3d_costume_1006105201), whose motion
+  // tracks were dropped, so her knees never bent and her feet floated in every motion)
+  if (costumePrefix) {
+    costumeRoot.traverse((obj) => {
+      if (obj.name.startsWith(costumePrefix + "_") && !(obj as THREE.Mesh).isMesh) costumeBones.add(obj.name);
+    });
+  }
 
   const getShortPrefix = (prefix: string) => {
     for (let i = 1; i < prefix.length; i++) {
