@@ -484,9 +484,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   minigames): `?place=clubroom_default` shows the room through the cabinet's amber glass, the void past its wall at the
   edge, until she walks.
 - **The follow camera inside or behind the campus's trees** (#1025) (2026-12-31, same visits): coming out of the fishing
-  game, and at the edge of The Buds' stage's reach, before and during a song.
-- **Minigame props ask for `_astc_lo` copies that were never exported** (#1026) (2026-12-31, same visits): the teacup and
-  two rafting splashes, each a 404 and a fallback to `_astc.glb`.
+  game, and at the edge of The Buds' stage's reach, before and during a song (there the test put her, not a walk).
+  Likely #927's cause: the reference's trees aren't among the cameras' occluders.
+- **Story props ask for `_astc_lo` copies that were never exported** (#1026) (2026-12-31, same visits): seen with the
+  teacup and two rafting splashes, each a miss and a fallback to `_astc.glb`; 85 of the 565 `3d/ppadv/` props with an
+  `_astc.glb` in the local store have no `_lo`, and the loader tries it for all of them. **(ask** before exporting them**)**
 
 ## Story reader (`index.html`)
 
