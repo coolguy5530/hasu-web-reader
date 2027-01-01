@@ -60,6 +60,7 @@ import { FramePhases, phaseWords } from "./debug/framePhases";
 import { campusLog } from "./debug/campusLog";
 import { objectMaterials, materialTextures, texturesBytes } from "../engine/perfInfo";
 import { ReferenceOutdoor } from "./referenceOutdoor";
+import { fadeFrom } from "./lookFade";
 import { FieldStage, onFieldStageBox, type FieldSet } from "./fieldStage";
 
 export type { CampusStatus };
@@ -143,6 +144,12 @@ const ROOM_PITCH = (6 * Math.PI) / 180;
 const CROWD_LOOP_S = 600;
 /** A story ground that didn't load is tried again after this long (ms). */
 const STORY_RETRY_MS = 60_000;
+/**
+ * How long the loading screen waits past her being in for the campus's settled look (the story ground and the
+ * reference's campus, keepFirstLook), ms: the user, 2026-12-31 (#1014), over holding for them whatever it takes (a phone
+ * at 16 Mbit/s: 18.6 s to the walk, about 34 s with them).
+ */
+const FIRST_LOOK_HOLD_MS = 5000;
 /** The walk's camera's vertical field of view (degrees). */
 const WALK_FOV = 45;
 /** A pinch on a show's camera: this many pixels of the fingers' distance are a step of its zoom (a wheel notch). */
@@ -470,6 +477,13 @@ export class CampusStage {
   /** The load under way, and whether it's with the Bloom Garden Party (the switch turned since: dropped, loaded again). */
   private outdoorLoading: { stop: AbortController; done: Promise<void>; festival: boolean } | null = null;
   private outdoorRetryAt = 0;
+  /**
+   * Whether the campus's settled look has first shown (keepFirstLook): till then the story ground and the reference's
+   * campus are kept back once in, to show at once; the loading screen held for them (FIRST_LOOK_HOLD_MS), and ending it.
+   */
+  private lookSettled = false;
+  private lookHold = false;
+  private onLookSettled: (() => void) | null = null;
   /** The switch as keepOutdoor last saw it. */
   private outdoorFestival: boolean | null = null;
   /**
@@ -781,7 +795,7 @@ export class CampusStage {
    */
   private keepStoryGround() {
     const venue = this.venue;
-    if (!venue?.object || this.place !== CAMPUS_PLACE || this.walk.status !== "ready") return;
+    if (!venue?.object || this.place !== CAMPUS_PLACE || !this.campusUp) return;
     const want = CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot);
     if (this.story?.key !== want && this.storyLaying === null && !(this.storyFailed?.key === want && performance.now() < this.storyFailed.until)) {
       this.storyLaying = want;
@@ -794,11 +808,12 @@ export class CampusStage {
         if (this.disposed || this.venue !== venue || laid.key !== CampusStoryGround.keyAt(this.calendar.season, this.schedule.slot)) return laid.dispose();
         this.story?.dispose();
         this.story = laid;
-        this.showStoryGround(!this.walk.isHeld("performing"));
+        // (the first, kept back till the reference's campus is in too: keepFirstLook)
+        if (this.lookSettled) this.showStoryGround(!this.walk.isHeld("performing"));
       });
     }
     const story = this.story;
-    if (story && story.shown === this.walk.isHeld("performing")) this.showStoryGround(!story.shown);
+    if (story && this.lookSettled && story.shown === this.walk.isHeld("performing")) this.showStoryGround(!story.shown);
   }
 
   /**
@@ -814,12 +829,12 @@ export class CampusStage {
     void paths.ready.then((ok) => ok && this.paths === paths && this.place === CAMPUS_PLACE && (gently ? this.living.reroute() : this.living.replanAll()));
   }
 
-  /** The story ground up or stepped aside: the walk's ground follows (useGround), the day's sky and trees told. */
-  private showStoryGround(on: boolean) {
+  /** The story ground up or stepped aside: the walk's ground follows (useGround, with `ground`), the day's sky and trees told. */
+  private showStoryGround(on: boolean, ground: Parameters<CampusStage["useGround"]>[0] = {}) {
     const story = this.story;
     if (!story) return;
     story.shown = on;
-    this.useGround();
+    this.useGround(ground);
     this.daylight?.storyGround(on && story.daySky, on ? story.cherries : []);
   }
 
@@ -894,9 +909,9 @@ export class CampusStage {
     }
     // (turned off with the sets up: their going, this frame, plans the paths)
     if (this.outdoor && this.outdoor.festival !== festival) this.dropOutdoor(!festival && this.field ? "none" : "now");
-    if (this.walk.status === "ready" && performance.now() >= this.outdoorRetryAt) void this.loadOutdoor();
+    if (this.campusUp && performance.now() >= this.outdoorRetryAt) void this.loadOutdoor();
     const out = this.outdoor, show = this.walk.isHeld("performing");
-    if (out && out.standsOn === show) {
+    if (out && this.lookSettled && out.standsOn === show) {
       out.standsOn = !show;
       this.daylight?.referenceCampus(out.standsOn);
       // (the story ground steps aside or back this frame too: its useGround then takes both)
@@ -933,14 +948,16 @@ export class CampusStage {
         this.ground.add(out.group);
         [this.outdoor, out] = [out, null]; // (the campus's now: unloadPlace frees it)
         const t0 = performance.now();
+        // (the first, kept back till the story ground is in too: keepFirstLook)
+        this.outdoor.standsOn = this.lookSettled && !this.walk.isHeld("performing");
         this.outdoor.coverStage38(venue);
-        this.outdoor.standsOn = !this.walk.isHeld("performing");
         this.daylight?.referenceCampus(this.outdoor.standsOn);
         this.outdoor.onFloors = () => this.useGround({ paths: "later" });
         this.outdoor.setFieldSet((this.field?.current ?? this.fieldSet) === "Open");
         this.story?.forgetGround(); // (it took stage 38's pieces the reference now stands in for)
-        // (with the field stage come: whoever stood where it is, on its floor; CampusBootstrap.Reground)
-        this.useGround({ regrounding: festival });
+        // (with the field stage come: whoever stood where it is, on its floor; CampusBootstrap.Reground. Kept back, the
+        // ground's as it was: keepFirstLook)
+        if (this.lookSettled) this.useGround({ regrounding: festival });
         console.info(`[campus] the reference's campus on the walk's ground in ${Math.round(performance.now() - t0)} ms`);
         void this.findDoors();
       } catch (e) {
@@ -971,6 +988,55 @@ export class CampusStage {
     void this.findDoors(); // (its porches' doors gone with it)
   }
 
+  /** Whether the campus's parts that come once she's in load: the walk up, or its loading screen held for them. */
+  private get campusUp(): boolean {
+    return this.walk.status === "ready" || this.lookHold;
+  }
+
+  /**
+   * The campus's settled look, the first time it's in (#1014): the story ground and the reference's campus, each kept
+   * back once in (or given up on for now: a failed load's retry waits a minute) till the other is, then shown together.
+   * While the loading screen holds for them nothing's seen; once the walk is up, stage 38's picture fades into them.
+   */
+  private keepFirstLook(now: number) {
+    if (this.lookSettled || this.place !== CAMPUS_PLACE || !this.campusUp) return;
+    const storyIn = !!this.story || (this.storyLaying === null && !!this.storyFailed);
+    const outdoorIn = !!this.outdoor || (!this.outdoorLoading && performance.now() < this.outdoorRetryAt);
+    if (!storyIn || !outdoorIn) return;
+    this.lookSettled = true;
+    if (this.walk.status === "ready" && !document.hidden) {
+      this.draw(now / 1000); // (the frame as it was, to fade from)
+      fadeFrom(this.renderer.domElement);
+    }
+    const show = this.walk.isHeld("performing");
+    if (this.outdoor) {
+      this.outdoor.standsOn = !show;
+      this.daylight?.referenceCampus(this.outdoor.standsOn);
+    }
+    // (the story ground's useGround takes the reference's floor too; with the field stage come, whoever stood where it is
+    // on its floor, as loadOutdoor has it)
+    const ground = { regrounding: !!this.outdoor?.festival };
+    if (this.story) this.showStoryGround(!show, ground);
+    else this.useGround(ground);
+    console.info(`[campus] the campus's settled look in: ${[this.story && "the story ground", this.outdoor && "the reference's campus"].filter(Boolean).join(" and ") || "neither"}`);
+    this.onLookSettled?.();
+  }
+
+  /** The loading screen held till the campus's settled look is in (keepFirstLook), at most FIRST_LOOK_HOLD_MS. */
+  private holdForLook(): Promise<void> {
+    this.lookHold = true;
+    return new Promise<void>((done) => {
+      const end = () => {
+        clearTimeout(timer);
+        this.lookHold = false;
+        this.onLookSettled = null;
+        done();
+      };
+      const timer = setTimeout(end, FIRST_LOOK_HOLD_MS);
+      this.onLookSettled = end;
+    });
+  }
+
   /**
    * The field stage's two sets the reference leaves out (fieldStage.ts) with the Bloom Garden Party switch: loaded once the
    * walk is up on the campus with the switch on, taken away when it's turned off; a load that fails is tried again a
@@ -979,7 +1045,7 @@ export class CampusStage {
    * went is put on the floor under them (`Reground`).
    */
   private keepFieldStage() {
-    const want = this.calendar.bloomGardenParty && this.place === CAMPUS_PLACE && this.walk.status === "ready";
+    const want = this.calendar.bloomGardenParty && this.place === CAMPUS_PLACE && this.campusUp;
     if (!want && (this.field || this.fieldLoading)) {
       const had = !!this.field;
       this.dropFieldStage();
@@ -1111,6 +1177,9 @@ export class CampusStage {
         this.onScheduleChange?.();
       };
       this.clock = this.schedule;
+      // (the campus's settled look waited for a while, so it's seen from the start: keepFirstLook)
+      if (this.place === CAMPUS_PLACE) await this.holdForLook();
+      if (this.disposed) return;
       this.walk.setStatus("ready");
       void loadStandingRule(); // (before the first talk: which motions she can play standing)
     } catch (e) {
@@ -3190,6 +3259,7 @@ export class CampusStage {
       this.applyDaylight();
       this.keepOutdoor();
       this.keepStoryGround();
+      this.keepFirstLook(now);
       this.outdoor?.update(this.camera, this.place === CAMPUS_PLACE);
       this.keepFieldStage();
       // (a show's time while one plays: its lighting, moving lights, screens and crowd; else the walk's house lights,

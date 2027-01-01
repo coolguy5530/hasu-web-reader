@@ -110,8 +110,9 @@ laid on the campus walk"): one campus, no separate story areas.
 - **Where**: the Unity walk's fitted frames (ICP on our exports of the same GLBs: hasu-campus's `make_collision.py`
   reads this repo's store), in glTF space (x mirrored, the turn reversed): the courtyard's root at (−35.532, −4.497,
   35.865) turned −77.351°, the gate's at (0.057, −1.268, 6.174). The sets load as the story reader loads them
-  (`loadSetGltf`: ASTC and its half-size first on phones, the top mips after; `prepareRawProp`'s materials), once the walk
-  is up (phones too, after the walk starts: the user, 2026-12-30), and again when the clock or the month changes the
+  (`loadSetGltf`: ASTC and its half-size first on phones, the top mips after; `prepareRawProp`'s materials), once she's
+  in (phones too, after the walk starts: the user, 2026-12-30; the loading screen waits up to 5 s for them, "The first
+  look" below), and again when the clock or the month changes the
   versions (the old one goes once the new one is in).
 - **The walk's copies** (`3d/ppadv-campus/<id>/`, scripts/make_campus_story_sets.py; 2026-12-31): the two sets model the
   same school front, each in detail around its own scenes and roughly beyond (the gate set has its own school where the
@@ -184,6 +185,29 @@ laid on the campus walk"): one campus, no separate story areas.
   are 1.28 m higher and 6.30 m further −z than the walk's ("The reference's buildings", below): in the walk's space
   O1a/O1b (x ±1.46, z −10.68) stand at the back of the school's front arcade, by its entrance wall (z −11.0 on stage 38),
   on the floor there (−0.77), not 6 m inside the building as the reference's own numbers put them.
+
+## The first look (`CampusStage.keepFirstLook`, `lookFade.ts`; since 2026-12-31, #1014)
+
+The campus the walk settles on is stage 38 with the story ground and the reference's campus ("The reference's
+buildings") on it, and both load once she's in. Before #1014 each showed as it came in, so the campus changed look
+three times in its first seconds: stage 38, then the story ground (on this Mac) or the reference's campus (a phone at
+16 Mbit/s), then both. Through the story ground the first look showed stage 38's show stage at the school front:
+rows of black squares across the set's school were its moving lights and blinders (`batch:Fixture`) on its truss, unlit
+by day. The reference's campus hides them (among its 558).
+
+- The first time on the campus, each is kept back once in (the story ground not `shown`, the reference's campus not
+  `standsOn`, the walk's ground as it was) until the other is in too, or its load failed (its retry waits a minute),
+  then both show in one frame.
+- The loading screen (#1013: the background alone) waits for that up to 5 s past her being in (`FIRST_LOOK_HOLD_MS`;
+  the user's choice, 2026-12-31, over holding however long it takes or not at all). After that the walk starts on stage
+  38, and when both are in, a picture of the last frame laid over the canvas fades out over 0.8 s (`fadeFrom`).
+- Measured 2026-12-31 in headless Chrome (desktop 1440 × 900 and 393 × 852 with touch, the dev server and the local
+  store): the walk up at 1.8 s / 1.9 s before, with the settled look at 5.0 / 4.1 s; after, the walk up with it at
+  about 3.9 / 3.0 s. A phone at 16 Mbit/s and 150 ms (`slow_network_serve.mjs`, a production build): before, the walk
+  up at 18.6 s, the reference's campus at 29.4 s and the story ground at 40.1 s; after, the walk up at 19.9 s and the
+  settled look faded in at 34.4 s (loaded before the members' costumes take the link). Holding until the end would have
+  kept that phone on the loading screen about 34 s (the reference's 12.5 MB and the story ground's 15.9 MB after the
+  walk's own 21.6 MB).
 
 ## Walking (`ground.ts`, `gait.ts`, `member.ts`)
 
@@ -975,7 +999,7 @@ streams it.
   camera sees first, then what isn't there at all, then the nearest. Its buildings are all details there: from beyond
   the detail range they aren't drawn (seen from 200 m away over the gate road, the gym and the chapel), as in its viewer. Small pieces are
   hidden under 6 px on the screen. Its trees are drawn to 200 m (phones) or 280, its props to 95 or 155.
-- **Loading**: once the walk is up on the campus (phones too), as the story ground: its index, its 69 programs
+- **Loading**: once she's in on the campus (phones too), as the story ground ("The first look"): its index, its 69 programs
   (compiled on stand-ins for every material, singly, as instances and coloured instances, and their depth copies), what's
   round her (on a computer 77 of its 272 streamed pieces, 382k triangles), everything that's always there, then their
   vertex data moved to the GPU a batch per task (its viewer skips that behind its loading screen; the walk's campus is up
