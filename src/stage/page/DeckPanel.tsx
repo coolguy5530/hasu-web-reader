@@ -4,7 +4,6 @@ import { FOCUS, FOCUS_INSET } from "../../components/readerFocus";
 import { CAST_NAMES_EN } from "../../live/memberColors";
 import { type DeckSlot, type Library, type LibraryCard, CLOSED, isFree, sideSlots } from "../library";
 import { CardDetail, CardPicker } from "./CardPicker";
-import { FRIEND } from "../engine/data";
 import { type NamedDeck, fill } from "./decks";
 import { CardFace, Sheet, Words, facesReady, figureUrl, loadFaces, rarityName } from "./parts";
 import { PillView } from "../../components/LoadingPill";
@@ -223,9 +222,9 @@ export interface DeckParts {
  * The deck: which one, its members' cards, and changing them (a lent deck becomes a copy first). With `frame`, the LIVE準備 window
  * draws it: the name, the list, ‹ › and the grid go to it, and the rest (the decks' list and their buttons, the first card drawn)
  * to a sheet its list button opens, as the game's DeckListPopup does. Without it, the page's own layout (the setup's other look):
- * the list, renaming, Copy / Fill / Delete, the grid, the first card drawn and the support card, one under another.
+ * the list, renaming, Copy / Fill / Delete, the grid and the first card drawn, one under another.
  */
-export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, onSupport, onChoose, onSave, onDelete, onLoading, frame }: {
+export function DeckPanel({ lib, term, from, decks, saved, deck, onChoose, onSave, onDelete, onLoading, frame }: {
   lib: Library;
   /** a Live Grand Prix's start: Fill takes only the cards the game had then */
   from?: string;
@@ -234,9 +233,6 @@ export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, on
   /** how many decks the player has made, which names the next ("My deck N"): `decks` is only the best deck on its tab */
   saved: number;
   deck: NamedDeck;
-  /** the page's own layout: the card a friend lends, by id (0 none), and choosing it (the window's setup asks on its own page) */
-  support?: number;
-  onSupport?: (id: number) => void;
   onChoose: (id: string) => void;
   onSave: (d: NamedDeck) => void;
   onDelete: (id: string) => void;
@@ -244,7 +240,6 @@ export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, on
   onLoading: (loading: boolean) => void;
   frame?: (parts: DeckParts) => ReactNode;
 }) {
-  const [lending, setLending] = useState(false);
   const [listing, setListing] = useState(false);
   const [open, setOpen] = useState<{ chara: number; place: 1 | 2 | 3 } | null>(null);
   const [pickingAce, setPickingAce] = useState(false);
@@ -358,10 +353,6 @@ export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, on
         <AcePicker lib={lib} byId={byId} term={term} slots={deck.slots} ace={deck.ace} onClose={closeAce}
           onSet={(id) => (onSave(mine(places.map(slot), id)), closeAce())} />
       )}
-      {lending && onSupport && (
-        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
-          onPick={(c) => (onSupport(c?.id ?? 0), setLending(false))} />
-      )}
       {open && (
         <CardPicker lib={lib} deck={deck} chara={open.chara} place={open.place} onClose={() => setOpen(null)}
           onPick={(c, place) => put(open.chara, place, c?.id ?? 0)} />
@@ -370,7 +361,6 @@ export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, on
   );
 
   if (!frame) {
-    const lent = byId.get(support);
     return (
       <section aria-label="Deck">
         <div className="flex flex-wrap items-center gap-2">
@@ -379,7 +369,7 @@ export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, on
               <input value={naming} onChange={(e) => setNaming(e.target.value.slice(0, 40))} aria-label="Deck name" autoFocus onFocus={(e) => e.target.select()}
                 onKeyDown={(e) => e.key === "Escape" && !e.nativeEvent.isComposing && ((keepName.current = true), (backToButton.current = true), setNaming(null))} onBlur={rename}
                 className={`h-11 min-w-0 flex-1 rounded-md border border-action bg-transparent px-3 font-jp text-sm ${FOCUS}`} />
-              <button type="submit" aria-label="Save name" className={button}><Check size={14} aria-hidden /></button>
+              <button type="submit" aria-label="Save name" className={button} onMouseDown={(e) => e.preventDefault()}><Check size={14} aria-hidden /></button>
             </form>
           ) : (
             <div className="flex min-w-[14rem] flex-1 gap-2">
@@ -402,18 +392,6 @@ export function DeckPanel({ lib, term, from, decks, saved, deck, support = 0, on
         </div>
         <div className="mt-3">{grid}</div>
         {aceRow}
-        {onSupport && (
-          <div className="mt-4 flex items-center gap-3 border-t border-line pt-4">
-            <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lent ? en(lent.name) : "none"}`} className={`block w-[68px] shrink-0 rounded-md ${FOCUS}`}>
-              {lent ? <CardFace card={lent} lib={lib} cost={lent.skill ? lib.cards.skills[lent.skill].cost : undefined} />
-                : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
-            </button>
-            <div className="min-w-0 text-xs text-muted">
-              <p className="text-sm font-medium text-fg">Support card</p>
-              <p className="truncate">{lent ? <><Words ja={lent.name} /> ({CAST_NAMES_EN[lent.chara]})</> : "One more card for the deck, from any member"}</p>
-            </div>
-          </div>
-        )}
         {pickers}
       </section>
     );

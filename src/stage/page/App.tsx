@@ -350,8 +350,21 @@ const LEARNING_RANKS = ["I.", "II.", "III.", "IV.", "EX I.", "EX II.", "EX III."
 
 /** the setup's look: the game's LIVE準備 window (the default) or the page's own layout, kept on this device (the user's ask, 2026-12-31) */
 const LOOK = "idol-stage:setup-look";
-const gameLook = () => localStorage.getItem(LOOK) !== "site";
-const setGameLook = (on: boolean) => (on ? localStorage.removeItem(LOOK) : localStorage.setItem(LOOK, "site"));
+function gameLook(): boolean {
+  try {
+    return localStorage.getItem(LOOK) !== "site";
+  } catch {
+    return true;
+  }
+}
+function setGameLook(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(LOOK);
+    else localStorage.setItem(LOOK, "site");
+  } catch {
+    // (storage off: the look holds for this visit)
+  }
+}
 
 function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onNote }: {
   lib: Library; lent: Lent[]; mode: Mode; group: StageGroup; stage: StageRef; song: number; onSong: (id: number) => void;
@@ -374,6 +387,20 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   const [tab, setTab] = useState<"mine" | "best">("mine");
   // the game's LIVE準備 window, or the page's own setup (the settings' switch, kept on this device)
   const [game, setGame] = useState(gameLook);
+  const switched = useRef(false);
+  const switchLook = (on: boolean) => {
+    setGameLook(on);
+    setGame(on);
+    setTab("mine");
+    setSheet(null);
+    switched.current = true;
+  };
+  // the other look in, focus goes where the switch is there: the window's settings button, the page's own switch
+  useEffect(() => {
+    if (!switched.current) return;
+    switched.current = false;
+    requestAnimationFrame(() => (document.querySelector<HTMLElement>(game ? "main button[aria-label='Settings']" : "main input[data-look]"))?.focus());
+  }, [game]);
   // (one object while it's the same deck: DeckPanel drops a deck that's coming when the one on show changes)
   const bestRaw = JSON.stringify(bestDeck(stage.id) ?? null);
   const bestNamed = useMemo((): NamedDeck | null => {
@@ -524,7 +551,7 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
     <>
       <label className="flex items-center gap-3 text-sm">
         <span className="min-w-0 flex-1">Setup as the game’s screen</span>
-        <input type="checkbox" checked={game} onChange={(e) => (setGameLook(e.target.checked), setGame(e.target.checked), setSheet(null))} className={`game-check h-4 w-4 rounded ${FOCUS}`} />
+        <input type="checkbox" checked={game} onChange={(e) => switchLook(e.target.checked)} data-look className={`game-check h-4 w-4 rounded ${FOCUS}`} />
       </label>
       <label className="mt-3 flex items-center gap-3 text-sm">
         <span className="min-w-0 flex-1">Auto-collect hearts at</span>
@@ -555,22 +582,36 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
       )}
     </>
   );
-  /** Rehearsal (a Live Grand Prix on now), and Sign in or the live's start */
-  const start = (label: ReactNode, close = () => {}) => (
+  /** Rehearsal (a Live Grand Prix on now), and Sign in or the live's start (`wide`: it takes the row's room) */
+  const start = (label: ReactNode, wide: boolean, close = () => {}) => (
     <>
       {ranked && wrong !== "later" && (
         <button type="button" disabled={blocked} onClick={() => (close(), void play(false))}
           className={`flex h-12 items-center justify-center rounded-md bg-surface px-4 text-sm disabled:opacity-40 ${FOCUS}`}>Rehearsal</button>
       )}
       {ranked && !gp.player ? (
-        <button type="button" onClick={() => void startSignIn()} className={`flex h-12 flex-1 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${FOCUS}`}>Sign in</button>
+        <button type="button" onClick={() => void startSignIn()} className={`flex h-12 items-center justify-center rounded-md bg-[#5865F2] px-4 text-sm font-medium text-white ${wide ? "flex-1" : ""} ${FOCUS}`}>Sign in</button>
       ) : (
         <button type="button" disabled={blocked || (ranked && left === 0)} onClick={() => (close(), ranked ? setConfirming(true) : void play())}
-          className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${FOCUS}`}>
+          className={`flex h-12 items-center justify-center gap-2 rounded-md bg-action-gradient px-8 text-sm font-medium text-white disabled:opacity-40 ${wide ? "flex-1" : ""} ${FOCUS}`}>
           <PlayIcon size={16} aria-hidden /> {label}
         </button>
       )}
     </>
+  );
+  /** the card a friend lends: the window asks on its own page after LIVE開始, the page's look under the deck */
+  const supportRow = (
+    <div className="flex items-center gap-3">
+      <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lentCard ? en(lentCard.name) : "none"}`} className={`block w-[84px] shrink-0 rounded-md ${FOCUS}`}>
+        {lentCard ? <CardFace card={lentCard} lib={lib} />
+          : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
+      </button>
+      <div className="min-w-0 flex-1 text-xs text-muted">
+        <p className="truncate text-sm text-fg">{lentCard ? <><Words ja={lentCard.name} /> ({CAST_NAMES_EN[lentCard.chara]})</> : "None"}</p>
+        <p>One more card for the deck, from any member</p>
+        {lentCard && <button type="button" onClick={() => (chooseSupport(0), redraw((v) => v + 1))} className={`mt-2 h-9 rounded-md bg-surface px-3 text-xs ${FOCUS}`}>Don’t use one</button>}
+      </div>
+    </div>
   );
   const panel = {
     lib, term: song.term, from: group.grandPrix?.times[0], saved: decks.filter((d) => !d.lent).length, deck, onLoading: setDeckComing,
@@ -580,6 +621,10 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
   };
   const popups = (
     <>
+      {lending && (
+        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
+          onPick={(c) => (chooseSupport(c?.id ?? 0), redraw((v) => v + 1), setLending(false))} />
+      )}
       {confirming && series && <StartConfirm stage={stage.name} left={left} plays={series.plays} onClose={() => setConfirming(false)} onYes={() => (setConfirming(false), void play(true))} />}
       {picking && <SongSheet songs={allowed} song={song} onClose={() => setPicking(false)} onPick={(s) => (onSong(s.id), setPicking(false))} />}
     </>
@@ -602,13 +647,17 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
         </div>
         <div>
           <h2 className="mb-2 text-sm font-medium text-muted">Deck</h2>
-          <DeckPanel {...panel} decks={decks} support={support} onSupport={(id) => (chooseSupport(id), redraw((v) => v + 1))} />
+          <DeckPanel {...panel} decks={decks} />
+          <div className="mt-4 border-t border-line pt-4">
+            <h2 className="mb-2 text-sm font-medium text-muted">Support card</h2>
+            {supportRow}
+          </div>
           <div className="mt-4 border-t border-line pt-4">{settings}</div>
         </div>
         <div className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-ink px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3">
           <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-3 gap-y-2">
             {status}
-            {start("Play")}
+            {start("Play", false)}
           </div>
         </div>
         {popups}
@@ -638,23 +687,9 @@ function Setup({ lib, lent, mode, group, stage, song: asked, onSong, onPlay, onN
       )}
       {/* the friend card's page the game shows after LIVE開始 (SetFriendCardSelectPage), then the live */}
       {sheet === "friend" && (
-        <Sheet title="Support card" onClose={() => setSheet(null)} foot={<div className="flex flex-wrap gap-2 [&>button:last-child]:flex-1">{start(en("LIVE開始"), () => setSheet(null))}</div>}>
-          <div className="flex items-center gap-3 p-4">
-            <button type="button" onClick={() => setLending(true)} aria-label={`Support card: ${lentCard ? en(lentCard.name) : "none"}`} className={`block w-[84px] shrink-0 rounded-md ${FOCUS}`}>
-              {lentCard ? <CardFace card={lentCard} lib={lib} />
-                : <span className="flex aspect-[168/228] items-center justify-center rounded-md border border-dashed border-line text-muted"><Plus size={16} aria-hidden /></span>}
-            </button>
-            <div className="min-w-0 flex-1 text-xs text-muted">
-              <p className="truncate text-sm text-fg">{lentCard ? <><Words ja={lentCard.name} /> ({CAST_NAMES_EN[lentCard.chara]})</> : "None"}</p>
-              <p>One more card for the deck, from any member</p>
-              {lentCard && <button type="button" onClick={() => (chooseSupport(0), redraw((v) => v + 1))} className={`mt-2 h-9 rounded-md bg-surface px-3 text-xs ${FOCUS}`}>Don’t use one</button>}
-            </div>
-          </div>
+        <Sheet title="Support card" onClose={() => setSheet(null)} foot={<div className="flex flex-wrap gap-2">{start(en("LIVE開始"), true, () => setSheet(null))}</div>}>
+          <div className="p-4">{supportRow}</div>
         </Sheet>
-      )}
-      {lending && (
-        <CardPicker lib={lib} deck={{ ...deck, slots: [...deck.slots, [FRIEND, 0, support, 0]] }} chara={FRIEND} place={2} onClose={() => setLending(false)}
-          onPick={(c) => (chooseSupport(c?.id ?? 0), redraw((v) => v + 1), setLending(false))} />
       )}
       {popups}
     </div>
