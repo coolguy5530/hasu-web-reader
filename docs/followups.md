@@ -453,6 +453,14 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The talk camera's "where you stand" checks** (#910) (2026-12-30): `talkCamera.ts` checks where you can stand with
   the camera's one-sided rule; the Unity walk's `WalkMask` sees both sides.
 
+- **Far members' skirts when their cloth stops** (#1001) (2026-12-31, seen in the code while on #997): past the nearest
+  level of detail `CampusMember.setLod` stops her cloth without `CostumeCloth.reset()` or a `pose()` each frame (the live
+  viewer's and MV player's way), so her skirt keeps its last simulated shape and its RotationConstraints stop following
+  her thighs. Fix as `liveCast.ts` does; check with a member walking away past 18 m.
+- **Ceras's run** (#1002) (2026-12-31, from #997): 走る measures 4.40 m/s on her (Kaho 2.82) and her feet barely reach
+  the floor; older than #997's measure. Likely the motions being baked on Kaho's skeleton, as with her walk's hovering
+  planted foot (`docs/campus.md`, "The planted foot"); she has no run of her own in the story.
+
 ## Story reader (`index.html`)
 
 - **Project SEKAI picker pictures: nothing flags them out of date** (#895) (2026-12-31, from #893): `pjsk/thumb/` (26,
