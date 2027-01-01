@@ -7,27 +7,29 @@
  * a visit that died on screen: other tabs answer a BroadcastChannel ping for theirs (without
  * BroadcastChannel, a marker with no heartbeat for STALE_MS counts). It becomes a crash report kept on
  * this device only (the last MAX_REPORTS), which the viewer reacts to (lighter quality) and the debug
- * overlay (`?debug=1`) shows.
+ * overlay (`?debug=1`) shows. The campus walk keeps its own (`ns` "campus", its stats its own: src/campus/debug/).
  */
 import type { StageDiagnostics } from "./LiveStage";
 import type { PerfSnapshot } from "../engine/perfInfo";
 
-const MARKER_PREFIX = "live-viewer:session:";
-const REPORTS_KEY = "live-viewer:crash-reports";
+/** The viewer whose visits these are: its markers, reports and channel are kept apart from other viewers'. */
+const LIVE_NS = "live-viewer";
+const markerPrefix = (ns: string) => `${ns}:session:`;
+const reportsKey = (ns: string) => `${ns}:crash-reports`;
 const MAX_REPORTS = 5;
 const MAX_ACTIONS = 12;
 const HEARTBEAT_MS = 3000;
 const PING_WAIT_MS = 400;
 const STALE_MS = 15_000;
 
-export interface CrashReport {
+export interface CrashReport<S = StageDiagnostics> {
   /** When the crashed visit was last heard from (ms since epoch). */
   at: number;
   live: string;
   /** Seconds the visit had been open. */
   uptime: number;
   quality: string;
-  stats: StageDiagnostics | null;
+  stats: S | null;
   /** The GPU, frame timings and hints at the last heartbeat (perfInfo.ts); absent in older reports. */
   perf?: PerfSnapshot | null;
   /** The last few actions, newest last ("seek 47:32 (2 s before)", …). */
@@ -35,13 +37,13 @@ export interface CrashReport {
   userAgent: string;
 }
 
-interface Session {
+interface Session<S> {
   id: string;
   startedAt: number;
   beatAt: number;
   live: string;
   quality: string;
-  stats: StageDiagnostics | null;
+  stats: S | null;
   perf?: PerfSnapshot | null;
   actions: { at: number; what: string }[];
 }
@@ -71,25 +73,31 @@ function remove(key: string) {
 }
 
 export function crashReports(): CrashReport[] {
-  return read<CrashReport[]>(REPORTS_KEY) ?? [];
+  return crashReportsOf<StageDiagnostics>(LIVE_NS);
 }
 
-export function clearCrashReports() {
-  remove(REPORTS_KEY);
+/** Another viewer's crash reports (its `ns`, as its CrashGuard's). */
+export function crashReportsOf<S>(ns: string): CrashReport<S>[] {
+  return read<CrashReport<S>[]>(reportsKey(ns)) ?? [];
+}
+
+export function clearCrashReports(ns = LIVE_NS) {
+  remove(reportsKey(ns));
 }
 
 /** Keeps this visit's marker; reports (through onCrash) visits that died on screen. stop() on unmount. */
-export class CrashGuard {
-  private session: Session;
+export class CrashGuard<S = StageDiagnostics> {
+  private session: Session<S>;
   private key: string;
   private visible = document.visibilityState === "visible";
   private timer: ReturnType<typeof setInterval>;
   private pingTimer: ReturnType<typeof setTimeout> | null = null;
-  private channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel("live-viewer:crash-guard") : null;
+  private channel: BroadcastChannel | null;
 
-  constructor(live: string, quality: string, onCrash: (report: CrashReport) => void) {
+  constructor(live: string, quality: string, onCrash: (report: CrashReport<S>) => void, private ns = LIVE_NS) {
+    this.channel = typeof BroadcastChannel !== "undefined" ? new BroadcastChannel(`${ns}:crash-guard`) : null;
     const id = Math.random().toString(36).slice(2, 10);
-    this.key = MARKER_PREFIX + id;
+    this.key = markerPrefix(ns) + id;
     const now = Date.now();
     this.session = { id, startedAt: now, beatAt: now, live, quality, stats: null, actions: [] };
     this.findDeadVisits(onCrash);
@@ -107,7 +115,7 @@ export class CrashGuard {
   }
 
   /** The latest stats, written with the next heartbeat. */
-  beat(stats: StageDiagnostics, quality: string, perf?: PerfSnapshot) {
+  beat(stats: S, quality: string, perf?: PerfSnapshot) {
     this.session.stats = stats;
     this.session.quality = quality;
     if (perf) this.session.perf = perf;
@@ -130,13 +138,14 @@ export class CrashGuard {
   }
 
   /** Markers left by other visits: ask the open tabs which are theirs; the rest died on screen. */
-  private findDeadVisits(onCrash: (report: CrashReport) => void) {
-    const others: Session[] = [];
+  private findDeadVisits(onCrash: (report: CrashReport<S>) => void) {
+    const others: Session<S>[] = [];
+    const prefix = markerPrefix(this.ns);
     try {
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k?.startsWith(MARKER_PREFIX) && k !== this.key) {
-          const s = read<Session>(k);
+        if (k?.startsWith(prefix) && k !== this.key) {
+          const s = read<Session<S>>(k);
           if (s) others.push(s);
         }
       }
@@ -157,10 +166,10 @@ export class CrashGuard {
       for (const s of others) {
         const dead = this.channel ? !alive.has(s.id) : now - s.beatAt > STALE_MS;
         // another guard (a remount, a second tab loading) may have reported it already
-        if (!dead || read<Session>(MARKER_PREFIX + s.id) === null) continue;
-        remove(MARKER_PREFIX + s.id);
+        if (!dead || read<Session<S>>(prefix + s.id) === null) continue;
+        remove(prefix + s.id);
         const report = toReport(s);
-        write(REPORTS_KEY, [...crashReports(), report].slice(-MAX_REPORTS));
+        write(reportsKey(this.ns), [...crashReportsOf<S>(this.ns), report].slice(-MAX_REPORTS));
         onCrash(report);
       }
     }, this.channel ? PING_WAIT_MS : 0);
@@ -181,7 +190,7 @@ export class CrashGuard {
   private onHide = () => remove(this.key);
 }
 
-function toReport(s: Session): CrashReport {
+function toReport<S>(s: Session<S>): CrashReport<S> {
   return {
     at: s.beatAt,
     live: s.live,

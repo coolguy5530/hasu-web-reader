@@ -140,6 +140,16 @@ export interface AudienceJson {
   derivedPenlight?: Record<string, [number, number, PenlightClip][]>;
 }
 
+/**
+ * A live's audience.json without the exports' stand-ins (the campus walk's crowds: LiveVenue's crowdFromDumpOnly): no
+ * timelines copied from another live (`standIns`), no penlights derived from the roster or a unit's singers
+ * (`penlights`, `derivedPenlight`). What's left is the live's own tracks.
+ */
+export function dumpOnlyAudience(a: AudienceJson): AudienceJson {
+  const copied = new Set(Object.keys(a.standIns ?? {}));
+  return { stage: a.stage, timelines: Object.fromEntries(Object.entries(a.timelines).filter(([k]) => !copied.has(k))) };
+}
+
 /** A node only the scenes with their own audience figures have (each figure's left penlight; liveVenue.ts loads
  * <stage>_figures for those). */
 export const FIGURE_PENLIGHT = "Audience_Penlight_have_L";
@@ -830,10 +840,13 @@ export class AudienceTimeline {
     private readonly onLoad: () => void,
     /** index.json audienceReactions: [[t, pattern]] on the timelines' clock */
     private readonly reactions: [number, number][] = [],
+    /** Whether a segment the bundles lack plays the stand-in clip over its reactions (standIn). */
+    private readonly standInClips = true,
   ) {}
 
   /** A segment whose timeline isn't in the bundles: STAND_IN_CLIP throughout if a reaction falls in it, else null. */
   private standIn(k: number): AudienceTimelineJson | null {
+    if (!this.standInClips) return null;
     let tl = this.standIns.get(k);
     if (tl === undefined) {
       const seg = this.segments[k];

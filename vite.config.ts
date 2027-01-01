@@ -277,6 +277,13 @@ export default defineConfig(({ command, mode }) => {
         integration: { closeBundleOrder: "post" },
       }),
     ],
+    // (the campus walk's navmesh builds in a module worker that imports recast-navigation's wasm: src/campus/paths.ts;
+    // the library asks to stay out of Vite's pre-bundling, which would lose its wasm file)
+    worker: { format: "es" },
+    // (recast's init() falls back to importing its default build, the .wasm inlined as base64 (729 kB): the campus passes
+    // the separate-file build instead, src/campus/recast.ts, and the fallback is pointed at it too, so only one is built)
+    resolve: { alias: [{ find: /^@recast-navigation\/wasm$/, replacement: "@recast-navigation/wasm/wasm" }] },
+    optimizeDeps: { exclude: ["recast-navigation", "@recast-navigation/core", "@recast-navigation/generators", "@recast-navigation/wasm"] },
     build: {
       assetsDir: "static",
       rollupOptions: {
@@ -294,6 +301,16 @@ export default defineConfig(({ command, mode }) => {
             ? {
                 collection: fileURLToPath(new URL("./collection.html", import.meta.url)),
                 calendar: fileURLToPath(new URL("./calendar.html", import.meta.url)),
+              }
+            : {}),
+          // School Idol Stage, the card game (docs/school-idol-stage.md): the beta's only
+          ...(beta ? { stage: fileURLToPath(new URL("./stage.html", import.meta.url)) } : {}),
+          // the campus walk (docs/campus.md): the beta's only until the user releases it
+          // and its Unity version from the bucket's campus-web/ (docs/campus.md, "The Unity version")
+          ...(beta
+            ? {
+                campus: fileURLToPath(new URL("./campus.html", import.meta.url)),
+                "campus-full": fileURLToPath(new URL("./campus-full.html", import.meta.url)),
               }
             : {}),
         },
