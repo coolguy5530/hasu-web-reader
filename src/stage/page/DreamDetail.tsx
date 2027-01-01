@@ -55,8 +55,10 @@ function Popup({ s, lib, group, limitBreaks, onQuest, onClose }: { s: Standby; l
         {sp(BASE)}
         {/* the rarity and the name */}
         {sp(`${BASE}/CardName/RarityBase`)}
-        {/* the rarity's own picture is set at run time (CardRarityLabel): its name in the tag's pink stands in */}
-        {card && <div className="absolute flex items-center justify-center font-bold" style={{ ...at(b[n(`${BASE}/CardName/RarityBase`)]), fontSize: u(30), color: "#ee6fa8" }}>{rarityName(card)}</div>}
+        {/* its picture: Initialize renders the CardRarityLabel as rarity 8, never trained (ui_schoolidolstage_rarity_8_0); its symbol
+            shows only for rarities 91–99 (Render 0x4A6563C) */}
+        <img src={assetUrl("/assets/live/idol-stage/menu/ui_schoolidolstage_rarity_8_0.webp")} alt={card ? rarityName(card) : "DR"} draggable={false}
+          className="pointer-events-none absolute" style={at(b[n(`${BASE}/CardName/RarityBase/rarityIcon/rarityIcon`)])} />
         {card && (
           <div className="absolute flex items-center truncate" style={{ ...at(b[n(`${BASE}/CardName/CardNameTxt`)]), fontFamily: "'Noto Sans JP', sans-serif", fontWeight: 800, fontSize: u(40), color: "#4c2e21" }}>
             {en(card.name)}

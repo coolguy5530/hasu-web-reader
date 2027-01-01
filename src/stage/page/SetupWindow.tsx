@@ -2,20 +2,23 @@
  * The stage's setup as the game's LIVE準備 window (QuestLiveStandbyPanel, Standby.tsx): the venue with its two rows of dots and its
  * name, the section effects' icons, the details button, the song, the deck's name and list, the deck itself in the carousel's place
  * with ‹ › either side, the マイデッキ / BEST LOVE時 tabs, LIVE開始 and the settings. The page's own text where the game's is a legacy
- * Text the export doesn't carry; the mood graph's data isn't exported, so the song's box names it instead.
+ * Text the export doesn't carry. The song's box is its mood graph, from the song's chart (MoodGraphView.UpdateView).
  */
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import type { StageSet } from "../engine/data";
+import { ChartKey } from "../engine/actions";
 import { FOCUS } from "../../components/readerFocus";
 import { assetUrl } from "../../remoteAssets";
 import { en } from "../english";
-import { MIN_H, type Standby, ScreenFailed, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
+import { type Box, MIN_H, type Standby, ScreenFailed, Sprite, W, Words, at, u, useGameScreen } from "./Standby";
 import { SheetPicture, useCardSheet } from "./parts";
 
 export interface SetupWindowProps {
   venue: { name: string; bg: number; voltageStep: number; mentalStep: number };
   /** the section effects' icons, in the order they play (GetSectionEffectList: the fever's in the song's fever section) */
   sectionIcons: number[];
-  song: { jacket: string; title: ReactNode; detail: string; fixed: boolean };
+  /** the song: its chart (while it comes, the graph's empty), its fever section (1-based) and length in ms */
+  song: { jacket: string; title: ReactNode; fixed: boolean; chart: StageSet["chart"] | null; fever: number; playTime: number };
   onSong?: () => void;
   onHint: () => void;
   deckName: ReactNode;
@@ -128,12 +131,9 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
         {p.song.fixed && <>{sp(`${BASE2}/MusicIf/Thumbnail/AssignedMusicPlate`)}{label(`${BASE2}/MusicIf/Thumbnail/AssignedMusicPlate/TxtTemp`, "課題曲")}</>}
         {tap(`${BASE2}/MusicIf/Thumbnail`, "Change song", p.onSong)}
         {p.onSong && sp(`${BASE2}/MusicIf/Arrow`)}
-        {sp(`${BASE2}/MusicIf/ImageAnalizerBack`, (
-          <div className="absolute inset-0 flex flex-col justify-center leading-tight" style={{ padding: `0 ${u(28)}`, fontFamily: "'Noto Sans JP', sans-serif" }}>
-            <span className="truncate font-bold text-white" style={{ fontSize: u(34) }}>{p.song.title}</span>
-            <span className="truncate text-white/80" style={{ fontSize: u(24) }}>{p.song.detail}</span>
-          </div>
-        ))}
+        {/* its box: the mood graph (the game names the song nowhere here; the page says it to a screen reader) */}
+        {sp(`${BASE2}/MusicIf/ImageAnalizerBack`, <span className="sr-only">{p.song.title}</span>)}
+        <MoodGraph s={s} b={b} song={p.song} />
         {/* the deck: its name (tap to rename), the list button, the deck in the carousel's place, ‹ › either side */}
         {sp(`${BASE2}/TopLineImage`)}{sp(`${BASE2}/MiddleLineImage`)}{sp(`${BASE2}/BottomLineImage`)}
         {sp(`${BASE2}/MyDeckView/DeckInfo/DeckName`)}{words(`${BASE2}/MyDeckView/DeckInfo/DeckName/DeckNameText`, p.deckName, "truncate")}
@@ -157,5 +157,58 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
         {sp(`${PANEL}/QuestLiveSettingsButton`)}{tap(`${PANEL}/QuestLiveSettingsButton`, "Settings", p.onSettings, "rounded-full")}
       </div>
     </div>
+  );
+}
+
+const GRAPH = `${BASE2}/MusicIf/ImageAnalizerBack/MoodGraphView/GraphArea`;
+/** GameDefine's line colours and MoodLineGraph's lineWidth, as the live's graph (view/ui/graph.ts) */
+const MOOD_LINE = "rgb(242 242 242)";
+const SECTION_LINE = "rgb(222 61 233)";
+const LINE = 5;
+
+/**
+ * The song's mood graph as the LIVE準備 window draws it (QuestLiveStandbyPanel.UpdateMusicParts → MoodGraphView.UpdateView 0x433C2E4:
+ * the chart (QuestLiveMusicScore.LoadCsv), its mood line (MoodGraphModel), a section line at the start and at every section change
+ * with no icons (SetupSectionViews with no sections: the stage's icons are SelectionIf's), START and GOAL at the line's ends
+ * (SetupStartEndObject) and the fever section's highlight (SetupFeverObject)), over GraphArea's three lines.
+ */
+function MoodGraph({ s, b, song }: { s: Standby; b: Box[]; song: SetupWindowProps["song"] }) {
+  const n = (path: string) => s.find(path);
+  const sp = (path: string, box?: Box) => <Sprite key={path} s={s} i={n(path)} box={box ?? b[n(path)]} />;
+  const area = b[n(GRAPH)];
+  const lines = ["TopLine", "CenterLine", "BottomLine"].map((k) => sp(`${GRAPH}/${k}`));
+  const { chart } = song;
+  if (!chart) return <>{lines}</>;
+  const end = chart.find((k) => k[1] === ChartKey.MusicEnd)?.[0] ?? song.playTime;
+  const changes = chart.filter((k) => k[1] === ChartKey.SectionChange).map((k) => k[0] / end);
+  // MoodGraphModel.GetGraphPoints: each level held until the next change, from the start to the end; -100..100 bottom to top
+  const level = (v: number) => (v + 100) / 200;
+  const points: [number, number][] = [];
+  for (const k of chart.filter((k) => k[1] === ChartKey.Mood)) {
+    const [x, y] = [k[0] / end, level(k[2])];
+    if (points.length) points.push([x, points[points.length - 1][1]]);
+    else if (x > 0) points.push([0, y]);
+    points.push([x, y]);
+  }
+  if (!points.length) points.push([0, 0.5]);
+  points.push([1, points[points.length - 1][1]]);
+  // START and GOAL sit at the line's ends: their children moved up from the area's foot by the level
+  const moved = (path: string, y: number) => s.json.nodes.flatMap((x, i) => (x.p === n(path) ? [i] : [])).map((i) => (
+    <Sprite key={`${path} ${i}`} s={s} i={i} box={{ ...b[i], top: b[i].top - y * area.h }} />
+  ));
+  const times = [0, ...changes, 1];
+  const [fa, fb] = [times[song.fever - 1] ?? 0, times[song.fever] ?? 0];
+  const xy = ([x, y]: [number, number]) => `${x * area.w},${(1 - y) * area.h}`;
+  return (
+    <>
+      {lines}
+      <svg className="pointer-events-none absolute overflow-visible" style={at(area)} viewBox={`0 0 ${area.w} ${area.h}`} aria-hidden>
+        {[0, ...changes].map((x, i) => <line key={i} x1={x * area.w} x2={x * area.w} y1={0} y2={area.h} stroke={SECTION_LINE} strokeWidth={LINE} strokeLinecap="square" />)}
+        <polyline points={points.map(xy).join(" ")} fill="none" stroke={MOOD_LINE} strokeWidth={LINE} strokeLinecap="square" strokeLinejoin="miter" />
+      </svg>
+      {moved(`${GRAPH}/Start`, points[0][1])}
+      {moved(`${GRAPH}/End`, points[points.length - 1][1])}
+      {fb > fa && sp(`${GRAPH}/Fever`, { left: area.left + fa * area.w, top: area.top, w: (fb - fa) * area.w, h: area.h })}
+    </>
   );
 }
