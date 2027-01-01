@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Ground } from "./ground";
-import { createPortalRenderer, INSET, swung, type Portal, type PortalLook } from "./portals";
+import { createPortalRenderer, drawWithExtras, INSET, swung, type Portal, type PortalLook } from "./portals";
 import { disposeReferenceRoom, loadReferenceRoom, sizeRoomTextures, type LoadedRoom, type RoomManifest, type RoomMeta } from "./referenceRoom";
 import { HORIZON, byUrgency, roomBytes, share, speedometer, urgency, type Want } from "./roomScheduler";
 import { guestFrame, inHandoffZone, onCap, openStairs, stairCaps, stairPartner, stairsAway, type StairCap, type StairsAway } from "./stairs";
@@ -945,19 +945,16 @@ export class SuiteStream {
   private drawBehind(d: StreamDoor, far: StreamRoom, host: "a" | "b", camera: THREE.PerspectiveCamera, plane: THREE.Plane) {
     const scene = far.scene!, leaf = d.leaf && d.leafSide !== host ? d.leaf : null;
     const rooms = [...this.rooms.values()].filter((r) => r.scene === scene);
-    // (her too: she may be in that room, or in the doorway, where the mark stands in front of her)
-    const extras = this.extras().map((o) => [o, o.parent] as const);
     for (const r of rooms) r.clip[0] = plane;
     if (d.reveal) scene.add(d.reveal);
     if (leaf) { leaf.visible = true; scene.add(leaf); }
-    for (const [o] of extras) scene.attach(o);
     try {
-      this.renderer.render(scene, camera);
+      // (her too: she may be in that room, or in the doorway, where the mark stands in front of her)
+      drawWithExtras(scene, this.extras(), () => this.renderer.render(scene, camera));
     } finally {
       for (const r of rooms) r.clip[0] = NO_CLIP;
       d.reveal?.removeFromParent();
       if (leaf) { leaf.visible = false; this.doorGroup.add(leaf); }
-      for (const [o, parent] of extras) parent?.attach(o);
     }
   }
 
