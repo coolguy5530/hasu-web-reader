@@ -183,7 +183,7 @@ live/
                            .atlas gzipped, .webp), dance/, bg/, fx/ (cut-ins), ui/, cards/ (with frame/ and chara/ for
                            the result's play report since 2026-12-26: 59 deck frames, 544 cut-outs, 23 MB; logo/, the 34
                            personal Live Grand Prix logos, 2.9 MB, 2026-12-27, docs/grand-prix.md), heart/,
-                           sound/, menu/ (77 of the game's out-game pictures: mode buttons, tickets, hearts, pins, Daily cells,
+                           sound/, menu/ (78 of the game's out-game pictures: mode buttons, tickets, hearts, pins, Daily cells, Dream Live's DR tag,
                            the hearts' level digits, 1.4 MB, export_stage_menu.py) and map/ (the 60 Quest Live area maps, 9 MB, and maps.json, the stages'
                            places, export_stage_maps.py; both 2026-12-28), dream/ (Dream Live's 3 series pages, their 156 card pictures, banners and dream.json, 4.1 MB,
                            export_stage_dream.py, 2026-12-29), challenge/ (Grade Challenge's season backgrounds and stage medallions,

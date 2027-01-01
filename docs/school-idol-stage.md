@@ -102,8 +102,10 @@ around them, the user's pick of two mockups).
   pieces inside (the user's option A). The venue picture (`live_stage_image_<bg>`, `export_stage_background.py --venues`), its name, the
   stage's Voltage gain and Mental drain dots (`ToggleParam1-3`, the live's `voltageStep` / `mentalStep`), the section icons in the order
   they play (`GetSectionEffectList` 0x4030030: the fever's in the song's fever section), 詳細・ヒント (a sheet with the stage's facts and
-  sections), the song (jacket, 課題曲 when it's fixed; the song box shows its title, center and length: the mood graph's data isn't in
-  the dump), the deck a page at a time (‹ › and the deck list: `DeckListPopup`'s copy, Fill, delete, first card drawn), the My deck /
+  sections), the song (jacket, 課題曲 when it's fixed) and its mood graph (`UpdateMusicParts` → `MoodGraphView.UpdateView` 0x433C2E4: the
+  song's chart, `QuestLiveMusicScore.LoadCsv`, as the live's graph draws it (`engine/moodGraph.ts` for both, #1000): the mood line, a section
+  line at the start and at every change, with no icons (`SetupSectionViews` with no sections; its loop visits every change), START and
+  GOAL at the line's ends, the fever's highlight; the game names the song nowhere here, the page only to a screen reader), the deck a page at a time (‹ › and the deck list: `DeckListPopup`'s copy, Fill, delete, first card drawn), the My deck /
   BEST LOVE時 tabs (the deck of this stage's best LOVE in this browser, `idol-stage:best-deck:<stage>`, played as a lent deck: a change
   makes a copy), LIVE開始 and the settings (auto hearts, subtitles). LIVE開始 opens the friend card's page first, as the game's
   `SetFriendCardSelectPage` does: the Support card, then Start LIVE (or Rehearsal / Sign in for a Live Grand Prix). The window is as tall
@@ -119,8 +121,10 @@ around them, the user's pick of two mockups).
   `CardFullFocusView` frames it, by its `CardCoordinates` row for the card-get screen (`eCardCoordSceneType` 4), the limit-break notes
   lit by this browser's clears (`LimitBreakTimes + 1`, from the right), the zoom button (the card's details) and 入手クエスト, which opens the
   next uncleared stage. The release conditions were the server's words (`DreamLiveCondition.ConditionText` in the API, not in
-  masterdata), so the popup says they aren't archived. The rarity picture is set at run time (`CardRarityLabel`); its name in the tag's
-  pink stands in.
+  masterdata), so the popup says they aren't archived. Its rarity tag: `Initialize` renders the `CardRarityLabel` as rarity 8, never
+  trained, so always `ui_schoolidolstage_rarity_8_0` (`GetSchoolIdolStageRarityImageAddress` 0x4FA631C:
+  `ui_schoolidolstage_rarity_{rarity}_{trained, at most 2}`; the symbol beside it shows only for rarities 91–99, `Render` 0x4A6563C),
+  in `menu/` (#1000).
 
 ## How a live works
 
