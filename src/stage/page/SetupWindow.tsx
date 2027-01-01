@@ -84,8 +84,6 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
     const i = n(path);
     return <Words key={path} s={s} i={i} box={b[i]} text={text} className={cls} />;
   };
-  /** a legacy Text's label: its own font, size, colour and alignment (Words reads the Text) */
-  const label = (path: string, text: string) => words(path, en(text));
   /** a transparent button over a node's box */
   const tap = (path: string, label: string, on: (() => void) | undefined, cls = "") => {
     const i = n(path);
@@ -110,11 +108,11 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
             className="absolute max-w-none object-cover" style={{ left: u(b[venue].left - b[n(`${PAGE}/LiveStage`)].left), top: u(b[venue].top - b[n(`${PAGE}/LiveStage`)].top), width: u(b[venue].w), height: u(b[venue].h) }} />
         </div>
         {sp(`${PAGE}/LiveStage/CoverGradation`)}
-        {sp(`${BASE2}/VoltageStepIf`)}{label(`${BASE2}/VoltageStepIf/TxtTemp`, "盛り上がりやすさ")}{dots("VoltageStepIf", p.venue.voltageStep)}
-        {sp(`${BASE2}/MentalStepIf`)}{label(`${BASE2}/MentalStepIf/TxtTemp`, "疲れやすさ")}{dots("MentalStepIf", p.venue.mentalStep)}
-        {sp(`${BASE2}/StageIf/Label`)}{label(`${BASE2}/StageIf/Label/TxtTemp`, "LIVE会場")}
+        {sp(`${BASE2}/VoltageStepIf`)}{words(`${BASE2}/VoltageStepIf/TxtTemp`, en("盛り上がりやすさ"))}{dots("VoltageStepIf", p.venue.voltageStep)}
+        {sp(`${BASE2}/MentalStepIf`)}{words(`${BASE2}/MentalStepIf/TxtTemp`, en("疲れやすさ"))}{dots("MentalStepIf", p.venue.mentalStep)}
+        {sp(`${BASE2}/StageIf/Label`)}{words(`${BASE2}/StageIf/Label/TxtTemp`, en("LIVE会場"))}
         {words(`${BASE2}/StageIf/LiveStageNameText`, en(p.venue.name))}
-        {sp(`${BASE2}/SelectionIf/Label`)}{label(`${BASE2}/SelectionIf/Label/TxtTemp`, "セクション効果")}
+        {sp(`${BASE2}/SelectionIf/Label`)}{words(`${BASE2}/SelectionIf/Label/TxtTemp`, en("セクション効果"))}
         {cards && p.sectionIcons.slice(0, slots.length).map((icon, k) => (
           <div key={k} className="absolute" style={at(b[slots[k]])}>
             <SheetPicture sheet={cards} name={`icon_section_${String(icon).padStart(8, "0")}`} box={[0, 0, 1, 1]} />
@@ -122,10 +120,10 @@ function Window({ s, ...p }: { s: Standby } & SetupWindowProps) {
         ))}
         {sp(`${BASE2}/HintButton`)}{words(`${BASE2}/HintButton/TmpTemp`, en("詳細・ヒント"))}{tap(`${BASE2}/HintButton`, en("詳細・ヒント"), p.onHint, "rounded-[calc(var(--u)*40)]")}
         {/* the song: its jacket in the frame (the arrow points at it to change it) and its box */}
-        {sp(`${BASE2}/MusicIf/Label`)}{label(`${BASE2}/MusicIf/Label/TxtTemp`, "楽曲")}
+        {sp(`${BASE2}/MusicIf/Label`)}{words(`${BASE2}/MusicIf/Label/TxtTemp`, en("楽曲"))}
         {sp(`${BASE2}/MusicIf/Thumbnail`)}
         <img src={p.song.jacket} alt="" draggable={false} className="absolute object-cover" style={at(b[n(`${BASE2}/MusicIf/Thumbnail/ImageThumbnail`)])} />
-        {p.song.fixed && <>{sp(`${BASE2}/MusicIf/Thumbnail/AssignedMusicPlate`)}{label(`${BASE2}/MusicIf/Thumbnail/AssignedMusicPlate/TxtTemp`, "課題曲")}</>}
+        {p.song.fixed && <>{sp(`${BASE2}/MusicIf/Thumbnail/AssignedMusicPlate`)}{words(`${BASE2}/MusicIf/Thumbnail/AssignedMusicPlate/TxtTemp`, en("課題曲"))}</>}
         {tap(`${BASE2}/MusicIf/Thumbnail`, "Change song", p.onSong)}
         {p.onSong && sp(`${BASE2}/MusicIf/Arrow`)}
         {/* its box: the mood graph (the game names the song nowhere here; the page says it to a screen reader) */}

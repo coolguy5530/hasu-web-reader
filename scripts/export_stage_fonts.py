@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 from pathlib import Path
 
 import UnityPy
@@ -55,6 +56,15 @@ def ranges(cps: list[int]) -> str:
     return ", ".join(out)
 
 
+def screens() -> list[Path]:
+    """the exported screens: this checkout's public/assets, else (a worktree has none) the main checkout's, the shared store"""
+    for root in (ROOT, Path(subprocess.run(["git", "-C", str(ROOT), "worktree", "list", "--porcelain"], capture_output=True, text=True)
+                             .stdout.splitlines()[0].removeprefix("worktree "))):
+        if found := sorted((root / "public" / "assets" / "live" / "idol-stage" / "ui").glob("*.json")):
+            return found
+    raise SystemExit("no exported screens (live/idol-stage/ui/*.json) in this checkout or the main one")
+
+
 def main() -> None:
     english: set[str] = set(chr(c) for c in range(0x20, 0x7F))
     strings(json.loads((ROOT / "public" / "data" / "idol-stage" / "en.json").read_text()), english)
@@ -62,7 +72,7 @@ def main() -> None:
     for f in (ROOT / "public" / "data" / "idol-stage").rglob("*.json"):
         strings(json.loads(f.read_text()), used)
     strings(json.loads((ROOT / "data_cache" / "stage_text_en" / "ui.json").read_text()), used)
-    for f in (ROOT / "public" / "assets" / "live" / "idol-stage" / "ui").glob("*.json"):
+    for f in screens():
         for n in json.loads(f.read_text())["nodes"]:
             used.update((n.get("txt") or {}).get("s") or "")
     for f in (ROOT / "src" / "stage").rglob("*.ts*"):

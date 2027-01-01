@@ -2,7 +2,7 @@
  * One of the game's screens, live: its tree laid out by RectTransform's rules and drawn in uGUI's order (canvases by sorting layer and
  * order, then the tree's), numbers, words and particles among the pictures. The view code changes nodes; `draw` does the rest.
  */
-import { loadRodin } from "../../fonts";
+import { RODIN, rodinReady } from "../../fonts";
 import * as THREE from "three";
 import { frameRect, mm, mmc, particleMesh, particleQuad, quatMatrix, SystemSim, STEP, type CameraBasis, type Particle, type SystemJson } from "../../../live/particles";
 import { assetUrl } from "../../../remoteAssets";
@@ -465,8 +465,8 @@ export class Screen {
     const [pages, tex] = await Promise.all([
       Promise.all(json.pages.map(([n]) => load(n))),
       Promise.all(names.map(async (n) => [n, await load(n)] as const)),
-      // (Rodin's faces registered first: fonts.load finds nothing to load before)
-      ...WEB_FONTS.map((f) => loadRodin().then(() => document.fonts.load(f, "あ0")).catch(() => [])),
+      // Rodin once its faces are registered (fonts.load finds nothing before), and only its Latin files: the stage is in English
+      ...WEB_FONTS.map((f) => (f.includes(RODIN) ? rodinReady().then(() => document.fonts.load(f, "0")) : document.fonts.load(f, "あ0")).catch(() => [])),
     ]);
     return new Screen(json, pages, new Map(tex));
   }
