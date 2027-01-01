@@ -19,7 +19,7 @@ import { characterOf } from "../live/wardrobe";
 import { lightPreset, shadeMaterials, DEFAULT_LIGHT } from "../characters/lightPresets";
 import type { AvatarJson } from "../live/humanoid";
 import { smoothDamp } from "../live/unityMath";
-import { RUN, WALK, measureStride, perCycle, strideAt, swayAt, type GaitSpec, type Point, type Stride } from "./gait";
+import { RUN, measureStride, perCycle, strideAt, swayAt, walkOf, type GaitSpec, type Point, type Stride } from "./gait";
 import { STEP_DOWN } from "./ground";
 import { receiveOnModel } from "./referenceShade";
 
@@ -52,6 +52,8 @@ const BLEND_S = 0.4;
 const TURN_RATE = 10;
 /** A stride is sampled this many times a second (CampusMember.Sample), and at least 32 times. */
 const SAMPLE_HZ = 120;
+/** A loop slower than this over the ground doesn't walk or run her (m/s): a heading from its noise would turn her. */
+const MIN_GAIT_SPEED = 0.1;
 /**
  * A step up or down eased in her drawn height (s: SmoothDamp's smooth time). The floor under her (Ground.floorAt) rises
  * a stair at a time, in one frame; her costume, and the camera looking at her hips, follow it over about this long, as
@@ -291,23 +293,58 @@ export class CampusMember {
    * meet only walk: CampusBootstrap gives them no run).
    */
   async loadGaits(run = true): Promise<void> {
-    const make = (spec: GaitSpec, clips: THREE.AnimationClip[] | null) => {
-      const clip = clips?.find((c) => c.name === spec.clip);
-      if (!clip || !this.hips || !this.feet) return null;
+    const start = (clip: THREE.AnimationClip) => {
       const action = this.mixer.clipAction(clip);
       action.play();
       action.timeScale = 0; // (its time is set each frame from the gait cycles: setStrides)
-      const stride = this.measure(action);
+      return action;
+    };
+    const make = (spec: GaitSpec, clips: THREE.AnimationClip[] | null) => {
+      const clip = clips?.find((c) => c.name === spec.clip);
+      if (!clip || !this.hips || !this.feet) return null;
+      let action = start(clip);
+      let stride = this.measure(action);
+      if (stride.speed <= MIN_GAIT_SPEED) return (action.stop(), null);
+      if (stride.heading !== 0) {
+        // (a loop that walks turned from her, as it was placed in its scene, turned onto the way she faces: its stride
+        // is measured along its heading, so turned it measures the same)
+        action.stop();
+        this.mixer.uncacheAction(clip);
+        action = start(this.turned(clip, -stride.heading));
+        stride = { ...stride, heading: 0 };
+      }
       action.setEffectiveWeight(0);
-      return stride.speed > 0 ? { action, stride } : (action.stop(), null);
+      return { action, stride };
     };
     // (fetched together, then sampled one after the other on her one mixer)
-    const [walk, running] = await Promise.all([this.clips(WALK.motion), run ? this.clips(RUN.motion) : null]);
-    this.walk = make(WALK, walk);
+    const own = walkOf(this.cid);
+    const [walk, running] = await Promise.all([this.clips(own.motion), run ? this.clips(RUN.motion) : null]);
+    this.walk = make(own, walk);
     this.run = run ? make(RUN, running) : null;
     if (this.walk) this.setStrides();
     this.applyWeights();
     this.mixer.update(0);
+  }
+
+  /**
+   * A clip of hers turned about up by `angle` (rad, in her stand's space): its hips' rotation and position turned in
+   * their parent's space, in new tracks (a retargeted clip shares the motion's arrays).
+   */
+  private turned(clip: THREE.AnimationClip, angle: number): THREE.AnimationClip {
+    const hips = this.hips!;
+    const parent = this.stand.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(hips.parent!.getWorldQuaternion(new THREE.Quaternion()));
+    const turn = parent.clone().invert().multiply(new THREE.Quaternion().setFromAxisAngle(_up, angle)).multiply(parent);
+    const q = new THREE.Quaternion(), v = new THREE.Vector3();
+    const tracks = clip.tracks.map((t) => {
+      const { nodeName, propertyName } = THREE.PropertyBinding.parseTrackName(t.name);
+      if (nodeName !== hips.name || (propertyName !== "quaternion" && propertyName !== "position")) return t;
+      const values = Float32Array.from(t.values);
+      if (propertyName === "quaternion") for (let i = 0; i < values.length; i += 4) q.fromArray(values, i).premultiply(turn).toArray(values, i);
+      else for (let i = 0; i < values.length; i += 3) v.fromArray(values, i).applyQuaternion(turn).toArray(values, i);
+      const Track = t.constructor as new (name: string, times: ArrayLike<number>, values: ArrayLike<number>) => THREE.KeyframeTrack;
+      return new Track(t.name, t.times, values);
+    });
+    return new THREE.AnimationClip(clip.name, clip.duration, tracks);
   }
 
   /** The pose of one action alone (weight 1, no breathing), as `read` sees it; her weights back after. */
@@ -344,7 +381,7 @@ export class CampusMember {
     }
     const s = measureStride(hips, left, right, length);
     console.info(`[campus] ${this.key} ${action.getClip().name}: ${length.toFixed(2)} s, ${s.speed.toFixed(2)} m/s, ` +
-      `${s.cycles} cycles from ${s.first.toFixed(2)}`);
+      `${s.cycles} cycles from ${s.first.toFixed(2)}, heading ${Math.round((s.heading * 180) / Math.PI)}°`);
     return s;
   }
 
