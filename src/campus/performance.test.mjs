@@ -203,7 +203,7 @@ test("gating, the picker, Replay, Next song and Esc", () => {
   assert.equal(host.pickerTitle, "Fake show");
   assert.equal(host.picker.length, 3);
   assert.equal(host.picker[1].label, "Second song");
-  assert.match(host.picker[1].sub, /3:00/);
+  assert.equal(host.picker[1].length, "3:00");
   assert.equal(host.picker[2].chip, NO_SONG_LIGHTING);
   assert.equal(host.picker[0].chip, null);
   host.picker[1].pick();

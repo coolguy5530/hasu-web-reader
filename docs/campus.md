@@ -1510,7 +1510,17 @@ The site's concerts watched where they stand on the walk, ported from the Unity 
 
 - **Venues** register on `CampusShows.session.venues`: a place, a reach (where she must stand) and its shows. E (the
   walk's `perform` act, after `talk`) starts a venue's show, or a picker first where it has several shows or the show
-  several songs (each song's subtitle, length and note chip). The Buds' stage is the first venue (item 13).
+  several songs. The Buds' stage is the first venue (item 13).
+- **The picker** (`hud/ShowPicker.tsx`, 2026-12-31, the user's pick of two mockups): a grid of the game's song jackets
+  (`live/jacket/<JacketId>.webp`, the JacketId from `public/data/song_jackets.json` by the song's timeline, the table the
+  front page's setlists are built from: `songJackets()` in `liveShow.ts`), numbered, the title, Japanese title and length
+  under each; 3 across on a phone, 4 from 640 px. A song the table has no jacket for (the overtures, 竜胆祭's dance battle:
+  9 of the 72 songs at the two halls and The Buds' stage) shows its title on the tile, as the front page does. A hall's
+  concerts show as their songs' jackets, four in a square (their first where they have fewer), with the date and the count
+  of songs; the 2023 concerts have no archive picture, so the jackets stand for every concert. The show's date and the
+  songs' note (the same for all of a show's songs) are said once under the heading. Arrows or WASD move the highlight (a
+  line of the grid up and down), Enter picks, Esc or Close closes (`CampusShows.bindPickerKeys` under the `menu` layer); a
+  click or tap picks.
 - **The walk locked and given back**: the session saves the walk (her place and facing, the follow camera's angle and
   distance, the camera's pose and lens) and holds it busy (`performing`: no talks or Walk as meanwhile); the show's
   performers' walking copies are hidden (`CampusStage.hideMembers`); the venue's crowd stays as the walk's toggle has
