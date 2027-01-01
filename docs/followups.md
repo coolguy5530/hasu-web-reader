@@ -435,9 +435,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   outdoor scene but not its instanced trees (index.json's `trees`) or its sky (its program wants the viewer's cloud and
   streak pictures). Since #857 the campus draws its trees (`referenceFlora.ts`) and the lake loads by `ReferenceOutdoor.loadPick`,
   which leaves them out; its shadow programs now build for the lake's materials (three defines HAS_NORMAL itself).
-- **The reference's trees for the cameras' leaves** (#927) (2026-12-31, #857): the follow and talk cameras keep in front
-  of the story ground's and the cherry trees' leaves (#850's occluders), not the reference's instanced trees, so the follow
-  camera can end up inside a crown.
 - **Spring's petals and the reference's cherries in bloom all year** (#928) (2026-12-31, #857): while the reference's campus
   stands its 131 cherry trees stand in for the walk's blossom (29 on ours), so spring has no falling petals, and its
   cherries bloom in every month: petals from its trees, out of bloom outside spring, or as it is **(ask)**.
@@ -482,9 +479,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   in 8 of the 9 reference members' rooms when the line behind her leaves through a wall (3.4 m with `?seamless=0`).
   Likely `SuiteStream.cameraMay`: the dorm corridor's box holds every member's room, so behind a room's wall counts as
   the corridor and every surface stops the camera. Arriving by link is fine since #1024 (at the door, facing in).
-- **The follow camera inside or behind the campus's trees** (#1025) (2026-12-31, same visits): coming out of the fishing
-  game, and at the edge of The Buds' stage's reach, before and during a song (there the test put her, not a walk).
-  Likely #927's cause: the reference's trees aren't among the cameras' occluders.
 
 ## Story reader (`index.html`)
 
