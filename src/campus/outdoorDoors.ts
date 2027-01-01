@@ -5,7 +5,7 @@ import { createPortalRenderer, INSET, swung, type Portal, type PortalLook } from
 import { disposeReferenceRoom, loadReferenceRoom, sizeRoomTextures, type LoadedRoom, type RoomManifest, type RoomMeta } from "./referenceRoom";
 import { REF_TO_WALK } from "./referenceSpace";
 import { HORIZON, byUrgency, roomBytes, share, speedometer, urgency, type Want } from "./roomScheduler";
-import { DOOR_SPECS, OUTDOOR_PORTALS, makeOutdoorPortalTransform, type Frame, type OutdoorPortal, type PortalTransform } from "./suiteLayout";
+import { DOOR_SPECS, OUTDOOR_PORTALS, makeOutdoorPortalTransform, type Frame, type OutdoorPortal, type PortalTransform, type RoomDoor } from "./suiteLayout";
 import { rampProfile, roomFrame } from "./doorRamp";
 
 /**
@@ -74,8 +74,6 @@ interface OutDoor {
   /** The campus floor its sill was measured over, and how far out its porch goes (m; at least SILL). */
   sillFor: Ground | null;
   porch: number;
-  /** Its box for the camera (cameraDoors), made once. */
-  cameraBox?: THREE.Box3;
   openSince: number | null;
   ajar: number;
 }
@@ -97,16 +95,7 @@ interface OutRoom {
 }
 
 /** A door as the stage's camera meets it (campusStage.ts cameraDoors): where (its plane's middle), the heading past it, its box there. */
-export interface CameraDoor {
-  at: [number, number];
-  y: number;
-  out: number;
-  w: number;
-  box: THREE.Box3;
-  cos: number;
-  sin: number;
-  member: boolean;
-}
+export type CameraDoor = RoomDoor & { box: THREE.Box3; cos: number; sin: number; member: boolean };
 
 /** What the stage takes when she's walked in: the room, its floor (in its own space again), and how to turn her onto it. */
 export interface Entry {
@@ -132,6 +121,8 @@ export class OutdoorDoors {
   private joined: { from: Ground; to: Ground } | null = null;
   /** The open doors and their rooms as her floor was last made (walkable): what its filter asks per hit. */
   private openNow: [OutDoor, OutRoom][] = [];
+  /** The open doors' camera boxes (cameraDoors), made again when a door opens or shuts. */
+  private camDoors: { door: OutDoor; it: CameraDoor }[] | null = null;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -233,6 +224,7 @@ export class OutdoorDoors {
       d.prism.name = `door-leaf-${p.id}`;
       d.prism.matrixAutoUpdate = false;
       d.prism.matrix.copy(at);
+      d.prism.matrixWorldNeedsUpdate = true;
       d.prism.visible = false;
       this.world.add(d.prism);
     }
@@ -240,6 +232,7 @@ export class OutdoorDoors {
     d.mark.name = `portal-mark-${p.id}`;
     d.mark.matrixAutoUpdate = false;
     d.mark.matrix.copy(at);
+    d.mark.matrixWorldNeedsUpdate = true; // (set by hand: three doesn't know)
     this.world.add(d.mark);
     d.reveal = this.portals.makeReveal({
       w: d.half * 2, h: d.height, inset: spec?.a?.inset ?? INSET, color: spec?.a?.color ?? spec?.leafColor ?? 0x808080,
@@ -292,7 +285,10 @@ export class OutdoorDoors {
   private dressDoors(t: number) {
     for (const d of this.doors) {
       const room = this.rooms.get(this.roomOf(d)), live = room?.state === "ready";
-      if (live && !d.mark) this.dressDoor(d);
+      if (live && !d.mark) {
+        this.dressDoor(d);
+        this.camDoors = null;
+      }
       d.openSince = live ? d.openSince ?? t : null;
       const ajar = live ? swung(d.openSince!, t) : 0;
       if (!live) (d.mark?.userData.portal as PortalLook | undefined)?.clear();
@@ -413,6 +409,7 @@ export class OutdoorDoors {
       room.loaded = loaded;
       room.state = "ready";
       this.joined = null;
+      this.camDoors = null;
     }, (e) => {
       if (this.rooms.get(id) === room) this.rooms.delete(id);
       this.failed.set(id, performance.now());
@@ -431,6 +428,7 @@ export class OutdoorDoors {
       disposeReferenceRoom(r.loaded.group);
     }
     this.joined = null;
+    this.camDoors = null;
   }
   /** Gives a room that's here larger or smaller textures (the reference's resize; nothing loads again). */
   private resize(r: OutRoom, maxTex: number) {
@@ -518,6 +516,7 @@ export class OutdoorDoors {
     r.ground.place(0, 0, 0, 0);
     r.ground.setAccept(null);
     this.joined = null;
+    this.camDoors = null;
     return {
       door: id, room: r.loaded, ground: r.ground,
       toRoom: (x, y, z, yaw) => {
@@ -528,18 +527,23 @@ export class OutdoorDoors {
   }
 
   /**
-   * The open doors as the follow camera meets them (the stage's camera doors, as a room's doors to the campus have them):
-   * a thin box just past each door's plane on its building's side, in the walk's space, so the camera behind her in front
-   * of an open door stops at it rather than going on into the building, where only the doorway's picture shows the room.
+   * The open doors as the follow camera meets them (the stage's camera doors, as a room's doors to the campus have them),
+   * while her head's out on the campus before them: a thin box just past each door's plane on its building's side, in the
+   * walk's space, so the camera behind her stops at it rather than going on into the building, where only the doorway's
+   * picture shows the room. Not once she's through (her head behind the plane): then the camera trails her in.
    */
-  cameraDoors(): CameraDoor[] {
-    const out: CameraDoor[] = [];
-    for (const [d] of this.open()) {
-      const at = this.doorAt(d), inward = Math.atan2(-d.tf.nO[0], -d.tf.nO[1]), w = d.half * 2;
-      const box = (d.cameraBox ??= new THREE.Box3(new THREE.Vector3(-(w + 0.15) / 2, 0, 0), new THREE.Vector3((w + 0.15) / 2, d.height + 0.5, 0.1)));
-      out.push({ at: [at.x, at.z], y: at.y, out: inward, w, box, cos: Math.cos(inward), sin: Math.sin(inward), member: false });
+  cameraDoors(head: THREE.Vector3): readonly CameraDoor[] {
+    if (!this.camDoors) {
+      this.camDoors = [];
+      for (const [d] of this.open()) {
+        if (!d.mark) continue; // (measured once it's dressed)
+        d.mark.updateWorldMatrix(true, false, true); // (not drawn yet, maybe: its matrix is set by hand)
+        const at = new THREE.Vector3().setFromMatrixPosition(d.mark.matrixWorld), inward = d.p.outdoor.inYaw + Math.PI, w = d.half * 2;
+        const box = new THREE.Box3(new THREE.Vector3(-(w + 0.15) / 2, 0, 0), new THREE.Vector3((w + 0.15) / 2, d.height + 0.5, 0.1));
+        this.camDoors.push({ door: d, it: { at: [at.x, at.z], y: at.y, out: inward, w, box, cos: Math.cos(inward), sin: Math.sin(inward), member: false } });
+      }
     }
-    return out;
+    return this.camDoors.filter(({ door }) => this.outO(door, head.x, head.z) > 0).map(({ it }) => it);
   }
 
   // ---- drawing ------------------------------------------------------------------------------------------------------

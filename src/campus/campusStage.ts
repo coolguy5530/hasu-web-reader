@@ -3113,13 +3113,16 @@ export class CampusStage {
   /** Where a camera's line from `from` to `to` first meets one of the room's camera doors (m from `from`), or null. */
   private roomDoor(from: THREE.Vector3, to: THREE.Vector3): number | null {
     let first: number | null = null;
-    // (seamless, on the campus: its open doors into the buildings too, outdoorDoors.ts)
-    const open = this.place === CAMPUS_PLACE ? this.outdoorDoors?.cameraDoors() ?? [] : [];
-    for (const d of open.length ? [...this.cameraDoors, ...open] : this.cameraDoors) {
-      if (d.member && this.stream?.anyOpen) continue; // (seamless: her room's door stands open onto the corridor)
+    const meet = (d: RoomDoor & { box: THREE.Box3; cos: number; sin: number }) => {
       const hit = entersBox(d.box, toDoorFrame(d, from, this.doorFrom), toDoorFrame(d, to, this.doorTo), this.doorRay, this.doorAt);
       if (hit !== null && (first === null || hit < first)) first = hit;
+    };
+    for (const d of this.cameraDoors) {
+      if (d.member && this.stream?.anyOpen) continue; // (seamless: her room's door stands open onto the corridor)
+      meet(d);
     }
+    // (seamless, on the campus: its open doors into the buildings too, while she's out before them, outdoorDoors.ts)
+    if (this.outdoorDoors && this.place === CAMPUS_PLACE) for (const d of this.outdoorDoors.cameraDoors(from)) meet(d);
     return first;
   }
 
