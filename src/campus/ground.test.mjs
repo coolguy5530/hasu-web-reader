@@ -3,7 +3,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { Ground } from "./ground.ts";
+import { Ground, clearanceOf } from "./ground.ts";
+import { Occluders } from "./occluders.ts";
 
 /** A 4 × 4 m floor at y 0 centred on its origin, and a wall across x = 2 (a room in its own space). */
 function room() {
@@ -48,4 +49,17 @@ test("placed, its surfaces are near and listed where it's placed (the talk camer
   assert.equal(g.near(new THREE.Vector3(2, 1.5, 0), 0.2), false, "not where it was built");
   const { positions } = g.triangles({ minX: 7, maxX: 13, minZ: -3, maxZ: 3 });
   assert.ok(positions.length > 0 && positions.every((v, i) => i % 3 !== 0 || (v >= 7.9 && v <= 12.1)), "its vertices moved");
+});
+
+test("a tree's trunk outside the ground stops her, her radius short of it; from inside one she walks out", () => {
+  const trunk = (x, z, r) => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.CylinderGeometry(r, r, 3, 16).translate(x, 1.5, z), new THREE.MeshBasicMaterial()));
+    return Occluders.fromMeshes([g], () => true);
+  };
+  const east = new THREE.Vector3(1, 0, 0);
+  const free = clearanceOf(trunk(2, 0, 0.2), new THREE.Vector3(0, 0, 0), east, 5);
+  assert.ok(Math.abs(free - (2 - 0.2 - 0.25)) < 0.01, `stopped short of it (${free})`);
+  assert.equal(clearanceOf(trunk(2, 0, 0.2), new THREE.Vector3(0, 0, 3), east, 5), 5, "beside it, past it");
+  assert.ok(clearanceOf(trunk(0, 0, 0.4), new THREE.Vector3(0, 0, 0), east, 0.3) > 0.29, "out of one she stands in");
 });

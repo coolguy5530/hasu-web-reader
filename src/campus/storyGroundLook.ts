@@ -419,11 +419,17 @@ function kept(s: Piece, keep: readonly number[]): Piece {
 
 /**
  * What a laid set's piece leaves out of what's walked into (make_collision.py's `_campus` cuts): its sky dome, and its
- * trees' leaves and the snow on them (under trees/ only the trunks, a "Wood" material, and the low groves stay).
- * `path`: under the scene root.
+ * trees and the snow on them (under trees/ only the low groves stay). Not their trunks either, though make_collision.py
+ * keeps them: each "Wood" mesh is a whole tree's wood, its crown's branches too, which would stop the follow camera dead
+ * and be floor for the members' paths; the walk stops her at them apart (trunkOf, #1038). `path`: under the scene root.
  */
-export function unwalked(path: string, material: string): boolean {
+export function unwalked(path: string): boolean {
   if (/(^|\/)sky(\/|$)/.test(path)) return true;
   if (/(^|\/)Snow\/(Snow|L02)(\/|$)/.test(path)) return true;
-  return /(^|\/)trees\//.test(path) && !/(^|\/)groves/.test(path) && !/Wood/i.test(material);
+  return /(^|\/)trees\//.test(path) && !/(^|\/)groves/.test(path);
+}
+
+/** Whether a laid set's piece is a tree's trunk (a "Wood" material under trees/), which stops her (storyGround.ts trunks). */
+export function trunkOf(path: string, material: string): boolean {
+  return /(^|\/)trees\//.test(path) && !/(^|\/)groves/.test(path) && /Wood/i.test(material);
 }

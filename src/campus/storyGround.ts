@@ -15,7 +15,7 @@ import type { Season } from "./season";
 import {
   BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
   SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
-  daySkyAt, keyOf, listed, pieceOf, schoolShadow, unwalked, versionsOf,
+  daySkyAt, keyOf, listed, pieceOf, schoolShadow, trunkOf, unwalked, versionsOf,
 } from "./storyGroundLook";
 import { storyCuts } from "./referenceJobs";
 import type { TypedPiece } from "./referenceUnpack";
@@ -142,6 +142,8 @@ export class CampusStoryGround {
   private setsGround: Ground | null = null;
   /** The sets' leaves for the story's cameras, made when first asked for. */
   private leaves: Occluders | null | undefined = undefined;
+  /** Their trunks for the walk, made when first asked for. */
+  private wood: Occluders | null | undefined = undefined;
   private sets: THREE.Group[] = [];
   private cut: THREE.Mesh[] = [];
   /** The courtyard's grass's materials without the offset, for its triangles across the gate's paving's edges (cutUnderPaving). */
@@ -383,12 +385,10 @@ export class CampusStoryGround {
     this.stageGround = stage;
   }
 
-  /** A set's mesh the floor leaves out (its sky, its leaves: unwalked). */
+  /** A set's mesh the floor leaves out (its sky, its trees: unwalked). */
   private leftOut(mesh: THREE.Mesh): boolean {
     const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
-    if (path === undefined) return false;
-    const m = mesh.material as THREE.Material;
-    return unwalked(path, m?.name ?? "");
+    return path !== undefined && unwalked(path);
   }
 
   /** Which of a set's mesh's triangles the floor leaves out: the gate's low bollards. */
@@ -436,17 +436,29 @@ export class CampusStoryGround {
     return Ground.join([this.stageGround, this.setsGround]);
   }
 
-  /** The sets' leaves (and the snow on them) as they're up, which the walk's ground leaves out but the story's cameras see (occluders.ts). */
+  /** The sets' trees (and the snow on them) as they're up, which the walk's ground leaves out but the story's cameras see (occluders.ts). */
   get occluders(): Occluders | null {
     if (!this.on) return null;
     if (this.leaves === undefined) {
       this.leaves = Occluders.fromMeshes([this.group], (mesh) => {
         const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
         // (not the sky domes round them)
-        return path !== undefined && !/(^|\/)sky(\/|$)/.test(path) && unwalked(path, (mesh.material as THREE.Material)?.name ?? "");
+        return path !== undefined && !/(^|\/)sky(\/|$)/.test(path) && unwalked(path);
       });
     }
     return this.leaves;
+  }
+
+  /** The sets' trees' trunks as they're up (their wood: trunkOf), which stop her though the walk's ground leaves them out (#1038). */
+  get trunks(): Occluders | null {
+    if (!this.on) return null;
+    if (this.wood === undefined) {
+      this.wood = Occluders.fromMeshes([this.group], (mesh) => {
+        const path = this.paths.get(mesh) ?? this.paths.get(mesh.parent!);
+        return path !== undefined && trunkOf(path, (mesh.material as THREE.Material)?.name ?? "");
+      });
+    }
+    return this.wood;
   }
 
   /** Whether the sets are up, or stage 38 as it was (its pieces and night back): a show on the campus steps them aside. */
@@ -479,5 +491,7 @@ export class CampusStoryGround {
     this.ground = this.stageGround = this.setsGround = null;
     this.leaves?.dispose();
     this.leaves = undefined;
+    this.wood?.dispose();
+    this.wood = undefined;
   }
 }
