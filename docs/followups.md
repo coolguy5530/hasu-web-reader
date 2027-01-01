@@ -295,8 +295,13 @@ Other sessions have these. Check before starting something that overlaps.
   limb-level checks. What no dump has is in `docs/missing-archive-data.md`; asking on Discord for someone's
   old game cache (撫子祭's and A Day in Summer Light's stage timelines, the missing motion) was suggested and
   not decided.
-- **Song cameras from the archive video** (#945) (2026-12-31, needs the user's decision): the 15 MRS Fes×LIVEs, 撫子祭
-  and A Day in Summer Light hold the switcher's last shot through their songs. A pilot on Bloom Garden Party's
+- **Song cameras from the archive video** (#945) (2026-12-31, in progress: the user asked to keep iterating): the 15 MRS
+  Fes×LIVEs, 撫子祭 and A Day in Summer Light hold the switcher's last shot through their songs. Being built on
+  `agents/song-camera-mimic` (`scripts/compose_song_cameras.py`): the broadcast's cuts, and for each shot the library
+  shot (竜胆祭, The Buds, Bloom Garden Party) that frames the members most like the broadcast, re-aimed and re-timed
+  onto it. Checked on Bloom Garden Party's 愛し愛しても without its own shots, against its real song camera: the same
+  members in frame 53% (a random library shot per cut: 31%), the same size 57% (38%); not good enough yet (the user,
+  2026-12-31: wide shots turned into close-ups, the wrong member). Beta first once it is. The first approach, a pilot on Bloom Garden Party's
   愛し愛しても (first 78 s; `screen_recon.py track`, graded every 10th frame by `scripts/recon_camera_grade.py` against
   the viewer's own On air camera stepped frame by frame, which matched the broadcast in 5 of 6 sampled frames) solved
   15% of the graded frames: 4% within 2% of the frame width (38 px at 1080p) of the true camera, 7% within 5%, 4%
