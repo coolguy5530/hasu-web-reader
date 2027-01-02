@@ -393,7 +393,7 @@ export class OutdoorDoors {
       }
       if (gone()) return void disposeReferenceRoom(loaded.group);
       const f = room.frame;
-      room.ground = new Ground(loaded.group, null);
+      room.ground = Ground.ofRoom(loaded.group);
       room.ground.place(f.x, f.y, f.z, f.yaw);
       room.ground.setAccept(this.acceptRoom(room));
       loaded.group.position.set(f.x, f.y, f.z);

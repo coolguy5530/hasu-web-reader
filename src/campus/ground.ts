@@ -13,6 +13,12 @@ import type { Occluder } from "./occluders";
  * (y −23, Ground_outfield_base): none of it is something to stand on or bump into.
  */
 export const SKIP = /fixture|movingspot|beam|effect|skyeffect|flare|laser|outfield_base/i;
+/**
+ * Of a room's see-through meshes (Ground.ofRoom's glass), by their names, those that aren't glass: light shafts and shadows
+ * laid on the floor (the dorm corridor's Daylight_Lighting, the music hall's Light_In, the members' rooms' shadow decals;
+ * the reference's 35 rooms, 2027-01-01).
+ */
+const NOT_GLASS = /lighting|light_in|shadow/i;
 
 /** How high a step she climbs and how far down one she steps (m); her body's radius (m). */
 export const STEP_UP = 0.45;
@@ -77,6 +83,8 @@ interface Part {
   accept: ((p: THREE.Vector3, level: boolean) => boolean) | null;
   /** The Ground it was built for (a joined Ground's filter tells them apart). */
   owner: Ground;
+  /** A room's glass (Ground.ofRoom): only the camera meets it (sightline), nothing that walks or finds a floor. */
+  glass: boolean;
 }
 
 /** Which hits of a joined Ground count, besides each part's own accept: by the point, whether it's level, and whose it is. */
@@ -84,7 +92,9 @@ export type JoinFilter = (p: THREE.Vector3, level: boolean, owner: Ground) => bo
 
 export class Ground {
   private parts: Part[];
+  /** Its parts' meshes but the glass (what walks and finds a floor meets); `seen`: all of them (the camera's). */
   private meshes: THREE.Mesh[];
+  private seen: THREE.Mesh[];
   private caster = new THREE.Raycaster();
   /** Whether its parts are its own to free (a joined Ground's belong to the Grounds it joins). */
   private owned = true;
@@ -97,17 +107,20 @@ export class Ground {
    * sets, storyGround.ts). `skip`: meshes left out by their path's names (SKIP, the venue's lights and effects; null for a
    * room, whose names are its own); `leaveOut`: others left out (the story ground's skies and leaves); `drop`: for a mesh,
    * which of its triangles to leave out by their centre in world space (the gate's bollards), or null: all kept.
-   * `{ joined }`: several Grounds asked as one (Ground.join). `{ built }`: one built elsewhere (Ground.built).
+   * `{ joined }`: several Grounds asked as one (Ground.join). `{ built }`: one built elsewhere (Ground.built). `glass`:
+   * its see-through surfaces kept too, for the camera alone (Ground.ofRoom).
    */
   constructor(
     scenes: THREE.Object3D | THREE.Object3D[] | { joined: readonly Ground[]; filter?: JoinFilter | null } | { built: BuiltFloor },
     skip: RegExp | null = SKIP,
     leaveOut?: (mesh: THREE.Mesh) => boolean,
     drop?: (mesh: THREE.Mesh) => ((x: number, y: number, z: number) => boolean) | null,
+    glass = false,
   ) {
     if ("joined" in scenes) {
       this.parts = scenes.joined.flatMap((x) => x.parts);
-      this.meshes = this.parts.map((p) => p.mesh);
+      this.meshes = this.parts.filter((p) => !p.glass).map((p) => p.mesh);
+      this.seen = this.parts.map((p) => p.mesh);
       this.owned = false;
       this.filter = scenes.filter ?? null;
       for (const x of scenes.joined) this.box.union(x.box);
@@ -123,13 +136,30 @@ export class Ground {
       geometry.boundingBox = this.box.clone();
       const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
       mesh.raycast = acceleratedRaycast;
-      this.parts = [{ geometry, mesh, twoSided, accept: null, owner: this }];
-      this.meshes = [mesh];
+      this.parts = [{ geometry, mesh, twoSided, accept: null, owner: this, glass: false }];
+      this.meshes = this.seen = [mesh];
       return;
     }
     const roots = Array.isArray(scenes) ? scenes : [scenes];
-    const { meshes, vertices, corners } = Ground.pick(roots, skip, leaveOut);
-    // counted first, filled into typed arrays (one copy, in world space)
+    this.parts = [this.partOf(Ground.pick(roots, skip, leaveOut), drop, false)];
+    this.box.copy(this.parts[0].geometry.boundingBox!);
+    this.meshes = [this.parts[0].mesh];
+    const seeThrough = glass ? Ground.pick(roots, skip, leaveOut, true, undefined, true) : null;
+    if (seeThrough?.meshes.length) this.parts.push(this.partOf(seeThrough, drop, true));
+    this.seen = this.parts.map((p) => p.mesh);
+  }
+
+  /**
+   * A reference room's or a story set's ground (their names their own: no SKIP), its glass kept for the camera: drawn
+   * from both sides over her, it stops the camera behind her as a wall drawn towards it does (sightline), where a room's
+   * wall behind her, drawn towards her, lets it out (the club room's windows onto the 2F hallway, #1060).
+   */
+  static ofRoom(root: THREE.Object3D): Ground {
+    return new Ground(root, null, undefined, undefined, true);
+  }
+
+  /** One part from `pick`'s meshes: counted first, filled into typed arrays (one copy, in world space), its tree built. */
+  private partOf({ meshes, vertices, corners }: ReturnType<typeof Ground.pick>, drop: Parameters<typeof Ground.fill>[6], glass: boolean): Part {
     const positions = new Float32Array(vertices * 3);
     const indices = new Uint32Array(corners);
     const twoSided = new Uint8Array(vertices);
@@ -140,11 +170,9 @@ export class Ground {
     geometry.setIndex(new THREE.BufferAttribute(at < indices.length ? indices.slice(0, at) : indices, 1));
     geometry.boundsTree = new MeshBVH(geometry);
     geometry.computeBoundingBox();
-    this.box.copy(geometry.boundingBox!);
     const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     mesh.raycast = acceleratedRaycast;
-    this.parts = [{ geometry, mesh, twoSided, accept: null, owner: this }];
-    this.meshes = [mesh];
+    return { geometry, mesh, twoSided, accept: null, owner: this, glass };
   }
 
   /**
@@ -167,9 +195,9 @@ export class Ground {
     for (const p of this.parts) p.accept = accept;
   }
 
-  /** The rays' hits that count (their part's accept), nearest first. */
-  private cast(): THREE.Intersection[] {
-    const hits = this.caster.intersectObjects(this.meshes, false);
+  /** The rays' hits on `meshes` (its own but the glass; `seen` the camera's) that count (their part's accept), nearest first. */
+  private cast(meshes = this.meshes): THREE.Intersection[] {
+    const hits = this.caster.intersectObjects(meshes, false);
     if (!this.filter && !this.parts.some((p) => p.accept)) return hits;
     // (a placed part is only ever turned about y: its faces' level is their normal's y as it is)
     return hits.filter((h) => {
@@ -190,9 +218,10 @@ export class Ground {
    * The meshes of `roots` that are floor or wall (the constructor's rule), their world matrices brought up to date, and
    * their vertices and corners counted. `ownVisibility`: a root's own `visible` and its parents' are left out of the
    * reckoning (a story ground's sets, hidden until they show: buildOffPage), its children's still count; `visible`: what
-   * counts as shown (`visible`, or more: hides.ts hiddenOnlyByStory).
+   * counts as shown (`visible`, or more: hides.ts hiddenOnlyByStory). `glass`: instead, the see-through meshes (none of
+   * their materials solid, one see-through but not additive) that are glass (NOT_GLASS).
    */
-  private static pick(roots: THREE.Object3D[], skip: RegExp | null, leaveOut?: (mesh: THREE.Mesh) => boolean, ownVisibility = true, visible = (o: THREE.Object3D) => o.visible) {
+  private static pick(roots: THREE.Object3D[], skip: RegExp | null, leaveOut?: (mesh: THREE.Mesh) => boolean, ownVisibility = true, visible = (o: THREE.Object3D) => o.visible, glass = false) {
     for (const r of roots) r.updateMatrixWorld(true);
     const top = new Set(ownVisibility ? [] : roots);
     const path = (o: THREE.Object3D | null): string => (o ? `${path(o.parent)}/${o.name}` : "");
@@ -203,8 +232,9 @@ export class Ground {
       const mesh = o as THREE.Mesh;
       if (!mesh.isMesh || (mesh as THREE.Mesh & { isSkinnedMesh?: boolean }).isSkinnedMesh || (mesh as THREE.BatchedMesh).isBatchedMesh || !shown(mesh)) return;
       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      if (mats.every((m) => !m.visible || m.userData.additive || (m.transparent && !m.depthWrite))) return;
-      if (skip?.test(path(mesh)) || leaveOut?.(mesh)) return;
+      const solid = mats.some((m) => m.visible && !m.userData.additive && !(m.transparent && !m.depthWrite));
+      if (glass ? solid || !mats.some((m) => m.visible && !m.userData.additive) : !solid) return;
+      if (skip?.test(path(mesh)) || leaveOut?.(mesh) || (glass && NOT_GLASS.test(mesh.name))) return;
       const pos = mesh.geometry.getAttribute("position");
       if (!pos) return;
       meshes.push(mesh);
@@ -288,7 +318,7 @@ export class Ground {
    * paths' navmesh: copies, the vertices those triangles use renumbered.
    */
   triangles(within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
-    return Ground.trianglesOf(this.parts, within);
+    return Ground.trianglesOf(this.parts.filter((p) => !p.glass), within);
   }
 
   private static trianglesOf(parts: readonly Part[], within: { minX: number; maxX: number; minZ: number; maxZ: number }): { positions: Float32Array; indices: Uint32Array } {
@@ -337,10 +367,11 @@ export class Ground {
    * streamed floors are hundreds of parts, 700k triangles, tens of milliseconds in one go); null once `wanted` says no.
    */
   async trianglesInSlices(within: { minX: number; maxX: number; minZ: number; maxZ: number }, wanted: () => boolean = () => true): Promise<{ positions: Float32Array; indices: Uint32Array } | null> {
-    if (this.parts.length === 1) return this.triangles(within);
+    const parts = this.parts.filter((p) => !p.glass);
+    if (parts.length === 1) return this.triangles(within);
     const each: { positions: Float32Array; indices: Uint32Array }[] = [];
     const rest = slices();
-    for (const p of this.parts) {
+    for (const p of parts) {
       if (p.geometry.boundingBox && (p.geometry.boundingBox.max.x < within.minX || p.geometry.boundingBox.min.x > within.maxX
         || p.geometry.boundingBox.max.z < within.minZ || p.geometry.boundingBox.min.z > within.maxZ)) continue;
       each.push(Ground.trianglesOf([p], within));
@@ -454,14 +485,15 @@ export class Ground {
    * The first surface the camera's line from `target` to `eye` meets, as a distance (the camera stays in front of it).
    * `camerasSide`: only a surface whose drawn side faces the camera (`eye`), which would draw over her; one drawn towards
    * her alone (a room's wall behind her, seen from inside) doesn't stop it, as the camera behind it sees through its back
-   * (the Unity walk's camera collider in rooms, `CampusColliders.Load` forCamera: the faces' backs only, #798).
+   * (the Unity walk's camera collider in rooms, `CampusColliders.Load` forCamera: the faces' backs only, #798). `glass`:
+   * whether a room's glass counts (Ground.ofRoom: it draws over her; her own eyes see through it).
    */
-  sightline(target: THREE.Vector3, eye: THREE.Vector3, camerasSide = false): number | null {
+  sightline(target: THREE.Vector3, eye: THREE.Vector3, camerasSide = false, glass = true): number | null {
     const dir = eye.clone().sub(target);
     const far = dir.length();
     this.caster.set(target, dir.normalize());
     this.caster.far = far;
-    for (const hit of this.cast()) {
+    for (const hit of this.cast(glass ? this.seen : this.meshes)) {
       // (its face's normal is in its mesh's space: turned as the mesh is, for a placed room's)
       if (camerasSide && hit.face && normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).dot(dir) < 0 && !this.parts.find((p) => p.mesh === hit.object)!.twoSided[hit.face.a]) continue;
       return hit.distance;
@@ -486,7 +518,7 @@ export class Ground {
   }
 
   get triangleCount(): number {
-    return this.parts.reduce((n, p) => n + (p.geometry.getIndex()?.count ?? 0) / 3, 0);
+    return this.parts.reduce((n, p) => n + (p.glass ? 0 : (p.geometry.getIndex()?.count ?? 0) / 3), 0);
   }
 
   /**
