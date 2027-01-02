@@ -32,6 +32,8 @@ RULES: list[tuple[str, str]] = [
               r"|data_cache/card|src/assetVersionsGacha|src/components/MemberBadge\.tsx$)"),
     ("calendar", r"^(src/calendar/|calendar\.html)"),
     ("read-on", r"^(src/App\.tsx|src/components/UpNext\.tsx|src/storyTimeline\.ts|scripts/build_story_lives\.py)$"),
+    # the game's chat panel in the live viewer, and the timed comments to come (#1042, docs/live-viewer.md "The game's chat")
+    ("timed-comments", r"^(src/live/chat/|scripts/export_chat\.py$)"),
     # the docs are main's (beta features described as beta-only), but for a side quest's own (matched above)
     ("main", r"^(docs/|CLAUDE\.md$|AGENTS\.md$)"),
 ]

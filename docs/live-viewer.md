@@ -1091,11 +1091,13 @@ two over a tier choice (Calls / All calls) on 2026-12-19: tiers confused.
 - **Adding a song**: read the guide, write placements with cues from the song's karaoke lines (all its performances:
   check_mix lists them), put the source in `MIX_SOURCES`, run check_mix and look at it in the viewer.
 
-## The game's chat, and timed comments (#1042, planned)
+## The game's chat, and timed comments (#1042; beta)
 
 The plan (agreed with the user 2027-01-01): comments pinned to a moment in a live, posted by anyone with a name and shown
-to everyone who watches that moment later, in the game's own chat panel, mixed with the chat the game's archive kept. This
-section is what the game's data and code say about that panel (phase 0, 2027-01-01).
+to everyone who watches that moment later, in the game's own chat panel, mixed with the chat the game's archive kept.
+Phase 0 (what the game's data and code say about the panel, below) and phase 1 (the panel in the viewer with the kept chat,
+"In the viewer") were done 2027-01-01; posting (a Cloudflare Worker with D1) and moderation are next. The panel is on the
+beta (`beta-slice/timed-comments`: `src/live/chat/`, `scripts/export_chat.py`).
 
 **Where it is.** Not in a bundle: the live UI is built into the APK's `data.unity3d`, in `sharedassets14.assets`, which
 `FesLobby` (level 14) and `FesLive` (level 15, only a `LiveSystemSceneView` of its own) share. Its classes are in
@@ -1135,9 +1137,15 @@ round scroll-to-end button (60, `#646464`, sprite `jump_02`) 60 in from the bott
 card and gift buttons (80 each); the emoji palette (436 high) opens below it. The text field allows 2,000 characters
 (`TMP_InputField.m_CharacterLimit`, the emoji codes included); the longest kept comment is 592.
 
-**Emoji** are written in a message as `:name:` (`:face_kozue_normal:`, `:suki:`), the name from `emojis.tsv` (96 emoji
+**Emoji** are written in a message as `:name:` (`:face_kozue_normal:`, `:suki:`), the name from `emojis.tsv` (95 emoji
 in the 9 categories of `emojicategory.tsv`, four of the categories membership-only); `ChatCommentDisplayBodyBuilder` swaps them for
-sprites. The sprites are the bundles `sc_emoji_sprite` and `sc_emoji_atlas`.
+sprites. The sprites are the bundles `sc_emoji_sprite` (a TMP sprite asset) and `sc_emoji_atlas` (95 sprites of 120 × 120).
+In a line each is drawn as TMP draws a sprite asset with no face info of its own (`m_PointSize` 0): as high as the text
+font's ascent line (Noto Sans JP's SDF asset: point size 40, ascent 46.4, line height 57.92) × the glyph's scale 1.5, its
+advance 132/120 of that and 30/120 of it under the baseline; at the chat's 26 that's 45 units, about 1.74 em (TMP 3's
+rule, from its source, not disassembled here). The comment text's `lineSpacing` is 44 (`ChatCommentNodeView.SetRecord`,
+0x4493F20: `0x42300000`), hundredths of an em added to the font's line height; a comment row is its text's preferred height
+plus `padding`, and `ChatLogListViewHandler.AlignNodes` (0x44960E4) puts the rows 20 apart from 20 down.
 
 **The log** (`ChatLogModel`) keeps the last **20** records: `FesLiveModelsFactory` and `FesConnectModelsFactory` both build
 it with `logMaxCount` 20 (`CreateGlobalTimelineChatLogModel`, 5.1.0 RVAs 0x44F2BE0 and 0x44F04F0, `mov w1, #0x14` before
@@ -1155,12 +1163,67 @@ is gone. What survives is what the archive details (`data-inspect/mega-metadata/
 `unixtime_live_rec_started`), `user_name`, `user_icon_parts_info`, `display_user_icon`, `name_color`, `text_color` and
 `background_color` (`#RRGGBBAA`: comments `#00000000`; gifts by tier `#E5982F`, `#F8E443`, `#66E6AF`, `#E25D77`,
 `#8DF6FF`), `animation` (`icon_normal_twinkle` 2,222, `icon_strong_twinkle` 286, `gift_box_falling` 215); a comment
-`body` and `sender_type` `player`; a gift `item_id` (54 items), `amount` and `gift_pt`.
+`body` and `sender_type` `player`; a gift `item_id` (54 items), `amount` and `gift_pt`. Every kept record falls in the first
+second of its video (submit time − `unixtime_live_rec_started`, 0.0 to 0.97 s; the details' `current_play_time_second` is 0):
+the first page the server sent at play position 0. `GetFesTimelineDataRequest` sends `archives_id`, `play_time_second`
+(whole seconds) and `timeline_unixtime`; the response is `timelines` and a `polling_interval` the server chose. So after a
+seek the game's log started empty and filled from the new position: nothing from before it.
 
-**A player's icon** is stickers (`ProfileCustomPreset`, the record's `user_icon_parts_info`): per part a sticker id (`H`,
-`I`), a position (`E`), a scale (`F`), a rotation (`G`) and colours (`M`, `N`), in the 70-unit frame
-`ui_profile_icon_frame_x160`, `ui_profile_player_icon_default` without one. The keys are the game's compact JSON; their
-names and the drawing are to be read from `StickerCustomData` and `ProfileCustomPreset` for phase 1.
+**A player's icon** (`ProfileCustomPreset` with `EditType` Icon, the record's `user_icon_parts_info`, sometimes JSON
+encoded twice) is parts laid out on a canvas. The compact keys are `BaseCustomDataToServer` (`A` the edit type, `B` the
+parts) and `CustomDataToServer`, read into `StickerCustomItemData`: `A` the `DecorationType` (0 Sticker, 1 Card, 2 Data,
+3 Etc, 4 Effect, 5 Shape, 6 IconFrame), `B` its name, `H` the id, `I` the master id, `J` a movie, `K` deleted, `L` locked,
+`D` the layer, `E` the anchor position, `F` the size, `G` the rotation (each `ConvertVector`, 0x4D5965C: the numbers / 10),
+`M` the colour, `N` the outline colour, `O` the outline thickness.
+- The canvas is 580 × 580 (`GameDefine.GetPresetScale(Icon)`: 5.1.0's tables at 0x1b00430 / 0x1b001b0 give 702 × 966 for a
+  card, 580 × 580 for icons, 648 × 930 for the home). `rectBase` (`PresetBase`) is sized to it and scaled to the icon's 70
+  (`UpdateRectBaseWidth`); `rectContent` (`Content`) is 12 in from its edge, a white circle whose `Mask` shows its graphic.
+- Each part is the prefab `ProfileDecorationDispOnly` (`resources.assets`: a root and an `Image`): the root at `E` from the
+  centre (y up) turned `G.z` degrees (set as `eulerAngles`), the image `F` across (`RefreshCustomPrefab`, 0x4D5779C), in
+  `LayerId` order; a deleted one isn't shown (`UpdateIsDisp`), a Data one has its image off.
+- Its picture (`ProfileDecoration.GetImageSprite`'s branch for Icon and CircleIcon, by the master id `I`):
+  `icon_prof_sticker_{I:D8}`, `icon_prof_card_{I:D8}`, `icon_prof_etc_{I:D8}`, `icon_prof_effect_{I:D3}`,
+  `icon_prof_shape_{I:D3}`, `icon_prof_icon_frame_{I:D7}` (the card and home edit types use the full pictures instead:
+  `image_sticker_{D8}`, `shape_sticker_{D3}`, the card's full art).
+- An effect and a shape take `M` as their colour (`ProfileDecorationSetter.SetCustomColor`, 0x4D4797C: `(type & ~1) == 4`;
+  not an Etc). A shape whose `ShapeStickerRecord.OutlineGenerateType` isn't 3 (100: 1, 108: 2) then gets `UI/SDFOutline`
+  (`SetShapeOutline`): `_SDFTex` its picture's SDF, `_OutlineColor` `N`, `_OutlineWidth` its `OutlineThickness` (`O` /
+  1,000,000, the constructor at 0x4D589CC; the property's range is 0–0.45) and, for an `icon_prof` texture, `_EdgeSoftness`
+  0.04 (`ProfileDecoration`'s static property ids). The SDF is `RuntimeSDFGenerator.GetSDFAsync(texture, 10)` (64 for the
+  full shape pictures; `UiSdfCacheManager.BakeAllShapes`), the compute shader `CommonUI/SDFCompute` (`resources.assets`,
+  its GLES3 kernels readable in the LZ4 blob): seeds are the pixels with alpha > 0.5 and the rest, jump flooding finds
+  each pixel's nearest of both, and the value is (distance to the nearest outside − to the nearest inside) / 20 + 0.5,
+  so 0.5 is the picture's own edge. The fragment program (GLES3 source in the shader's blob): `fw` = |d/dx| + |d/dy| of
+  the SDF + the edge softness; with an outline (width > 0.001) the sprite × colour shows past 0.5 + width
+  (smoothstep over ±`fw`), the outline colour between 0.5 and there, nothing outside; without one the sprite × colour with
+  its alpha cut at 0.5. So a shape's outline lies inside its edge, and a colour with alpha 0 leaves only the ring.
+- An IconFrame part isn't drawn among the parts: its picture replaces the ring `ImageFlame` (`ui_profile_icon_frame_x160`,
+  the canvas's size otherwise), reaching `IconFramePadding` (92) past the canvas on every side (`SetIconFrameImage`).
+- 5.1.0 ships one frame, 5000061 (「Chapter SS Rank」, Chapter 1's), as a placeholder: its bundle holds only
+  `icon_prof_icon_frame_5000061@dummy`, a grey badge reading "Rank SS Frame", which is what its address loads.
+- In the chat the viewer shows: 1,509 icons (1,800 records with one) from 959 pictures (538 cards, 371 stickers, 36 Etc, 6
+  frames, 6 effects, 2 shapes), all in the bundles; no movies, 11 deleted parts; only effects and shapes have colours, and
+  only 3 shapes an outline.
+
+### In the viewer (`src/live/chat/`, `scripts/export_chat.py`; beta)
+
+`export_chat.py` writes `live/chat/` (uploaded 2027-01-01, the user's OK): `<live id>.json` for the 153 lives in the viewer
+with kept chat (1,999 records; each the details' fields with `t`, seconds on the video, and `icon`, its picture's key),
+`ui/` (the panel's 36 sprites from the built-in data), `emoji.webp` + `emoji.json` (the 95 in 64 px cells, 202 KB),
+`gift/` (the 54 items' icons and their rarity frames, `ItemsRecord.Rarity`) and `icon/` (each player's icon baked as
+above: the white circle, the parts, the ring or frame, 128 px for the canvas, the picture 764 canvas units square so a
+frame fits; a shape through the same jump flood and fragment program, in numpy, at the size it's drawn).
+
+The Chat button in the viewer's header shows or hides the panel, closed until you open it (remembered on the device,
+the user's call 2027-01-01). Sized in canvas units (`--u`, CSS pixels per unit, as the game's CanvasScaler fits its canvas):
+a landscape live's column 711 wide over the picture's right side (the camera row and the View button move left of it
+while it's open), an upright live's over the bottom 1050 of its 1080 × 1920 picture, and on an upright phone under the
+picture and its controls (the 1080-wide canvas across the screen). Its header is the chat category tab and the close
+button, then タイムライン / コメント / ギフト (メッセージカード left out: none kept), each its own log of the last 20 on the
+viewer's clock (`ChatLog`: a jump of more than 2 s, or back, clears them and they fill from there). A gift's sparkle plays
+`GIftPointAnimatedClipNormal` / `Strong` (`sharedassets14.assets`): a PPtr curve swaps its ten frames at 0, 0.117, 0.233,
+0.35, 0.467, 0.583, 0.7, 0.8, 0.9 and 1.0 s (Strong: 0, 0.117, 0.217, 0.333, 0.45, 0.55, 0.667, 0.783, 0.883, 1.0) and it
+loops at 1.017 s, as CSS keyframes that hold each frame until the next.
 
 ## Timeline cameras (`export_live_timeline_camera.py`, `src/live/timelineCamera.ts`)
 

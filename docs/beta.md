@@ -202,7 +202,8 @@ later edit on either side conflicted again.
 - **The slices**: `shared`, `gacha` (the card pages' held
   work, #432, #451, #459, waiting on LLLLVoices' permission; the collection; This day's badge), `calendar`, `read-on` (Read
   on and the live viewer's way back to the story), `calls-mix`, `my-camera`, and the side quests `otaku-mode`,
-  `sifas-motion` and `campus-walk`; `idol-stage` (School Idol Stage, #490). (`character-viewer` went to `main` on
+  `sifas-motion` and `campus-walk`; `idol-stage` (School Idol Stage, #490); `timed-comments` (the game's chat panel in the
+  live viewer and timed comments, #1042, since 2027-01-01). (`character-viewer` went to `main` on
   2026-12-25, #464; `pjsk-mv`, the MV player, on 2026-12-27, without its SEKAI tab.)
 - **Each file that differs from `main` belongs to one slice** (`services/beta/owners.py`): a feature's own files to its
   slice, a file several beta features change (the live viewer, the exports and screenshots, the build config, a few

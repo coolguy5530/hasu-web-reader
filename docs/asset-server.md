@@ -196,6 +196,11 @@ live/
                            ui/dreamdetail.* (the setup window, Grade Challenge and the Dream popup, export_stage_ui.py; all three
                            2026-12-31, #716), fonts/ (the game's Rodin cut to the stage's characters, Latin and Japanese files of
                            both weights and fonts.json, 290 KB, export_stage_fonts.py, 2026-12-31, #1006). Under live/ because the signer already serves that prefix
+  chat/                    the game's chat panel in the live viewer (beta, #1042; scripts/export_chat.py on
+                           beta-slice/timed-comments, docs/live-viewer.md "The game's chat"; 2027-01-01, the user's OK): <live id>.json
+                           (the chat the archive kept, 153 lives), ui/ (the panel's 36 sprites), emoji.webp + emoji.json
+                           (the 95 emoji, 202 KB), gift/ (54 gift items and their rarity frames) and icon/ (1,509 players'
+                           icons baked from their parts, 10.5 MB). Under live/ because the signer already serves that prefix
   campus-hud/              the campus walk's minigame HUD (a side quest on the beta only: its code, make_campus_hud.py and
                            docs/campus.md "Minigames" are on beta-slice/campus-walk; 2026-12-30): 40 of the rhythm game's
                            HUD sprites from the APK's built-in data (score and combo digits, judgement words, ring gauges,
