@@ -12,7 +12,7 @@ import { HudStore, NOTE, Watched, key, number, stopwatch, words } from "../hud/h
 import { RaftRound, TIRED, rank, type RaftPhase } from "../raftRules";
 import { StoryProps, attachItem } from "../storyProps";
 import { LakePlace } from "../lake/lakePlace";
-import { WATER_Y, fromUnityLake, yawFromUnityLake } from "../lake/lakeParts.ts";
+import { CHEST_DEPTH, WATER_Y, fromUnityLake, yawFromUnityLake } from "../lake/lakeParts.ts";
 
 /**
  * Rafting across 蓮ノ湖 (hasu-campus M10d, #40; a port of the Unity walk's RaftParty.cs): the lake (lakePlace.ts, as the
@@ -39,8 +39,8 @@ const START_YAW_DEG = 180, COURSE = 130, HALF_WIDTH = 25;
 const WATER = fromUnityLake([0, WATER_Y, 0])[1];
 /** The camera behind the raft (the walk's follow camera there: its pitch and distance, her head height, 45°), turning after her at 90°/s. */
 const CAMERA = { pitch: 16, distance: 4.2, head: 1.35, fov: 45, turn: 90 };
-/** The Unity walk's: how far below the water her feet are while she floats (m), her chest at the waterline. */
-const FLOAT_DEPTH = -1.15;
+/** Her feet's height over the water while she floats (m): CHEST_DEPTH below it. */
+const FLOAT_DEPTH = -CHEST_DEPTH;
 const BEST_KEY = "campus.rafting.best";
 /** Its one-time tips' ids, and the branch's wear (%) at which the second shows. */
 const TIP_SIDES = "rafting.sides", TIP_BRANCH = "rafting.branch";

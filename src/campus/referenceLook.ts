@@ -88,7 +88,7 @@ export function hiddenUnder(path: readonly string[], piece: [string, string] | n
 /**
  * The reference's meshes that aren't part of her floor (ground.ts) beyond what the floor leaves out by its material
  * (see-through, drawn without depth): its upright grass tufts, weeds and vines she walks through, the outdoor stage's
- * blossom and its fallen petals, its reeds, and its water (she wades on the bed under it).
+ * blossom and its fallen petals, its reeds, and its water (she wades on the bed under it, to her chest: lakeParts.ts tooDeep).
  */
 export const NOT_FLOOR = /^(dorm-tufts|hill-weeds|hill-vines|stage-(blossom|tuft|fall|fallen)|reed-bank|water(-stream)?|hall-lamp-halos)$/;
 
