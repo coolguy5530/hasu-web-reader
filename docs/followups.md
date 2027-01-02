@@ -485,18 +485,23 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −2.83, −56.5)
   in the walk's space, below the bank with the railing. Which mesh it is, and why it's unlit, isn't known yet.
 
-From a visual-fault tour (2027-01-01: 44 campus stops and every place a link opens, 4 views each, the void found as
-magenta with the sky hidden):
-- **Openings in rooms show the void** (#1056): the dorm and school stairs, the lesson room, the classroom corridor, a
-  gap along the left wall of Kozue's and Megumi's rooms.
-- **She sinks into a grass slope** (#1057): her floor well below the drawn ground at (160, −21.51, −90); the reverse of
-  #1053.
-- **She can wade under the lake's water over her head** (#1058): water isn't floor, so she walks the bed however deep.
-- **The follow camera goes into bushes, and into her hair among trees** (#1059): the shrubs aren't among the cameras'
-  occluders (the trees are, since #1035).
-- **Turning in the clubroom puts the camera behind the glass cabinet** (#1060): #1024 fixed only where she arrives.
-- **Thin cracks of the void along road edges and tree bases; gaps in the station's backdrop** (#1061).
-- **Large surfaces drawn flat, untextured** (#1062): a lavender slope and white walls; maybe the reference's own look.
+- **Openings in rooms show the void** (#1056) (2027-01-01, a visual-fault tour: every place a link opens, 4 views each,
+  rendered again with the sky hidden and a magenta background, so magenta below the horizon is missing geometry): the
+  dorm and school stairs, the lesson room and the classroom corridor show the page's pale background through openings;
+  Kozue's and Megumi's rooms have a gap along the left wall.
+- **She sinks into a grass slope** (#1057) (2027-01-01, the same tour's 44 campus stops): her floor well below the drawn
+  ground at (160, −21.51, −90) in the walk's space; the reverse of #1053.
+- **She can wade under the lake's water over her head** (#1058) (2027-01-01, same tour): water isn't floor, so she walks
+  the bed however deep, at (−200, −22.1, −90).
+- **The follow camera goes into bushes, and into her hair among trees** (#1059) (2027-01-01, same tour): the shrubs aren't
+  among the cameras' occluders (the trees are, since PR #1035), and among trees the camera pulls in to its minimum, as in
+  #798's tight rooms; adding the shrubs alone would pull it in by bushes too.
+- **Turning in the clubroom puts the camera behind the glass cabinet** (#1060) (2027-01-01, same tour): PR #1029 (#1024)
+  fixed only where she arrives. Possibly #1030's cause (`SuiteStream.cameraMay`).
+- **Thin cracks of the void along road edges and tree bases; gaps in the station's backdrop** (#1061) (2027-01-01, same
+  tour): road edges at (−109.9, −21.03, 211), tree bases at (10, −0.89, 90), Kanazawa Station east plaza's backdrop.
+- **Large surfaces drawn flat, untextured** (#1062) (2027-01-01, same tour): a lavender slope at (190, 7.15, 60) and white
+  walls at (10, −0.98, 60); maybe the reference's own look.
 
 ## Story reader (`index.html`)
 
