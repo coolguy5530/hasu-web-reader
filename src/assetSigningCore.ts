@@ -3,8 +3,9 @@
 /** never build a link on signatures with less than this left: a page may load a file from it hours later */
 export const MIN_LEFT_MS = 6 * 3600_000;
 const SIG_QUERY = /^URLPrefix=([A-Za-z0-9_-]+={0,2})&Expires=(\d+)&KeyName=[A-Za-z0-9_-]{1,63}&Signature=[A-Za-z0-9_-]+={0,2}$/;
-/** a viewer load: stays on the signer, whose request log counts them (docs/monitoring.md, "Lives opened") */
-const LIVE_OPEN = /^live\/[^/?]+\/index\.json\?/;
+/** a live's index.json (a viewer load), versioned or not: stays on the signer, whose request log counts them
+ * (docs/monitoring.md, "Lives opened"); downloads/format.ts isLiveOpen is the same rule on a whole key */
+const LIVE_OPEN = /^live\/[^/?]+\/index\.json(\?|$)/;
 /** the four signed parameters, appended last by toDirect */
 const SIGNED_TAIL = /&URLPrefix=[^&]*&Expires=\d+&KeyName=[^&]*&Signature=[^&]*$/;
 
@@ -79,6 +80,19 @@ export function toDirect(url: string, signerBase: string, s: Signatures | null):
     if (rest.startsWith(prefix)) return `${s.base}/${encodeAssetPath(rest)}${query ? `&${query}` : ""}`;
   }
   return url;
+}
+
+/**
+ * A signer URL (`<signerBase>/<path>[?v=…]`) as a plain link to the public origin the files are on (`directBase`,
+ * VITE_ASSET_DIRECT_URL: R2's domain, #753): every file, versioned or not, from a page's first request, with no
+ * `/sign-prefixes` round trip. But a live's index.json (the admin's lives-opened count reads the signer's log of it), and
+ * anything that isn't a file path or has a fragment, stay as they are.
+ */
+export function toPublicDirect(url: string, signerBase: string, directBase: string): string {
+  if (!signerBase || !directBase || !url.startsWith(`${signerBase}/`)) return url;
+  const rest = url.slice(signerBase.length + 1);
+  if (rest.includes("#") || LIVE_OPEN.test(rest) || !/^[^?]*\.[A-Za-z0-9]+(\?|$)/.test(rest)) return url;
+  return `${directBase}/${encodeAssetPath(rest)}`;
 }
 
 /** A link to the CDN (signed by toDirect or not) as the signer URL it stands for; `cdnOrigins`, the CDN hosts in play. */

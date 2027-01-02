@@ -1,7 +1,8 @@
 // node --experimental-strip-types --test src/assetSigning.test.mjs (CI): the client side of the CDN's prefix signatures
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MIN_LEFT_MS, encodeAssetPath, isPublic, parseSignatures, toCanonical, toDirect, usable } from "./assetSigningCore.ts";
+import { downloadKey } from "./downloads/format.ts";
+import { MIN_LEFT_MS, encodeAssetPath, isPublic, parseSignatures, toCanonical, toDirect, toPublicDirect, usable } from "./assetSigningCore.ts";
 
 const CDN = "https://cdn.example.com";
 const SIGNER = "https://signer.example.run.app";
@@ -76,4 +77,30 @@ test("a public origin (the signer's r2 mode, #753): empty queries, links with no
   assert.equal(isPublic(parseSignatures(answer)), false);
   // still a string or nothing: other types are dropped
   assert.equal(parseSignatures({ v: 1, base: R2, expires: 1797292800, prefixes: { "3d/": null } }), null);
+});
+
+test("toPublicDirect: every file straight to the public origin, but a live's index.json", () => {
+  const R2 = "https://assets.example.com";
+  assert.equal(toPublicDirect(`${SIGNER}/3d/a.glb?v=ab12`, SIGNER, R2), `${R2}/3d/a.glb?v=ab12`);
+  assert.equal(toPublicDirect(`${SIGNER}/pjsk/models.json`, SIGNER, R2), `${R2}/pjsk/models.json`); // unversioned too
+  assert.equal(toPublicDirect(`${SIGNER}/story/voice/vo_1@kaho.webm?v=1`, SIGNER, R2), `${R2}/story/voice/vo_1%40kaho.webm?v=1`);
+  // the lives-opened count, a non-file, a fragment, another origin, no public origin: unchanged
+  for (const u of [`${SIGNER}/live/fes-20240131/index.json?v=1`, `${SIGNER}/live/fes-20240131/index.json`, `${SIGNER}/sign-prefixes`,
+    `${SIGNER}/3d/a.glb?v=1#x`, "https://other.example.com/3d/a.glb"]) {
+    assert.equal(toPublicDirect(u, SIGNER, R2), u);
+  }
+  assert.equal(toPublicDirect(`${SIGNER}/3d/a.glb`, SIGNER, ""), `${SIGNER}/3d/a.glb`);
+  // a live's other files go direct, and toCanonical maps them back to the signer URL the site's copies are keyed by
+  const d = toPublicDirect(`${SIGNER}/live/fes-20240131/audio.m4a?v=9`, SIGNER, R2);
+  assert.equal(d, `${R2}/live/fes-20240131/audio.m4a?v=9`);
+  assert.equal(toCanonical(d, SIGNER, [R2]), `${SIGNER}/live/fes-20240131/audio.m4a?v=9`);
+});
+
+test("downloadKey files a direct R2 link under the signer URL the downloads keep", () => {
+  const R2 = "https://assets.example.com";
+  assert.equal(downloadKey(`${R2}/3d/a.glb?v=1`, SIGNER, R2), `${SIGNER}/3d/a.glb?v=1`);
+  assert.equal(downloadKey(`${R2}/story/voice/vo_1%40kaho.webm?v=1`, SIGNER, R2), `${SIGNER}/story/voice/vo_1%40kaho.webm?v=1`);
+  assert.equal(downloadKey(`${SIGNER}/3d/a.glb?v=1`, SIGNER, R2), `${SIGNER}/3d/a.glb?v=1`);
+  assert.equal(downloadKey(`${R2}/3d/a.glb?v=1`, SIGNER), null); // no direct origin given: not ours
+  assert.equal(downloadKey("https://other.example.com/3d/a.glb?v=1", SIGNER, R2), null);
 });

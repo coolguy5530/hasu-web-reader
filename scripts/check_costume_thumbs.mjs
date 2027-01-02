@@ -42,7 +42,8 @@ const SKIP = {
   // the Project SEKAI stand-ins
   "src/castSwapStore.ts": "stand-ins", "src/engine/castSwap/castSwap.ts": "stand-ins", "src/live/pjskHumanoid.ts": "stand-ins",
   // nothing drawn
-  "src/assetCache.ts": "storage", "src/live/chunkCache.ts": "loading", "src/engine/perfInfo.ts": "diagnostics",
+  "src/assetCache.ts": "storage", "src/downloads/format.ts": "storage (downloads' keys and header names)",
+  "src/live/chunkCache.ts": "loading", "src/engine/perfInfo.ts": "diagnostics",
   "src/engine/gpuWarmup.ts": "shader warm-up", "src/live/touch.ts": "input", "src/live/costumePreview.ts": "the preview dialog",
   "src/live/memberColors.ts": "the skeleton drawn before a model loads",
   "src/remoteAssets.ts": "where files come from", "src/assetPaths.ts": "where files come from",

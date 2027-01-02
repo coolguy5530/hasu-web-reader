@@ -11,7 +11,7 @@ only in the R2 bucket on Cloudflare; GCS keeps the private source material ("Clo
 | --- | --- |
 | Cloudflare R2 (`hasu-archive-assets`, `assets.hasu-archive.com`) | **The asset store**: the served folders (53 GB, 122k objects on 2026-12-31) in a public R2 bucket on Cloudflare, which charges nothing for downloads (#753). Same layout as `public/assets/`. Since 2026-12-30 08:40 UTC the signer sends every request there, and pages build their links to it; since 2026-12-31 (#755) it's the only copy, written by `scripts/upload_assets.py` and read by the tools through `scripts/r2.py`. See "Cloudflare R2" below. |
 | `gs://hasu-archive-assets` | A private GCS bucket in project `hasu-archive` (number 396219585185; location `US`, uniform bucket-level access, **public access prevention enforced**). Until #755 the asset store; now only the source material nobody loads (`archive/`, `dump/`, `tools/`, `docs/`, ~557 GB, Coldline since 2026-12-31). `campus-web/` left it on 2027-01-01 (#961). |
-| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (since 2026-12-30 08:40 UTC; nothing signed). Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; both went in #755. |
+| `hasu-asset-signer` | A Cloud Run service (`us-central1`) at `https://hasu-asset-signer-396219585185.us-central1.run.app`. Code in `services/asset-signer/`. Takes `GET /<path>` and 302-redirects the browser to `<path>` on R2's public domain (since 2026-12-30 08:40 UTC; nothing signed); since 2027-01-01 pages link R2 themselves, so it redirects only a live's `index.json` (counted as a live open) and pages built before, and takes the pages' reports and karaoke fixes. Before that: a signed Cloud CDN URL for versioned requests (from 2026-12-18), a GCS V4 URL otherwise; both went in #755. |
 | GitHub Pages site | `https://coolguy5530.github.io/hasu-web-reader/`, built by `.github/workflows/deploy-pages.yml`. Contains only the app and `public/data/` (scenario JSON); every `/assets/…` URL goes to the signer. |
 | Docs media (`docs/media/` in the R2 bucket) | Images/videos used in docs and PRs (renders of game models), at `https://assets.hasu-archive.com/docs/media/<file>` (`scripts/upload_docs_media.sh`). Not involved in the app. Until #962 they were in the public GCS bucket `gs://hasu-archive-docs`: its 1,321 files (3.06 GB) were copied to R2 on 2026-12-31, the repo's 24 links and 797 in 320 issue, PR and comment bodies (all ours) relinked through the API, and `campus-seamless/dorm-stairs.jpg`, which a stale checkout had uploaded to GCS after the copy, copied to R2 on 2027-01-01 (checked by MD5). The bucket was deleted that day (its last day served 30–120 MB per 6 h), and an **empty private bucket of the same name** (us-central1, public access prevention, no soft delete) was made at once to hold the name: a bucket name is global, and links outside GitHub still name it. That placeholder also ended the soft-deleted copy's restore; R2 is the only copy. Keep the placeholder. |
 | `hasu-admin` | The private monitoring site (`services/admin/`, `https://hasu-admin-396219585185.us-central1.run.app`, Google sign-in with an email allowlist): the signer's traffic logs, which lives get opened, real visits' load times (load reports), and bucket sizes, plus the beta's testers and feedback and the review of viewers' karaoke fixes. Its service account reads logs and metrics and reads/writes objects in `gs://hasu-archive-beta` and `gs://hasu-archive-fixes`; it has no access to this bucket. See `docs/monitoring.md`. |
@@ -19,16 +19,20 @@ only in the R2 bucket on Cloudflare; GCS keeps the private source material ("Clo
 | `hasu-beta` and `gs://hasu-archive-beta` | The beta lane (`docs/beta.md`): a Cloud Run service (`services/beta/`, `https://hasu-beta-396219585185.us-central1.run.app`) serving the built `beta` branch to signed-in testers (since 2026-12-31 mostly through a Cloudflare Worker at `https://beta.hasu-archive.com`, "At the edge" there), from a private bucket that also holds the tester list and feedback reports. Its pages load assets through the signer like the main site (its hosts are in `ALLOWED_HOSTS`); it never touches this bucket. |
 | `hasu-gp` and `gs://hasu-archive-gp` | The Live Grand Prix service (`services/gp/`, `https://hasu-gp-396219585185.us-central1.run.app`, `docs/grand-prix.md`): Discord sign-in, counted runs replayed on the stage engine, rankings. Its private bucket holds players, runs and the days' boards; its service account (`hasu-gp`) has `objectUser` on it, and so does `hasu-admin`. It never touches this bucket. |
 
-Since 2026-12-30 08:40 UTC ("Cloudflare R2" below):
+Since 2027-01-01 (builds with `VITE_ASSET_DIRECT_URL`; "Direct links" below):
 
 ```
-browser ── GET signer/sign-prefixes (once a page load; HTTP-cached ≤ 1 h) ──▶ { base: https://assets.hasu-archive.com, prefixes: { "3d/": "", … } }
-browser ── GET https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…        (a page with that answer: no signer hop)
-browser ── GET https://hasu-asset-signer-…run.app/3d/costume/x/x.glb?v=…     (the first load, unversioned files, live/<id>/index.json)
-   │ 302 Location: https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…
+browser ── GET https://assets.hasu-archive.com/3d/costume/x/x.glb?v=…        (every file, from the first request)
    ▼
 Cloudflare's cache, filled from the R2 bucket (CORS GET/HEAD from *, Content-Encoding br for GLBs, gzip for JSON)
+
+browser ── GET https://hasu-asset-signer-…run.app/live/<id>/index.json?v=…  (a live opened: counted, then 302 to R2)
+browser ── POST …/load-report, /read-report, … /karaoke-fix                  (the reports, as before)
 ```
+
+From 2026-12-30 08:40 UTC ("Cloudflare R2" below) pages got R2's domain from the signer's `/sign-prefixes` and kept it
+for their next load, so first visits, new 6-day windows, private tabs and unversioned files still went through the
+signer's 302: 93% of its requests on 2027-01-01 (16M a month, about $10–15). A page built before keeps doing that.
 
 Until then the 302 went to a signed Cloud CDN link for versioned requests
 (`https://249.242.233.8.bc.googleusercontent.com/…?v=…&Signature=…`) and to a 1-hour GCS V4 link otherwise, and pages built
@@ -775,8 +779,15 @@ of these, so that code calls `assetUrl` itself (the live viewer's audio, the mem
 On top of them, `src/loadReport.ts` (story reader and live pages only, not localhost) adds a fetch wrapper that only
 reads each bucket response's `Content-Length` for the load report (docs/monitoring.md, "Load reports").
 
-**Direct links** (`src/assetSigning.ts`, the client side of "Prefix signatures" below): `assetUrl` turns a
-versioned signer URL into a direct link to R2's domain once the page has the signer's `/sign-prefixes` answer (a
+**Direct links** (`src/assetSigning.ts`, the client side of "Prefix signatures" below). Since 2027-01-01 the site's and
+the beta's builds set `VITE_ASSET_DIRECT_URL=https://assets.hasu-archive.com` (deploy-pages.yml, beta-edge.yml,
+`services/beta/deploy-site.sh`, CI): `assetUrl` and the fetch wrapper turn every signer URL of a file, versioned or not,
+into its R2 link from the first request (`toPublicDirect`), and the page never asks for `/sign-prefixes`. A live's
+`index.json` stays on the signer (the lives-opened count). The site's copies and the downloads stay keyed by the signer
+URL (`canonicalUrl`, `downloadKey` with the direct origin; before that origin was passed, #753 to 2027-01-01, a
+downloaded file fetched from R2 came from the network, as downloadKey knew direct links only by a CDN signature). Builds
+without it (local tools pointing `VITE_ASSET_BASE_URL` at a stand-in) work as below. Before: `assetUrl` turned a
+versioned signer URL into a direct link to R2's domain once the page had the signer's `/sign-prefixes` answer (a
 prefix-signed Cloud CDN link until the switch to R2; the "signatures" are empty strings now), and the fetch wrapper
 does the same at the bottom of its stack, so the site's own copies (`assetCache.ts`) keep being keyed by the signer
 URL (`canonicalUrl`) and survive a new window's signatures. A URL resolved against a direct link (a GLB's textures)

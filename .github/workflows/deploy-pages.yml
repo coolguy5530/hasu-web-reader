@@ -43,6 +43,8 @@ jobs:
         env:
           VITE_BASE_PATH: /hasu-web-reader/
           VITE_ASSET_BASE_URL: https://hasu-asset-signer-396219585185.us-central1.run.app
+          # pages link the files on R2 directly (src/assetSigning.ts); the signer keeps live opens and the reports
+          VITE_ASSET_DIRECT_URL: https://assets.hasu-archive.com
         run: npm run build
 
       - name: Upload Pages artifact

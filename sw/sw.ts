@@ -93,6 +93,8 @@ registerRoute(
 
 /** the signer (VITE_ASSET_BASE_URL, as the pages): no downloads without it */
 const SIGNER = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
+/** the public origin the pages link files on directly (VITE_ASSET_DIRECT_URL, R2's domain) */
+const DIRECT = String(import.meta.env.VITE_ASSET_DIRECT_URL ?? "").replace(/\/+$/, "");
 
 /** the downloads' records by id, read once and again when a page says they changed */
 let records: Promise<Map<string, DownloadRecord>> | null = null;
@@ -177,10 +179,10 @@ function addToDownload(event: FetchEvent, rec: DownloadRecord, key: string, res:
 }
 
 registerRoute(
-  ({ url }) => Boolean(SIGNER) && downloadKey(url.href, SIGNER) !== null,
+  ({ url }) => Boolean(SIGNER) && downloadKey(url.href, SIGNER, DIRECT) !== null,
   async ({ request, event }) => {
     const fetchEvent = event as FetchEvent;
-    const key = downloadKey(request.url, SIGNER)!;
+    const key = downloadKey(request.url, SIGNER, DIRECT)!;
     // nothing downloaded: the network, as without the worker (no lookups on a live's thousands of chunk requests)
     if (!(await readRecords()).size) return fetch(request);
     const cache = await caches.open(DOWNLOADS_CACHE);

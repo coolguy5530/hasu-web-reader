@@ -21,14 +21,21 @@
  * In the signer's r2 mode (#753) the answer names R2's public domain with an empty query per prefix: the same links,
  * with nothing signed on them.
  *
+ * With VITE_ASSET_DIRECT_URL (R2's public domain; the site's and the beta's builds since 2027-01-01) none of that is
+ * needed: every file goes straight there from the page's first request, versioned or not (toPublicDirect), and the
+ * signer sees only live opens, the reports and pages built before. Until then 93% of its 16M requests a month were these
+ * redirects, from first visits, new windows and private tabs that had no kept answer yet.
+ *
  * `canonicalUrl` maps a direct link back to the signer URL it stands for: the site's own copies (assetCache.ts) are
  * keyed by that, so a new window's signatures don't miss them, and relative URLs resolved against a direct link (a
  * GLB's textures) come back through assetUrl to be signed.
  */
 
-import { isPublic, parseSignatures, toCanonical, toDirect, usable, type Signatures } from "./assetSigningCore";
+import { isPublic, parseSignatures, toCanonical, toDirect, toPublicDirect, usable, type Signatures } from "./assetSigningCore";
 
 const BASE = String(import.meta.env.VITE_ASSET_BASE_URL ?? "").replace(/\/+$/, "");
+/** the public origin the files are on (R2's domain): set, pages link it directly and skip the signatures below */
+const DIRECT = String(import.meta.env.VITE_ASSET_DIRECT_URL ?? "").replace(/\/+$/, "");
 const STORE_KEY = "hasu-asset-sigs-v1";
 
 /**
@@ -72,7 +79,7 @@ function forgetStored(): void {
  * A public origin's set (r2 mode) has nothing to revoke, and the signer would only send the page back to it: ignored.
  */
 export function directLinkRefused(): void {
-  if (refused || (pageSigs && isPublic(pageSigs))) return;
+  if (DIRECT || refused || (pageSigs && isPublic(pageSigs))) return;
   refused = true;
   for (const q of Object.values(pageSigs?.prefixes ?? {})) refusedSignatures[q] = pageSigs!.expires;
   forgetStored();
@@ -86,7 +93,7 @@ export function directLinkRefused(): void {
 let asked = false;
 /** Ask the signer for the window's signatures, for the next page load (once a page; remoteAssets.installRemoteAssets). */
 export function startAssetSigning(): void {
-  if (!BASE || asked) return;
+  if (!BASE || DIRECT || asked) return;
   asked = true;
   // past a refusal, skip the browser's cached answer: it may hold the refused set
   fetch(`${BASE}/sign-prefixes`, { credentials: "omit", cache: Object.keys(refusedSignatures).length ? "no-cache" : "default" })
@@ -109,17 +116,22 @@ export function startAssetSigning(): void {
     });
 }
 
-/** A versioned signer URL (`<signer>/<path>?v=…`) as a direct, prefix-signed CDN link, when this page has a signature for it. */
+/** Whether the page links a public origin directly (VITE_ASSET_DIRECT_URL): no refusals, no fallback to the signer. */
+export const publicDirect = (): boolean => !!DIRECT;
+
+/** A signer URL as its direct link: on the public origin for every file (VITE_ASSET_DIRECT_URL), else a versioned one as a
+ * prefix-signed link when this page has a signature for it (the old Cloud CDN, or R2 from the signer's /sign-prefixes). */
 export function directUrl(url: string): string {
+  if (DIRECT) return toPublicDirect(url, BASE, DIRECT);
   return refused ? url : toDirect(url, BASE, pageSigs);
 }
 
 /** A link to the CDN (signed by directUrl or not: a texture resolved against a GLB's link) as the signer URL it stands for. */
 export function canonicalUrl(url: string): string {
-  return toCanonical(url, BASE, [pageSigs?.base, cdnOrigin]);
+  return toCanonical(url, BASE, [DIRECT, pageSigs?.base, cdnOrigin]);
 }
 
 /** The CDN origin direct links go to, or null before any signatures (the load reports size its files too). */
 export function assetCdnOrigin(): string | null {
-  return pageSigs?.base ?? cdnOrigin;
+  return DIRECT || pageSigs?.base || cdnOrigin;
 }

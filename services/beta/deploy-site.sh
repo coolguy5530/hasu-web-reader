@@ -21,8 +21,9 @@ SHA="$(git rev-parse --short HEAD)"
 
 [ -d node_modules ] || npm ci
 rm -rf dist
-# every asset from the signer (an empty VITE_REMOTE_ASSET_PREFIXES overrides a .env.local's), served at the root
-VITE_BETA=1 VITE_BETA_SHA="$SHA" VITE_BASE_PATH=/ VITE_ASSET_BASE_URL="$SIGNER" VITE_REMOTE_ASSET_PREFIXES="" npm run build
+# every asset remote (an empty VITE_REMOTE_ASSET_PREFIXES overrides a .env.local's), served at the root
+# files straight from R2 (VITE_ASSET_DIRECT_URL, src/assetSigning.ts); the signer for live opens and the reports
+VITE_BETA=1 VITE_BETA_SHA="$SHA" VITE_BASE_PATH=/ VITE_ASSET_BASE_URL="$SIGNER" VITE_ASSET_DIRECT_URL=https://assets.hasu-archive.com VITE_REMOTE_ASSET_PREFIXES="" npm run build
 test -f dist/index.html && test -f dist/data/catalog.json || die "the build is missing index.html or data/"
 
 # the new hashed files first, then the pages that point at them, so no page ever names a file not uploaded yet;

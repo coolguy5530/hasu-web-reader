@@ -53,15 +53,25 @@ export const downloadId = (kind: DownloadKind, key: string) => `${kind}:${key}`;
 export const recordUrl = (id: string) => `${RECORD_BASE}${encodeURIComponent(id)}`;
 export const isRecordUrl = (url: string) => url.startsWith(RECORD_BASE);
 
+/** a base URL parsed once: the service worker asks downloadKey about each of a live's thousands of chunk requests */
+const parsedBases = new Map<string, URL>();
+function parsed(base: string): URL {
+  let u = parsedBases.get(base);
+  if (!u) parsedBases.set(base, (u = new URL(base)));
+  return u;
+}
+
 /** signing parameters a CDN link carries (assetSigningCore.ts toDirect), and a GCS V4 link's */
 const SIGNING_PARAM = /^(URLPrefix|Expires|KeyName|Signature|X-Goog-[A-Za-z-]+)$/;
 
 /**
  * The key a bucket request is stored under: the signer URL it stands for, the path percent-encoded as the signer writes
- * it and only `v` kept; null for anything not under the bucket. `signerBase` is the page's VITE_ASSET_BASE_URL. A link
- * to the CDN is told by its signature (the page's direct links always carry one).
+ * it and only `v` kept; null for anything not under the bucket. `signerBase` is the page's VITE_ASSET_BASE_URL and
+ * `directBase` its VITE_ASSET_DIRECT_URL (R2's domain, where pages link files directly). A link to the old Cloud CDN is
+ * told by its signature; an R2 link, which carries none, by its origin (before directBase, #753 to 2027-01-01, a page's
+ * direct R2 links weren't matched and came from the network even when downloaded).
  */
-export function downloadKey(url: string, signerBase: string): string | null {
+export function downloadKey(url: string, signerBase: string, directBase = ""): string | null {
   if (!signerBase) return null;
   let u: URL;
   try {
@@ -69,9 +79,10 @@ export function downloadKey(url: string, signerBase: string): string | null {
   } catch {
     return null;
   }
-  const signer = new URL(signerBase);
+  const signer = parsed(signerBase);
   const onSigner = u.origin === signer.origin;
-  if (!onSigner && !u.searchParams.has("Signature")) return null;
+  const onDirect = !!directBase && u.origin === parsed(directBase).origin;
+  if (!onSigner && !onDirect && !u.searchParams.has("Signature")) return null;
   let path = u.pathname.replace(/^\/+/, "");
   if (onSigner) {
     const base = signer.pathname.replace(/^\/+|\/+$/g, "");
@@ -94,7 +105,7 @@ export const isTopLevels = (key: string) => /_astc_(mip0|top256)\.glb(\?|$)/.tes
 
 /** A live's index.json: the signer's log of it counts the lives opened (docs/monitoring.md), so it goes to the network
  * first and comes from a download only offline. */
-export const isLiveOpen = (key: string) => /\/live\/[^/?]+\/index\.json(\?|$)/.test(key);
+export const isLiveOpen = (key: string) => /\/live\/[^/?]+\/index\.json(\?|$)/.test(key); // (assetSigningCore.ts LIVE_OPEN, on a whole key)
 
 /** The key without its version: the same file of any export (offline, an older copy beats none). */
 export const unversioned = (key: string) => key.replace(/\?v=[^&]*$/, "");
