@@ -23,7 +23,8 @@ export type ChatRecord = {
   amount?: number;
   gift_pt?: number;
   display_user_icon?: boolean;
-  user_icon_parts_info?: unknown;
+  /** The player's icon: live/chat/icon/<icon>.webp (export_chat.py's icons set). */
+  icon?: string;
 };
 
 export type ChatFile = { v: 1; records: ChatRecord[] };

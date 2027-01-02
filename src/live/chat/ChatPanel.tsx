@@ -34,6 +34,8 @@ const TABS: [Tab, string][] = [
 const FONT = 26;
 const LINE = (57.92 * FONT) / 40 + 0.44 * FONT;
 const EMOJI_H = ((46.4 * FONT) / 40) * 1.5;
+// a baked icon's picture: (580 + 2 × 92) / 580 of the 70-unit icon (export_chat.py ICON_SPAN)
+const ICON_SIZE = (70 * 764) / 580;
 
 export function ChatPanel({ records, emoji, time, base, layout, onClose }: {
   records: ChatRecord[];
@@ -123,6 +125,7 @@ export function ChatPanel({ records, emoji, time, base, layout, onClose }: {
           </button>
         ))}
       </div>
+      <SparkleKeyframes base={base} />
       <div className="relative min-h-0 flex-1">
         <div
           ref={scrollRef}
@@ -198,12 +201,12 @@ function Emoji({ sheet, index }: { sheet: EmojiSheet; index: number }) {
 
 /**
  * ChatGiftNodeView: 100 high, a rounded (20) background 30 in from either side in the record's colour (#382195 at 90%
- * by default), the player's icon (70, centred 81 in and 50 down) or none (the text then 35 in instead of 116), the
+ * by default), the player's icon (70, centred 81 in and 50 down; export_chat.py bakes it) or none (the text then 35 in instead of 116), the
  * name (Medium 24) over the points (Poppins 25 "13,000" and "pt" 20), and at the right the gift's item icon (90,
  * centred 69 from the edge) in its rarity frame, its count on a #ff7733 → #ff4d56 pill, and the sparkle.
  */
 function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
-  const icon = record.display_user_icon !== false && !!record.user_icon_parts_info;
+  const icon = record.display_user_icon !== false && !!record.icon;
   const text = cssColor(record.text_color) ?? "#fff";
   const strong = record.animation?.icon_strong_twinkle;
   const twinkle = strong || record.animation?.icon_normal_twinkle;
@@ -214,12 +217,14 @@ function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
         style={{ left: u(30), right: u(30), borderRadius: u(20), background: cssColor(record.background_color) ?? "rgb(56 33 149 / 0.9)" }}
       />
       {icon && (
-        <div className="absolute" style={{ left: u(46), top: u(15), width: u(70), height: u(70) }}>
-          {/* the player's own icon (stickers in PresetBase's Content, 12 in from the frame) is still to port: the
-              game's default for now, which fills the frame as ImageMuteMask does */}
-          <img src={UI(base, "ui_profile_player_icon_default")} alt="" className="absolute inset-0 h-full w-full" />
-          <img src={UI(base, "ui_profile_icon_frame_x160")} alt="" className="absolute inset-0 h-full w-full" />
-        </div>
+        // the player's icon as ProfileCustomPreset draws it, baked by export_chat.py: the picture spans the 580-unit
+        // canvas and the 92 an icon frame reaches past it, the canvas drawn 70 across centred 81 in and 50 down
+        <img
+          src={`${base}/chat/icon/${record.icon}.webp`}
+          alt=""
+          className="absolute max-w-none"
+          style={{ left: u(81 - ICON_SIZE / 2), top: u(50 - ICON_SIZE / 2), width: u(ICON_SIZE), height: u(ICON_SIZE) }}
+        />
       )}
       <div className="absolute" style={{ left: u(icon ? 132 : 51), top: u(8), right: u(190) }}>
         <div className="truncate font-jp font-medium" style={{ fontSize: u(24), lineHeight: u(35), color: cssColor(record.name_color) ?? "#fff" }}>
@@ -239,6 +244,27 @@ function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
   );
 }
 
+// The sparkle (SparklingAnimation): GIftPointAnimatedClipNormal / Strong (sharedassets14.assets) swap its sprite at these
+// times (a PPtr curve, frames 0–9) and loop at 1.0167 s; the idle clip hides it
+const SPARKLE_LOOP = 1.0167;
+const SPARKLE_KEYS = {
+  normal: [0, 0.1167, 0.2333, 0.35, 0.4667, 0.5833, 0.7, 0.8, 0.9, 1.0],
+  strong: [0, 0.1167, 0.2167, 0.3333, 0.45, 0.55, 0.6667, 0.7833, 0.8833, 1.0],
+};
+
+/** Each sparkle's frames as keyframes that hold until the next (steps(1, end)). */
+function SparkleKeyframes({ base }: { base: string }) {
+  const css = (Object.keys(SPARKLE_KEYS) as (keyof typeof SPARKLE_KEYS)[])
+    .map((kind) => {
+      const steps = SPARKLE_KEYS[kind].map(
+        (t, i) => `${((t / SPARKLE_LOOP) * 100).toFixed(3)}%{background-image:url(${UI(base, `purmoe_school_gift_log_highpoint_${kind}_${i}`)});animation-timing-function:steps(1,end)}`,
+      );
+      return `@keyframes chat-sparkle-${kind}{${steps.join("")}}`;
+    })
+    .join("");
+  return <style>{css}</style>;
+}
+
 let giftRarity: Promise<Record<string, number>> | null = null;
 
 function GiftIcon({ base, item, amount, twinkle }: { base: string; item: number; amount: number; twinkle: "normal" | "strong" | null }) {
@@ -254,12 +280,9 @@ function GiftIcon({ base, item, amount, twinkle }: { base: string; item: number;
   return (
     <div className="absolute" style={{ right: u(69 - 45 + 30), top: u(5), width: u(90), height: u(90) }}>
       {twinkle && (
-        // the sparkle's frames play from an Animator clip not yet read: its brightest frame for now
-        <img
-          src={UI(base, `purmoe_school_gift_log_highpoint_${twinkle}_4`)}
-          alt=""
-          className="pointer-events-none absolute max-w-none"
-          style={{ left: u(-75), top: u(-75), width: u(240), height: u(240) }}
+        <span
+          className="pointer-events-none absolute bg-contain"
+          style={{ left: u(-75), top: u(-75), width: u(240), height: u(240), animation: `chat-sparkle-${twinkle} ${SPARKLE_LOOP}s infinite` }}
         />
       )}
       {rarity !== null && <img src={`${base}/chat/gift/frame_${rarity}.webp`} alt="" className="absolute inset-0 h-full w-full" />}
