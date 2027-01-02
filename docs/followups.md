@@ -504,8 +504,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   fixed only where she arrives. Possibly #1030's cause (`SuiteStream.cameraMay`).
 - **Thin cracks of the void along road edges and tree bases; gaps in the station's backdrop** (#1061) (2027-01-01, same
   tour): road edges at (−109.9, −21.03, 211), tree bases at (10, −0.89, 90), Kanazawa Station east plaza's backdrop.
-- **Large surfaces drawn flat, untextured** (#1062) (2027-01-01, same tour): a lavender slope at (190, 7.15, 60) and white
-  walls at (10, −0.98, 60); maybe the reference's own look.
 
 ## Story reader (`index.html`)
 
