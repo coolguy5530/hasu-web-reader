@@ -857,6 +857,8 @@ export class CampusStage {
     }
     const under = () => (this.stage38Under ??= this.venue ? new Ground(this.venue.meshes) : null);
     const base = (story?.shown ? story.walkable : null) ?? (standing ? under() : this.stage38Ground);
+    // (the reference's grass on the story ground while both are up: #1053)
+    outdoor?.fitGround(story?.shown && standing ? story : null);
     // (the two sets only on the reference's stage: not while its campus is away, reloading or stepped aside for a show)
     const sets = this.field && outdoor?.festival && standing ? this.field : null;
     if (this.field) this.field.group.visible = !!sets;

@@ -127,6 +127,13 @@ export const COURTYARD_GROUND = ["ground/grass", "ground/road", "shcool/ground"]
 export const COURTYARD_GRASS = "ground/grass";
 export const GRASS_OFFSET = { factor: -0.25, units: -1 } as const;
 /**
+ * The sets' ground, as the reference's grass stands on it (referenceLawn.ts): their `ground/` and `Snow/` pieces (the
+ * gate's as cut) and the courtyard's ground before the school (`shcool/ground`, which GLTFLoader names `ground_1`: `ground`
+ * is taken); not the walkways, whose roofs are their tops (nor the reference's: its `court_watari` is left out of its map).
+ * Of them `ground/grass` (both sets') is lawn, as its copies `court_grass` and `gate_grass` are.
+ */
+export const SET_GROUND = /^(ground|Snow)\/|^shcool\/ground(_\d+)?$/;
+/**
  * And its steps, in one piece with its rails, lamps and benches (`nakaniwa_objects`), so only some of its faces count
  * (`STEPS`). Ours, not make_collision.py's: without them the gate's road and grass lay over the steps up to the school's
  * wings, a flat beige sheet on the west ones.

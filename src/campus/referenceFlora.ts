@@ -3,6 +3,7 @@ import { MeshBVH } from "three-mesh-bvh";
 import { Occluder } from "./occluders";
 import type { PackPart } from "./packCodec";
 import { freeOnUpload, toAttribute, type OutdoorIndex, type OutdoorMesh } from "./referenceData";
+import type { Laid } from "./referenceLawn";
 
 /**
  * The reference's outdoor models that are always there, drawn many times from placements (its viewer's `campus.js`,
@@ -84,6 +85,8 @@ export class OutdoorFlora {
   private look = new THREE.Vector3();
   private tier: number;
   private grass: { blades: THREE.Mesh; geo: THREE.InstancedBufferGeometry; off: Float32Array; dyn: THREE.InstancedBufferAttribute; mask: Uint8Array; row: number; width: number; height: number; last: THREE.Vector3; lastDir: THREE.Vector3; lastLens: string } | null = null;
+  /** The lawn as the reference has it, before fitGround changed it. */
+  private mask0: Uint8Array | null = null;
   /** The trees' detailed models, by their geometry, for the cameras (TreeOccluders). */
   private shapes = new Map<THREE.BufferGeometry, TreeShape>();
   private occluding: TreeOccluders | null = null;
@@ -432,6 +435,29 @@ export class OutdoorFlora {
     g.dyn.clearUpdateRanges();
     g.dyn.addUpdateRange(0, count * 3);
     g.dyn.needsUpdate = true;
+  }
+
+  /** The blades' height and lawn map (`t56`), on the GPU; null without blades. */
+  get lawnMap(): THREE.Texture | null {
+    return ((this.grass?.blades.material as THREE.ShaderMaterial | undefined)?.uniforms.map?.value as THREE.Texture | undefined) ?? null;
+  }
+
+  /**
+   * The blades on the ground drawn where it isn't the reference's (referenceLawn.ts layGround, over its box: `lawn` 1 or 0
+   * there, −1 where the reference's stays): the lawn they're chosen on, as their map (lawnMap) has it now.
+   */
+  fitGround({ box, lawn }: Laid) {
+    const g = this.grass;
+    if (!g) return;
+    const mask0 = (this.mask0 ??= g.mask.slice());
+    for (let j = 0; j < box.h; j++) {
+      for (let i = 0; i < box.w; i++) {
+        const l = lawn[j * box.w + i], x = box.i0 + i, at = (box.j0 + j) * g.row + (x >> 3), bit = 1 << (x & 7);
+        const on = l < 0 ? (mask0[at] & bit) !== 0 : l === 1;
+        g.mask[at] = on ? g.mask[at] | bit : g.mask[at] & ~bit;
+      }
+    }
+    g.lastLens = ""; // (chosen again)
   }
 
   /** The trees for the cameras (occluders.ts), in the space `shift` from the reference's (the walk's). */
