@@ -495,8 +495,9 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   Kozue's and Megumi's rooms have a gap along the left wall.
 - **She sinks into a grass slope** (#1057) (2027-01-01, the same tour's 44 campus stops): her floor well below the drawn
   ground at (160, −21.51, −90) in the walk's space; the reverse of #1053.
-- **She can wade under the lake's water over her head** (#1058) (2027-01-01, same tour): water isn't floor, so she walks
-  the bed however deep, at (−200, −22.1, −90).
+- **The lakeside's pier isn't floor** (#1073) (2027-01-01, found checking #1058): its deck (the reference's
+  `story-lakeside`, drawn) never comes into her floor, though `isFloor` would take it; she walks up to it on the bed and
+  its posts stop her. The fishing game's pier is its own and works.
 - **The follow camera goes into bushes, and into her hair among trees** (#1059) (2027-01-01, same tour): the shrubs aren't
   among the cameras' occluders (the trees are, since PR #1035), and among trees the camera pulls in to its minimum, as in
   #798's tight rooms; adding the shrubs alone would pull it in by bushes too.
