@@ -486,6 +486,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The reference's trees for its own courtyard stand in the air over the story's** (#1065) (2027-01-01, found on #1053):
   its placed trees on its courtyard copy's trunks (`court_main_tree_*`, which the walk doesn't draw) float 1.3-1.7 m over
   the story's courtyard, beside the story set's own trees. Leave them out as `court_*` is.
+- **The reference's trees stand under the story gate set's grass, crowns at her chest** (#1080) (2027-01-02, found on
+  #1059): at (12, −1.26, 30) its `forest` trees stand 0.87 m under the gate set's grass, so their crowns hang 1.2 m over
+  her feet and the follow camera stands in them; the avenue's row stands 0.71 m under. Of 571 of its trees in the
+  campus's middle, 236 stand over 0.3 m under the walk's floor, 141 over 0.3 m above it. Decide with #1065: stand them
+  on what's drawn (as #1066 did for the grass) or leave out those the sets' own trees stand in for.
 - **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −2.83, −56.5)
   in the walk's space, below the bank with the railing. Which mesh it is, and why it's unlit, isn't known yet.
 
@@ -500,9 +505,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The lakeside's pier isn't floor** (#1073) (2027-01-01, found checking #1058): its deck (the reference's
   `story-lakeside`, drawn) never comes into her floor, though `isFloor` would take it; she walks up to it on the bed and
   its posts stop her. The fishing game's pier is its own and works.
-- **The follow camera goes into bushes, and into her hair among trees** (#1059) (2027-01-01, same tour): the shrubs aren't
-  among the cameras' occluders (the trees are, since PR #1035), and among trees the camera pulls in to its minimum, as in
-  #798's tight rooms; adding the shrubs alone would pull it in by bushes too.
 - **Thin cracks of the void along road edges and tree bases; gaps in the station's backdrop** (#1061) (2027-01-01, same
   tour): road edges at (−109.9, −21.03, 211), tree bases at (10, −0.89, 90), Kanazawa Station east plaza's backdrop.
 
