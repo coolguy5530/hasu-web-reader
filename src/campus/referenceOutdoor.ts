@@ -15,7 +15,8 @@ import { OutdoorFlora } from "./referenceFlora";
 import { ReferenceShadows } from "./referenceShadows";
 import { floorOf } from "./referenceJobs";
 import { slices, uploadVertices } from "./referenceTasks";
-import { drawn, FIELD_SET, hiddenUnder, IS_GROUND, IS_LOWEST, NOT_FLOOR, onFieldStage } from "./referenceLook";
+import { drawn, FIELD_SET, hiddenUnder, IS_GROUND, IS_LOWEST, NOT_FLOOR, onFieldStage, STAGE38_KEPT } from "./referenceLook";
+import { boxOver, GroundTop, LAWN_MAP, layGround, union, type Box } from "./referenceLawn";
 
 /**
  * The reference's outdoor campus on stage 38's ground (docs/campus.md "The reference's buildings"; the port plan's D1,
@@ -161,6 +162,24 @@ interface Turn {
 
 type Uniform = { value: unknown };
 
+/** A story ground (storyGround.ts), as fitGround asks it for its ground. */
+export interface GroundLaid {
+  groundPieces(): { mesh: THREE.Mesh; lawn: boolean }[];
+}
+
+/** A mesh's triangles, each corner's x, y, z in the space `to` takes its world to. */
+function trianglesOf(mesh: THREE.Mesh, to: THREE.Matrix4): Float32Array {
+  const g = mesh.geometry, pos = g.getAttribute("position"), index = g.getIndex();
+  const n = index ? index.count : pos.count, out = new Float32Array(n * 3), v = new THREE.Vector3();
+  mesh.updateWorldMatrix(true, false);
+  const m = new THREE.Matrix4().multiplyMatrices(to, mesh.matrixWorld);
+  for (let k = 0; k < n; k++) {
+    v.fromBufferAttribute(pos, index ? index.getX(k) : k).applyMatrix4(m);
+    out[k * 3] = v.x; out[k * 3 + 1] = v.y; out[k * 3 + 2] = v.z;
+  }
+  return out;
+}
+
 export class ReferenceOutdoor {
   /** At the shift (the reference's space in the walk's); its meshes keep the reference's own placements. */
   readonly group = new THREE.Group();
@@ -215,6 +234,13 @@ export class ReferenceOutdoor {
 
   /** The open set hidden (setFieldSet): its floor left out too. */
   private fieldSetDown = false;
+  // ---- its grass on the story ground (fitGround) -----------------------------------------------------------------------
+  /** Stage 38's ground it keeps (its pieces by their names), and whether each is grass, as its copy is in its map. */
+  private keptGround: { mesh: THREE.Mesh; lawn: boolean }[] = [];
+  /** The story ground it's fitted to (or being fitted to), the texels that changed, and its fits asked for. */
+  private fitFor: GroundLaid | null = null;
+  private fitted: Box | null = null;
+  private fits = 0;
 
   private constructor(private renderer: THREE.WebGLRenderer, private coarse: boolean, private pick: OutdoorPick | null = null, readonly festival = false) {
     this.group.name = "campus-mirror outdoors";
@@ -576,6 +602,10 @@ export class ReferenceOutdoor {
       const path = scenePath(mesh, root), piece = pieceOf(path);
       return hiddenUnder(path, piece, listed(piece, story), schoolShadow(path));
     });
+    this.keptGround = venue.meshes.flatMap((mesh) => {
+      const name = pieceOf(scenePath(mesh, root))?.[1];
+      return name?.startsWith("Ground_") && STAGE38_KEPT.includes(name) ? [{ mesh, lawn: name === "Ground_outfield_grass" }] : [];
+    });
     console.info(`[campus] the reference's campus stands in for ${this.stage38.length} of stage 38's renderers`);
     this.apply();
   }
@@ -605,6 +635,63 @@ export class ReferenceOutdoor {
     this.group.visible = this.standing;
     this.hides.release();
     if (this.standing) this.hides.hide(this.stage38);
+  }
+
+  /**
+   * Its grass blades on the story ground while both are up (`story`; null: its own map again), #1053
+   * (referenceLawn.ts): its map over the sets made again from the ground drawn there (their ground and stage 38's that
+   * shows round them; no lawn on stage 38's they hide, where they don't reach), on the GPU and for choosing the blades.
+   */
+  fitGround(story: GroundLaid | null) {
+    if (story === this.fitFor || !this.flora?.lawnMap) return;
+    this.fitFor = story;
+    const n = ++this.fits;
+    void this.fitGroundNow(story, () => n === this.fits && !this.gone.signal.aborted).catch((e) => {
+      if (this.gone.signal.aborted) return;
+      console.warn("[campus] the reference's grass on the story ground:", e);
+      if (n === this.fits) this.fitFor = null; // (tried again when the walk's ground is next taken up)
+    });
+  }
+
+  private async fitGroundNow(story: GroundLaid | null, still: () => boolean) {
+    const flora = this.flora!, map = flora.lawnMap!, data = this.data!, rest = slices();
+    const shows = (o: THREE.Object3D | null): boolean => !o || (o.visible && shows(o.parent));
+    const pieces = story?.groundPieces() ?? [];
+    let drawn: GroundTop | null = null;
+    if (pieces.length) {
+      const around = new THREE.Box3();
+      for (const { mesh } of pieces) around.union(new THREE.Box3().setFromObject(mesh));
+      const box = boxOver(around.min.x - REF_TO_WALK.x, around.max.x - REF_TO_WALK.x, around.min.z - REF_TO_WALK.z, around.max.z - REF_TO_WALK.z);
+      if (box) {
+        drawn = new GroundTop(box);
+        // (stage 38's under the sets too, hidden: where nothing's drawn over it, its ground's gone)
+        for (const { mesh, lawn } of [...pieces, ...this.keptGround]) {
+          drawn.add(trianglesOf(mesh, this.unshift), lawn, !shows(mesh));
+          if (rest.due()) await rest.pause();
+          if (!still()) return;
+        }
+      }
+    }
+    // (over the sets, and where they lay before: those texels back as they were)
+    const box = union(drawn?.box ?? null, this.fitted);
+    if (!box) return;
+    const src = (await data.part(map.name)).px.data as Uint16Array; // (its pixels left the page for the GPU)
+    if (!still()) return;
+    const at = (q: number) => ((box.j0 + Math.floor(q / box.w)) * LAWN_MAP.width + box.i0 + (q % box.w)) * 2;
+    const r = new Float32Array(box.w * box.h);
+    for (let q = 0; q < r.length; q++) r[q] = THREE.DataUtils.fromHalfFloat(src[at(q)]);
+    const laid = layGround(box, r, drawn);
+    const px = new Uint16Array(r.length * 2);
+    for (let q = 0; q < r.length; q++) {
+      const k = at(q), own = laid.lawn[q] < 0;
+      px[q * 2] = own ? src[k] : THREE.DataUtils.toHalfFloat(laid.r[q]);
+      px[q * 2 + 1] = own ? src[k + 1] : THREE.DataUtils.toHalfFloat(laid.lawn[q]);
+    }
+    const patch = new THREE.DataTexture(px, box.w, box.h, THREE.RGFormat, THREE.HalfFloatType);
+    this.renderer.copyTextureToTexture(patch, map, null, new THREE.Vector2(box.i0, box.j0));
+    patch.dispose();
+    flora.fitGround(laid);
+    this.fitted = drawn?.box ?? null;
   }
 
   /** Its light for the walk's hour (pipeline.js setMood, and render()'s walking morning: the colours of `dawnWalk`). */

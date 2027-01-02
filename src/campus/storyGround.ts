@@ -14,7 +14,7 @@ import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 import {
   BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
-  SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
+  SET_GROUND, SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
   daySkyAt, keyOf, listed, pieceOf, schoolShadow, trunkOf, unwalked, versionsOf,
 } from "./storyGroundLook";
 import { storyCuts } from "./referenceJobs";
@@ -459,6 +459,17 @@ export class CampusStoryGround {
       });
     }
     return this.wood;
+  }
+
+  /** The sets' ground as it's drawn (SET_GROUND), for the reference's grass to stand on (referenceLawn.ts); `lawn`: its grass. */
+  groundPieces(): { mesh: THREE.Mesh; lawn: boolean }[] {
+    const out: { mesh: THREE.Mesh; lawn: boolean }[] = [];
+    const shows = (o: THREE.Object3D | null): boolean => !o || o === this.group || (o.visible && shows(o.parent));
+    this.group.traverse((o) => {
+      const path = this.paths.get(o) ?? (o.parent && this.paths.get(o.parent));
+      if ((o as THREE.Mesh).isMesh && path && SET_GROUND.test(path) && shows(o)) out.push({ mesh: o as THREE.Mesh, lawn: path === COURTYARD_GRASS });
+    });
+    return out;
   }
 
   /** Whether the sets are up, or stage 38 as it was (its pieces and night back): a show on the campus steps them aside. */

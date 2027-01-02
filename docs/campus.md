@@ -952,6 +952,15 @@ streams it.
   - its copies of the story's courtyard and gate sets (`court_*`, `gate_*`): the walk lays the story's own by month and
     hour (the story ground, above; its gate frame is the reference's origin to 12 cm), and stage 38's pieces under them
     stay the story ground's to hide;
+    its grass blades stand on the story's sets instead (#1053, `referenceLawn.ts`): their height and lawn map (`t56`) is
+    the top of its ground with lawn where that's grass (84% of the texels to 1 cm over the courtyard and gate; over its
+    copies' grass 95% lawn, 0.15% elsewhere), so on its copies, which lie up to 2.4 m off the story's sets (the courtyard
+    turned 77°), 16,219 of 265,441 lawn samples stood over 6 cm in the air and 4,194 sank (audit 2027-01-01). While
+    both are up, the map over the sets is made again the same way from what the walk draws there (the sets' `ground/`
+    pieces and stage 38's ground round them; lawn where the sets' `ground/grass` is on top; none on stage 38's ground the
+    sets hide where they don't reach), on the GPU and in the lawn the blades are chosen on: 847 float and 376 sink after,
+    87 by over 20 cm in the walkable middle (was 10,663). Its festival (stalls, urns, their wares and arches, in streamed
+    merged meshes) stays where it put it (#1064), and so do its trees on its courtyard copy's trunks (#1065);
   - of its 22 copies of stage 38's meshes (`campus_*`) all but its 2nd hall: stage 38's own are drawn (the game's, in the
     walk's light and seasons). Their tops are ours to the millimetre less the shift; 17 of them have an edge 0.52-0.6 m
     deeper where its terrain meets them (most with more triangles), and its `campus_Ground_outfield_grass_bank` is a piece of its own.
