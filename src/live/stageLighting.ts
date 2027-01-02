@@ -1660,6 +1660,16 @@ export class StageLighting {
     this.current = null;
   }
 
+  /**
+   * Every material and probe the tracks set back to its own value, the tracks bound again on the next update (the campus
+   * walk by day, LiveVenue.lightingPaused: it sets the materials itself meanwhile).
+   */
+  clear() {
+    this.rebind();
+    for (const name of this.probesSet) this.probeTarget?.set(name, null);
+    this.probesSet.clear();
+  }
+
   /** Set the materials for video time t. */
   update(t: number) {
     const src = this.source(t);

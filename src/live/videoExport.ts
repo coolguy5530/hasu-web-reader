@@ -1,11 +1,14 @@
 import * as THREE from "three";
 import type { StreamTargetChunk } from "mediabunny";
-import type { LiveStage } from "./LiveStage";
+import type { ExportStage } from "./captureStage";
 import { MEMBER_COLORS } from "./memberColors";
 import { MAX_SUB_CUES, activeCues, type SubMode, type Subtitles } from "./subtitles";
 import { drawKaraoke, loadKaraokeFonts } from "./karaokeCanvas";
 import { preloadMemberSymbols } from "./memberSymbols";
-import type { KaraokeFile, KaraokeMode } from "./karaoke";
+import { lastKaraokeMode, type KaraokeFile, type KaraokeMode } from "./karaoke";
+import { activeMix, allMixText, type MixMode } from "./mix";
+import { drawMix, loadMixFonts } from "./mixCanvas";
+import { MIX_DATA } from "./mixData";
 
 export type VideoCodecId = "avc" | "hevc" | "av1";
 export type ExportQuality = "ultra" | "high" | "balanced";
@@ -262,6 +265,7 @@ export interface VideoExportOptions {
   subMode?: SubMode;
   karaoke?: KaraokeFile | null;
   karaokeMode?: KaraokeMode;
+  mixMode?: MixMode;
   preroll?: number;
   ready: (t: number) => boolean;
   previewCanvas?: HTMLCanvasElement | (() => HTMLCanvasElement | null) | null;
@@ -282,14 +286,23 @@ export interface VideoExportResult {
   totalMs: number;
 }
 
-/** What exportLiveVideo draws from: the live viewer's stage, or the character viewer's clip recorder (recordClip.ts). */
-export type VideoExportStage = Pick<LiveStage, "renderer" | "camera" | "resize"> & {
-  /** Pose and draw the frame at `t`, `stepDt` after the last. */
-  update(t: number, stepDt?: number): void;
-  getCameraSnapshot(): { fov: number };
-};
+/**
+ * What exportLiveVideo draws from: the live viewer's stage (ExportStage), or the character viewer's clip recorder
+ * (recordClip.ts): only what it uses of either.
+ */
+export type VideoExportStage = Pick<ExportStage, "renderer" | "camera" | "update" | "resize" | "offline"> & { getCameraSnapshot(): { fov: number } };
 
 export async function exportLiveVideo(stage: VideoExportStage, opts: VideoExportOptions): Promise<VideoExportResult> {
+  // the player character runs on wall-clock time, not stage time: it would race or crawl in a render
+  stage.offline = true;
+  try {
+    return await render(stage, opts);
+  } finally {
+    stage.offline = false;
+  }
+}
+
+async function render(stage: VideoExportStage, opts: VideoExportOptions): Promise<VideoExportResult> {
   const support = videoExportSupport();
   if (!support.ok) throw new Error(`This browser lacks ${support.missing.join(", ")}`);
 
@@ -372,6 +385,11 @@ export async function exportLiveVideo(stage: VideoExportStage, opts: VideoExport
           : undefined;
       await Promise.all([preloadMemberSymbols(cids), loadKaraokeFonts(opts.karaokeMode, text)]);
     }
+    const burnMix = !!(opts.karaoke && opts.mixMode && opts.mixMode !== "off");
+    // the calls' face first too, with every glyph they use: frames burned in a fallback can't be redrawn
+    if (burnMix) await loadMixFonts(allMixText(MIX_DATA));
+    const burnLyrics = burnKaraoke && !!opts.karaokeMode && opts.karaokeMode !== "off";
+    const mixScript = burnLyrics ? (opts.karaokeMode as Exclude<KaraokeMode, "off">) : lastKaraokeMode();
     const compose = document.createElement("canvas");
     compose.width = width;
     compose.height = height;
@@ -452,11 +470,15 @@ export async function exportLiveVideo(stage: VideoExportStage, opts: VideoExport
 
       composeCtx.drawImage(glCanvas, 0, 0, width, height);
       const subTop = burnSubs && opts.subs && opts.subMode ? drawSubtitles(composeCtx, width, height, opts.subs, opts.subMode, t) : null;
+      // above a subtitle box, as on screen: the lyrics' baseline 3% of the height over the box (lift counts
+      // from their own bottom margin, 4.2% of the height); the calls row sits on top of the lyrics
+      const lift = subTop === null ? 0 : Math.max(0, Math.round(height - subTop - height * 0.042 + height * 0.03));
       if (burnKaraoke && opts.karaoke && opts.karaokeMode) {
-        // above a subtitle box, as on screen: the lyrics' baseline 3% of the height over the box (lift counts
-        // from their own bottom margin, 4.2% of the height)
-        const lift = subTop === null ? 0 : Math.max(0, Math.round(height - subTop - height * 0.042 + height * 0.03));
         drawKaraoke(composeCtx, width, height, opts.karaoke, opts.karaokeMode, t, { lift, maxFontSize: Infinity });
+      }
+      if (burnMix && opts.karaoke && opts.mixMode) {
+        const d = activeMix(MIX_DATA, opts.karaoke, t, opts.mixMode);
+        drawMix(composeCtx, width, height, d, mixScript, t, { lyrics: burnLyrics, lift, maxFontSize: Infinity });
       }
       if (i % 4 === 0 || i === total - 1) {
         const prev = getPreview();
