@@ -1,4 +1,4 @@
-import { toWalk } from "../../referenceSpace.ts";
+import { REF_TO_WALK, toWalk } from "../../referenceSpace.ts";
 
 /**
  * 蓮ノ湖's place, its pieces that need nothing of the page (lake.test.mjs checks them): which of the reference's outdoor
@@ -38,6 +38,19 @@ export const yawFromUnityLake = (deg: number) => (-deg * Math.PI) / 180;
 
 /** The lake's surface (its water mesh, flat at this height in the Unity walk's and the reference's space). */
 export const WATER_Y = -19.4;
+
+/** The Unity walk's: how far below the water her feet are while she floats (m), her chest at the waterline (RaftParty). */
+export const CHEST_DEPTH = 1.15;
+
+/**
+ * Whether the lake is deeper than she wades at (x, z) with its bed at y (the walk's space): past her chest (CHEST_DEPTH),
+ * where the walk stops her as at a wall (#1058, the user's pick 2027-01-01: the reference walks its camera on the bed
+ * under the water, 3 m down, and the Unity walk never lets her loose by its lake). Only in the lake's region.
+ */
+export function tooDeep(x: number, y: number, z: number): boolean {
+  const R = LAKE_REGION, rx = x - REF_TO_WALK.x, rz = z - REF_TO_WALK.z; // (its region is in the reference's space)
+  return rx > R.minX && rx < R.maxX && rz > R.minZ && rz < R.maxZ && WATER_Y + REF_TO_WALK.y - y > CHEST_DEPTH;
+}
 
 /**
  * The lake's daylight for the members' toon shading, as the Unity walk lit them there (LakePlace.Light: the site's day

@@ -40,6 +40,7 @@ import { loadStandingRule, standing } from "./standing";
 import { WalkState, cantGo, type CampusStatus, type KeyHandler, type KeyLike } from "./walkState";
 import type { CampusSign } from "./hud/doorNames";
 import { MinigamePlace, isMinigame } from "./minigames/frame";
+import { tooDeep } from "./minigames/lake/lakeParts";
 import { CampusCalendar, dressingOf } from "./season";
 import type { ClockModel } from "./lists/pickers";
 import "./minigames/games";
@@ -3126,8 +3127,10 @@ export class CampusStage {
     const keepOut = placeOf(this.place)?.keepOut;
     const fenced = !!keepOut && !keptOff(keepOut, from.x, from.z);
     // (on the campus the trees' trunks too, the story ground's and the reference's, which aren't in its floors, for her
-    // alone: the members' routes (living.ts) don't know them and would leave one stuck at a trunk; #1038)
-    const trunks = m === this.player && this.place === CAMPUS_PLACE
+    // alone: the members' routes (living.ts) don't know them and would leave one stuck at a trunk; #1038), and the lake
+    // past her chest (#1058), as a wall, though from out there any step that's no deeper takes her
+    const hers = m === this.player && this.place === CAMPUS_PLACE;
+    const trunks = hers
       ? [this.story?.trunks ?? null, this.outdoor?.treeTrunks ?? null].filter((o): o is Occluder => o !== null) : [];
     // her step along her facing; against a wall, a hedge or a trunk, what's left of it along each of the two level axes,
     // so she slides along it instead of stopping dead
@@ -3143,6 +3146,7 @@ export class CampusStage {
       if (fenced && keptOff(keepOut!, x, z)) continue; // (as against a wall)
       const y = g.floorAt(x, z, from.y);
       if (y === null) continue; // no floor there within a step: a drop or a wall's top
+      if (hers && y < from.y && tooDeep(x, y, z)) continue;
       m.moveTo(x, y, z); // (a stair's step up or down eased in how she's drawn, and so in the camera)
       return;
     }

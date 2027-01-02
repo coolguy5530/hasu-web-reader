@@ -1038,7 +1038,9 @@ streams it.
   festival, 219 draws and 0.99 M triangles at 390 × 844 with touch, against stage 38's 151 and 0.55 M (#929: real phones).
   With its own festival (#948): "The field stage" below.
 - **Floor and paths**: each streamed piece that's floor (not see-through, written with depth, not drawn as instances;
-  not `NOT_FLOOR`'s grass tufts, weeds, vines, the stage's blossom, reeds or water, under which she wades) gets a `Ground`
+  not `NOT_FLOOR`'s grass tufts, weeds, vines, the stage's blossom, reeds or water, under which she wades to her chest:
+  past 1.15 m of the lake she stops as at a wall, the Unity walk's depth for floating, `lakeParts.ts` `tooDeep`; #1058,
+  the user's pick 2027-01-01, as the reference walks its camera on the bed 3 m under its water) gets a `Ground`
   of its own when it first comes in full, built in a worker (its triangles in the walk's space and their tree, three-mesh-
   bvh's serialized) and kept until the piece goes; the doors' frames and leaves are walls. They're joined to the walk's
   ground (`Ground.join`: stage 38's without the pieces it hides, or the story ground's, whose stage 38 part is built again
