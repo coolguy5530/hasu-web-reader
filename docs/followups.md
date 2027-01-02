@@ -500,8 +500,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **The follow camera goes into bushes, and into her hair among trees** (#1059) (2027-01-01, same tour): the shrubs aren't
   among the cameras' occluders (the trees are, since PR #1035), and among trees the camera pulls in to its minimum, as in
   #798's tight rooms; adding the shrubs alone would pull it in by bushes too.
-- **Turning in the clubroom puts the camera behind the glass cabinet** (#1060) (2027-01-01, same tour): PR #1029 (#1024)
-  fixed only where she arrives. Possibly #1030's cause (`SuiteStream.cameraMay`).
 - **Thin cracks of the void along road edges and tree bases; gaps in the station's backdrop** (#1061) (2027-01-01, same
   tour): road edges at (−109.9, −21.03, 211), tree bases at (10, −0.89, 90), Kanazawa Station east plaza's backdrop.
 
