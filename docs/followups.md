@@ -497,8 +497,6 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   has none along its last 3.3 m (x −1.9 to 2.4): open from floor to ceiling on the side away from the stairs, and a 0.9 m
   gap between its wall and the stairs room. The reference leaves both open; closing them would be composed walls (the
   user's OK).
-- **She sinks into a grass slope** (#1057) (2027-01-01, the same tour's 44 campus stops): her floor well below the drawn
-  ground at (160, −21.51, −90) in the walk's space; the reverse of #1053.
 - **The lakeside's pier isn't floor** (#1073) (2027-01-01, found checking #1058): its deck (the reference's
   `story-lakeside`, drawn) never comes into her floor, though `isFloor` would take it; she walks up to it on the bed and
   its posts stop her. The fishing game's pier is its own and works.
