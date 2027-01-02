@@ -48,7 +48,7 @@ import { CAMPUS, WARDROBE_REACH, keptOff, placeOf, sceneOf, type Place } from ".
 import { EYE, campusDoors, doorAt, doorPrompt, facing, gameRoomDoors, roomDoorsIn, roomEntry, type Door } from "./doors";
 import { DORM_ROOM_DOOR, OUTDOOR_PORTALS, makeOutdoorPortalTransform, roomDoors, type RoomDoor } from "./suiteLayout";
 import { councilPlaque, loadCouncilRoom, type CouncilSeat } from "./councilRoom";
-import { SuiteStream, type Switch } from "./suiteStream";
+import { SuiteStream, dressSuiteRoom, type Switch } from "./suiteStream";
 import { OutdoorDoors } from "./outdoorDoors";
 import { CampusExits } from "./campusExits";
 import { RECEIVE } from "./referenceShade";
@@ -119,8 +119,12 @@ function camerasSideOnly(p: Place | null): boolean {
   return p.kind === "storySet" || p.id === "24";
 }
 
-/** What a reference room gets of the walk's own, loaded as the place or beside it (seamless): the 2F hallway the council room's plaque by its door. */
+/**
+ * What a reference room gets, loaded as the place or beside it (seamless): the walls and shut doors its model lacks (the
+ * reference's, dressSuiteRoom), and of the walk's own the 2F hallway the council room's plaque by its door.
+ */
 function dressRoom(room: LoadedRoom) {
+  dressSuiteRoom(room);
   if (room.meta.id === "hallway_2f") room.group.add(councilPlaque());
 }
 

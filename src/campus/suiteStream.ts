@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Ground } from "./ground";
-import { createPortalRenderer, drawWithExtras, INSET, swung, type Portal, type PortalLook } from "./portals";
+import { createPortalRenderer, drawWithExtras, INSET, prismGeometry, swung, type Portal, type PortalLook } from "./portals";
 import { disposeReferenceRoom, loadReferenceRoom, sizeRoomTextures, type LoadedRoom, type RoomManifest, type RoomMeta } from "./referenceRoom";
 import { HORIZON, byUrgency, roomBytes, share, speedometer, urgency, type Want } from "./roomScheduler";
 import { guestFrame, inHandoffZone, onCap, openStairs, stairCaps, stairPartner, stairsAway, type StairCap, type StairsAway } from "./stairs";
@@ -66,10 +66,76 @@ const DOOR_MARGIN = 0.35, PAD = 0.25; // reach of an open doorway on either side
 const SILL_STEP = 0.05, SILL_FINE = 0.01, SILL_NEAR = 0.2; // m between the probes across an open threshold (bridge), finer this near its plane
 const HEADROOM = 1; // a level surface closer than this to a room's top is its ceiling, not a floor
 const DOOR_HEIGHT = 2.05, DOOR_COLOR = 0x7b563a, DOOR_SWING = 1.48; // where DOOR_SPECS says nothing
-/** How a doorway is shown, beyond DOOR_SPECS (the reference's DOOR_LOOKS): fit, only the clear opening of the shut door is covered. */
-const DOOR_LOOKS: Record<string, { fit?: boolean; a?: { blank?: boolean }; dim?: number }> = {
+/**
+ * How a doorway is shown, beyond DOOR_SPECS (the reference's DOOR_LOOKS): fit, only the clear opening of the shut door is
+ * covered; blank, no door is modelled on that side (dressSuiteRoom adds one).
+ */
+const DOOR_LOOKS: Record<string, { fit?: boolean; a?: { blank?: boolean }; b?: { blank?: boolean }; dim?: number }> = {
   L2: { fit: true }, L14: { fit: true }, L5: { a: { blank: true } },
 };
+type Point = [number, number, number];
+/**
+ * Plain walls where a room's model just ends, in the room's own space (the reference's CLOSURES): quads (four corners,
+ * counterclockwise as seen, and a colour) and bars (centre, size, colour). hallway_2f: the stairs go on up to a 3F that
+ * isn't there, so the shaft is closed above it (y 3.32 to 5.46). classroom_corridor: the end with L5, which its model
+ * leaves open (#1056).
+ */
+const CLOSURES: Record<string, { quads?: [Point, Point, Point, Point, number][]; bars?: [number, number, number, number, number, number, number][] }> = {
+  hallway_2f: {
+    quads: [
+      [[2.07, 3.2, 1.7], [2.07, 3.2, -2.25], [2.07, 5.46, -2.25], [2.07, 5.46, 1.7], 0x9a988a],
+      [[5.55, 3.2, 1.695], [2.07, 3.2, 1.695], [2.07, 5.46, 1.695], [5.55, 5.46, 1.695], 0xa3a092],
+      [[2.07, 5.455, -2.25], [5.55, 5.455, -2.25], [5.55, 5.455, 1.7], [2.07, 5.455, 1.7], 0xb4b0a1],
+    ],
+    bars: [[2.16, 4.2, -1.52, 0.06, 0.07, 1.12, 0x7a4520], [2.16, 3.78, -1.52, 0.035, 0.035, 1.12, 0x6b7486]],
+  },
+  classroom_corridor: {
+    quads: [
+      [[-23.288, 0, 3.2], [-23.288, 0, -3.2], [-23.288, 0.93, -3.2], [-23.288, 0.93, 3.2], 0xeaa355],
+      [[-23.288, 0.93, 3.2], [-23.288, 0.93, -3.2], [-23.288, 3.55, -3.2], [-23.288, 3.55, 3.2], 0xf6f6f2],
+      [[-23.288, 0, -2.3], [-22.2, 0, -2.3], [-22.2, 0.93, -2.3], [-23.288, 0.93, -2.3], 0xdc9649], [[-22.2, 0, 2.3], [-23.288, 0, 2.3], [-23.288, 0.93, 2.3], [-22.2, 0.93, 2.3], 0xdc9649],
+      [[-23.288, 0.93, -2.3], [-22.2, 0.93, -2.3], [-22.2, 2.84, -2.3], [-23.288, 2.84, -2.3], 0xe9e9e3], [[-22.2, 0.93, 2.3], [-23.288, 0.93, 2.3], [-23.288, 2.84, 2.3], [-22.2, 2.84, 2.3], 0xe9e9e3],
+    ],
+  },
+};
+
+/**
+ * What a suite's room lacks of its model, added to it as it's loaded, before its floor is built (the reference's
+ * `_addClosures` and `_addShutDoors`): its CLOSURES as one mesh, and the shut doors DOOR_LOOKS calls blank on its side,
+ * which an open doorway's picture covers as it does the modelled ones. Freed with the room.
+ */
+export function dressSuiteRoom(room: LoadedRoom) {
+  const id = room.meta.id, plan = CLOSURES[id];
+  if (plan) {
+    const pos: number[] = [], col: number[] = [], c = new THREE.Color();
+    const add = (points: number[][], color: number, shade = 1) => { c.set(color).multiplyScalar(shade); for (const p of points) { pos.push(...p); col.push(c.r, c.g, c.b); } };
+    for (const [p, q, r, t, color] of plan.quads ?? []) add([p, q, r, p, r, t], color);
+    for (const [x, y, z, w, h, d, color] of plan.bars ?? []) {
+      const box = new THREE.BoxGeometry(w, h, d).toNonIndexed(), p = box.attributes.position;
+      for (let i = 0; i < p.count; i += 6) add([0, 1, 2, 3, 4, 5].map((k) => [x + p.getX(i + k), y + p.getY(i + k), z + p.getZ(i + k)]), color, i === 12 ? 1.15 : i === 18 ? 0.6 : 0.85);
+      box.dispose();
+    }
+    const geometry = new THREE.BufferGeometry(), material = new THREE.MeshBasicMaterial({ vertexColors: true });
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = material.name = "closure";
+    room.group.add(mesh);
+  }
+  const slot = SCENE_TO_SUITE.get(id)?.slotId;
+  for (const suite of Object.values(SUITES)) for (const d of suite.doors) for (const side of ["a", "b"] as const) {
+    if (d[side].room !== slot || !DOOR_LOOKS[d.id]?.[side]?.blank) continue;
+    const { w, h, color } = doorSpec(d.id, d[side].w), { at, y, out } = d[side];
+    const material = new THREE.MeshBasicMaterial({ color, vertexColors: true });
+    const mesh = new THREE.Mesh(prismGeometry({ w, h }), material);
+    mesh.name = `door-shut-${d.id}`;
+    material.name = "door-prism";
+    mesh.position.set(at[0], y, at[1]);
+    mesh.rotation.y = out + Math.PI; // (+z into the room)
+    room.group.add(mesh);
+  }
+  room.group.updateMatrixWorld(true);
+}
 /** A plane that clips nothing: the rooms' materials keep one plane either way, so their shaders stay the same. */
 const NO_CLIP = new THREE.Plane(new THREE.Vector3(0, 1, 0), 1e6);
 
