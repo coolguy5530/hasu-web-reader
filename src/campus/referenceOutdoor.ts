@@ -647,7 +647,9 @@ export class ReferenceOutdoor {
     this.fitFor = story;
     const n = ++this.fits;
     void this.fitGroundNow(story, () => n === this.fits && !this.gone.signal.aborted).catch((e) => {
-      if (!this.gone.signal.aborted) console.warn("[campus] the reference's grass on the story ground:", e);
+      if (this.gone.signal.aborted) return;
+      console.warn("[campus] the reference's grass on the story ground:", e);
+      if (n === this.fits) this.fitFor = null; // (tried again when the walk's ground is next taken up)
     });
   }
 
