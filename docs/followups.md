@@ -18,9 +18,10 @@ Other sessions have these. Check before starting something that overlaps.
   until 2027-01-01, and the admin site's Grand Prix tab hides players. Left: the anniversaries' launch, from 2027-01-10.
 - **Timed comments on lives, in the game's chat panel** (#1042) (2027-01-01, `docs/live-viewer.md`, "The game's chat"): you post
   a comment while watching and it scrolls into the sidebar chat for anyone who reaches that moment later, as the game's archive
-  replayed its chat; mixed with the chat the archive kept. Phase 0 (the panel's layout, the log, the archive's replay) done
-  2027-01-01. Left: phase 1, the kept chat replayed in the game's rows (with the players' sticker icons); phase 2, a `hasu-comments`
-  Worker with D1 for posting (Turnstile, rate limits); phase 3, moderation in `hasu-admin`. Beta first, on a `timed-comments` slice.
+  replayed its chat; mixed with the chat the archive kept. Phases 0 and 1 done 2027-01-01: the panel in the viewer on the beta
+  (`beta-slice/timed-comments`) with the kept chat, the players' icons baked as the game draws them, emoji, gifts. Left:
+  phase 2, a `hasu-comments` Worker with D1 for posting (Turnstile, rate limits) and the game's input box and emoji palette;
+  phase 3, moderation in `hasu-admin`.
 - **School Idol Stage: Unity's particle noise, not an approximation** (#1005) (2026-12-31): `src/live/particles.ts` approximates
   Unity's noise module (value noise, no damping); the routine could be recovered from the engine binary as its Slerp was. Approved
   as it is for now (data-not-from-the-dump).
