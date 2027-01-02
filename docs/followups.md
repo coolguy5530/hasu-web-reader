@@ -477,6 +477,13 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   Likely `SuiteStream.cameraMay`: the dorm corridor's box holds every member's room, so behind a room's wall counts as
   the corridor and every surface stops the camera. Arriving by link is fine since #1024 (at the door, facing in).
 
+- **Grass and festival stalls float where the ground drawn isn't the reference's terrain** (#1053) (2027-01-01, the
+  user's screenshot, then a whole-map audit): the blades root on the reference's height map (`t56`), so over stage 38's
+  kept ground and the story sets 6% of the lawn floats more than 6 cm (up to 2.4 m), in 21 patches down the middle and
+  east of the campus; stalls and urns there float up to 1.6 m.
+- **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −56.5) in the
+  walk's space; which mesh and why unchecked.
+
 ## Story reader (`index.html`)
 
 - **Project SEKAI picker pictures: nothing flags them out of date** (#895) (2026-12-31, from #893): `pjsk/thumb/` (26,
