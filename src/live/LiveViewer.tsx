@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import {
-  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, Flag, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, Minimize2, Minus, Music, Pause, Play, Plus, Repeat,
+  ChevronLeft, ChevronRight, Crosshair, Download, Eye, EyeOff, Film, Flag, FlipHorizontal2, Gauge, Info, Keyboard, LayoutGrid, Maximize2, MessageSquare, Minimize2, Minus, Music, Pause, Play, Plus, Repeat,
   RotateCcw, RotateCw, Settings, Shirt, StepBack, StepForward, TriangleAlert, Users, Video, Volume2, VolumeX, X,
 } from "lucide-react";
 import { ChunkStore, type LiveIndex } from "./motion";
@@ -33,6 +33,7 @@ import {
   useFullscreen,
   usePhone,
   useSeekFlash,
+  WIDE_QUERY,
   Help,
   LabeledCheckbox,
   LabeledSelect,
@@ -45,6 +46,8 @@ import { useSiteNav } from "../home/HomeNav";
 import { TAP_MIN_44 } from "../components/tapArea";
 import { Keycap } from "../components/Keycap";
 import { LiveSubtitles } from "./LiveSubtitles";
+import { ChatPanel } from "./chat/ChatPanel";
+import { CHAT_OPEN_STORAGE_KEY, loadChat, loadEmoji, type ChatRecord, type EmojiSheet } from "./chat/chat";
 import {
   SUB_LAST_STORAGE_KEY, SUB_MODES, SUB_MODE_CONCERT_STORAGE_KEY, SUB_MODE_STORAGE_KEY, SUB_STYLES, SUB_STYLE_STORAGE_KEY, MAX_SUB_CUES, activeCues, lastSubMode, loadSubtitles, storedSubMode,
   type SubMode, type SubStyle, type Subtitles,
@@ -1122,6 +1125,45 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [base, index]);
 
+  // The game's chat panel (src/live/chat, #1042): the chat the archive kept, on the clock; shown or not device-wide.
+  // seekCount tells it a seek from playing on (the game's archive cleared its logs on one)
+  const [seekCount, setSeekCount] = useState(0);
+  const [chat, setChat] = useState<ChatRecord[]>([]);
+  const [emojiSheet, setEmojiSheet] = useState<EmojiSheet | null>(null);
+  const [chatOpen, setChatOpenState] = useState(() => localStorage.getItem(CHAT_OPEN_STORAGE_KEY) === "1");
+  const setChatOpen = (open: boolean) => {
+    setChatOpenState(open);
+    localStorage.setItem(CHAT_OPEN_STORAGE_KEY, open ? "1" : "0");
+  };
+  useEffect(() => {
+    setChat([]);
+    if (!chatOpen) return; // fetched once the panel is opened, not on every load of a shared link
+    let live = true;
+    loadChat(ASSET_BASE, liveId)
+      .then((r) => live && setChat(r))
+      .catch((e) => console.warn("chat:", e));
+    return () => {
+      live = false;
+    };
+  }, [liveId, chatOpen]);
+  useEffect(() => {
+    if (!chatOpen || emojiSheet) return;
+    loadEmoji(ASSET_BASE).then(setEmojiSheet, (e) => console.warn("chat emoji:", e));
+  }, [chatOpen, emojiSheet]);
+  // under the picture where the page puts its sidebar under it and the screen is upright (the game's landscape live on
+  // a portrait device), else over its right side (a landscape phone too, as the game's landscape device)
+  const [uprightStacked, setUprightStacked] = useState(() => matchMedia(`(orientation: portrait) and (not (${WIDE_QUERY}))`).matches);
+  useEffect(() => {
+    const mq = matchMedia(`(orientation: portrait) and (not (${WIDE_QUERY}))`);
+    const on = () => setUprightStacked(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const chatBelow = uprightStacked && !fs && !portrait;
+  // a landscape live's chat column (711 of the 1920 × 1080 canvas) takes the picture's right side: the camera row and
+  // the View button move left of it while it's open
+  const chatSideW = chatOpen && !chatBelow && !portrait && !cleanView ? Math.round(711 * Math.min(stageBox.w / 1920, stageBox.h / 1080)) : 0;
+
   // Karaoke lyrics (karaoke.json) for Fes×LIVE concerts, when present; off until turned on (the first time,
   // kana: lastKaraokeMode), then the choice persisted device-wide
   const karaokeRef = useRef<KaraokeHandle | null>(null);
@@ -1605,6 +1647,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (stageRef.current?.recorder) finishRecording(); // a seek ends a recording (it keeps what it took)
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
+      setSeekCount((n) => n + 1);
       crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
     },
     [duration],
@@ -2433,6 +2476,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <button
             type="button"
+            onClick={() => setChatOpen(!chatOpen)}
+            aria-pressed={chatOpen}
+            className={`relative flex shrink-0 items-center gap-1 rounded px-2 py-0.5 text-xs hover:bg-slate-700 touch:px-3 touch:py-2 ${TAP_MIN_44} ${chatOpen ? "bg-action/20 text-action" : "bg-slate-800 text-slate-200"}`}
+            title="Chat"
+          >
+            <MessageSquare size={12} />
+            <span className="hidden md:inline">Chat</span>
+          </button>
+          <button
+            type="button"
             onClick={hideUi}
             disabled={!index}
             className={`relative flex shrink-0 items-center gap-1 rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-200 hover:bg-slate-700 disabled:opacity-40 touch:px-3 touch:py-2 ${TAP_MIN_44}`}
@@ -2551,6 +2604,16 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 }}
               />
             )}
+            {chatOpen && !chatBelow && !cleanView && (
+              // the canvas is 1920 × 1080 (an upright live's 1080 × 1920) scaled to fit (CanvasScaler Expand): --u is CSS
+              // pixels per unit
+              <div className="pointer-events-none absolute inset-0 [container-type:size]">
+                <div className={`absolute inset-0 ${portrait ? "[--u:min(calc(100cqw/1080),calc(100cqh/1920))]" : "[--u:min(calc(100cqw/1920),calc(100cqh/1080))]"}`}>
+                  <ChatPanel records={chat} emoji={emojiSheet} time={time} seekCount={seekCount} lift={subLift} base={ASSET_BASE} layout={portrait ? "bottom" : "side"} onClose={() => setChatOpen(false)} />
+                </div>
+              </div>
+            )}
+            {/* over the chat column, so a line isn't lost under it */}
             {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
             {shownKaraoke && (
               <LiveKaraoke
@@ -2639,7 +2702,10 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
           {/* right-aligned, and kept on screen: bounded on both sides, it wraps rather than spilling off the
               left edge (it did on phones under ~380 px wide, taking the Front button with it) */}
           {/* the row spans the stage so it can wrap, but only its buttons take taps: the rest of it is still stage */}
-          <div className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}>
+          <div
+            className={`pointer-events-none absolute flex flex-wrap justify-end gap-1 text-xs transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? SAFE_TOP_RIGHT : "left-3 right-3 top-3"} ${chromeHidden ? "opacity-0" : "[&>*]:pointer-events-auto"}`}
+            style={chatSideW ? { right: chatSideW + 12 } : undefined}
+          >
             {CAMERAS.map((c, i) => (
               <button
                 key={c}
@@ -2725,6 +2791,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
             // controls along the bottom)
             <div
               className={`absolute z-20 transition-opacity duration-300 ${cleanView ? "hidden" : ""} ${fs ? "bottom-[calc(max(1rem,env(safe-area-inset-bottom))+6.5rem)] right-[max(0.75rem,env(safe-area-inset-right))]" : "bottom-2 right-2"} ${chromeHidden ? "pointer-events-none opacity-0" : ""}`}
+              style={chatSideW ? { right: chatSideW + 8 } : undefined}
             >
               <ViewButton uiBase={`${ASSET_BASE}/ui`} onClick={() => setCamMenuOpen(true)} active={onAir || fixedView !== null || fanCam || myCam} />
             </div>
@@ -3193,6 +3260,15 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // a phone: the controls would cover its whole stage (and the transport drawn over its bottom), so they
         // sit under it, outside the stage's box
         <PlayerHud player={player} part="controls" members={playerMembers} keysBlocked={playerKeysBlocked} />
+      )}
+
+      {chatOpen && chatBelow && !cleanView && (
+        // an upright phone's chat under the picture, the canvas 1080 wide there (the game's TImelineMenuArea)
+        <div className="h-[50dvh] [container-type:size]">
+          <div className="h-full [--u:calc(100cqw/1080)]">
+            <ChatPanel records={chat} emoji={emojiSheet} time={time} seekCount={seekCount} base={ASSET_BASE} layout="below" onClose={() => setChatOpen(false)} />
+          </div>
+        </div>
       )}
 
       <aside {...gateInert} className={`${fs || cleanView ? "hidden" : "flex"} flex-col border-t border-slate-800 text-sm wide:min-h-0 wide:overflow-y-auto wide:border-l wide:border-t-0 wide:[grid-area:panel]`}>
