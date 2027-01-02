@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import * as THREE from "three";
-import { Ground, clearanceOf } from "./ground.ts";
+import { Ground, clearanceOf, drawnOnTop } from "./ground.ts";
 import { Occluders } from "./occluders.ts";
 
 /** A 4 × 4 m floor at y 0 centred on its origin, and a wall across x = 2 (a room in its own space). */
@@ -22,6 +22,26 @@ test("a room's floor placed beside the room she's in: found there, not where it 
   assert.equal(both.floorAt(0, 0, 0), 0, "hers");
   assert.equal(both.floorAt(6, 0, 0.5), 0.5, "the next room's, moved 6 m along and 0.5 m up");
   assert.equal(next.floorAt(0, 0, 0), null, "not where it was built");
+});
+
+test("of two grounds drawn over each other, the one that shows is her floor, joined again too (#1057)", () => {
+  // (a terrain at y 0 and, over x < 0 only, a ground 1 m up: past her step, so she'd walk on under it)
+  const plane = (w, x, y) => {
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(new THREE.PlaneGeometry(w, 8).rotateX(-Math.PI / 2).translate(x, y, 0), new THREE.MeshBasicMaterial()));
+    return g;
+  };
+  const near = (v, want, what) => assert.ok(v !== null && Math.abs(v - want) < 1e-6, `${what}: ${v}`);
+  const terrain = new Ground(plane(8, 0, 0), null), ground = new Ground(plane(4, -2, 1), null), step = new Ground(plane(1, -2, 1.2), null);
+  near(Ground.join([terrain, ground]).floorAt(-1, 0, 0), 0, "without it, the terrain under the ground");
+  const both = Ground.join([terrain, ground, step], drawnOnTop(terrain, ground));
+  assert.equal(both.floorAt(-1, 0, 0), null, "not the terrain under the ground");
+  near(both.floorAt(1, 0, 0), 0, "the terrain where it shows");
+  near(both.floorAt(-1, 0, 1), 1, "the ground over it");
+  near(both.floorAt(-2, 0, 1), 1.2, "a step on the ground isn't the ground: it counts");
+  const again = Ground.join([both, new Ground(plane(1, 6, 0), null)]);
+  assert.equal(again.floorAt(-1, 0, 0), null, "its filter kept where it's joined again");
+  near(again.floorAt(6, 0, 0), 0, "the other's own");
 });
 
 test("turned a quarter round, its wall faces the way it's turned (the camera's side rule)", () => {

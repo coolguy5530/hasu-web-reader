@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { LiveVenue } from "../live/liveVenue";
 import { warmUp } from "../engine/gpuWarmup";
 import { REF_TO_WALK } from "./referenceSpace";
-import { Ground } from "./ground";
+import { drawnOnTop, Ground, type JoinFilter } from "./ground";
 import { Hides } from "./hides";
 import type { Occluder } from "./occluders";
 import { scenePath } from "./daylight";
@@ -219,6 +219,8 @@ export class ReferenceOutdoor {
   private floorTry = new Map<number, number>();
   /** The floors being built. */
   private floorsComing = new Set<Promise<void>>();
+  /** The walk's own ground that shows (groundCover) as one floor (null while it's built), and the meshes it's made of. */
+  private walkTop: { of: THREE.Mesh[]; ground: Ground | null } | null = null;
   /** Floors let go, freed once the walk no longer asks them (floorGrounds). */
   private retired: Ground[] = [];
   /** Told (once per batch) when a floor came or went. */
@@ -512,6 +514,39 @@ export class ReferenceOutdoor {
   }
 
   /**
+   * Which of her floor's surfaces count where its ground and the walk's are drawn over each other (#1057): its terrain
+   * lies under most of stage 38's ground it keeps (0.1-3 m down; its own copies of those pieces reach down to it at their
+   * edges), and where it came out past an edge higher than her step she walked on under the ground drawn; in places
+   * stage 38's ground runs on under its hills. So of its ground pieces (IS_GROUND) and the walk's ground that shows
+   * (stage 38's it keeps, and the story ground's sets while they're up: `story`), the one under the other isn't floor
+   * (drawnOnTop). Null while none of its ground is in.
+   */
+  groundCover(story: GroundLaid | null): JoinFilter | null {
+    const meshes = this.data?.index.meshes;
+    const mine = meshes ? [...this.floors].flatMap(([i, g]) => (IS_GROUND.test(meshes[i].name) ? [g] : [])) : [];
+    if (!this.standing || !mine.length) return null;
+    const shows = (o: THREE.Object3D | null): boolean => !o || (o.visible && shows(o.parent));
+    const of = [...this.keptGround.map((k) => k.mesh).filter(shows), ...(story?.groundPieces().map((k) => k.mesh) ?? [])];
+    if (!of.length) return null;
+    // (made again only when what shows of it changed, the story ground up or down: off the page, 36-40 ms on it on a
+    // computer; the walk asks again once it's in)
+    if (!this.walkTop || this.walkTop.of.length !== of.length || this.walkTop.of.some((m, k) => m !== of[k])) {
+      if (this.walkTop?.ground) this.retired.push(this.walkTop.ground); // (the walk's last floor may still ask it)
+      const top: { of: THREE.Mesh[]; ground: Ground | null } = this.walkTop = { of, ground: null };
+      const wanted = () => this.walkTop === top && !this.gone.signal.aborted;
+      const done = (g: Ground | null) => {
+        if (!g) return;
+        if (!wanted()) return g.dispose();
+        top.ground = g;
+        this.floorsChanged();
+      };
+      void Ground.buildOffPage(of, { skip: null, wanted }).then(done, () => wanted() && done(new Ground(of, null)));
+    }
+    if (!this.walkTop.ground) return null;
+    return drawnOnTop(Ground.join(mine), this.walkTop.ground);
+  }
+
+  /**
    * The field stage's open set up (`open`), or down while fieldStage.ts has one of the other two up: its meshes and its
    * floor (the walk asks floorGrounds() again).
    */
@@ -795,7 +830,7 @@ export class ReferenceOutdoor {
     for (const m of this.materials.values()) m.dispose();
     this.paneMat.dispose();
     this.noise.dispose();
-    for (const g of [...this.floors.values(), ...this.retired, ...(this.doorFloor ? [this.doorFloor] : [])]) g.dispose();
+    for (const g of [...this.floors.values(), ...this.retired, ...(this.doorFloor ? [this.doorFloor] : []), ...(this.walkTop?.ground ? [this.walkTop.ground] : [])]) g.dispose();
     this.floors.clear();
     this.retired = [];
     this.doorFloor = null;

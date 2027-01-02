@@ -1067,6 +1067,17 @@ streams it.
   and everyone walking plans her way to the same goal again (chats and goals kept: `CampusLiving.reroute`); the doors'
   heights follow the floor, and whoever stands where a piece came in is put on its floor (no new spot sought then: a
   piece far off streams out from under one and back). The 2nd hall's eighteen doors, drawn as rows, are walls too.
+- **Her floor is the ground that shows** (#1057, 2027-01-01): its terrain (`land`, `hill-*`) lies under most of stage 38's
+  ground it keeps, 0.1-3 m down, and where it came out past an edge higher than her step she walked on under the ground
+  drawn (at (160, −21.5, −90) only her head showed over a grass slope); in places stage 38's ground ran on under its hills
+  and banks (drawn from both sides). So of its ground pieces (`IS_GROUND`) and the walk's own ground that shows (stage
+  38's pieces it keeps, the story ground's sets while they're up, built off the page as one floor), a level surface with
+  the other's 0.25-20 m over it isn't floor (`ReferenceOutdoor.groundCover`, `drawnOnTop` in ground.ts; a joined
+  Ground joined again keeps its filter). Over the campus at 1 m, the floor she could reach (flood-filled from her
+  spawn by her step, walls aside) under the other's ground went from 61,209 m² (51,504 of it one patch under the
+  middle of the campus) to 72 m², single cells of its buildings' details; 497 m² she reached only from under the ground
+  (pits of its terrain between stage 38's pieces) she no longer does. Where stage 38's ground ends over its terrain
+  higher than her step, she stops at its foot. The members' paths still take the floor's triangles as they are.
 - **Its trees' trunks stop her** (#1038, 2027-01-01): not in its floors (the trees are drawn as instances), so the walk
   asks them apart, by the same six rays as her walls (`clearanceOf`, fronts only), against the detailed level's `trunk` mesh of each
   tree near her (`OutdoorFlora.trunks`: the cameras' per-model BVHs, over the trunks alone). Her alone: the members'

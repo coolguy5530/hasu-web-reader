@@ -90,6 +90,20 @@ interface Part {
 /** Which hits of a joined Ground count, besides each part's own accept: by the point, whether it's level, and whose it is. */
 export type JoinFilter = (p: THREE.Vector3, level: boolean, owner: Ground) => boolean;
 
+/** How far over a level surface another ground drawn takes it off her floor (m; drawnOnTop): past a step, to a hill's height. */
+export const COVER = { from: 0.25, to: 20 };
+
+/**
+ * A join's filter for two grounds drawn over each other (#1057: the reference's terrain and stage 38's ground it keeps):
+ * a level surface of one with the other's drawn over it (COVER) isn't floor, so she walks on the ground that shows, not
+ * on what's under it. Each surface is told by lying on `a` or `b` (their own, not a building's floor or a step on them).
+ */
+export function drawnOnTop(a: Ground, b: Ground): JoinFilter {
+  const on = (g: Ground, p: THREE.Vector3) => g.floorsUnder(p.x, p.z, p.y + 0.02, p.y - 0.02).length > 0;
+  const over = (g: Ground, p: THREE.Vector3) => g.floorsUnder(p.x, p.z, p.y + COVER.to, p.y + COVER.from).length > 0;
+  return (p, level) => !level || !((over(b, p) && on(a, p)) || (over(a, p) && on(b, p)));
+}
+
 export class Ground {
   private parts: Part[];
   /** Its parts' meshes but the glass (what walks and finds a floor meets); `seen`: all of them (the camera's). */
@@ -100,6 +114,8 @@ export class Ground {
   private owned = true;
   /** A joined Ground's own filter (Ground.join), or null. */
   private filter: JoinFilter | null = null;
+  /** The filters of the joined Grounds it joins in turn, each with the parts it judges (theirs still count, #1057). */
+  private inner: { filter: JoinFilter; parts: ReadonlySet<Part> }[] = [];
   readonly box = new THREE.Box3();
 
   /**
@@ -123,6 +139,7 @@ export class Ground {
       this.seen = this.parts.map((p) => p.mesh);
       this.owned = false;
       this.filter = scenes.filter ?? null;
+      this.inner = scenes.joined.flatMap((x) => [...x.inner, ...(x.filter ? [{ filter: x.filter, parts: new Set(x.parts) }] : [])]);
       for (const x of scenes.joined) this.box.union(x.box);
       return;
     }
@@ -198,17 +215,19 @@ export class Ground {
   /** The rays' hits on `meshes` (its own but the glass; `seen` the camera's) that count (their part's accept), nearest first. */
   private cast(meshes = this.meshes): THREE.Intersection[] {
     const hits = this.caster.intersectObjects(meshes, false);
-    if (!this.filter && !this.parts.some((p) => p.accept)) return hits;
+    if (!this.filter && !this.inner.length && !this.parts.some((p) => p.accept)) return hits;
     // (a placed part is only ever turned about y: its faces' level is their normal's y as it is)
     return hits.filter((h) => {
       const part = this.parts.find((p) => p.mesh === h.object)!, level = !!h.face && Math.abs(h.face.normal.y) >= LEVEL;
-      return (part.accept?.(h.point, level) ?? true) && (this.filter?.(h.point, level, part.owner) ?? true);
+      return (part.accept?.(h.point, level) ?? true) && (this.filter?.(h.point, level, part.owner) ?? true)
+        && this.inner.every(({ filter, parts }) => !parts.has(part) || filter(h.point, level, part.owner));
     });
   }
 
   /**
    * One ground made of several (the campus's and the reference's buildings on it, referenceOutdoor.ts), asked as one:
-   * nothing is copied, and it frees nothing (each of them is freed by whoever made it, after this is no longer used).
+   * nothing is copied, and it frees nothing (each of them is freed by whoever made it, after this is no longer used). A
+   * joined Ground among them keeps its filter over its own parts.
    */
   static join(grounds: readonly Ground[], filter: JoinFilter | null = null): Ground {
     return new Ground({ joined: grounds, filter });
