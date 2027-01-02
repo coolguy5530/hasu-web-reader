@@ -864,6 +864,8 @@ export class CampusStage {
     const base = (story?.shown ? story.walkable : null) ?? (standing ? under() : this.stage38Ground);
     // (the reference's grass on the story ground while both are up: #1053)
     outdoor?.fitGround(story?.shown && standing ? story : null);
+    // (the courtyard's far trees only without the reference's campus, which has its own trees there: #1059)
+    story?.showFarTrees(!standing);
     // (the two sets only on the reference's stage: not while its campus is away, reloading or stepped aside for a show)
     const sets = this.field && outdoor?.festival && standing ? this.field : null;
     if (this.field) this.field.group.visible = !!sets;
