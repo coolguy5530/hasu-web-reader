@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChatLog, cssColor, parseBody, type ChatRecord, type EmojiSheet } from "./chat";
 
 /**
@@ -37,11 +37,15 @@ const EMOJI_H = ((46.4 * FONT) / 40) * 1.5;
 // a baked icon's picture: (580 + 2 × 92) / 580 of the 70-unit icon (export_chat.py ICON_SPAN)
 const ICON_SIZE = (70 * 764) / 580;
 
-export function ChatPanel({ records, emoji, time, base, layout, onClose }: {
+export function ChatPanel({ records, emoji, time, seekCount, lift = 0, base, layout, onClose }: {
   records: ChatRecord[];
   emoji: EmojiSheet | null;
   /** The viewer's clock, seconds on the archive video's. */
   time: number;
+  /** Bumped on every seek: the logs start over from there. */
+  seekCount: number;
+  /** Pixels to keep clear at the bottom (full screen's and a phone's play bar over the picture). */
+  lift?: number;
   /** The live assets' base (ASSET_BASE). */
   base: string;
   layout: "side" | "bottom" | "below";
@@ -57,12 +61,15 @@ export function ChatPanel({ records, emoji, time, base, layout, onClose }: {
     [records],
   );
   const [, bump] = useState(0);
+  const seenSeek = useRef(seekCount);
   useEffect(() => {
     // every tab's log follows the clock, so a tab shows its own last 20 when picked
+    const seeked = seekCount !== seenSeek.current;
+    seenSeek.current = seekCount;
     let changed = false;
-    for (const l of Object.values(logs)) changed = l.update(time) || changed;
+    for (const l of Object.values(logs)) changed = l.update(time, seeked) || changed;
     if (changed) bump((n) => n + 1);
-  }, [logs, time]);
+  }, [logs, time, seekCount]);
   const log = logs[tab].log;
 
   // the newest stays in view unless you've scrolled up; then the round button (ScrollToEndButton) brings you back
@@ -95,6 +102,7 @@ export function ChatPanel({ records, emoji, time, base, layout, onClose }: {
         borderTopLeftRadius: side || bottom ? u(40) : undefined,
         borderBottomLeftRadius: side ? u(40) : undefined,
         borderTopRightRadius: bottom ? u(40) : undefined,
+        paddingBottom: side || bottom ? lift : undefined,
       }}
     >
       {/* CategoryTab: padding 56 / 30, top 10; only the chat's category here, and the menu's close button */}
@@ -164,9 +172,9 @@ export function ChatPanel({ records, emoji, time, base, layout, onClose }: {
  * colours say; the row as high as its text plus 10 (`padding`), on a rounded (35) background 15 in from either side;
  * the text 30 in from the left, 48 from the right.
  */
-function CommentRow({ record, emoji }: { record: ChatRecord; emoji: EmojiSheet | null }) {
+const CommentRow = memo(function CommentRow({ record, emoji }: { record: ChatRecord; emoji: EmojiSheet | null }) {
   const bg = cssColor(record.background_color);
-  const parts = emoji ? parseBody(record.body ?? "", emoji.index) : [{ text: record.body ?? "" }];
+  const parts = useMemo(() => (emoji ? parseBody(record.body ?? "", emoji.index) : [{ text: record.body ?? "" }]), [record, emoji]);
   return (
     <div className="relative" style={{ paddingBottom: u(10), marginLeft: u(15), marginRight: u(15) }}>
       {bg && <div className="absolute inset-0" style={{ background: bg, borderRadius: u(35) }} />}
@@ -181,7 +189,7 @@ function CommentRow({ record, emoji }: { record: ChatRecord; emoji: EmojiSheet |
       </p>
     </div>
   );
-}
+});
 
 /** An emoji in a line: TMP's sprite glyph, EMOJI_H high, its advance 132/120 of that, 30/120 of it under the baseline. */
 function Emoji({ sheet, index }: { sheet: EmojiSheet; index: number }) {
@@ -205,7 +213,7 @@ function Emoji({ sheet, index }: { sheet: EmojiSheet; index: number }) {
  * name (Medium 24) over the points (Poppins 25 "13,000" and "pt" 20), and at the right the gift's item icon (90,
  * centred 69 from the edge) in its rarity frame, its count on a #ff7733 → #ff4d56 pill, and the sparkle.
  */
-function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
+const GiftRow = memo(function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
   const icon = record.display_user_icon !== false && !!record.icon;
   const text = cssColor(record.text_color) ?? "#fff";
   const strong = record.animation?.icon_strong_twinkle;
@@ -242,7 +250,7 @@ function GiftRow({ record, base }: { record: ChatRecord; base: string }) {
       )}
     </div>
   );
-}
+});
 
 // The sparkle (SparklingAnimation): GIftPointAnimatedClipNormal / Strong (sharedassets14.assets) swap its sprite at these
 // times (a PPtr curve, frames 0–9) and loop at 1.0167 s; the idle clip hides it
@@ -253,7 +261,7 @@ const SPARKLE_KEYS = {
 };
 
 /** Each sparkle's frames as keyframes that hold until the next (steps(1, end)). */
-function SparkleKeyframes({ base }: { base: string }) {
+const SparkleKeyframes = memo(function SparkleKeyframes({ base }: { base: string }) {
   const css = (Object.keys(SPARKLE_KEYS) as (keyof typeof SPARKLE_KEYS)[])
     .map((kind) => {
       const steps = SPARKLE_KEYS[kind].map(
@@ -263,14 +271,22 @@ function SparkleKeyframes({ base }: { base: string }) {
     })
     .join("");
   return <style>{css}</style>;
-}
+});
 
 let giftRarity: Promise<Record<string, number>> | null = null;
 
 function GiftIcon({ base, item, amount, twinkle }: { base: string; item: number; amount: number; twinkle: "normal" | "strong" | null }) {
   const [rarity, setRarity] = useState<number | null>(null);
   useEffect(() => {
-    giftRarity ??= fetch(`${base}/chat/gift/gift.json`).then((r) => (r.ok ? r.json() : {}));
+    if (!giftRarity) {
+      giftRarity = fetch(`${base}/chat/gift/gift.json`).then((r) => {
+        if (!r.ok) throw new Error(`gift.json: HTTP ${r.status}`);
+        return r.json() as Promise<Record<string, number>>;
+      });
+      giftRarity.catch(() => {
+        giftRarity = null; // the next row asks again
+      });
+    }
     let live = true;
     giftRarity.then((m) => live && setRarity(m[String(item)] ?? null)).catch(() => {});
     return () => {

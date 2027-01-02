@@ -34,8 +34,6 @@ export const CHAT_OPEN_STORAGE_KEY = "live-viewer:chat-open";
 
 /** ChatLogModel's logMaxCount in FesLiveModelsFactory / FesConnectModelsFactory (5.1.0: `mov w1, #0x14`). */
 export const LOG_MAX = 20;
-/** A jump of the clock this big (or any backwards) is a seek: the log starts over from there. */
-const SEEK_JUMP = 2;
 
 const chatCache = new Map<string, Promise<ChatRecord[]>>();
 
@@ -53,8 +51,10 @@ export function loadChat(base: string, liveId: string): Promise<ChatRecord[]> {
 }
 
 /**
- * The log on the viewer's clock: records are added as the clock passes them, at most LOG_MAX kept; a seek clears it,
- * and it fills again from the new position (the game's archive polled from there: no records from before it).
+ * The log on the viewer's clock: records are added as the clock passes them, at most LOG_MAX kept; a seek (the viewer
+ * says so; or the clock going back) clears it, and it fills again from the new position (the game's archive polled from
+ * there: no records from before it). Playing on, however far the clock got since the last update (a stalled frame, a
+ * tab in the background), adds what it passed.
  */
 export class ChatLog {
   private next = 0;
@@ -63,9 +63,9 @@ export class ChatLog {
 
   constructor(private readonly records: ChatRecord[]) {}
 
-  /** Moves to `time`; true when the log changed. */
-  update(time: number): boolean {
-    const jumped = time < this.last || time - this.last > SEEK_JUMP;
+  /** Moves to `time` (`seeked`: the viewer sought there); true when the log changed. */
+  update(time: number, seeked = false): boolean {
+    const jumped = seeked || time < this.last || this.last === -Infinity;
     let changed = false;
     if (jumped) {
       changed = this.log.length > 0;

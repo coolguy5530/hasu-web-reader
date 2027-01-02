@@ -33,6 +33,7 @@ import {
   useFullscreen,
   usePhone,
   useSeekFlash,
+  WIDE_QUERY,
   Help,
   LabeledCheckbox,
   LabeledSelect,
@@ -1124,7 +1125,9 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     };
   }, [base, index]);
 
-  // The game's chat panel (src/live/chat, #1042): the chat the archive kept, on the clock; shown or not device-wide
+  // The game's chat panel (src/live/chat, #1042): the chat the archive kept, on the clock; shown or not device-wide.
+  // seekCount tells it a seek from playing on (the game's archive cleared its logs on one)
+  const [seekCount, setSeekCount] = useState(0);
   const [chat, setChat] = useState<ChatRecord[]>([]);
   const [emojiSheet, setEmojiSheet] = useState<EmojiSheet | null>(null);
   const [chatOpen, setChatOpenState] = useState(() => localStorage.getItem(CHAT_OPEN_STORAGE_KEY) === "1");
@@ -1134,6 +1137,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
   };
   useEffect(() => {
     setChat([]);
+    if (!chatOpen) return; // fetched once the panel is opened, not on every load of a shared link
     let live = true;
     loadChat(ASSET_BASE, liveId)
       .then((r) => live && setChat(r))
@@ -1141,13 +1145,21 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
     return () => {
       live = false;
     };
-  }, [liveId]);
+  }, [liveId, chatOpen]);
   useEffect(() => {
     if (!chatOpen || emojiSheet) return;
     loadEmoji(ASSET_BASE).then(setEmojiSheet, (e) => console.warn("chat emoji:", e));
   }, [chatOpen, emojiSheet]);
-  // under the picture on an upright phone (the game's landscape live on a portrait device), else over its right side
-  const chatBelow = narrow && !fs && !portrait;
+  // under the picture where the page puts its sidebar under it and the screen is upright (the game's landscape live on
+  // a portrait device), else over its right side (a landscape phone too, as the game's landscape device)
+  const [uprightStacked, setUprightStacked] = useState(() => matchMedia(`(orientation: portrait) and (not (${WIDE_QUERY}))`).matches);
+  useEffect(() => {
+    const mq = matchMedia(`(orientation: portrait) and (not (${WIDE_QUERY}))`);
+    const on = () => setUprightStacked(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const chatBelow = uprightStacked && !fs && !portrait;
   // a landscape live's chat column (711 of the 1920 × 1080 canvas) takes the picture's right side: the camera row and
   // the View button move left of it while it's open
   const chatSideW = chatOpen && !chatBelow && !portrait && !cleanView ? Math.round(711 * Math.min(stageBox.w / 1920, stageBox.h / 1080)) : 0;
@@ -1635,6 +1647,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
       if (stageRef.current?.recorder) finishRecording(); // a seek ends a recording (it keeps what it took)
       clock.time = Math.min(Math.max(0, t), duration || t);
       setTime(clock.time);
+      setSeekCount((n) => n + 1);
       crashGuardRef.current?.note(`seek ${fmt(clock.time)}`);
     },
     [duration],
@@ -2591,16 +2604,17 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
                 }}
               />
             )}
-            {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
             {chatOpen && !chatBelow && !cleanView && (
               // the canvas is 1920 × 1080 (an upright live's 1080 × 1920) scaled to fit (CanvasScaler Expand): --u is CSS
               // pixels per unit
               <div className="pointer-events-none absolute inset-0 [container-type:size]">
                 <div className={`absolute inset-0 ${portrait ? "[--u:min(calc(100cqw/1080),calc(100cqh/1920))]" : "[--u:min(calc(100cqw/1920),calc(100cqh/1080))]"}`}>
-                  <ChatPanel records={chat} emoji={emojiSheet} time={time} base={ASSET_BASE} layout={portrait ? "bottom" : "side"} onClose={() => setChatOpen(false)} />
+                  <ChatPanel records={chat} emoji={emojiSheet} time={time} seekCount={seekCount} lift={subLift} base={ASSET_BASE} layout={portrait ? "bottom" : "side"} onClose={() => setChatOpen(false)} />
                 </div>
               </div>
             )}
+            {/* over the chat column, so a line isn't lost under it */}
+            {subs && <LiveSubtitles cues={subCues} mode={subMode} lift={subLift} style={subStyle} />}
             {shownKaraoke && (
               <LiveKaraoke
                 ref={karaokeRef}
@@ -3252,7 +3266,7 @@ export default function LiveViewer({ liveId }: { liveId: string }) {
         // an upright phone's chat under the picture, the canvas 1080 wide there (the game's TImelineMenuArea)
         <div className="h-[50dvh] [container-type:size]">
           <div className="h-full [--u:calc(100cqw/1080)]">
-            <ChatPanel records={chat} emoji={emojiSheet} time={time} base={ASSET_BASE} layout="below" onClose={() => setChatOpen(false)} />
+            <ChatPanel records={chat} emoji={emojiSheet} time={time} seekCount={seekCount} base={ASSET_BASE} layout="below" onClose={() => setChatOpen(false)} />
           </div>
         </div>
       )}

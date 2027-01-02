@@ -1,5 +1,6 @@
 // The chat log on the viewer's clock (chat.ts ChatLog, #1042): records join as the clock passes them, the last 20 kept,
-// and a seek starts the log over from the new position, as the game's archive did; emoji codes in a message.
+// a seek starts the log over from the new position, as the game's archive did, and playing on past a stall keeps what it
+// passed; emoji codes in a message.
 //   npx esbuild src/live/chat/chat.test.mjs --bundle --platform=node --format=esm --outfile=.inspect-tmp/chat.test.mjs
 //   node --test .inspect-tmp/chat.test.mjs
 import { test } from "node:test";
@@ -39,8 +40,8 @@ test("a seek clears the log and it fills from the new position", () => {
   log.update(1);
   log.update(2);
   assert.deepEqual(ids(log), ["r0.5"]);
-  // forward past 10 and 20: nothing from before the new position
-  assert.equal(log.update(25), true);
+  // a seek forward past 10 and 20: nothing from before the new position
+  assert.equal(log.update(25, true), true);
   assert.deepEqual(ids(log), []);
   log.update(26);
   log.update(27.5);
@@ -52,6 +53,14 @@ test("a seek clears the log and it fills from the new position", () => {
   assert.deepEqual(ids(log), []);
   log.update(1);
   assert.deepEqual(ids(log), ["r0.5"]);
+});
+
+test("playing on past a stall keeps what the clock passed", () => {
+  const log = new ChatLog([rec(0.5), rec(3), rec(8)]);
+  log.update(0);
+  log.update(1);
+  log.update(9); // 8 s later: a tab in the background, not a seek
+  assert.deepEqual(ids(log), ["r0.5", "r3", "r8"]);
 });
 
 test("opening a link partway starts from there", () => {

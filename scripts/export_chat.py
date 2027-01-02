@@ -158,12 +158,16 @@ def export_data(out: Path) -> int:
     return written
 
 
-def export_ui(out: Path, apk: Path) -> int:
+def builtin_data(apk: Path) -> UnityPy.Environment:
+    """The client's built-in data.unity3d, from the APK or extracted."""
     if apk.suffix == ".apk":
         with zipfile.ZipFile(apk) as z:
-            env = UnityPy.load(z.read("assets/bin/Data/data.unity3d"))
-    else:
-        env = UnityPy.load(str(apk))
+            return UnityPy.load(z.read("assets/bin/Data/data.unity3d"))
+    return UnityPy.load(str(apk))
+
+
+def export_ui(out: Path, apk: Path) -> int:
+    env = builtin_data(apk)
     dest = out / "ui"
     dest.mkdir(parents=True, exist_ok=True)
     manifest: dict[str, list[float]] = {}
@@ -342,8 +346,7 @@ def export_icons(out: Path, index: UA.BundleIndex, apk: Path) -> int:
         for r in json.loads(f.read_text(encoding="utf-8")).get("timelines") or []:
             if parts := icon_parts(r.get("user_icon_parts_info")):
                 icons.setdefault(icon_key(parts), parts)
-    with zipfile.ZipFile(apk) as z:
-        ui = UnityPy.load(z.read("assets/bin/Data/data.unity3d"))
+    ui = builtin_data(apk)
     ring = next(UA.sprite_rgba(o.read()) for o in ui.objects
                 if o.type.name == "Sprite" and o.peek_name() == "ui_profile_icon_frame_x160")
     # every picture the icons need, read with one pass over each bundle that holds some (the card icons share atlases)
