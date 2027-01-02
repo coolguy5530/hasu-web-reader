@@ -1271,7 +1271,7 @@ export class CampusStage {
     const s = this.stream!, head = this.doorHead.copy(p.position), seen = this.doorSeen;
     head.y += 1.4;
     const sw = s.update(dt, { x: p.position.x, y: p.position.y, z: p.position.z, yaw: p.yaw },
-      (x, y, z) => s.walkable.sightline(head, seen.set(x, y, z)) === null);
+      (x, y, z) => s.walkable.sightline(head, seen.set(x, y, z), false, false) === null);
     if (sw) this.switchRoom(sw);
     this.walkable = s.walkable;
   }
@@ -1701,7 +1701,7 @@ export class CampusStage {
       return;
     }
     dressRoom(room);
-    this.placeRoom(place, room, new Ground(room.group, null), manifest);
+    this.placeRoom(place, room, Ground.ofRoom(room.group), manifest);
     // (where the camera stops only at what's drawn towards it, as the Unity walk's rooms: just inside a door, facing in;
     // the music halls, the Unity walk's stage places, at the reference's spawn)
     const entry = camerasSideOnly(place) ? roomEntry(all, id!) : null;
@@ -1776,7 +1776,7 @@ export class CampusStage {
       if (!set) throw new Error(`no story set ${place.set}`);
       // (a member's room in its own space, as the reference's rooms: its door where theirs are; doors.ts gameRoomDoors)
       group = await loadStorySet(this.loader, set, { ownSpace: !!place.ownSpace });
-      this.walkable = new Ground(group, null);
+      this.walkable = Ground.ofRoom(group);
       this.findWardrobe(place, group);
     }
     if (this.disposed) {

@@ -664,7 +664,7 @@ export class SuiteStream {
         disposeReferenceRoom(loaded.group);
         return;
       }
-      room.ground = new Ground(loaded.group, null);
+      room.ground = Ground.ofRoom(loaded.group);
       room.loaded = loaded;
       room.caps = stairCaps(loaded.group, sceneId);
       room.clip = this.clipOf(loaded);

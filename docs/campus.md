@@ -586,7 +586,12 @@ floor (`Ground`). A place that doesn't load takes her back to the campus; a camp
   `camerasSide`; `Ground` keeps each mesh's winding, a mirrored mesh's turned back, and a two-sided mesh stops it from
   either side), as the Unity walk's camera collider in rooms holds the faces' backs only (`CampusColliders.Load`
   forCamera): a room's wall behind her, drawn towards her, lets the camera out through it, and it looks in through the
-  wall's back from its full distance, as a With×MEETS stream's camera stands outside the room's front wall. Until then
+  wall's back from its full distance, as a With×MEETS stream's camera stands outside the room's front wall. A room's
+  glass stops it though (#1060, 2027-01-01: `Ground.ofRoom` keeps a room's see-through meshes, but its light shafts and
+  shadows, for the camera alone): drawn from both sides, it would stand over her, and the camera let out through the club
+  room's windows onto the 2F hallway saw her through their amber glass from 3.4 m, the void beside it; it now stops
+  1.5 m behind her. Across the glazed rooms' floors (a 0.75 m grid, 8 headings) the glass stops it in 53 of 608 views in
+  the club room, 69 of 1408 in the classroom, 0 to 3 elsewhere. Until then
   the rule was the other way round (walls from inside stopped it), and in a small room the wall half a metre behind her
   pulled the camera in to its least, 0.39 m, into her hair (Kaho's and Sayaka's rooms at their spawn; the lesson room
   0.67 m); now every room's is 3.38 m. A room's doors out onto the campus also stop it (the room side of its outdoor doors,

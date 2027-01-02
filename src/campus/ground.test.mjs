@@ -63,3 +63,23 @@ test("a tree's trunk outside the ground stops her, her radius short of it; from 
   assert.equal(clearanceOf(trunk(2, 0, 0.2), new THREE.Vector3(0, 0, 3), east, 5), 5, "beside it, past it");
   assert.ok(clearanceOf(trunk(0, 0, 0.4), new THREE.Vector3(0, 0, 0), east, 0.3) > 0.29, "out of one she stands in");
 });
+
+test("a room's glass stops the camera from either side, not her; its light shafts neither (Ground.ofRoom, #1060)", () => {
+  const g = room();
+  const seeThrough = () => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide });
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(4, 3).translate(0, 1.5, -1), seeThrough());
+  pane.name = "Sc_bg004_Schoolroom_alpha";
+  const shaft = new THREE.Mesh(new THREE.PlaneGeometry(4, 3).translate(0, 1.5, 1), seeThrough());
+  shaft.name = "Sc_ppadv000_Corridor_Daylight_Lighting";
+  g.add(pane, shaft);
+  const head = new THREE.Vector3(0, 1.5, 0);
+  const plain = new Ground(g, null), glazed = Ground.ofRoom(g);
+  assert.equal(plain.sightline(head, new THREE.Vector3(0, 1.5, -3), true), null, "left out of a plain ground");
+  const hit = glazed.sightline(head, new THREE.Vector3(0, 1.5, -3), true);
+  assert.ok(hit !== null && Math.abs(hit - 1) < 1e-6, `the pane 1 m behind her (${hit})`);
+  assert.ok(Math.abs(glazed.sightline(new THREE.Vector3(0, 1.5, -2), head, true) - 1) < 1e-6, "from the other side too");
+  assert.equal(glazed.sightline(head, new THREE.Vector3(0, 1.5, -3), true, false), null, "not for her eyes");
+  assert.equal(glazed.sightline(head, new THREE.Vector3(0, 1.5, 3), true), null, "not the light shaft");
+  assert.equal(glazed.clearance(new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1), 1.5), 1.5, "she walks through it");
+  assert.equal(glazed.triangleCount, plain.triangleCount, "nor is it in her floor");
+});
