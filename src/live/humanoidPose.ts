@@ -19,7 +19,7 @@ const _mat = new THREE.Matrix4();
 /**
  * Write a solved pose into the rig's bones (local transforms). It leaves the model's world matrices for the render to
  * work out (once per frame), so code that reads a bone's matrixWorld before then updates that bone's chain itself. Used
- * by the live viewer (LiveStage.applyPose) and the Project Sekai MV player (src/mv/).
+ * by the live viewer (LiveCast.applyPose) and the Project Sekai MV player (src/mv/).
  */
 export function applyHumanoidPose(rig: PosedRig, pose: Pose) {
   const { solver, nodes } = rig;
