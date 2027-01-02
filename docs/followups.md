@@ -478,11 +478,11 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   the corridor and every surface stops the camera. Arriving by link is fine since #1024 (at the door, facing in).
 
 - **Grass and festival stalls float where the ground drawn isn't the reference's terrain** (#1053) (2027-01-01, the
-  user's screenshot, then a whole-map audit): the blades root on the reference's height map (`t56`), so over stage 38's
-  kept ground and the story sets 6% of the lawn floats more than 6 cm (up to 2.4 m), in 21 patches down the middle and
-  east of the campus; stalls and urns there float up to 1.6 m.
-- **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −56.5) in the
-  walk's space; which mesh and why unchecked.
+  user's screenshot, then a whole-map audit): the blades root on the reference's height map (`t56`), which stage 38's kept
+  ground and the story sets don't follow. Of all the lawn on the map, 6% floats more than 6 cm (up to 2.4 m), in 21
+  patches down the middle and east of the campus, and 1.6% is buried; stalls and urns there float up to 1.6 m.
+- **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −2.83, −56.5)
+  in the walk's space, below the bank with the railing. Which mesh it is, and why it's unlit, isn't known yet.
 
 ## Story reader (`index.html`)
 
