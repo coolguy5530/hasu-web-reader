@@ -868,7 +868,9 @@ export class CampusStage {
     const sets = this.field && outdoor?.festival && standing ? this.field : null;
     if (this.field) this.field.group.visible = !!sets;
     const extra = [...(outdoor?.floorGrounds() ?? []), ...(sets?.floors() ?? [])];
-    const campus = this.campusGround = base && extra.length ? Ground.join([base, ...extra]) : base;
+    // (not the reference's terrain under the ground drawn, nor stage 38's under its hills: #1057)
+    const cover = extra.length ? outdoor?.groundCover(story?.shown ? story : null) ?? null : null;
+    const campus = this.campusGround = base && extra.length ? Ground.join([base, ...extra], cover) : base;
     // (seamless: with the rooms behind the campus's open doors and the ways up to them, outdoorDoors.ts)
     const g = this.walkable = campus && this.outdoorDoors ? this.outdoorDoors.walkable(campus) : campus;
     if (!g || !campus) return;
