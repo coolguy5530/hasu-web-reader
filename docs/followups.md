@@ -489,10 +489,14 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −2.83, −56.5)
   in the walk's space, below the bank with the railing. Which mesh it is, and why it's unlit, isn't known yet.
 
-- **Openings in rooms show the void** (#1056) (2027-01-01, a visual-fault tour: every place a link opens, 4 views each,
-  rendered again with the sky hidden and a magenta background, so magenta below the horizon is missing geometry): the
-  dorm and school stairs, the lesson room and the classroom corridor show the page's pale background through openings;
-  Kozue's and Megumi's rooms have a gap along the left wall.
+- **The camera outside a room sees past its side walls** (#1076) (2027-01-01, left over from #1056): in a room the camera
+  goes out through the wall behind her (#798), so turned round in a small room it stands up to 2.6 m outside and the
+  page's background shows past the side walls (the dorm and school stairs, the lesson room, the classroom corridor,
+  Kozue's and Megumi's rooms). Changing the camera's rule in rooms is the user's call.
+- **The classroom corridor has no side walls by the school stairs** (#1077) (2027-01-01, left over from #1056): its model
+  has none along its last 3.3 m (x −1.9 to 2.4): open from floor to ceiling on the side away from the stairs, and a 0.9 m
+  gap between its wall and the stairs room. The reference leaves both open; closing them would be composed walls (the
+  user's OK).
 - **She sinks into a grass slope** (#1057) (2027-01-01, the same tour's 44 campus stops): her floor well below the drawn
   ground at (160, −21.51, −90) in the walk's space; the reverse of #1053.
 - **She can wade under the lake's water over her head** (#1058) (2027-01-01, same tour): water isn't floor, so she walks
