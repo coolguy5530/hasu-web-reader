@@ -828,8 +828,8 @@ teleport doors (before, it was behind `?seamless`).
   flights of the club stairs into the hallway and down again, and from the classroom corridor up to the rooftop door's
   porch (y 3.47) and back, switching rooms once each way. Seen and left: going down a flight, the follow camera behind
   her at her head's height sits just above the floor she left, which hides her body at the landing (the 2F hallway's
-  own stairs, teleport doors, show the same; #992); by the school stairs the corridor's model ends (no ceiling, a blank wall:
-  the reference's closures, below).
+  own stairs, teleport doors, show the same; #992); by the school stairs the corridor's model ends (no walls along its
+  last 3.3 m: "Where a room's model ends", below).
 - **The dorm's stairs** (part 3, 2026-12-31; `stairs.ts`): its two floors are two suites (1F: the lounge, the entrance,
   the stairs room; 2F: the corridor and the members' rooms), joined by `STAIR_HANDOFFS`, the reference's stair hand-off.
   As its `suite-manager.js` has it: the room at the other end of the stairs, of the other suite, is a guest in the suite
@@ -902,8 +902,20 @@ teleport doors (before, it was behind `?seamless`).
   - **Checked** 2026-12-31 on a desktop-sized page (1280 × 800): in and out by the school's front doors (the foyer with
     the courtyard in its doors, out down the ramp, the foyer seen back through the porch) and the club building's; on a
     phone-sized page the campus freed on the way in and no ways out, as before.
-- **Not yet** (item 26's next parts): Kozue's and Megumi's rooms (the
-  game's, not in the suite), the reference's closures and blank doors (L5) where models end, its threshold strips.
+- **Where a room's model ends** (#1056, 2027-01-01): the reference's closures and blank doors, as its `suite-manager.js`
+  adds them to a room as it loads (`dressSuiteRoom`, from `dressRoom` before the room's floor is built, so with or
+  without seamless doors): plain walls where a model just ends (the classroom corridor's end with L5, open before, the
+  page's background through it; the 2F hallway's stair shaft above the storey that isn't there), and a plain shut door
+  where a room has none modelled (L5 on the corridor's side), which L5's picture covers once the lobby's here. She walks
+  through L5 and is stopped by the wall beside it (checked 2027-01-01: through into the lobby; 0.25 m short of the wall
+  1.2 m to its side). Left as they are, the reference's too: the corridor's model has no walls along its last 3.3 m by
+  the school stairs (x −1.9 to 2.4): its side away from the stairs is open from floor to ceiling, and between its wall's
+  end and the stairs room (x −1.9 to −1.0) a 0.9 m gap; the page's background shows through both, as in the reference's
+  own preview. And in a room the follow camera goes out through the wall behind her (#798), so from there it sees past
+  the room's side walls into nothing (the dorm stairs, the school stairs, the lesson room, the corridor, Kozue's and
+  Megumi's rooms, turned round where she arrives).
+- **Not yet** (item 26's next parts): Kozue's and Megumi's rooms (the game's, not in the suite), the reference's
+  threshold strips.
   Tests: `src/campus/roomScheduler.test.mjs`, `src/campus/ground.test.mjs`, `src/campus/stairs.test.mjs`, `src/campus/doorRamp.test.mjs`, `src/campus/campusExits.test.mjs`.
 
 ### Rooms as their story sets (hasu-campus #206, #212; item 4 of the port's leftovers, 2026-12-30)
