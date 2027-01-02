@@ -50,7 +50,7 @@ public static class RetargetBake
     [Serializable] class Job { public float fps = 30; public string @out; public Model[] models; public Motion[] motions; public Rig[] rigs; }
 
     // Unity humanoid bone -> PJSK bone (the reader's pjskRetarget.ts BONE_MAP, through Hasu's Avatar)
-    static readonly List<(string human, string bone)> Map = BuildMap();
+    internal static readonly List<(string human, string bone)> Map = BuildMap();
 
     static List<(string, string)> BuildMap()
     {
@@ -297,6 +297,17 @@ public static class RetargetBake
         if (prefab == null) throw new Exception($"no model at {model.glb}");
         var go = UnityEngine.Object.Instantiate(prefab);
         go.name = model.id;
+        var (avatar, mapped, byName) = BuildAvatar(go, model.id);
+        if (!go.TryGetComponent<Animator>(out var animator)) animator = go.AddComponent<Animator>();
+        animator.avatar = avatar;
+        animator.applyRootMotion = false;
+        return (go, animator, mapped.Select(m => byName[m.bone]).ToArray(), byName["Hip"]);
+    }
+
+    // A humanoid Avatar on a PJSK skeleton's current (rest) pose, with Map and the game Avatars' settings; also used by
+    // MvBake on the game's own body prefab
+    internal static (Avatar, List<(string human, string bone)>, Dictionary<string, Transform>) BuildAvatar(GameObject go, string id)
+    {
         var all = go.GetComponentsInChildren<Transform>(true);
         var byName = new Dictionary<string, Transform>();
         foreach (var t in all) if (!byName.ContainsKey(t.name)) byName[t.name] = t;
@@ -313,13 +324,10 @@ public static class RetargetBake
             armStretch = 0.05f, legStretch = 0.05f, feetSpacing = 0f, hasTranslationDoF = false,
         };
         var avatar = AvatarBuilder.BuildHumanAvatar(go, desc);
-        if (!avatar.isValid || !avatar.isHuman) throw new Exception($"{model.id}: avatar build failed");
+        if (!avatar.isValid || !avatar.isHuman) throw new Exception($"{id}: avatar build failed");
         var missing = Map.Where(m => !byName.ContainsKey(m.bone)).Select(m => m.bone).ToArray();
-        Debug.Log($"[RetargetBake] {model.id}: humanoid avatar, {mapped.Count} bones" + (missing.Length > 0 ? $", unmapped {string.Join(" ", missing)}" : ""));
-        if (!go.TryGetComponent<Animator>(out var animator)) animator = go.AddComponent<Animator>();
-        animator.avatar = avatar;
-        animator.applyRootMotion = false;
-        return (go, animator, mapped.Select(m => byName[m.bone]).ToArray(), byName["Hip"]);
+        Debug.Log($"[RetargetBake] {id}: humanoid avatar, {mapped.Count} bones" + (missing.Length > 0 ? $", unmapped {string.Join(" ", missing)}" : ""));
+        return (avatar, mapped, byName);
     }
 
     static void Bake(StringBuilder sb, AnimationClip clip, Animator animator, Transform[] bones, Transform hip, float fps, bool ik)
