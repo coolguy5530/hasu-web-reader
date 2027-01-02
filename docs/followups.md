@@ -478,10 +478,14 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
   Likely `SuiteStream.cameraMay`: the dorm corridor's box holds every member's room, so behind a room's wall counts as
   the corridor and every surface stops the camera. Arriving by link is fine since #1024 (at the door, facing in).
 
-- **Grass and festival stalls float where the ground drawn isn't the reference's terrain** (#1053) (2027-01-01, the
-  user's screenshot, then a whole-map audit): the blades root on the reference's height map (`t56`), which stage 38's kept
-  ground and the story sets don't follow. Of all the lawn on the map, 6% floats more than 6 cm (up to 2.4 m), in 21
-  patches down the middle and east of the campus, and 1.6% is buried; stalls and urns there float up to 1.6 m.
+- **The reference's festival floats over the story's courtyard** (#1064) (2027-01-01, left over from #1053, whose grass
+  now stands on the story's sets): its urns by the walkway float 1.1 and 1.56 m, its stalls round the courtyard 0.13-0.33 m
+  (one 1.6 m, over stage 38's courtyard ground the sets hide without covering). The stalls and urns could move, but their
+  wares, arches and the urns' domes are in merged streamed meshes; moving the props alone pulled them apart. Needs the
+  user's call: move the whole festival with the ground, or leave it as the reference placed it.
+- **The reference's trees for its own courtyard stand in the air over the story's** (#1065) (2027-01-01, found on #1053):
+  its placed trees on its courtyard copy's trunks (`court_main_tree_*`, which the walk doesn't draw) float 1.3-1.7 m over
+  the story's courtyard, beside the story set's own trees. Leave them out as `court_*` is.
 - **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −2.83, −56.5)
   in the walk's space, below the bank with the railing. Which mesh it is, and why it's unlit, isn't known yet.
 
