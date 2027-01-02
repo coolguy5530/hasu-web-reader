@@ -485,6 +485,19 @@ Milestones and status: `docs/campus-roadmap.md` (GitHub milestone "Campus walk")
 - **A patch of ground by the east bank drawn flat dark, unlit** (#1054) (2027-01-01, same audit): at (55.3, −2.83, −56.5)
   in the walk's space, below the bank with the railing. Which mesh it is, and why it's unlit, isn't known yet.
 
+From a visual-fault tour (2027-01-01: 44 campus stops and every place a link opens, 4 views each, the void found as
+magenta with the sky hidden):
+- **Openings in rooms show the void** (#1056): the dorm and school stairs, the lesson room, the classroom corridor, a
+  gap along the left wall of Kozue's and Megumi's rooms.
+- **She sinks into a grass slope** (#1057): her floor well below the drawn ground at (160, −21.51, −90); the reverse of
+  #1053.
+- **She can wade under the lake's water over her head** (#1058): water isn't floor, so she walks the bed however deep.
+- **The follow camera goes into bushes, and into her hair among trees** (#1059): the shrubs aren't among the cameras'
+  occluders (the trees are, since #1035).
+- **Turning in the clubroom puts the camera behind the glass cabinet** (#1060): #1024 fixed only where she arrives.
+- **Thin cracks of the void along road edges and tree bases; gaps in the station's backdrop** (#1061).
+- **Large surfaces drawn flat, untextured** (#1062): a lavender slope and white walls; maybe the reference's own look.
+
 ## Story reader (`index.html`)
 
 - **Project SEKAI picker pictures: nothing flags them out of date** (#895) (2026-12-31, from #893): `pjsk/thumb/` (26,
