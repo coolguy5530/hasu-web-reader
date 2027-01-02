@@ -167,6 +167,19 @@ laid on the campus walk"): one campus, no separate story areas.
   stage 38 without its pieces under the sets, the sets without their skies and their trees' leaves and snow (under
   `trees/` only the "Wood" trunks and the groves stay), and the gate's row of low bollards left out (z 10 to 11, |x| under
   6: a person passes between them). Everyone is put on its floor when it changes.
+- **The courtyard's far trees step aside for the reference's campus** (#1059, the user 2027-01-01; `COURTYARD_FAR_TREES`):
+  the courtyard sets' `trees/tree_far` is the story's backdrop, about 155 crossed cards (2.5 × 6.6 m, 664 triangles)
+  standing on the ground in a ring out to about 130 m. On the campus they stood in the reference's car parks and along its
+  walls, where it has trees of its own. She walked through a card and the follow camera stood inside it (a visual-fault
+  tour at (−20, −1.26, 60) and (40, −1.26, 60): the picture all leaves). They're hidden while the reference's campus
+  stands (`useGround`, `CampusStoryGround.showFarTrees`; the cameras' leaves made again) and come back when it steps aside
+  for a show or isn't in. The gate sets' own `tree_far` was already left out. Ours: the Unity walk keeps them (it had no
+  reference campus). Checked in headless Chrome (beta, local store, 960 × 600): the two spots show the reference's wall,
+  car park and cars behind her. With the campus stepped aside the cards show again and the camera's leaves include them.
+  The same tour's other spots weren't the camera's fault: at (12, −1.26, 30) the reference's trees stand 0.87 m under
+  the gate set's grass, so their crowns hang at her chest (#1065, #1080); at (−230, −21.87, 270) a trunk 0.9 m behind
+  her pulls the camera in front of it, as the Unity walk's sphere cast would for a collider; at (70, −2.02, 60) she was
+  put on the reference's car park, 1.6 m under stage 38's kept ground.
 - **Off the page** (since 2026-12-31, #964): the cuts and the floor's bounding volume tree took one frame of 283-317 ms
   as the story ground was laid (headless Chrome, M5 Max, the Mac to itself: about 140 ms of cutting and 160 of the tree).
   Now the pieces are gathered a mesh at a time (`referenceTasks.ts` slices), cut in the campus's worker

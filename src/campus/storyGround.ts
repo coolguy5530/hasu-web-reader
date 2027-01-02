@@ -13,7 +13,7 @@ import { Hides, hiddenOnlyByStory, hidesChanged } from "./hides";
 import type { DaySlot } from "./schedule";
 import type { Season } from "./season";
 import {
-  BOLLARDS, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
+  BOLLARDS, COURTYARD_FAR_TREES, COURTYARD_GRASS, COURTYARD_GROUND, COURTYARD_STEPS, FAR_SCENERY, FRAMES, GATE_DRESSING, GATE_GROUND, GRASS_OFFSET, NIGHT_SKY,
   SET_GROUND, SKY_SCALE, UNDER_COURTYARD, UNDER_GATE,
   daySkyAt, keyOf, listed, pieceOf, schoolShadow, trunkOf, unwalked, versionsOf,
 } from "./storyGroundLook";
@@ -145,6 +145,8 @@ export class CampusStoryGround {
   /** Their trunks for the walk, made when first asked for. */
   private wood: Occluders | null | undefined = undefined;
   private sets: THREE.Group[] = [];
+  /** The courtyard's far trees (COURTYARD_FAR_TREES), or null. */
+  private farTrees: THREE.Object3D | null = null;
   private cut: THREE.Mesh[] = [];
   /** The courtyard's grass's materials without the offset, for its triangles across the gate's paving's edges (cutUnderPaving). */
   private plain: THREE.Material[] = [];
@@ -211,6 +213,7 @@ export class CampusStoryGround {
         return scene;
       };
       const courtyardTop = top(courtyard, FRAMES.courtyard);
+      ground.farTrees = pieceAt(courtyardTop, COURTYARD_FAR_TREES);
       // (its grass over its road where the two lie level: COURTYARD_GRASS; the grass's material is its own)
       const grass = pieceAt(courtyardTop, COURTYARD_GRASS);
       if (grass) {
@@ -470,6 +473,15 @@ export class CampusStoryGround {
       if ((o as THREE.Mesh).isMesh && path && SET_GROUND.test(path) && shows(o)) out.push({ mesh: o as THREE.Mesh, lawn: path === COURTYARD_GRASS });
     });
     return out;
+  }
+
+  /** The courtyard's far trees shown, or not while the reference's campus stands (COURTYARD_FAR_TREES); the leaves made again. */
+  showFarTrees(on: boolean) {
+    const far = this.farTrees;
+    if (!far || far.visible === on) return;
+    far.visible = on;
+    this.leaves?.dispose();
+    this.leaves = undefined;
   }
 
   /** Whether the sets are up, or stage 38 as it was (its pieces and night back): a show on the campus steps them aside. */

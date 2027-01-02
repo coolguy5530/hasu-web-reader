@@ -46,6 +46,14 @@ export const FRAMES = {
   gate: { at: [0.057, -1.268, 6.174] as const, yaw: 0, hide: ["shcool", "watari", "lamp", "trees/tree", "trees/tree_far"] },
 };
 
+/**
+ * The courtyard set's far trees, the story's backdrop: about 155 crossed cards, 2.5 by 6.6 m, standing on the ground in a
+ * ring out to about 130 m from it. Hidden while the reference's campus stands (#1059, the user 2027-01-01), which has its
+ * own trees, car parks and walls where they stand: she walked through a card and the follow camera stood in it. Ours, not
+ * the Unity walk's (it had no reference campus). The walk's copies keep them, for when it doesn't stand.
+ */
+export const COURTYARD_FAR_TREES = "trees/tree_far";
+
 /** Stage 38's pieces the courtyard set stands in for: [group under Sc_bg038_Gakuen_all_00, name; null for the whole group]. */
 export const UNDER_COURTYARD: readonly [string, string | null][] = [
   ["ground", "Ground_main"], ["ground", "Ground_main_kaidan"], ["ground", "Ground_main_nakaniwa"], ["ground", "Ground_main_Snow"],
